@@ -186,6 +186,10 @@ func TestErrorCodeIsStable(t *testing.T) {
 		{fmt.Errorf("wrapped: %w", ErrBusPathTooLong), CodeInvalidBusPath},
 		{fmt.Errorf("wrapped: %w", ErrRelayKeyMismatch), CodeInvalidIdempotencyKey},
 		{fmt.Errorf("wrapped: %w", ErrIdempotencyViolation), CodeIdempotencyViolation},
+		// RELAY-22 / 48223968: the per-origin-agent rate-limit refusal maps to its
+		// own code, which relayhttp answers 429 (retriable, no disconnect).
+		{fmt.Errorf("wrapped: %w", ErrOriginAgentRateLimited), CodeOriginRateLimited},
+		{fmt.Errorf("wrapped: %w", ErrUnknownLocalRecipient), CodeUnknownRecipient},
 		{fmt.Errorf("wrapped: %w", ErrInvalidRelay), CodeInvalidRelay},
 		{fmt.Errorf("wrapped: %w", ErrUnknownPeer), CodeUnknownPeer},
 		{fmt.Errorf("wrapped: %w", ErrStaleRosterUpdate), CodeStaleRoster},

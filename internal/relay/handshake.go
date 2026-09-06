@@ -75,6 +75,22 @@ const (
 	// would go looking for a malformed field it does not have.
 	CodeUnknownRecipient = "unknown_recipient"
 
+	// CodeOriginRateLimited (429) says the relayed message's ORIGIN AGENT
+	// (m.Sender) is over the per-origin-agent ingest rate limit (RELAY-22 /
+	// 48223968). NOTHING was written (ErrOriginAgentRateLimited).
+	//
+	// IT IS RETRIABLE, and that is the whole point of a 429 rather than a 4xx
+	// verdict: it is a condition of the RATE, not of the message's content, so
+	// PeerRefusedError.Retriable treats it as "not now" and the sending bus backs
+	// off and re-offers rather than dropping the message. It is its own code —
+	// not CodeUnavailable — because it names the abusing origin-agent as the
+	// throttled party, so a peer operator can see WHICH of its agents is flooding
+	// a peer rather than reading a bus-wide "unavailable" that implicates the
+	// whole link. This refusal DISCONNECTS NOBODY: a relay link multiplexes an
+	// entire peer roster, so one origin-agent's throttle must not touch its
+	// bus-mates or the transport (invariant 10).
+	CodeOriginRateLimited = "origin_rate_limited"
+
 	// CodeUnsupportedAckVersion (400) says the ACK frame declares an
 	// acknowledgement wire-protocol version this bus does not implement
 	// (ErrUnsupportedAckVersion, ACK-3). Nothing was read beyond the version

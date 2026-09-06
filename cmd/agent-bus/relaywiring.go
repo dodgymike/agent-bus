@@ -1174,6 +1174,14 @@ type federationOptions struct {
 	AppliedKeyShare      int
 	AppliedKeyWindow     time.Duration
 	MaxConcurrentPerPeer int
+
+	// OriginRateLimit is the per-ORIGIN-AGENT ingest rate limit (RELAY-22 /
+	// 48223968), keyed on the fully-qualified m.Sender and enforced inside
+	// relay.Acceptor.Accept. It is the multi-principal abuse-control primitive:
+	// per-peer admission (above) bounds what one PEER can drive, this isolates
+	// one abusive origin-agent WITHIN an otherwise-honest peer's roster without
+	// touching its bus-mates or the transport. The zero value DISABLES it.
+	OriginRateLimit relay.OriginRateLimit
 }
 
 // federation owns the assembled ingress: the routing table, the acceptor, the
@@ -1328,6 +1336,14 @@ func newFederation(opts federationOptions) (*federation, error) {
 		// rather than an omission.
 		Onward: onward,
 		Logger: log,
+		// The multi-principal abuse-control primitive (RELAY-22 / 48223968). Keyed
+		// on the fully-qualified origin-agent id inside the envelope, enforced
+		// before the durable write, and enforced HERE — after peerAdmission.enter
+		// (taken in acceptRelayFrom) has already bounded this peer's in-flight
+		// count, so the rate at which new per-origin buckets can be created is
+		// itself capped. The zero value disables it.
+		OriginRateLimit: opts.OriginRateLimit,
+		Now:             opts.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("relay wiring: %w", err)

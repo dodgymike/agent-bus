@@ -23,6 +23,8 @@ Two binaries live here:
 | `-log-level` | `info` | `debug`, `warn`, `info`, or `error` |
 | `-auth-rate-limit` | `5` | Sustained per-SOURCE request rate (req/s) of the token bucket in front of the three unauthenticated credential routes `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete` (`AUTH-1-FU-RATELIMIT`). A throttled source is answered **429 + `Retry-After`**, never disconnected (invariant 10). Must be `> 0` when `-auth-rate-burst > 0`. |
 | `-auth-rate-burst` | `60` | Per-SOURCE burst capacity (bucket size) for those three routes. **`0` DISABLES rate limiting entirely** (historical unlimited behaviour). |
+| `-relay-origin-rate-limit` | `16` | **NEW (`RELAY-22` / `48223968`, 2026-09-05).** Sustained per-ORIGIN-AGENT message rate (msg/s) of the token bucket in front of relay ingest (`POST /v1/peer/relay`), keyed on the fully-qualified `sender` inside the signed envelope. An origin-agent over the limit is answered **429 `origin_rate_limited`** (retriable), while its bus-mates behind the same peer and the shared transport are untouched (invariant 10). Must be `> 0` when `-relay-origin-rate-burst > 0`. See the multi-principal-primitive subsection below. |
+| `-relay-origin-rate-burst` | `256` | **NEW (`RELAY-22` / `48223968`, 2026-09-05).** Per-ORIGIN-AGENT burst capacity (bucket size) for relay ingest. **`0` DISABLES per-origin-agent relay rate limiting entirely.** |
 | `-bus-id` | *(empty → placeholder `bus-local`)* | **TEST-ONLY.** Validated against `^[A-Za-z0-9_-]{1,64}$`; `.` rejected (qualification separator, invariant 2). Using it logs a runtime `WARN`. See `DECISIONS.md`. |
 | `-require-federation` | `false` | **NEW (`RELAY-55`, 2026-08-28).** REFUSE to start when this bus has peer records but the peer ingress surface did not mount — the "silently deaf" federation deploy that `/healthz` reports as healthy. Off by default: an unset flag never changes startup. See the startup-refusal subsection below. |
 
@@ -40,6 +42,23 @@ throttled. It sits IN FRONT of the allow-list and does not change its membership
 refusal is a `429` with `Retry-After` and is logged at Info (`request rate-limited: ...`); it is NEVER
 a disconnect (invariant 10). Configuring `-auth-rate-burst > 0` with `-auth-rate-limit <= 0` is
 refused at flag-parse time (a bucket that never refills would 429 forever once drained).
+
+**Per-origin-agent relay rate limit — the multi-principal abuse-control primitive (`RELAY-22` /
+`48223968`).** A relay link MULTIPLEXES AN ENTIRE PEER BUS'S ROSTER over one transport, so a remedy
+that acts on the connection or the peer punishes every principal behind that peer for one agent's
+abuse (invariant 10's second disconnect question is NO for a relay link). The primitive keys instead
+on the fully-qualified ORIGIN-AGENT id (`sender`, invariant 2): a stdlib token bucket per
+origin-agent, enforced in `relay.Acceptor.Accept` BEFORE the durable write, so a flood costs no fsync.
+An origin-agent over its bucket earns a **429 `origin_rate_limited`** — retriable, logged loudly, and
+DISCONNECTING NOBODY — while every OTHER origin-agent behind the same peer keeps flowing on the same
+transport. The defaults are deliberately generous (16 msg/s sustained, burst 256) so no honest
+cross-bus agent is throttled while a single flooding origin-agent is still capped. It is a COMPLEMENT
+to, not a substitute for, the per-authenticated-peer admission control (`peerAdmission`: in-flight
+concurrency cap + applied-key quota, which answers 503 `unavailable` for a peer over its aggregate
+share) and operator de-peering. Configuring `-relay-origin-rate-burst > 0` with
+`-relay-origin-rate-limit <= 0` is refused at flag-parse time, for the same reason the auth limiter is.
+Buckets GC when fully refilled, so a peer asserting many transient sender labels cannot grow the map
+without bound. Set `-relay-origin-rate-burst 0` to disable. See `DECISIONS.md` (2026-09-05).
 
 Exit codes: `2` on invalid flags/config (`parseFlags`/`validate` failure), `1` on a startup failure
 (e.g. bind failure), `0` on a clean signal-driven shutdown.

@@ -62,6 +62,25 @@ const (
 	defaultAuthRateLimitPerSecond = 5.0
 	defaultAuthRateLimitBurst     = 60
 
+	// defaultRelayOriginRateLimitPerSecond and defaultRelayOriginRateLimitBurst
+	// configure the per-ORIGIN-AGENT token bucket in front of the relay ingest
+	// path (RELAY-22 / 48223968). They cap what ONE origin-agent behind a peer
+	// bus can drive through this bus's relay ingress, keyed on the fully-qualified
+	// origin-agent id inside the signed envelope.
+	//
+	// They are the multi-principal abuse-control primitive's tunables. The
+	// numbers are deliberately GENEROUS: a relay link multiplexes an entire peer
+	// roster, so the bound must isolate a flooding origin-agent without ever
+	// throttling an honest one. 16 msg/s sustained per origin-agent is far above
+	// any interactive agent's cross-bus traffic, and a burst of 256 absorbs a
+	// legitimate spike (a batch, a reconnect flush) before that ONE origin-agent
+	// is throttled -- and only that one: its bus-mates behind the same peer have
+	// their own buckets and the transport is never dropped (invariant 10). Both
+	// are operator-tunable (-relay-origin-rate-limit, -relay-origin-rate-burst);
+	// set the burst to 0 to disable.
+	defaultRelayOriginRateLimitPerSecond = 16.0
+	defaultRelayOriginRateLimitBurst     = 256
+
 	// enrolmentInviteRequired turns on INVITE-ONLY ENROLMENT for the shipped
 	// server (invariant 3): an enrolment presenting no invite is refused 403.
 	//
@@ -196,6 +215,15 @@ type Config struct {
 	// bucket's capacity. A burst <= 0 DISABLES the limiter. See httpapi.AuthRateLimit.
 	AuthRateLimitPerSecond float64
 	AuthRateLimitBurst     int
+	// RelayOriginRateLimitPerSecond is the sustained per-origin-agent refill rate,
+	// in relayed messages per second, of the token bucket in front of the relay
+	// ingest path (RELAY-22 / 48223968). RelayOriginRateLimitBurst is that
+	// bucket's capacity. A burst <= 0 DISABLES the limiter. It is keyed on the
+	// fully-qualified origin-agent id inside the signed envelope, so it isolates
+	// one abusive origin-agent without touching its bus-mates or the transport.
+	// See relay.OriginRateLimit.
+	RelayOriginRateLimitPerSecond float64
+	RelayOriginRateLimitBurst     int
 	// BackfillSuffixFloors is the operator's ONE-TIME opt-in permitting the
 	// agent-id suffix floors to be BACKFILLED from the durable log on a data
 	// directory that has history but no `agent-suffixes` file.
@@ -377,6 +405,8 @@ func parseFlags(prog string, args []string, out io.Writer) (Config, error) {
 	fs.DurationVar(&cfg.PollTimeout, "poll-timeout", defaultPollTimeout, "maximum time a long-poll waits before returning empty, e.g. 30s")
 	fs.Float64Var(&cfg.AuthRateLimitPerSecond, "auth-rate-limit", defaultAuthRateLimitPerSecond, "sustained per-source request rate for the unauthenticated credential routes (/v1/enroll, /v1/session/begin, /v1/session/complete); a throttled source gets 429 + Retry-After, never a dropped connection")
 	fs.IntVar(&cfg.AuthRateLimitBurst, "auth-rate-burst", defaultAuthRateLimitBurst, "per-source burst capacity for the unauthenticated credential routes; set to 0 to DISABLE per-source rate limiting entirely")
+	fs.Float64Var(&cfg.RelayOriginRateLimitPerSecond, "relay-origin-rate-limit", defaultRelayOriginRateLimitPerSecond, "sustained per-origin-agent message rate for relay ingest, keyed on the fully-qualified origin-agent id; an origin-agent over the limit gets 429 (retriable), while its bus-mates behind the same peer and the transport are untouched (RELAY-22)")
+	fs.IntVar(&cfg.RelayOriginRateLimitBurst, "relay-origin-rate-burst", defaultRelayOriginRateLimitBurst, "per-origin-agent burst capacity for relay ingest; set to 0 to DISABLE per-origin-agent relay rate limiting entirely")
 	fs.StringVar(&logLevel, "log-level", defaultLogLevel, "minimum log severity ("+logging.Levels+")")
 	fs.StringVar(&cfg.BusID, "bus-id", "", "TEST-ONLY: force the bus id. The server is authoritative on every id (invariant 1); a supplied bus id is not a trusted identity. Never use this in production")
 	// NO BACKQUOTES in this usage string, deliberately: flag.UnquoteUsage reads
@@ -427,6 +457,13 @@ func (c Config) validate() error {
 	// is the documented "disabled" state and needs no rate.
 	if c.AuthRateLimitBurst > 0 && c.AuthRateLimitPerSecond <= 0 {
 		return fmt.Errorf("-auth-rate-limit must be positive when -auth-rate-burst is positive (got rate %g, burst %d); set -auth-rate-burst 0 to disable rate limiting", c.AuthRateLimitPerSecond, c.AuthRateLimitBurst)
+	}
+	// Same guard for the relay per-origin-agent limiter (RELAY-22): a positive
+	// burst with a non-positive refill would empty each origin-agent's bucket
+	// after its first burst and never refill it, wedging every peer's relay
+	// traffic. A burst <= 0 is the documented "disabled" state and needs no rate.
+	if c.RelayOriginRateLimitBurst > 0 && c.RelayOriginRateLimitPerSecond <= 0 {
+		return fmt.Errorf("-relay-origin-rate-limit must be positive when -relay-origin-rate-burst is positive (got rate %g, burst %d); set -relay-origin-rate-burst 0 to disable per-origin-agent relay rate limiting", c.RelayOriginRateLimitPerSecond, c.RelayOriginRateLimitBurst)
 	}
 	// Invariant 1: a supplied bus id is input to be VALIDATED, fail fast at
 	// flag-parse time rather than deep inside run(). ids.ValidateBusID is the
@@ -1708,6 +1745,16 @@ func run(cfg Config) error {
 				return out
 			},
 			Logger: lg,
+			// THE MULTI-PRINCIPAL ABUSE-CONTROL PRIMITIVE (RELAY-22 / 48223968).
+			// Per-origin-agent ingest rate limiting, keyed on the fully-qualified
+			// origin-agent id, enforced before the durable write. A Burst <= 0
+			// DISABLES it; the defaults below are chosen generous so no honest
+			// cross-bus agent is throttled while a flood from one origin-agent is
+			// still capped without dropping its bus-mates or the transport.
+			OriginRateLimit: relay.OriginRateLimit{
+				PerSecond: cfg.RelayOriginRateLimitPerSecond,
+				Burst:     cfg.RelayOriginRateLimitBurst,
+			},
 		})
 		if err != nil {
 			// FATAL. An operator who has configured peering is entitled to have

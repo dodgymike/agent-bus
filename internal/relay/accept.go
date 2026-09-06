@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/dodgymike/agent-bus/internal/idem"
 	"github.com/dodgymike/agent-bus/internal/ids"
@@ -20,6 +21,19 @@ import (
 // sentinel rather than a convenience. See Acceptor.Accept, "the roster is asked
 // BEFORE the durable write".
 var ErrUnknownLocalRecipient = errors.New("relay: relayed message names an agent in this bus's namespace that this bus's roster does not hold")
+
+// ErrOriginAgentRateLimited is the refusal a relayed message earns when its
+// ORIGIN AGENT (m.Sender) has exceeded the per-origin-agent ingest rate limit
+// (RELAY-22 / 48223968). NOTHING IS WRITTEN when it is returned — the refusal is
+// taken BEFORE the durable write, so a flood costs this bus no fsync.
+//
+// It is the multi-principal abuse-control primitive made a sentinel: the handler
+// maps it to 429 (retriable — the sending bus backs off and re-offers, it is not
+// a verdict on the message's content), logs it loudly (invariant 6), and
+// DISCONNECTS NOBODY. A relay link carries an entire peer roster's traffic, so
+// throttling one origin-agent must not touch its bus-mates' messages or the
+// shared transport (invariant 10). See OriginRateLimit.
+var ErrOriginAgentRateLimited = errors.New("relay: origin agent has exceeded the per-origin-agent relay ingest rate limit")
 
 // LocalAcceptance is what the LOCAL BUS reports about a relayed message it was
 // asked to record. It is not RelayAcceptance: that one is what we report back to
@@ -129,6 +143,19 @@ type AcceptOptions struct {
 
 	// Logger receives the refusals. Optional; nil discards.
 	Logger *logging.Logger
+
+	// OriginRateLimit configures the per-ORIGIN-AGENT ingest rate limiter
+	// (RELAY-22 / 48223968), keyed on the fully-qualified m.Sender. The zero
+	// value DISABLES it, which preserves the historical unlimited behaviour and
+	// is why every existing caller that does not set it is unchanged. When
+	// enabled, an origin-agent over its bucket earns ErrOriginAgentRateLimited —
+	// a per-message 429, logged, no disconnect — while its bus-mates behind the
+	// same peer keep flowing. See OriginRateLimit.
+	OriginRateLimit OriginRateLimit
+
+	// Now is the clock the rate limiter reads. Optional; nil means time.Now. It
+	// exists so a test can drive the bucket deterministically without sleeping.
+	Now func() time.Time
 }
 
 // AcceptStats is the observable state of one Acceptor.
@@ -151,6 +178,12 @@ type AcceptStats struct {
 	// ForwardedCopies counts outbound copies queued for onward peers, summed
 	// across messages: a message forwarded to three peers adds three.
 	ForwardedCopies uint64
+
+	// OriginRateLimited counts messages REFUSED because their origin-agent was
+	// over the per-origin-agent ingest rate limit — nothing durable was written
+	// for any of them, and no transport was dropped. A rising count is one
+	// origin-agent flooding, isolated from its bus-mates (RELAY-22).
+	OriginRateLimited uint64
 }
 
 // Acceptor is the AcceptRelay callback: what THIS bus does with a relayed
@@ -163,10 +196,17 @@ type Acceptor struct {
 	onward OnwardForwarder
 	log    *logging.Logger
 
-	unknownRecipient atomic.Uint64
-	applied          atomic.Uint64
-	duplicates       atomic.Uint64
-	forwardedCopies  atomic.Uint64
+	// originLimiter is the per-origin-agent rate limiter, or nil when the
+	// OriginRateLimit was the disabled zero value. A nil limiter is a
+	// pass-through, so an acceptor built without one behaves exactly as before.
+	originLimiter *originRateLimiter
+	now           func() time.Time
+
+	unknownRecipient  atomic.Uint64
+	applied           atomic.Uint64
+	duplicates        atomic.Uint64
+	forwardedCopies   atomic.Uint64
+	originRateLimited atomic.Uint64
 }
 
 // NewAcceptor validates opts and returns the acceptor.
@@ -185,16 +225,25 @@ func NewAcceptor(opts AcceptOptions) (*Acceptor, error) {
 	if log == nil {
 		log = logging.New(io.Discard, logging.LevelError)
 	}
-	return &Acceptor{busID: opts.BusID, local: opts.Local, onward: opts.Onward, log: log}, nil
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	var originLimiter *originRateLimiter
+	if opts.OriginRateLimit.enabled() {
+		originLimiter = newOriginRateLimiter(opts.OriginRateLimit)
+	}
+	return &Acceptor{busID: opts.BusID, local: opts.Local, onward: opts.Onward, log: log, originLimiter: originLimiter, now: now}, nil
 }
 
 // Stats reports this acceptor's counters.
 func (a *Acceptor) Stats() AcceptStats {
 	return AcceptStats{
-		UnknownRecipient: a.unknownRecipient.Load(),
-		Applied:          a.applied.Load(),
-		Duplicates:       a.duplicates.Load(),
-		ForwardedCopies:  a.forwardedCopies.Load(),
+		UnknownRecipient:  a.unknownRecipient.Load(),
+		Applied:           a.applied.Load(),
+		Duplicates:        a.duplicates.Load(),
+		ForwardedCopies:   a.forwardedCopies.Load(),
+		OriginRateLimited: a.originRateLimited.Load(),
 	}
 }
 
@@ -304,6 +353,33 @@ func (a *Acceptor) Accept(ctx context.Context, m RelayedMessage) (RelayAcceptanc
 		// unbounded input from a direct caller, and the diagnosis does not need
 		// it.
 		return RelayAcceptance{}, fmt.Errorf("%w: the sender of a relayed message belongs to the origin bus, never to this one, and must be a parseable fully-qualified id (invariant 2)", ErrInvalidRelay)
+	}
+
+	// THE MULTI-PRINCIPAL ABUSE-CONTROL PRIMITIVE (RELAY-22 / 48223968). Meter
+	// the ORIGIN AGENT — keyed on the fully-qualified m.Sender validated just
+	// above (invariant 2) — BEFORE the roster iteration and the durable write, so
+	// an origin-agent flooding this ingress costs this bus no work past parsing.
+	//
+	// A refusal here is invariant 10's rule for a multi-principal link made
+	// mechanical: this ONE message is rejected and logged (invariant 6), the
+	// handler answers 429 (retriable — a verdict on the RATE, not the content),
+	// and NOTHING ELSE is touched. Every other origin-agent behind the same peer
+	// has its own bucket and keeps flowing, and the shared transport stays up —
+	// which is why this, and not a per-socket disconnect or a per-peer throttle,
+	// is the primitive: the abuse defence lands on the abusing agent alone. A nil
+	// originLimiter (the disabled zero value) skips this entirely.
+	if a.originLimiter != nil {
+		if ok, _ := a.originLimiter.allow(m.Sender, a.now()); !ok {
+			a.originRateLimited.Add(1)
+			a.log.Warn("relayed message REFUSED and NOTHING was written: its origin agent is over the per-origin-agent ingest rate limit. This isolates ONE origin-agent's flood — its bus-mates behind the same peer are unaffected and the transport is NOT dropped (invariant 10: a relay link is multi-principal)",
+				"local_bus", a.busID,
+				"origin_bus", m.OriginBus,
+				"origin_message_id", m.OriginMessageID,
+				"sender", m.Sender,
+				"origin_rate_limited_refusals", a.originRateLimited.Load(),
+			)
+			return RelayAcceptance{}, fmt.Errorf("%w: origin agent %s", ErrOriginAgentRateLimited, m.Sender)
+		}
 	}
 
 	// STEP 1. THE ROSTER, BEFORE THE DURABLE WRITE. Do not move this below the

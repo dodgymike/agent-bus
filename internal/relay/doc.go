@@ -529,14 +529,21 @@
 // behind that peer bus simultaneously. That is this repository's recurring
 // "abuse defence aimed at the wrong party" defect, one scale up.
 //
-// OPEN QUESTION, DELIBERATELY NOT ANSWERED HERE, owned by whoever builds relay
-// ingest for real (MTLS-RELAYGUARD 8192c3c7 / RELAY-2): if relay ever needs to
-// punish a replaying peer, WHAT IS THE MECHANISM ON A MULTI-PRINCIPAL LINK?
-// Per-origin-agent rejection without dropping the transport, per-peer rate
-// limiting, and peer-level de-peering are all plausible and have different blast
-// radii. Choosing one is a design task with its own evidence; inventing it in a
-// package comment is how the wrong primitive gets inherited. Until it is chosen,
-// there is no disconnect on this surface and none is missing.
+// RESOLVED by RELAY-22 / 48223968 (DECISIONS.md 2026-09-05). The question was:
+// on a MULTI-PRINCIPAL link, WHAT IS THE ABUSE-CONTROL MECHANISM? The answer is
+// PER-ORIGIN-AGENT RATE LIMITING, keyed on the fully-qualified m.Sender and
+// enforced in Acceptor.Accept BEFORE the durable write: an origin-agent over its
+// bucket earns ErrOriginAgentRateLimited — a per-message 429
+// (CodeOriginRateLimited), retriable, logged loudly, and it never disconnects
+// the peer — while every other origin-agent behind the same peer has its own
+// bucket and keeps flowing, and the transport stays up. It is the minimum-blast-radius
+// choice: the abuse defence lands on the abusing agent alone, which is exactly
+// what invariant 10 requires. Per-authenticated-peer admission control
+// (peerAdmission in cmd/agent-bus) and operator de-peering are retained as
+// COMPLEMENTS, never substitutes — both act on the connection and so would
+// punish the whole roster behind a peer for one agent's abuse. There is STILL no
+// disconnect on this surface, and none is missing. See OriginRateLimit and
+// AcceptOptions.OriginRateLimit.
 //
 // # Loop prevention is AVAILABILITY, never security
 //

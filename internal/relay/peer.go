@@ -378,6 +378,12 @@ func ErrorCode(err error) string {
 		// somebody we do not have. The remedy lives in the sending bus's roster,
 		// not in its encoder.
 		return CodeUnknownRecipient
+	case errors.Is(err, ErrOriginAgentRateLimited):
+		// RELAY-22 / 48223968. Its own code, and ABOVE the generic relay codes:
+		// the envelope is valid and correctly signed, and the refusal is a verdict
+		// on the origin-agent's RATE, not on the message. It maps to 429, which
+		// PeerRefusedError.Retriable treats as "not now".
+		return CodeOriginRateLimited
 
 	// The acknowledgement plane (ACK-4). It EXTENDS THIS VOCABULARY rather than
 	// starting a second one — a peer operator reads one list.

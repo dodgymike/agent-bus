@@ -8446,3 +8446,61 @@ the route + flag ("build EXACTLY this"). Invariant 7's "every capability ships w
 still applies to the operator's ability to reach an authenticated route without hand-writing mTLS
 HTTP, so a readiness subcommand is filed as a follow-up (`RELAY-55-FU-READYZ-CLI`) rather than folded
 in here as scope creep.
+
+## 2026-09-05 — RELAY-22 / 48223968: the multi-principal relay abuse-control primitive is PER-ORIGIN-AGENT RATE LIMITING
+
+**The question (48223968), lifted out of `internal/relay/doc.go`'s "Key reuse is REJECT-AND-LOG"
+section.** A relay link MULTIPLEXES AN ENTIRE PEER BUS'S ROSTER over one transport, so invariant
+10's second disconnect question — "does this connection carry only ONE principal's traffic?" — is
+answered NO for every relayed message. `sender != the connection's principal` is the NORMAL, correct
+shape. So any remedy that acts on the CONNECTION or the PEER punishes every principal behind that
+peer for one agent's abuse. What is the abuse-control mechanism on such a link?
+
+**The decision.** The primitive is **per-origin-agent token-bucket rate limiting**, keyed on the
+FULLY-QUALIFIED origin-agent id (`m.Sender`, `<bus-id>.<agent-id>`, invariant 2), enforced in
+`relay.Acceptor.Accept` BEFORE the durable write. An origin-agent over its bucket earns
+`ErrOriginAgentRateLimited` → `CodeOriginRateLimited`, which the relay ingest handler answers **429,
+retriable, logged loudly (invariant 6), and DISCONNECTING NOBODY**. Every other origin-agent behind
+the same peer has an INDEPENDENT bucket and keeps flowing, and the shared transport stays up.
+
+**Why this primitive and not the others.** It is the MINIMUM-BLAST-RADIUS mechanism: the abuse
+defence lands on the abusing agent alone, which is exactly what invariant 10 requires ("abuse defence
+aimed at the wrong party" is the recurring defect this repo has paid for). The alternatives were
+rejected as the PRIMARY response and kept only as complements:
+
+- **Per-socket disconnect** — rejected. Invariant 10's question 2 is NO for a relay link, and a
+  merely-buggy peer reaches the ingest path constantly (question 1 = yes). Dropping the socket kills
+  every agent behind the peer for one agent's traffic.
+- **Per-peer rate limiting** — a COMPLEMENT, not a substitute. The existing `peerAdmission`
+  (`cmd/agent-bus/relaywiring.go`: in-flight concurrency cap + applied-key quota, keyed on the
+  TLS-cert-resolved peer principal) already bounds the aggregate work and table-share ONE PEER can
+  drive. It cannot isolate one origin-agent WITHIN a peer's roster — throttling the peer throttles
+  the honest bus-mates too — which is precisely the gap this primitive fills. The two compose:
+  peerAdmission runs first (in `acceptRelayFrom`) and caps in-flight count, so the RATE at which new
+  per-origin buckets can be created is itself bounded.
+- **Automatic peer-level de-peering** — rejected as an automatic response to one origin-agent's
+  abuse: it weaponizes a single agent's traffic against its whole bus. Operator-initiated de-peering
+  (`Registry.RemovePeer`) remains the manual response to a WHOLLY-hostile peer.
+
+**Retriable, not final.** 429 (not a 4xx content verdict, not a 503) is deliberate: the refusal is a
+condition of the RATE, not of the message, so `PeerRefusedError.Retriable` treats it as "not now" and
+the sending bus backs off and re-offers rather than dropping the message. An honest-but-bursty
+origin-agent's message gets through after backoff.
+
+**Memory bound.** Buckets are keyed per origin-agent; the bus half of `m.Sender` is bound to the
+authenticated peer's origin (`ValidateRelayRequest`), so the number of distinct bus halves is bounded
+by the peer set. The agent half is attacker-choosable, so the limiter GCs fully-refilled buckets
+(mirroring `internal/httpapi.rateLimiter`), keeping the map proportional to origin-agents CURRENTLY
+being throttled; and peerAdmission's per-peer concurrency cap bounds the rate of new-bucket creation.
+
+**Config.** Server flags `-relay-origin-rate-limit` (msg/s, default 16) and `-relay-origin-rate-burst`
+(capacity, default 256), following the auth-rate-limit precedent: default ENABLED with generous
+limits no honest cross-bus agent reaches, `-relay-origin-rate-burst 0` disables. The
+`relay.AcceptOptions.OriginRateLimit` zero value disables it, so every existing acceptor caller is
+unchanged.
+
+**Invariant 7 — no CLI subcommand.** This is a server-config flag plus a peer-facing HTTP response
+code; it moves no AGENT-facing surface (agents never hand-write the relay HTTP call, and a throttled
+cross-bus message simply arrives later). So no `cmd/agent-busctl` subcommand and no `AGENT_PROTOCOL.md`
+entry ship here; the contract lands in `CONTRACTS-HTTP.md` (the 429 behavior) and `CONTRACTS-CLI.md`
+(the two flags).

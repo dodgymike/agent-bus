@@ -1612,8 +1612,9 @@ func TestPackageDocCitesTheRulingThatGovernsMounting(t *testing.T) {
 // The absence assertion alone would be satisfied by DELETING the paragraph, so
 // the presence assertions are the load-bearing half: the replacement must still
 // tell the next reader what the rule IS, that the old instruction was withdrawn
-// rather than forgotten, and that the multi-principal scoping question is open
-// rather than answered.
+// rather than forgotten, and — since 2026-09-05 — that the multi-principal
+// scoping question is RESOLVED by RELAY-22 / 48223968 (per-origin-agent rate
+// limiting) rather than either still-open or silently answered a different way.
 func TestPackageDocDoesNotReviveTheWithdrawnDisconnect(t *testing.T) {
 	_, thisFile, ok := callerFile()
 	if !ok {
@@ -1731,13 +1732,20 @@ func TestPackageDocDoesNotReviveTheWithdrawnDisconnect(t *testing.T) {
 		// second — which is the whole reason the questions exist.
 		"Does this connection carry only ONE principal's traffic?",
 		"FOR RELAY INGEST THE ANSWER TO (2) IS NO",
-		// The scoping decision is named as open, not invented here.
-		"OPEN QUESTION",
+		// The scoping question that used to be OPEN is now RESOLVED by RELAY-22 /
+		// 48223968: the chosen multi-principal primitive is per-origin-agent rate
+		// limiting, recorded here so the next reader inherits the DECISION rather
+		// than re-opening a settled question or inventing a different answer. This
+		// guard required "OPEN QUESTION" until 2026-09-05; the requirement flipped
+		// to the recorded decision when the decision landed, NOT to nothing —
+		// deleting the paragraph must still fail the absence check.
+		"RESOLVED by RELAY-22",
+		"PER-ORIGIN-AGENT RATE LIMITING",
 	} {
 		if !strings.Contains(string(doc), must) {
 			t.Errorf("doc.go no longer contains %q; the replacement text must state the rule, say the old instruction was withdrawn, "+
-				"and leave the multi-principal scoping question explicitly OPEN — deleting the paragraph satisfies the absence check "+
-				"while leaving the next implementer with nothing to read", must)
+				"and record the multi-principal scoping DECISION (RELAY-22 / 48223968: per-origin-agent rate limiting) — deleting the "+
+				"paragraph satisfies the absence check while leaving the next implementer with nothing to read", must)
 		}
 	}
 }

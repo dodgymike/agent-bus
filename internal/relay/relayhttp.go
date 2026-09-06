@@ -396,6 +396,30 @@ func (h *RelayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, http.StatusForbidden, CodePeerRejected, err)
 			return
 		}
+		if errors.Is(err, ErrOriginAgentRateLimited) {
+			// 429, RETRIABLE, AND IT DISCONNECTS NOBODY (RELAY-22 / 48223968).
+			// The origin-agent named in this envelope is over the
+			// per-origin-agent ingest rate limit and nothing was written. This is
+			// the multi-principal abuse-control primitive: the ONE offending
+			// origin-agent's message is refused while every other agent behind
+			// this same peer keeps flowing and the transport stays up — a per-peer
+			// throttle or a per-socket disconnect is the WRONG PRIMITIVE here, it
+			// would punish the whole roster for one agent's flood (invariant 10,
+			// whose second question is NO for a relay link). 429 is Retriable
+			// (PeerRefusedError.Retriable), so the
+			// sending bus backs off and re-offers rather than dropping the message
+			// — it is a verdict on the RATE, not the content. The sender IS named
+			// here: it has been through ParseAgentID and bound to the origin bus,
+			// and it is what makes the line actionable for a peer operator.
+			h.log.Warn("relayed message REJECTED: its origin agent is over the per-origin-agent ingest rate limit (RELAY-22). Rejected, logged and answered 429 — the peer is deliberately NOT disconnected and its other agents are unaffected, because this link carries its entire roster's traffic (invariant 10)",
+				"local_bus", h.busID,
+				"origin_bus", m.OriginBus,
+				"origin_message_id", m.OriginMessageID,
+				"sender", m.Sender,
+			)
+			h.fail(w, http.StatusTooManyRequests, CodeOriginRateLimited, err)
+			return
+		}
 		h.fail(w, http.StatusServiceUnavailable, CodeUnavailable, err)
 		return
 	}

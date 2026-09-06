@@ -7058,3 +7058,35 @@ Regenerated SPEC.md / SPEC/ (gen-spec-mirror.sh) reflecting this push's closes: 
 SIGCOPY (6e13a7d9), RELAY-26, 83ef0b67, RELAY-55 (robustness); RELAY-28 (attestation ceiling).
 Mirror-only housekeeping, generated artifact. security — SKIPPED under the docs-and-tests carve-out
 (generated docs, no guard/control-plane path); paths: SPEC.md, SPEC/, AGENT_LOG.md. No product code.
+
+## 2026-09-05 — RELAY-22 / 48223968: multi-principal relay abuse-control primitive (per-origin-agent rate limiting)
+
+feature-runner (implementer, inline). Closes BOTH RELAY-22 (wire the primitive) and 48223968
+(record the DECISIONS.md choice). Invariants read IN FULL: 10 (two disconnect questions; a relay
+link is multi-principal so q2=NO — never disconnect the shared transport for one origin-agent;
+reject-and-log is the whole remedy), 2 (per-origin key is the fully-qualified `<bus>.<agent>` sender),
+3 (authenticated peer principal upstream), 6 (reject logged loudly and specifically).
+
+CHOICE: per-origin-agent token-bucket rate limiting at relay ingest, keyed on the fully-qualified
+`m.Sender`, enforced in `relay.Acceptor.Accept` BEFORE the durable write. Over-limit → new sentinel
+`ErrOriginAgentRateLimited` → `CodeOriginRateLimited` → HTTP 429 (retriable), logged at WARN naming
+the sender, DISCONNECTS NOBODY. Other origin-agents behind the same peer have independent buckets and
+keep flowing; the transport stays up. Per-peer admission (`peerAdmission`) and operator de-peering
+retained as complements, not substitutes. Full rationale in DECISIONS.md (2026-09-05).
+
+Files: `internal/relay/originlimit.go` (new — the token bucket + GC), `internal/relay/accept.go`
+(sentinel, `AcceptOptions.OriginRateLimit`/`Now`, `Acceptor` fields + enforcement + `AcceptStats`),
+`internal/relay/handshake.go` (`CodeOriginRateLimited`), `internal/relay/peer.go` (ErrorCode arm),
+`internal/relay/relayhttp.go` (429 mapping + Warn), `internal/relay/doc.go` (OPEN QUESTION → RESOLVED),
+`cmd/agent-bus/relaywiring.go` + `cmd/agent-bus/main.go` (config, flags, validation, wiring). Tests:
+`internal/relay/originlimit_test.go`, `internal/relay/relay22_test.go`
+(`TestMultiPrincipalAbusePrimitiveEnforced` — the recorded proof), plus a pinned ErrorCode mapping in
+`internal/relay/peer_test.go`. Docs: DECISIONS.md, CONTRACTS-HTTP.md (429 row), CONTRACTS-CLI.md
+(two flags + subsection).
+
+RED-before: with the enforcement neutered, `TestMultiPrincipalAbusePrimitiveEnforced` fails
+("abuser over-burst message: status = 200, want 429"); restored green. No CLI subcommand (invariant
+7): this is a server-config flag + peer-facing HTTP code, no agent-facing surface moved.
+
+security: REQUIRED and RUN — this is an abuse-control / DoS-resistance change on the relay ingest
+path and touches CONTROL-PLANE-adjacent enforcement; not eligible for the docs-and-tests carve-out.
