@@ -5,13 +5,13 @@
 | Public id | `6a5ece85-5006-4f86-9c61-a33f15a069dc` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P2 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T14:13:28.031999+00:00 |
-| Updated | 2026-08-21T14:13:34.367072+00:00 |
+| Updated | 2026-09-05T12:29:40.633479+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -22,7 +22,7 @@ diff AGENTS.md CLAUDE.md | grep -c '^[<>]' | grep -qx 0 && echo SYNC_OK
 
 ## Status note
 
-Confirmed RED 2026-08-21 via scripts/proof-check.sh: verdict=FAIL, diff reports 107 differing lines between AGENTS.md and CLAUDE.md at HEAD.
+Step-4 inspect+plan done at worktree 6aaed56: AGENTS.md==CLAUDE.md already (content half done by f4bd3c9f); remaining work = symlink mechanism + DECISIONS.md entry + README wording + CLAUDE.md/PITFALLS.md pointers. Ready to edit.
 
 ## Description
 
@@ -53,6 +53,15 @@ Definition of done: the two files (or the generated/symlinked replacement for AG
 
 - **relates to** [e4e31233-cabe-4af4-986b-f28c84347214](../CLAUDE.md-replace-the-flat-mandated-chain-rule-with-the--e4e31233/task.md)
 - **relates to** [f4bd3c9f-3af8-4438-bcb0-18203b857255](../Deep-dive-audit-and-refactor-the-repo-s-tracked-.md-file--f4bd3c9f/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [f4bd3c9f-3af8-4438-bcb0-18203b857255](../Deep-dive-audit-and-refactor-the-repo-s-tracked-.md-file--f4bd3c9f/task.md) — Deep-dive: audit and refactor the repo's tracked .md files, CLAUDE.md primary, fix AGENTS… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 

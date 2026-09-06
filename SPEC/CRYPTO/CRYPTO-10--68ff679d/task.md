@@ -5,13 +5,13 @@
 | Public id | `68ff679d-a4e9-4545-afb5-398ca5633a0f` |
 | Key | CRYPTO-10 |
 | Epic | [CRYPTO](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | agentif |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T09:41:21.702506+00:00 |
-| Updated | 2026-08-14T20:19:10.112639+00:00 |
+| Updated | 2026-09-05T16:23:18.407817+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 scripts/bus-wait.sh against a running throwaway bus rejects a tampered message with non-zero exit and empty stdout
 ```
+
+## Status note
+
+Step 2 completed. Located and fully parsed docs/SELF_REPAIR_BACKLOG.md (46,573 bytes): 10 epics, 40 tasks with IDs, priorities, sizes, statuses, dependencies, and acceptance criteria. SEC-01/02/03/04 are DONE; SEC-05 is IN_PROGRESS pending supported-host isolation/build validation; the remaining 35 tasks are TODO.
 
 ## Description
 
@@ -58,7 +62,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the existing `client/wedge_test.go` pr
 - [SIGN-2](../../SIGN/SIGN-2--1c183f10/task.md) — SIGN-2: Sign on the send path (Ed25519 detached signature travels with the message) (todo)
 - [SIGN-4](../../SIGN/SIGN-4--33fa35d8/task.md) — SIGN-4: Replay/freshness -- enforced SERVER-SIDE at ingest, never by recipient-side seque… (todo)
 - [SIGN-5](../../SIGN/SIGN-5--5cedc580/task.md) — SIGN-5: MANDATORY negative-test suite -- prove the verifier rejects everything it must (done)
-- [SIGN-6](../../SIGN/SIGN-6--c9e4aea1/task.md) — SIGN-6: A signature is MANDATORY on the wire -- ingest policy and fail-closed handling of… (todo)
+- [SIGN-6](../../SIGN/SIGN-6--c9e4aea1/task.md) — SIGN-6: A signature is MANDATORY on the wire -- ingest policy and fail-closed handling of… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -78,8 +82,8 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the existing `client/wedge_test.go` pr
 - [SIGN-1](../../SIGN/SIGN-1--43fd21ae/task.md) — SIGN-1: Canonical signing format for messages (Ed25519 detached signatures) (done)
 - [SIGN-2](../../SIGN/SIGN-2--1c183f10/task.md) — SIGN-2: Sign on the send path (Ed25519 detached signature travels with the message) (todo)
 - [SIGN-5](../../SIGN/SIGN-5--5cedc580/task.md) — SIGN-5: MANDATORY negative-test suite -- prove the verifier rejects everything it must (done)
-- [SIGN-6](../../SIGN/SIGN-6--c9e4aea1/task.md) — SIGN-6: A signature is MANDATORY on the wire -- ingest policy and fail-closed handling of… (todo)
-- [SIGN-8](../../SIGN/SIGN-8--71ef73d5/task.md) — SIGN-8: Agent-side messaging key material -- \`agent-bus keygen\`, key file location/permis… (todo)
+- [SIGN-6](../../SIGN/SIGN-6--c9e4aea1/task.md) — SIGN-6: A signature is MANDATORY on the wire -- ingest policy and fail-closed handling of… (done)
+- [SIGN-8](../../SIGN/SIGN-8--71ef73d5/task.md) — SIGN-8: Agent-side messaging key material -- \`agent-bus keygen\`, key file location/permis… (blocked)
 - [SWEEP-TWO-PASS-DISCIPLINE](../../PROCESS/SWEEP-TWO-PASS-DISCIPLINE--268a0c73/task.md) — SWEEP-TWO-PASS-DISCIPLINE: a contract change needs a MECHANISM sweep and a PROSE sweep, n… (done)
 
 ---

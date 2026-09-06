@@ -58,7 +58,7 @@ _None recorded._
 
 
 - [DUR-1](../DUR-1--c51e1959/task.md) — DUR-1: WAL record framing + writer (done)
-- [DUR-10](../DUR-10--bab09b2e/task.md) — DUR-10: Review the RepairTail truncation veto -- half is already in \`main\` UNREVIEWED (la… (done)
+- [DUR-10](../DUR-10--bab09b2e/task.md) — DUR-10: Review the RepairTail truncation veto -- half is already in \`main\` UNREVIEWED (la… (in_progress)
 - [DUR-3](../DUR-3--d8a991ea/task.md) — DUR-3: Replay/recovery on start (done)
 - [DUR-4](../DUR-4--59c36769/task.md) — DUR-4: Corrupt-tail detection & truncation (superseded)
 - [DUR-5](../DUR-5--a7123e88/task.md) — DUR-5: Append-only message audit log (done)

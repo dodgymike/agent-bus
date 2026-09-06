@@ -2,15 +2,14 @@
 
 [← all epics](../../SPEC.md)
 
-**44 open / 50 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
+**43 open / 50 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (44)
+## Open tasks (43)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| DOCS-2 | DOCS-2: PROTOCOL.md -- wire protocol + on-disk format | todo | P0 | [task.md](DOCS-2--41c52cfa/task.md) | — | [DUR-4-FU-DOCS](../DUR/DUR-4-FU-DOCS--0b6d5c11/task.md) [DUR-12](../DUR/DUR-12--cbc9ab0c/task.md) [804fa84c-e97b-4737-8866-801f87468da4](../DUR/Document-what-the-bus-does-with-an-UNKNOWN-WAL-record-ty--804fa84c/task.md) |
 | DOCS-9 | DOCS-9: P0-adjacent: reserve a relay wire-protocol version — the envelope is on the wire… | todo | P0 | [task.md](DOCS-9--873417cb/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | MTLS-VERIFY-FU-DOCSCHEME | MTLS-VERIFY-FU-DOCSCHEME: README + AGENT_PROTOCOL still tell agents to dial http:// a bus… | todo | P0 | [task.md](MTLS-VERIFY-FU-DOCSCHEME--cb4fd330/task.md) | blocks [HANDOVER-README](../HANDOVER/HANDOVER-README--1dc9cf90/task.md) | [MTLS-LISTENER](../MTLS/MTLS-LISTENER--17e70a7e/task.md) |
 | 4a6e7001-ca2a-430a-a5e6-39e922d7325f | CONTRACTS-AGENT.md/AGENT_PROTOCOL.md document the removed log-scrape as bus-serve.sh star… | todo | P1 | [task.md](CONTRACTS-AGENT.md-AGENT_PROTOCOL.md-document-the-remove--4a6e7001/task.md) | follow-up of [10e93262-8e34-4738-b435-bfe23d880057](../MTLS/Derive-the-bus-fingerprint-from-the-certificate-not-the--10e93262/task.md) | [10e93262-8e34-4738-b435-bfe23d880057](../MTLS/Derive-the-bus-fingerprint-from-the-certificate-not-the--10e93262/task.md) |
@@ -55,11 +54,12 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DOCS-27 | DOCS-27: \`AGENT_PROTOCOL.md\`: \`client-cert\` undocumented (invariant-7 gap), TOC lists 10… | todo | P3 | [task.md](DOCS-27--ec19df4e/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | DOCS-28 | DOCS-28: \`docs/comms\` self-audit numbers disagree with the CSVs, and \`LABELLING-KEY.md\`'s… | todo | P3 | [task.md](DOCS-28--7f1030b7/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 
-## Closed tasks (6) — done, cancelled, superseded
+## Closed tasks (7) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | DOCS-1 | DOCS-1: README.md + DECISIONS.md seed | done | P0 | [task.md](DOCS-1--909e2152/task.md) | — | — |
+| DOCS-2 | DOCS-2: PROTOCOL.md -- wire protocol + on-disk format | done | P0 | [task.md](DOCS-2--41c52cfa/task.md) | — | [DUR-4-FU-DOCS](../DUR/DUR-4-FU-DOCS--0b6d5c11/task.md) [DUR-12](../DUR/DUR-12--cbc9ab0c/task.md) [804fa84c-e97b-4737-8866-801f87468da4](../DUR/Document-what-the-bus-does-with-an-UNKNOWN-WAL-record-ty--804fa84c/task.md) |
 | CONTRACTS-SPLIT | CONTRACTS-SPLIT: split CONTRACTS.md into per-plane files (pure move) + retarget every pro… | done | P1 | [task.md](CONTRACTS-SPLIT--360a2679/task.md) | — | [AUTH-1-FU-LISTENADDR](../AUTH/AUTH-1-FU-LISTENADDR--c27f9439/task.md) [LISTENADDR-FU-CONTRACTS](LISTENADDR-FU-CONTRACTS--b0a5630b/task.md) [DUR-11-FU-CONTRACTS](DUR-11-FU-CONTRACTS--5b178dde/task.md) [ID-2-WIRING-SEAL](../ID/ID-2-WIRING-SEAL--8c9b6489/task.md) [ID-2-WIRING-OBSERVER](../ID/ID-2-WIRING-OBSERVER--c31f6999/task.md) [AUTH-1-FU-ACTIVECAP](../AUTH/AUTH-1-FU-ACTIVECAP--2d92b699/task.md) +1 more |
 | DOCS-22 | DOCS-22: The four agent ENTRY POINTS the invite gate missed — \`README\` Quickstart, \`agent… | done | P1 | [task.md](DOCS-22--2f8ae959/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | LISTENADDR-FU-CONTRACTS | LISTENADDR-FU-CONTRACTS: CONTRACTS.md CLI-flag table still shows -listen default :8080 | done | P1 | [task.md](LISTENADDR-FU-CONTRACTS--b0a5630b/task.md) | — | [AUTH-1-FU-LISTENADDR](../AUTH/AUTH-1-FU-LISTENADDR--c27f9439/task.md) [AUTH-1-FU-PENDINGCAP](../AUTH/AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) |

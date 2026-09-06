@@ -5,13 +5,13 @@
 | Public id | `838677e6-d424-45ed-8580-924cb2da28a6` |
 | Key | _(null in the export)_ |
 | Epic | [ID](../epic.md) |
-| Status | done |
+| Status | blocked |
 | Priority | P0 |
 | Component | id |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T14:02:19.994673+00:00 |
-| Updated | 2026-09-05T12:03:59.944340+00:00 |
+| Updated | 2026-09-05T16:26:54.379339+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -22,7 +22,7 @@ go test -race -run TestRunRefusesAnUnprovableSequenceFloor ./cmd/agent-bus
 
 ## Status note
 
-Step 1 completed. Located the agent-bus source repo at /mnt/sdb4/mike/mike/source/agent-bus (fallback /home/mike/source/agent-bus also exists). The .worktrees/agent-bus-spec-keeper-worktree exists, is registered, on branch spec-keeper-phased-20260905-114702 at HEAD 6aaed56, and is clean — so it was adopted for reuse.
+Step 3 blocked. Reconciliation cannot proceed: the accessible SpecKeeper project is 'agent-bus' (a different codebase — the Go agent-bus server, 851 tasks/36 epics), while the self-repair backlog belongs to this TypeScript elastic-agent repo whose project 'elastic-agent' does not exist on the server (404). Zero backlog entries match 'agent-bus' tasks, so nothing was created, closed, or updated, and no files changed.
 
 ## Description
 

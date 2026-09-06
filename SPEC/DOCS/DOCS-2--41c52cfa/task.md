@@ -5,13 +5,13 @@
 | Public id | `41c52cfa-39b5-425c-ab6e-92872ec5876a` |
 | Key | DOCS-2 |
 | Epic | [DOCS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T09:05:58.765698+00:00 |
-| Updated | 2026-08-02T18:07:13.547699+00:00 |
+| Updated | 2026-09-05T12:58:35.848274+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 test -s PROTOCOL.md && grep -q 'at-least-once' PROTOCOL.md && grep -q 'metadata' PROTOCOL.md
 ```
+
+## Status note
+
+Plan execution complete and committed.
 
 ## Description
 
@@ -69,7 +73,7 @@ _None recorded._
 
 
 - [804fa84c-e97b-4737-8866-801f87468da4](../../DUR/Document-what-the-bus-does-with-an-UNKNOWN-WAL-record-ty--804fa84c/task.md) — Document what the bus does with an UNKNOWN WAL record type -- the answer is now discard-a… (todo)
-- [DUR-12](../../DUR/DUR-12--cbc9ab0c/task.md) — DUR-12: Replace CRC32C with an HMAC-SHA256 keyed MAC (ON-DISK FORMAT CHANGE, reserved ond… (in_progress)
+- [DUR-12](../../DUR/DUR-12--cbc9ab0c/task.md) — DUR-12: Replace CRC32C with an HMAC-SHA256 keyed MAC (ON-DISK FORMAT CHANGE, reserved ond… (done)
 - [DUR-4-FU-DOCS](../../DUR/DUR-4-FU-DOCS--0b6d5c11/task.md) — DUR-4-FU-DOCS: state invariants 4/6 as explicit NARROWINGS + document the WAL recovery AP… (todo)
 
 ## Referenced by other tasks (derived, not authoritative)

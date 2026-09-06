@@ -5,18 +5,18 @@
 | Public id | `0c8dc0aa-2cc2-4431-bdbf-ec5e44f3c308` |
 | Key | _(null in the export)_ |
 | Epic | [MTLS](../epic.md) |
-| Status | superseded |
+| Status | done |
 | Priority | P1 |
 | Component | security |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T20:39:07.437628+00:00 |
-| Updated | 2026-08-08T10:29:33.145243+00:00 |
+| Updated | 2026-09-05T16:14:30.459192+00:00 |
 | Completed | — |
 
 ## Status note
 
-SUPERSEDED 2026-08-02: the user has DECIDED (DECISIONS.md "Five decisions" #5; CLAUDE.md invariant 11) -- self-signed certificates, MUTUAL TLS, no CA anywhere. This task listed three un-selected options and is now stale; the decision and the atomic breakdown live under the new epic a1b628fb-8cbf-47e8-9682-034fda8636c7 ("EPIC: mutual TLS with self-signed certs, no CA -- required transport, no plaintext listener"). Do not work this task; work the epic (after its planner pass) instead.
+Plan execution complete and committed.
 
 ## Description
 
@@ -54,7 +54,6 @@ _None recorded._
 
 
 - [AUTH-1-FU-LISTENADDR](../../AUTH/AUTH-1-FU-LISTENADDR--c27f9439/task.md) — AUTH-1-FU-LISTENADDR: default listen address is :8080 (all interfaces) but DECISIONS.md s… (done)
-- [a1b628fb-8cbf-47e8-9682-034fda8636c7](../EPIC-mutual-TLS-with-self-signed-certs-no-CA-required-tr--a1b628fb/task.md) — EPIC: mutual TLS with self-signed certs, no CA -- required transport, no plaintext listen… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 

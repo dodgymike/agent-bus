@@ -5,19 +5,19 @@
 | Public id | `48223968-0f96-4ac2-8d7e-710a1a4026b8` |
 | Key | _(null in the export)_ |
 | Epic | [RELAY](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T11:35:33.686056+00:00 |
-| Updated | 2026-08-08T15:53:17.063177+00:00 |
-| Completed | — |
+| Updated | 2026-09-06T10:31:25.873284+00:00 |
+| Completed | 2026-09-06T10:31:25.873268+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n "multi-principal relay link" DECISIONS.md
+grep -n "the multi-principal relay abuse-control primitive is PER-ORIGIN-AGENT RATE LIMITING" DECISIONS.md
 ```
 
 ## Description
@@ -45,7 +45,7 @@ Raised P2->P1 2026-08-08 (spec-keeper, FEDERATION phase): the RELAY-20/21 ingest
 - [MTLS-RELAYGUARD](../../MTLS/MTLS-RELAYGUARD--8192c3c7/task.md) — MTLS-RELAYGUARD: bus-to-bus relay links are mutually authenticated too -- acceptance crit… (todo)
 - [RELAY-17](../RELAY-17--817649ce/task.md) — RELAY-17: CrossBusTrust implementation + attestation travels in the relay envelope (done)
 - [RELAY-20](../RELAY-20--701dc54d/task.md) — RELAY-20: Mount /v1/peer/{enroll,relay,roster} behind a PEER principal (done)
-- [RELAY-22](../RELAY-22--b4e45cda/task.md) — RELAY-22: Choose and wire the multi-principal relay abuse-control primitive (todo)
+- [RELAY-22](../RELAY-22--b4e45cda/task.md) — RELAY-22: Choose and wire the multi-principal relay abuse-control primitive (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -54,7 +54,7 @@ Raised P2->P1 2026-08-08 (spec-keeper, FEDERATION phase): the RELAY-20/21 ingest
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [RELAY-22](../RELAY-22--b4e45cda/task.md) — RELAY-22: Choose and wire the multi-principal relay abuse-control primitive (todo)
+- [RELAY-22](../RELAY-22--b4e45cda/task.md) — RELAY-22: Choose and wire the multi-principal relay abuse-control primitive (done)
 
 ---
 

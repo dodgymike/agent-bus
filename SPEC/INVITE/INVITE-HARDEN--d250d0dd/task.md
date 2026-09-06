@@ -50,7 +50,7 @@ Mirrors the existing deliberate indistinguishability of the 401 and 404 surfaces
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [0b43393e-556b-409a-938a-846be2fb4a75](../EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) — EPIC: invite-only enrolment -- the root fix for the pre-auth attack family (needs planner… (superseded)
+- [0b43393e-556b-409a-938a-846be2fb4a75](../EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) — EPIC: invite-only enrolment -- the root fix for the pre-auth attack family (needs planner… (done)
 - [INVITE-GATE](../INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -60,7 +60,6 @@ Mirrors the existing deliberate indistinguishability of the 401 and 404 surfaces
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [0b43393e-556b-409a-938a-846be2fb4a75](../EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) — EPIC: invite-only enrolment -- the root fix for the pre-auth attack family (needs planner… (superseded)
 - [INVITE-GATE](../INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 - [INVITE-GATE-ENFORCE-FU-INVITEDOCS](../INVITE-GATE-ENFORCE-FU-INVITEDOCS--47c7bae9/task.md) — INVITE-GATE-ENFORCE-FU-INVITEDOCS: correct internal/invite doc comments now the gate is e… (todo)
 - [INVITE-HARDEN-FU-GUARDHOLES](../INVITE-HARDEN-FU-GUARDHOLES--fbb31afb/task.md) — INVITE-HARDEN-FU-GUARDHOLES: guard comparator checks must resolve aliased imports (done)

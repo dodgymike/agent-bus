@@ -244,7 +244,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [017304e6-a088-40c9-b6c2-5cac4bc0fb66](../proof-check.sh-head_token-word-splits-the-LITERAL-text-o--017304e6/task.md) — proof-check.sh head_token word-splits the LITERAL text of a VAR=$(...) proof_cmd, mis-ref… (todo)
+- [017304e6-a088-40c9-b6c2-5cac4bc0fb66](../proof-check.sh-head_token-word-splits-the-LITERAL-text-o--017304e6/task.md) — proof-check.sh head_token word-splits the LITERAL text of a VAR=$(...) proof_cmd, mis-ref… (done)
 - [0f4a0736-979b-4a20-b75f-0b2950f2181c](../../PROCESS/gen-spec-mirror.sh-REFUSES-TO-WRITE-unexpected-non-blank--0f4a0736/task.md) — gen-spec-mirror.sh REFUSES TO WRITE ("unexpected non-blank column-0 lines") -- markdown e… (todo)
 - [3d1b47d9-1395-4f61-a848-e1c06ced2ff8](../../CONTEXT/PITFALLS.md-has-no-row-in-doc-budgets.tsv-so-the-prose-r--3d1b47d9/task.md) — PITFALLS.md has no row in doc-budgets.tsv, so the prose relocated out of CLAUDE.md is unm… (todo)
 - [f4bd3c9f-3af8-4438-bcb0-18203b857255](../../PROCESS/Deep-dive-audit-and-refactor-the-repo-s-tracked-.md-file--f4bd3c9f/task.md) — Deep-dive: audit and refactor the repo's tracked .md files, CLAUDE.md primary, fix AGENTS… (done)

@@ -5,13 +5,13 @@
 | Public id | `30570fb9-c5dd-40cd-b0f7-858a250d23b7` |
 | Key | CRYPTO-1 |
 | Epic | [CRYPTO](../epic.md) |
-| Status | in_progress |
+| Status | blocked |
 | Priority | P1 |
 | Component | crypto |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T09:41:19.512596+00:00 |
-| Updated | 2026-09-05T12:08:26.663219+00:00 |
+| Updated | 2026-09-05T16:54:50.031353+00:00 |
 | Completed | 2026-08-02T13:01:39.211318+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ test -s CRYPTO_DEEPDIVE.md && grep -q 'Message auth/integrity only' DECISIONS.md
 
 ## Status note
 
-Executing plan step 3.
+Step 5 blocked. Step 5 cannot persist credentials because the prerequisite enrollment (step 4) never ran: no enrollment URL/token was supplied, so the enroller returned no credentials. Verified the secure-storage mechanism is already in place (gitignore excludes .spec-keeper/*.json, .spec.local.json, spec-keeper-enrolment.json), no credential file is tracked or untracked in the worktree, and git diff --check is clean. No files were modified, so nothing was committed.
 
 ## Description
 

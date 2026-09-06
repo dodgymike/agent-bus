@@ -5,13 +5,13 @@
 | Public id | `6c482cc0-ce83-49e9-a7ff-f8575795cb39` |
 | Key | _(null in the export)_ |
 | Epic | [DUR](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | durability |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T16:05:58.487336+00:00 |
-| Updated | 2026-08-02T16:05:58.487336+00:00 |
+| Updated | 2026-09-05T14:57:24.143588+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 grep -q "O_NOFOLLOW" internal/wal/writer.go && grep -q "O_NOFOLLOW" internal/wal/recover.go
 ```
+
+## Status note
+
+Step 3 completed. Created a fresh clean worktree at /mnt/sdb4/mike/mike/source/elastic-agent/.worktrees/self-repair-backlog on new branch self-repair-backlog, based on current base main (HEAD affee9d). Verified clean working tree and presence of key backlog/SpecKeeper files. The pre-existing fu-relay-worktree was not suitable (clean but on stale, fully-merged, topically unrelated branch fu-relay-tasks). No file changes were made, so nothing needed committing for this step.
 
 ## Description
 

@@ -5,13 +5,13 @@
 | Public id | `1c207a62-e904-4988-84c2-f4b69712ee35` |
 | Key | ID-2-WIRING-SEAL-FU-NAMESUFFIXES |
 | Epic | [ID](../epic.md) |
-| Status | done |
+| Status | blocked |
 | Priority | P0 |
 | Component | ids |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T20:56:07.669501+00:00 |
-| Updated | 2026-08-07T12:07:42.774583+00:00 |
+| Updated | 2026-09-05T16:30:38.326688+00:00 |
 | Completed | 2026-08-07T12:07:42.774565+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ git show b7701cb:internal/ids/doc.go | grep -q 'different stages of that wiring'
 
 ## Status note
 
-GATES COMPLETE (reviewer PASS-WITH-NITS on re-review, security PASS-WITH-NOTES, no P0/P1 open). Code LANDED in commit 518e71b (agentmint.go, agentmint_test.go, sequence.go, sequence_test.go). ONE FILE STILL OWED: internal/ids/doc.go is STAGED BUT UNCOMMITTED -- it carries the correction of two FALSE doc claims that 518e71b introduced (that the fresh counter is 'sound only while no enrolment reaches disk' -- false, agent ids are durable TODAY inside WAL message bodies; and the over-correction that 'both allocators still owe their resume wiring' -- false, Sequence's is committed at 0bbbd27). Do NOT complete until doc.go is committed. Proof verdict=PASS tests_run=18 top_level=1 failed=0 non-vacuous for TestNameSuffixesRefusesToIssueFromAnUnsealedFloor; package PASS tests_run=225. Triage VERIFIED 518e71b independently: go build ./... exit 0, go vet ./... exit 0, go test -race -count=1 ./... all packages ok. DESIGN: seal is GLOBAL not per-name (a per-name seal cannot express 'derivation complete' and would let an unseen name mint from an unproven floor of 0 -- the exact collapse the task exists to prevent). DELIBERATE DEVIATION: NewNameSuffixes() born SEALED, ResumeNameSuffixes() born unsealed, because main.go:327 is on the live enrolment path and was outside the boundary; residual hole tracked on MSG-FU-SUFFIXFLOOR 94159d93.
+Step 6 blocked. Step 6 cannot run: the workspace SpecKeeper mapping resolves to project 'agent-bus' (Go server, 851 tasks) while the elastic-agent self-repair backlog belongs to project 'elastic-agent', which still does not exist on the server (404). With no active elastic-agent SpecKeeper task there is no implemented item to add tests/docs for and no task status to update; no files changed and nothing was committed.
 
 ## Description
 

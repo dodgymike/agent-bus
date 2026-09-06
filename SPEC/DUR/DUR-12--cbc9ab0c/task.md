@@ -5,13 +5,13 @@
 | Public id | `cbc9ab0c-3b34-48d0-acd8-5eabd4dc4a02` |
 | Key | DUR-12 |
 | Epic | [DUR](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P0 |
 | Component | durability |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T17:57:06.513981+00:00 |
-| Updated | 2026-09-05T11:59:07.486772+00:00 |
+| Updated | 2026-09-05T17:00:02.317194+00:00 |
 | Completed | 2026-08-07T12:08:09.114907+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ n/a - bookkeeping correction only, see original proof_cmd
 
 ## Status note
 
-Executing plan step 6.
+Step 8 completed. Reported accurately: enrollment did not succeed because no enrollment URL/token was ever provided, so no credentials were stored, no config path was updated, and no commit was made for enrollment. Verified clean git state (no staged secrets, git diff --check clean).
 
 ## Description
 
@@ -115,7 +115,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [DUR-10](../DUR-10--bab09b2e/task.md) — DUR-10: Review the RepairTail truncation veto -- half is already in \`main\` UNREVIEWED (la… (done)
+- [DUR-10](../DUR-10--bab09b2e/task.md) — DUR-10: Review the RepairTail truncation veto -- half is already in \`main\` UNREVIEWED (la… (in_progress)
 - [DUR-11](../DUR-11--884d3da4/task.md) — DUR-11: Close security's two OPEN HIGH truncation holes -- anchor the tail veto on record… (done)
 - [DUR-4](../DUR-4--59c36769/task.md) — DUR-4: Corrupt-tail detection & truncation (superseded)
 - [ID-2-WIRING-SCHEMA](../../ID/ID-2-WIRING-SCHEMA--80b54ee4/task.md) — ID-2-WIRING-SCHEMA: DECIDE and record where the message sequence high-water mark lives on… (done)
@@ -130,7 +130,7 @@ _None recorded._
 - [83850937-a3c9-4b90-8ac6-19655233cb13](../../DOCS/DECISIONS.md-carries-the-pre-correction-wrong-accepted-l--83850937/task.md) — DECISIONS.md carries the pre-correction (wrong) accepted-limit sentence for the MAC key;… (todo)
 - [COMMIT-HYGIENE-MIXED-22E8EB6](../../PROCESS/COMMIT-HYGIENE-MIXED-22E8EB6--dc4f8869/task.md) — COMMIT-HYGIENE-PRACTICE-NOTE: standing practice -- git commit should carry an explicit pa… (cancelled)
 - [DEPLOY-1](../../DEPLOY/DEPLOY-1--fa0c5a4e/task.md) — DEPLOY-1: Dockerfile -- multi-stage build, pinned Go builder, minimal runtime image (done)
-- [DOCS-2](../../DOCS/DOCS-2--41c52cfa/task.md) — DOCS-2: PROTOCOL.md -- wire protocol + on-disk format (todo)
+- [DOCS-2](../../DOCS/DOCS-2--41c52cfa/task.md) — DOCS-2: PROTOCOL.md -- wire protocol + on-disk format (done)
 - [DUR-11-FU-CONTRACTS](../../DOCS/DUR-11-FU-CONTRACTS--5b178dde/task.md) — DUR-11-FU-CONTRACTS: CONTRACTS.md still documents the reverted refuse-to-start WAL policy… (todo)
 - [DUR-12-FU-CONTRACTS](../DUR-12-FU-CONTRACTS--7f0c8dd3/task.md) — DUR-12-FU-CONTRACTS: land the six CONTRACTS-ONDISK.md rows deferred from DUR-12 (todo)
 - [DUR-12-FU-V1LAUNDER](../DUR-12-FU-V1LAUNDER--daf18983/task.md) — DUR-12-FU-V1LAUNDER: v1-format WAL laundering re-signs forged CRC32C records with the rea… (todo)

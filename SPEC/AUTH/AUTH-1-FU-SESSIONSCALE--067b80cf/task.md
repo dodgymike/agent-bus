@@ -5,13 +5,13 @@
 | Public id | `067b80cf-89a4-4485-82bd-27e8a769239e` |
 | Key | _(null in the export)_ |
 | Epic | [AUTH](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T18:34:14.051325+00:00 |
-| Updated | 2026-08-14T22:29:25.440476+00:00 |
+| Updated | 2026-09-05T12:39:51.841543+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestSweepLockedAmortizedUnderLoad|TestEnrollThenSessionGlobalCapFailsClosed|TestSessionBeginNoVictimLockout' ./internal/auth
 ```
+
+## Status note
+
+Step 2 completed. Updated the deepseek-v4 provider normal default in llm/model-defaults.ts from 'deepseek-chat' to 'deepseek-v4-pro'. Explicit DEEPSEEK_MODEL overrides were already preserved by resolveModelConfiguration. Typecheck and git diff --check passed; committed as 5014314.
 
 ## Description
 

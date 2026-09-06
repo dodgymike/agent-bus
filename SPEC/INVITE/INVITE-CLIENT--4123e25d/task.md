@@ -51,7 +51,7 @@ CLARIFICATION: the intended CLI surface is `agent-busctl enrol --invite-file <pa
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [0b43393e-556b-409a-938a-846be2fb4a75](../EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) — EPIC: invite-only enrolment -- the root fix for the pre-auth attack family (needs planner… (superseded)
+- [0b43393e-556b-409a-938a-846be2fb4a75](../EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) — EPIC: invite-only enrolment -- the root fix for the pre-auth attack family (needs planner… (done)
 - [AGENTIF-2](../../AGENTIF/AGENTIF-2--15e4509c/task.md) — AGENTIF-2: scripts/bus-enrol.sh + AGENT_PROTOCOL.md entry (superseded)
 - [CLI-1](../../CLI/CLI-1--0495d133/task.md) — CLI-1: client package (NOT under internal/) + CLI subcommand skeleton -- the single clien… (done)
 - [CLI-2](../../CLI/CLI-2--39318208/task.md) — CLI-2: identity -- enrol, whoami, use, logout (ABSORBS AGENTIF-2; there is no bus-enrol.s… (done)
@@ -66,7 +66,6 @@ CLARIFICATION: the intended CLI surface is `agent-busctl enrol --invite-file <pa
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [0b43393e-556b-409a-938a-846be2fb4a75](../EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) — EPIC: invite-only enrolment -- the root fix for the pre-auth attack family (needs planner… (superseded)
 - [CLAUDE-PATHSPEC-MM-NOT-GATE](../../PROCESS/CLAUDE-PATHSPEC-MM-NOT-GATE--077bcba5/task.md) — CLAUDE.md: MM is not the gate -- a clean M can still hide another agent's worktree hunks (todo)
 - [INVITE-CLIENT-FU-BUSIDCHECK](../INVITE-CLIENT-FU-BUSIDCHECK--2de773bf/task.md) — INVITE-CLIENT-FU-BUSIDCHECK: client.Invite.BusID is carried but never validated or cross-… (todo)
 - [INVITE-CLIENT-FU-DOCSTALE](../INVITE-CLIENT-FU-DOCSTALE--66266b5f/task.md) — INVITE-CLIENT-FU-DOCSTALE: CONTRACTS-HTTP.md and DECISIONS.md still assert facts INVITE-C… (todo)

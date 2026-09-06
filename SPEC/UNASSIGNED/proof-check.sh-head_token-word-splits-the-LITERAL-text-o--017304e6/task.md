@@ -5,13 +5,13 @@
 | Public id | `017304e6-a088-40c9-b6c2-5cac4bc0fb66` |
 | Key | _(null in the export)_ |
 | Epic | [UNASSIGNED](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | tooling |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T11:28:10.958758+00:00 |
-| Updated | 2026-08-21T11:31:34.092200+00:00 |
+| Updated | 2026-09-05T13:15:02.815484+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'X=$(echo one two three); test -n "$X" && echo GOT_$X' 2>&1 | grep -q 'GOT_one two three' && echo PROOFCHECK_FIXED
 ```
+
+## Status note
+
+COMPLETE at commit be063468a643caf64609d6e1a81fb252eead1a3e (branch spec-keeper-phased-20260905-114702). head_token() rewritten as a syntactic awk scanner that skips VAR=$(...), export VAR=$(...), and $((...)) assignment prefixes without word-splitting their interior text; prose is still refused. Stored proof_cmd run verbatim: bash scripts/proof-check.sh 'X=$(echo one two three); test -n "$X" && echo GOT_$X' 2>&1 | grep -q 'GOT_one two three' && echo PROOFCHECK_FIXED -> prints PROOFCHECK_FIXED, exit 0. Control prose ('this is not a runnable command at all') still UNVERIFIABLE (exit 3). Regression harness scripts/proof-check_test.sh 6/6 PASS (new case: 'head_token skips VAR=$(...)/$((...)) assignment prefixes and still refuses prose'). bash -n clean on both scripts; git diff --check 6aaed56..HEAD clean; diff from baseline touches only scripts/proof-check.sh, scripts/proof-check_test.sh, and SPEC-KEEPER-SELECTED-TASKS.md.
 
 ## Description
 

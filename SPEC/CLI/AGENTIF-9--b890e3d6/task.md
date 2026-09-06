@@ -82,7 +82,7 @@ _None recorded._
 
 
 - [AGENTIF-3](../../AGENTIF/AGENTIF-3--6f1ebe02/task.md) — AGENTIF-3: scripts/bus-agents.sh + AGENT_PROTOCOL.md entry (superseded)
-- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (todo)
+- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 

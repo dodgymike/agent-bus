@@ -45,7 +45,7 @@ _None recorded._
 
 
 - [DEPLOY-4](../DEPLOY-4--48b5d5b4/task.md) — DEPLOY-4: Go toolchain pin -- go.mod + builder image (no longer crypto-gated) (todo)
-- [DUR-12](../../DUR/DUR-12--cbc9ab0c/task.md) — DUR-12: Replace CRC32C with an HMAC-SHA256 keyed MAC (ON-DISK FORMAT CHANGE, reserved ond… (in_progress)
+- [DUR-12](../../DUR/DUR-12--cbc9ab0c/task.md) — DUR-12: Replace CRC32C with an HMAC-SHA256 keyed MAC (ON-DISK FORMAT CHANGE, reserved ond… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 

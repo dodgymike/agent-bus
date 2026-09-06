@@ -2,14 +2,15 @@
 
 [← all epics](../../SPEC.md)
 
-**21 open / 37 total.** Full records live in `SPEC/IDEM/<task>/task.md`.
+**22 open / 37 total.** Full records live in `SPEC/IDEM/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (21)
+## Open tasks (22)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
+| IDEM-11 | IDEM-11: Durable applied-key store, recovered via WAL replay, with a bounded retention wi… | blocked | P0 | [task.md](IDEM-11--8e2c4de3/task.md) | blocked by [IDEM-11-FU-PAPERTRAIL](../DOCS/IDEM-11-FU-PAPERTRAIL--c416a458/task.md) | [DUR-1](../DUR/DUR-1--c51e1959/task.md) [DUR-2](../DUR/DUR-2--4132b879/task.md) [DUR-3](../DUR/DUR-3--d8a991ea/task.md) [DUR-7](../DUR/DUR-7--ba6739e6/task.md) [IDEM-10](IDEM-10--b28e5153/task.md) [IDEM-12](IDEM-12--26dd5625/task.md) +7 more |
 | IDEM-12 | IDEM-12: Idempotent send/broadcast -- retries return the original result, no new sequence… | in_progress | P1 | [task.md](IDEM-12--26dd5625/task.md) | blocks [IDEM-18](IDEM-18--61f80a28/task.md)<br>follow-up of [IDEM-12-FU-BROADCAST](IDEM-12-FU-BROADCAST--facdd241/task.md)<br>relates to [RELAY-16-FU-RETRY404](../RELAY/RELAY-16-FU-RETRY404--7f515d76/task.md) | [IDEM-10](IDEM-10--b28e5153/task.md) [IDEM-11](IDEM-11--8e2c4de3/task.md) [MSG-2](../MSG/MSG-2--50995c75/task.md) [MSG-3](../MSG/MSG-3--2655c6ae/task.md) [IDEM-14](IDEM-14--b0facce9/task.md) [IDEM-16](IDEM-16--b6b76aeb/task.md) +5 more |
 | IDEM-13 | IDEM-13: Idempotent enrol / leave / peer-enrol | todo | P1 | [task.md](IDEM-13--a869264d/task.md) | — | [IDEM-10](IDEM-10--b28e5153/task.md) [IDEM-11](IDEM-11--8e2c4de3/task.md) [AUTH-1](../AUTH/AUTH-1--54fa94c0/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) [RELAY-1](../RELAY/RELAY-1--9bc9d6c4/task.md) [IDEM-12](IDEM-12--26dd5625/task.md) +4 more |
 | IDEM-14 | IDEM-14: Idempotency violation path -- key reuse with a different payload rejects, logs a… | todo | P1 | [task.md](IDEM-14--b0facce9/task.md) | — | [IDEM-10](IDEM-10--b28e5153/task.md) [IDEM-11](IDEM-11--8e2c4de3/task.md) [IDEM-12](IDEM-12--26dd5625/task.md) [IDEM-13](IDEM-13--a869264d/task.md) [AUTH-1](../AUTH/AUTH-1--54fa94c0/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) +6 more |
@@ -32,11 +33,10 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | IDEM-20 | IDEM-20: the amortised sweep overshoots the 64 MiB budget by ~4 MiB, and CONTRACTS-HTTP.m… | todo | P2 | [task.md](IDEM-20--5f914b18/task.md) | — | [IDEM-19](IDEM-19--82b79094/task.md) |
 | RELAY-2-FU-IDEM-ROSTEROP | RELAY-2-FU-IDEM-ROSTEROP: internal/idem has no OpRosterSync, so roster pushes borrow OpPe… | todo | P2 | [task.md](RELAY-2-FU-IDEM-ROSTEROP--083eddd6/task.md) | — | [RELAY-2](../RELAY/RELAY-2--654140d7/task.md) |
 
-## Closed tasks (16) — done, cancelled, superseded
+## Closed tasks (15) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| IDEM-11 | IDEM-11: Durable applied-key store, recovered via WAL replay, with a bounded retention wi… | done | P0 | [task.md](IDEM-11--8e2c4de3/task.md) | blocked by [IDEM-11-FU-PAPERTRAIL](../DOCS/IDEM-11-FU-PAPERTRAIL--c416a458/task.md) | [DUR-1](../DUR/DUR-1--c51e1959/task.md) [DUR-2](../DUR/DUR-2--4132b879/task.md) [DUR-3](../DUR/DUR-3--d8a991ea/task.md) [DUR-7](../DUR/DUR-7--ba6739e6/task.md) [IDEM-10](IDEM-10--b28e5153/task.md) [IDEM-12](IDEM-12--26dd5625/task.md) +10 more |
 | IDEM-17 | IDEM-17: Crash-injection test -- restart mid-retry-window still yields exactly one effect | done | P0 | [task.md](IDEM-17--8b1e85fd/task.md) | — | [DUR-6](../DUR/DUR-6--d56a997d/task.md) [IDEM-11](IDEM-11--8e2c4de3/task.md) [IDEM-16](IDEM-16--b6b76aeb/task.md) [DUR-3](../DUR/DUR-3--d8a991ea/task.md) [DUR-2](../DUR/DUR-2--4132b879/task.md) |
 | 372b5072-2396-4e2a-8a80-398d5d006894 | Narrow invariant 10's disconnect to the third-party replay path | done | P1 | [task.md](Narrow-invariant-10-s-disconnect-to-the-third-party-repl--372b5072/task.md) | — | — |
 | IDEM-1 | IDEM-1: The idempotency-key contract -- format, transport, scope, and which operations re… | superseded | P1 | [task.md](IDEM-1--3cac3349/task.md) | blocks [IDEM-2](IDEM-2--1c6a5ef1/task.md)<br>blocks [IDEM-4](IDEM-4--d9c00d0d/task.md)<br>blocks [IDEM-5](IDEM-5--9631dfcb/task.md)<br>blocks [IDEM-6](IDEM-6--208c4fb5/task.md)<br>blocks [IDEM-9](IDEM-9--b0dc4a12/task.md) | [IDEM-6](IDEM-6--208c4fb5/task.md) [SIGN-1](../SIGN/SIGN-1--43fd21ae/task.md) [IDEM-9](IDEM-9--b0dc4a12/task.md) [IDEM-10](IDEM-10--b28e5153/task.md) [DUR-1](../DUR/DUR-1--c51e1959/task.md) [AUTH-1](../AUTH/AUTH-1--54fa94c0/task.md) +4 more |

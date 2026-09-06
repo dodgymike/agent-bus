@@ -5,13 +5,13 @@
 | Public id | `85c9854b-6c34-470f-bffe-3eed1116f2b0` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-22T09:04:46.955673+00:00 |
-| Updated | 2026-08-22T09:04:46.955673+00:00 |
+| Updated | 2026-09-05T12:29:57.672877+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'bash scripts/doc-check.sh budget && grep -c "^AGENTS.md" docs/doc-budgets.tsv'
 ```
+
+## Status note
+
+Step-4 inspect+plan done at worktree 6aaed56: add AGENTS.md row (ceiling 28779) + header paragraph to docs/doc-budgets.tsv; proof RED confirmed (verdict=FAIL exit=1). Ready to edit.
 
 ## Description
 

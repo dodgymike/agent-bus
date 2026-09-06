@@ -11,7 +11,7 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T20:45:40.395665+00:00 |
-| Updated | 2026-08-08T10:29:42.625093+00:00 |
+| Updated | 2026-09-05T16:20:44.644171+00:00 |
 | Completed | 2026-08-07T19:24:09.436704+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ go test -race -count=1 -run 'TestWALIndexFloorAcceptsTheBodyShippedInMain|TestWA
 
 ## Status note
 
-REOPENED 2026-08-07 (un-superseded): the prior collapse into 6ebe51be is reversed -- the actual fix for this task's specific defect (whole-log quarantine losing the sequence floor) shipped under this task and sibling e120153b via the durable wal-index-floor mechanism (internal/wal/indexfloor.go, ondisk-format-version=4). DUR-12 block also CLEARED (DUR-12/cbc9ab0c is done). Title and description updated to drop the superseded refuse-to-start premise; see the appended SUPERSEDED PREMISE paragraph. Reviewer and security gates running under feature-runner.
+Step 1 completed. Read tools/spec-keeper-usage.md and verified SpecKeeper server availability via GET /tasks (HTTP 200 OK, x-total-count=851, paginated). Confirmed the backlog contains many open (todo/in_progress) items across CORE/DUR/AUTH/MSG/POLL/RELAY/CLI/CRYPTO-SIGN/IDEM/INVITE/MTLS/DEPLOY/DOCS/TOOLING epics. No files changed; nothing to commit.
 
 ## Description
 
@@ -99,8 +99,8 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [DUR-12](../DUR-12--cbc9ab0c/task.md) — DUR-12: Replace CRC32C with an HMAC-SHA256 keyed MAC (ON-DISK FORMAT CHANGE, reserved ond… (in_progress)
-- [ID-2-WIRING](../../ID/ID-2-WIRING--838677e6/task.md) — ID-2-WIRING: Derive the sequence resume floor from ALL prepares, never from committed his… (done)
+- [DUR-12](../DUR-12--cbc9ab0c/task.md) — DUR-12: Replace CRC32C with an HMAC-SHA256 keyed MAC (ON-DISK FORMAT CHANGE, reserved ond… (done)
+- [ID-2-WIRING](../../ID/ID-2-WIRING--838677e6/task.md) — ID-2-WIRING: Derive the sequence resume floor from ALL prepares, never from committed his… (blocked)
 - [ID-2-WIRING-OBSERVER](../../ID/ID-2-WIRING-OBSERVER--c31f6999/task.md) — ID-2-WIRING-OBSERVER: wal offers EVERY prepare (committed, aborted AND dangling) to an ob… (todo)
 - [ID-2-WIRING-SCHEMA](../../ID/ID-2-WIRING-SCHEMA--80b54ee4/task.md) — ID-2-WIRING-SCHEMA: DECIDE and record where the message sequence high-water mark lives on… (done)
 - [ID-2-WIRING-SEAL](../../ID/ID-2-WIRING-SEAL--8c9b6489/task.md) — ID-2-WIRING-SEAL: Sequence refuses to issue from an UNSEALED floor (the only half impleme… (done)

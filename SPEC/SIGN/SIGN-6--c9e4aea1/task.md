@@ -5,13 +5,13 @@
 | Public id | `c9e4aea1-3eb8-4a75-9684-35cca569a0aa` |
 | Key | SIGN-6 |
 | Epic | [SIGN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | crypto |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T13:11:15.006580+00:00 |
-| Updated | 2026-08-14T11:25:06.381182+00:00 |
+| Updated | 2026-09-05T15:44:35.728267+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run TestUnsignedRejected ./internal/httpapi ./internal/store ; scripts/bus-send.sh with the signature stripped is rejected by a running throwaway bus and leaves NO durable record
 ```
+
+## Status note
+
+Step 1 completed. Located and read all current --loop definitions/references, the CLI parser (commander in main.ts), the main entrypoint, and the agent-bus loop modules. Confirmed the non-loop path runs main(options) once via runAgentReplanLoop, and that --agent-bus-loop is unused today. No files changed; nothing to commit.
 
 ## Description
 
@@ -44,7 +48,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the receive-side requirement is produc
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (todo)
+- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [CRYPTO-4](../../CRYPTO/CRYPTO-4--13f3947e/task.md) — CRYPTO-4: Key-distribution endpoint -- server-attested messaging key bundles (todo)
 - [MSG-2](../../MSG/MSG-2--50995c75/task.md) — MSG-2: POST /v1/broadcast (done)
 - [MSG-3](../../MSG/MSG-3--2655c6ae/task.md) — MSG-3: POST /v1/send -- direct message (done)
@@ -63,7 +67,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the receive-side requirement is produc
 
 
 - [CONV-CREATE-CLI](../../CONV/CONV-CREATE-CLI--627d20e0/task.md) — CONV-CREATE-CLI: mint a conversation -- HTTP route + agent-busctl subcommand + AGENT_PROT… (done)
-- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (todo)
+- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [ID-2-WIRING-OBSERVER](../../ID/ID-2-WIRING-OBSERVER--c31f6999/task.md) — ID-2-WIRING-OBSERVER: wal offers EVERY prepare (committed, aborted AND dangling) to an ob… (todo)
 - [IDEM-12](../../IDEM/IDEM-12--26dd5625/task.md) — IDEM-12: Idempotent send/broadcast -- retries return the original result, no new sequence… (in_progress)
 - [IDEM-12-FU-BROADCAST](../../IDEM/IDEM-12-FU-BROADCAST--facdd241/task.md) — IDEM-12-FU-BROADCAST: broadcast idempotency is untestable until SIGN-3 defines a canonica… (todo)

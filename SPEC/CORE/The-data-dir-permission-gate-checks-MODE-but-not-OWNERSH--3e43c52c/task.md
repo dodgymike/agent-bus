@@ -57,7 +57,7 @@ PROOF STATE OBSERVED (spec-keeper, HEAD 16da89f, not assumed): `bash scripts/pro
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [6c482cc0-ce83-49e9-a7ff-f8575795cb39](../../DUR/wal.OpenWriter-RepairTail-open-bus.wal-without-O_NOFOLLO--6c482cc0/task.md) — wal.OpenWriter/RepairTail open bus.wal without O_NOFOLLOW -- a planted symlink is followe… (todo)
+- [6c482cc0-ce83-49e9-a7ff-f8575795cb39](../../DUR/wal.OpenWriter-RepairTail-open-bus.wal-without-O_NOFOLLO--6c482cc0/task.md) — wal.OpenWriter/RepairTail open bus.wal without O_NOFOLLOW -- a planted symlink is followe… (done)
 - [ae594fa8-03bb-4d51-aa31-641f5ddcae66](../../AGENTIF/RUN_DIR-created-with-no-ownership-check-enables-binary-s--ae594fa8/task.md) — RUN_DIR created with no ownership check -- enables binary swap and pidfile symlink attack (todo)
 - [be447589-6583-4d5c-a9d4-ec9d9fef0f1c](../Enforce-data-directory-permissions-at-startup-and-bound--be447589/task.md) — Enforce data-directory permissions at startup, and bound the message-seq floor (done)
 

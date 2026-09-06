@@ -64,7 +64,7 @@ _None recorded._
 
 
 - [72d7f10d-5f4a-4ad7-a680-e548c331eb20](../../CORE/os.MkdirAll-cfg.DataDir-0o700-at-main.go-157-never-tight--72d7f10d/task.md) — os.MkdirAll(cfg.DataDir, 0o700) at main.go:157 never tightens an ALREADY-LOOSE pre-existi… (superseded)
-- [DUR-10](../DUR-10--bab09b2e/task.md) — DUR-10: Review the RepairTail truncation veto -- half is already in \`main\` UNREVIEWED (la… (done)
+- [DUR-10](../DUR-10--bab09b2e/task.md) — DUR-10: Review the RepairTail truncation veto -- half is already in \`main\` UNREVIEWED (la… (in_progress)
 - [DUR-9](../DUR-9--8234db61/task.md) — DUR-9: Wire the WAL into server startup (open, replay, hold for process lifetime, expose… (done)
 - [d23e9864-fad5-4d49-94b8-8c10f71663f6](../Shutdown-timeout-path-can-release-the-data-dir-lock-whil--d23e9864/task.md) — Shutdown-timeout path can release the data-dir lock while handlers are still running (todo)
 

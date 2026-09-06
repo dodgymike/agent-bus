@@ -7090,3 +7090,9 @@ RED-before: with the enforcement neutered, `TestMultiPrincipalAbusePrimitiveEnfo
 
 security: REQUIRED and RUN — this is an abuse-control / DoS-resistance change on the relay ingest
 path and touches CONTROL-PLANE-adjacent enforcement; not eligible for the docs-and-tests carve-out.
+
+## 2026-09-06 — SPEC mirror refresh after RELAY-22 + 48223968 (RELAY P1 tier cleared)
+
+Regenerated SPEC.md / SPEC/ reflecting RELAY-22 (multi-principal abuse-control) + 48223968 (the primitive
+decision) done — RELAY epic now 0 open P1. Mirror-only housekeeping. security — SKIPPED under the
+docs-and-tests carve-out (generated docs, no guard/control-plane path); paths: SPEC.md, SPEC/, AGENT_LOG.md.

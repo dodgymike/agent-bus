@@ -54,7 +54,7 @@ _None recorded._
 
 - [AGENTIF-3](../AGENTIF-3--6f1ebe02/task.md) — AGENTIF-3: scripts/bus-agents.sh + AGENT_PROTOCOL.md entry (superseded)
 - [AGENTIF-9](../../CLI/AGENTIF-9--b890e3d6/task.md) — CLI-VALIDATE: envelope/schema validation in the CLIENT before a message is handed to the… (todo)
-- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (todo)
+- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 
 ---
 

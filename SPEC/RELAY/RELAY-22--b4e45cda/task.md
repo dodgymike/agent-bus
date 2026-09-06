@@ -5,19 +5,19 @@
 | Public id | `b4e45cda-62ac-406e-a55d-ca0901ca6bf9` |
 | Key | RELAY-22 |
 | Epic | [RELAY](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
 | Tags | vacuous-today |
 | Created | 2026-08-08T15:56:46.976714+00:00 |
-| Updated | 2026-08-14T22:03:48.917462+00:00 |
-| Completed | — |
+| Updated | 2026-09-06T10:31:19.310292+00:00 |
+| Completed | 2026-09-06T10:31:19.310276+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestMultiPrincipalAbusePrimitiveEnforced ./internal/relay
+go test -race -run "TestMultiPrincipalAbusePrimitiveEnforced" ./internal/relay
 ```
 
 ## Status note
@@ -58,7 +58,7 @@ to 48223968's DECISIONS.md entry.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [48223968-0f96-4ac2-8d7e-710a1a4026b8](../Choose-the-abuse-control-primitive-for-a-MULTI-PRINCIPAL--48223968/task.md) — Choose the abuse-control primitive for a MULTI-PRINCIPAL relay link (todo)
+- [48223968-0f96-4ac2-8d7e-710a1a4026b8](../Choose-the-abuse-control-primitive-for-a-MULTI-PRINCIPAL--48223968/task.md) — Choose the abuse-control primitive for a MULTI-PRINCIPAL relay link (done)
 - [RELAY-17](../RELAY-17--817649ce/task.md) — RELAY-17: CrossBusTrust implementation + attestation travels in the relay envelope (done)
 - [RELAY-20](../RELAY-20--701dc54d/task.md) — RELAY-20: Mount /v1/peer/{enroll,relay,roster} behind a PEER principal (done)
 - [RELAY-24](../RELAY-24--e303c624/task.md) — RELAY-24: Composition root: wire federation into cmd/agent-bus/main.go (done)
@@ -71,7 +71,7 @@ to 48223968's DECISIONS.md entry.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [48223968-0f96-4ac2-8d7e-710a1a4026b8](../Choose-the-abuse-control-primitive-for-a-MULTI-PRINCIPAL--48223968/task.md) — Choose the abuse-control primitive for a MULTI-PRINCIPAL relay link (todo)
+- [48223968-0f96-4ac2-8d7e-710a1a4026b8](../Choose-the-abuse-control-primitive-for-a-MULTI-PRINCIPAL--48223968/task.md) — Choose the abuse-control primitive for a MULTI-PRINCIPAL relay link (done)
 - [RELAY-24](../RELAY-24--e303c624/task.md) — RELAY-24: Composition root: wire federation into cmd/agent-bus/main.go (done)
 
 ---

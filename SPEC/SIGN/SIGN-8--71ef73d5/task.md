@@ -5,13 +5,13 @@
 | Public id | `71ef73d5-5625-44bb-959c-17b364200f4b` |
 | Key | SIGN-8 |
 | Epic | [SIGN](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P1 |
 | Component | agentif |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T13:11:15.466536+00:00 |
-| Updated | 2026-08-02T13:11:15.466536+00:00 |
+| Updated | 2026-09-05T16:52:16.567449+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 scripts/bus-enrol.sh against a running throwaway bus creates a 0600 private key, registers the public half, and a SECOND run neither overwrites it nor silently re-keys ; go test -race -run TestKeyfilePerms ./internal/...
 ```
+
+## Status note
+
+Step 3 blocked. No Spec Keeper enrollment URL (with a #token= fragment) is present in the mission text, accessible workspace files, or the Agent Bus feed, so there is no token to extract in memory. I did not fabricate a token, did not read data.json, and did not expose any secret.
 
 ## Description
 
@@ -45,7 +49,7 @@ The AGENT-SIDE half of CRYPTO-3, which is server-side only (it registers a publi
 - [AUTH-1](../../AUTH/AUTH-1--54fa94c0/task.md) — AUTH-1: POST /v1/enroll -- signed credential issuance (done)
 - [AUTH-4](../../AUTH/AUTH-4--a853261d/task.md) — AUTH-4: POST /v1/leave -- leave / revocation (done)
 - [CORE-10](../../CORE/CORE-10--27ad23ef/task.md) — CORE-10: .gitignore has no secret patterns while the stop hook stages with \`git add -A\` (done)
-- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (todo)
+- [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [CRYPTO-3](../../CRYPTO/CRYPTO-3--dd1066af/task.md) — CRYPTO-3: Enrolment mints and registers the second (messaging) keypair, bound to the serv… (todo)
 - [CRYPTO-4](../../CRYPTO/CRYPTO-4--13f3947e/task.md) — CRYPTO-4: Key-distribution endpoint -- server-attested messaging key bundles (todo)
 

@@ -94,7 +94,7 @@ in this task is superseded; see T-01 (4d990ef4-23ee-4971-ab00-84eb5ec137ae) ruli
 
 
 - [4d990ef4-23ee-4971-ab00-84eb5ec137ae](../Write-docs-CHANGE-TIERS.md-the-normative-tier-and-signal--4d990ef4/task.md) — Write docs/CHANGE-TIERS.md, the normative tier and signal specification (todo)
-- [6a5ece85-5006-4f86-9c61-a33f15a069dc](../Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) — Audit AGENTS.md vs CLAUDE.md drift and fix the sync mechanism, not just the text (todo)
+- [6a5ece85-5006-4f86-9c61-a33f15a069dc](../Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) — Audit AGENTS.md vs CLAUDE.md drift and fix the sync mechanism, not just the text (in_progress)
 - [a94dee14-fea7-406c-9c4f-485736f434c4](../claude-ORCHESTRATION.md-the-tier-to-agent-routing-table--a94dee14/task.md) — .claude/ORCHESTRATION.md: the tier-to-agent routing table (todo)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -104,7 +104,7 @@ in this task is superseded; see T-01 (4d990ef4-23ee-4971-ab00-84eb5ec137ae) ruli
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [85c9854b-6c34-470f-bffe-3eed1116f2b0](../docs-doc-budgets.tsv-give-AGENTS.md-its-own-ceiling-row--85c9854b/task.md) — docs/doc-budgets.tsv: give AGENTS.md its own ceiling row (todo)
+- [85c9854b-6c34-470f-bffe-3eed1116f2b0](../docs-doc-budgets.tsv-give-AGENTS.md-its-own-ceiling-row--85c9854b/task.md) — docs/doc-budgets.tsv: give AGENTS.md its own ceiling row (in_progress)
 - [97a315af-70b3-4a64-8456-92335d8c9631](../Make-security-skip-the-default-for-docs-and-tests-only-c--97a315af/task.md) — Make security skip the default for docs-and-tests-only changes, with a guard-file carve-o… (done)
 
 ---

@@ -54,7 +54,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [0c8dc0aa-2cc2-4431-bdbf-ec5e44f3c308](../../MTLS/SUPERSEDED-by-epic-a1b628fb-8cbf-47e8-9682-034fda8636c7--0c8dc0aa/task.md) — \[SUPERSEDED by epic a1b628fb-8cbf-47e8-9682-034fda8636c7\] No transport security (TLS) any… (superseded)
+- [0c8dc0aa-2cc2-4431-bdbf-ec5e44f3c308](../../MTLS/SUPERSEDED-by-epic-a1b628fb-8cbf-47e8-9682-034fda8636c7--0c8dc0aa/task.md) — \[SUPERSEDED by epic a1b628fb-8cbf-47e8-9682-034fda8636c7\] No transport security (TLS) any… (done)
 - [521d68b5-4181-4df6-b3c2-ef660ff5461d](../../TOOLING/proof-check.sh-cannot-tell-executed-from-asserted-adopt--521d68b5/task.md) — proof-check.sh cannot tell "executed" from "asserted" -- adopt a zero-probe guard convent… (todo)
 - [CONTRACTS-SPLIT](../../DOCS/CONTRACTS-SPLIT--360a2679/task.md) — CONTRACTS-SPLIT: split CONTRACTS.md into per-plane files (pure move) + retarget every pro… (done)
 - [CORE-12](../../CORE/CORE-12--ae000d92/task.md) — CORE-12: defaultListen=":8080" binds all interfaces -- prefer 127.0.0.1:8080 (superseded)

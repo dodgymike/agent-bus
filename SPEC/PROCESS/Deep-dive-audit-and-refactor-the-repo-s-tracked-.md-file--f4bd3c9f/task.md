@@ -67,7 +67,7 @@ RELATED, NOT DUPLICATE: DOCS-4-FU-BUDGET (721b51ef, owns the ceiling number deci
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [6a5ece85-5006-4f86-9c61-a33f15a069dc](../Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) — Audit AGENTS.md vs CLAUDE.md drift and fix the sync mechanism, not just the text (todo)
+- [6a5ece85-5006-4f86-9c61-a33f15a069dc](../Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) — Audit AGENTS.md vs CLAUDE.md drift and fix the sync mechanism, not just the text (in_progress)
 - [CONTEXT-BUDGET-WIRE](../../CONTEXT/CONTEXT-BUDGET-WIRE--be76c7e2/task.md) — CONTEXT-BUDGET-WIRE: the byte ceilings from this whole epic become a standing, wired-in c… (todo)
 - [DOCS-30](../../DOCS/DOCS-30--a311a067/task.md) — DOCS-30: clientcert help says the bus ignores the client certificate; the bus refuses 409… (todo)
 - [DOCS-4-FU-BUDGET](../../CONTEXT/DOCS-4-FU-BUDGET--721b51ef/task.md) — DOCS-4-FU-BUDGET: aade191 grew CLAUDE.md 678 bytes past its own recorded 28781-byte ratch… (todo)
@@ -82,6 +82,7 @@ RELATED, NOT DUPLICATE: DOCS-4-FU-BUDGET (721b51ef, owns the ceiling number deci
 
 - [3d1b47d9-1395-4f61-a848-e1c06ced2ff8](../../CONTEXT/PITFALLS.md-has-no-row-in-doc-budgets.tsv-so-the-prose-r--3d1b47d9/task.md) — PITFALLS.md has no row in doc-budgets.tsv, so the prose relocated out of CLAUDE.md is unm… (todo)
 - [5cf1edd0-a678-4072-98f9-4c1cb08c7c92](../../CONTEXT/doc-check.sh-s-re-entry-probe-reports-suppressed-asserti--5cf1edd0/task.md) — doc-check.sh's re-entry probe reports "suppressed assertions" while quoting two equal cou… (todo)
+- [6a5ece85-5006-4f86-9c61-a33f15a069dc](../Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) — Audit AGENTS.md vs CLAUDE.md drift and fix the sync mechanism, not just the text (in_progress)
 
 ---
 

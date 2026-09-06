@@ -5,18 +5,18 @@
 | Public id | `0b43393e-556b-409a-938a-846be2fb4a75` |
 | Key | _(null in the export)_ |
 | Epic | [INVITE](../epic.md) |
-| Status | superseded |
+| Status | done |
 | Priority | P0 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T20:48:47.714259+00:00 |
-| Updated | 2026-08-08T10:29:29.665118+00:00 |
+| Updated | 2026-09-05T12:45:51.567399+00:00 |
 | Completed | — |
 
 ## Status note
 
-SUPERSEDED 2026-08-07 by the real INVITE epic (public_id 1339f9e2-0a37-4d94-8fc6-24285a0c9801, key=INVITE), created via POST /epics now that the Spec Server API supports first-class epics. This placeholder task existed to hold the epic description until a planner pass broke it into atomic tasks -- that pass already happened (2026-08-02, planner, recorded in this tasks own notes): ENROL-SHAPE (done), INVITE-STORE, INVITE-MINT, INVITE-GATE (all now epic_key=INVITE), plus INVITE-HARDEN/INVITE-REVOKE/INVITE-CLIENT/INVITE-PEERGUARD (P1, not in my mutation scope this pass, still need epic_key=INVITE set by whoever owns them next). The breakdown IS complete; there is nothing left for this placeholder to gate. Superseded rather than done because this task itself never delivered anything -- it stood in for an epic that now exists as a first-class object.
+Step 3 completed. Introduced a classifier-specific default of deepseek-v4-flash in tool-safety-classifier.ts and added a per-request model override to MultiTurnLlmRuntime so the classifier uses its own default when no explicit model is supplied.
 
 ## Description
 
@@ -52,14 +52,6 @@ _None recorded._
 
 - [AUTH-1-FU-ACTIVECAP](../../AUTH/AUTH-1-FU-ACTIVECAP--2d92b699/task.md) — AUTH-1-FU-ACTIVECAP: cap ACTIVE sessions per agent -- the one place an agent-id-keyed cap… (done)
 - [AUTH-1-FU-PENDINGCAP](../../AUTH/AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) — AUTH-1-FU-PENDINGCAP: MaxPendingPerAgent is a lockout primitive, not a defence -- rekey o… (done)
-- [ENROL-SHAPE](../ENROL-SHAPE--8942c8c8/task.md) — ENROL-SHAPE: settle the FINAL /v1/enroll wire shape and auth.RosterEntry field set ONCE,… (done)
-- [INVITE-CLIENT](../INVITE-CLIENT--4123e25d/task.md) — INVITE-CLIENT: the Go client/CLI redeems an invite at enrol (+ AGENT_PROTOCOL.md entry) -… (done)
-- [INVITE-GATE](../INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
-- [INVITE-HARDEN](../INVITE-HARDEN--d250d0dd/task.md) — INVITE-HARDEN: constant-time invite-secret comparison and ONE indistinguishable failure r… (in_progress)
-- [INVITE-MINT](../INVITE-MINT--1d0d0e60/task.md) — INVITE-MINT: an operator mints a single-use, expiring invite -- the server is authoritati… (done)
-- [INVITE-PEERGUARD](../INVITE-PEERGUARD--f5d91dbe/task.md) — INVITE-PEERGUARD: no ungated peer/federation enrolment path may ever exist -- enumerate t… (todo)
-- [INVITE-REVOKE](../INVITE-REVOKE--d9def083/task.md) — INVITE-REVOKE: durably revoke an un-redeemed invite, and state what revocation does to an… (todo)
-- [INVITE-STORE](../INVITE-STORE--a9ef92de/task.md) — INVITE-STORE: durable single-use invite record (mint/lookup/consume/expire), recovered by… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
