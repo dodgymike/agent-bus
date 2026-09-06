@@ -7096,3 +7096,6 @@ path and touches CONTROL-PLANE-adjacent enforcement; not eligible for the docs-a
 Regenerated SPEC.md / SPEC/ reflecting RELAY-22 (multi-principal abuse-control) + 48223968 (the primitive
 decision) done — RELAY epic now 0 open P1. Mirror-only housekeeping. security — SKIPPED under the
 docs-and-tests carve-out (generated docs, no guard/control-plane path); paths: SPEC.md, SPEC/, AGENT_LOG.md.
+
+## 2026-09-06 — SPEC mirror refresh after DUR e120153b close (WAL-reissue P0, done-not-flipped)
+Mirror-only. e120153b was already fixed at f56c723 (recover.go burns discarded tail index — inv 1); closed done-not-flipped. security — SKIPPED docs-and-tests carve-out; paths SPEC.md, SPEC/, AGENT_LOG.md.

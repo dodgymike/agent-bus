@@ -9,7 +9,7 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**851 tasks in 32 epics — 523 open, 328 closed.**
+**851 tasks in 32 epics — 522 open, 329 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
@@ -26,7 +26,7 @@
 | CRYPTO | 10 | 12 | User ask (2026-08-02, verbatim): "Add to the backlog to add a mechanism to validate messages in the agent scr… | [SPEC/CRYPTO/epic.md](SPEC/CRYPTO/epic.md) |
 | DEPLOY | 5 | 9 | agent-bus ships as a container and runs under Docker Compose (user instruction, 2026-08-02). Covers the Docke… | [SPEC/DEPLOY/epic.md](SPEC/DEPLOY/epic.md) |
 | DOCS | 43 | 50 | README, DECISIONS.md seed, PROTOCOL.md (wire protocol + on-disk format), CONTRACTS.md. | [SPEC/DOCS/epic.md](SPEC/DOCS/epic.md) |
-| DUR | 36 | 53 | Append-only WAL with length+checksum framing, the two-phase prepare-&gt;commit write path with fsync, recovery/r… | [SPEC/DUR/epic.md](SPEC/DUR/epic.md) |
+| DUR | 35 | 53 | Append-only WAL with length+checksum framing, the two-phase prepare-&gt;commit write path with fsync, recovery/r… | [SPEC/DUR/epic.md](SPEC/DUR/epic.md) |
 | HANDOVER | 14 | 14 | A human -- first a maintainer, then an operator -- can read this repo, believe what it says, run it, and know… | [SPEC/HANDOVER/epic.md](SPEC/HANDOVER/epic.md) |
 | ID | 13 | 19 | Bus id (persisted, stable across restarts), monotonic sequence allocator, agent id \`&lt;bus-id&gt;.&lt;name&gt;-&lt;n&gt;\`, mes… | [SPEC/ID/epic.md](SPEC/ID/epic.md) |
 | IDEM | 22 | 37 | Every mutating operation carries a client-supplied idempotency key and is safe to retry, per invariant 10 (CL… | [SPEC/IDEM/epic.md](SPEC/IDEM/epic.md) |

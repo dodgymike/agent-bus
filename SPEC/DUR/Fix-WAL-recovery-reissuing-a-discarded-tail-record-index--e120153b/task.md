@@ -5,19 +5,19 @@
 | Public id | `e120153b-9d8a-4b6a-bd4e-89431954496b` |
 | Key | _(null in the export)_ |
 | Epic | [DUR](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P0 |
 | Component | durability |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T18:41:30.363906+00:00 |
-| Updated | 2026-08-07T13:01:28.086292+00:00 |
-| Completed | — |
+| Updated | 2026-09-06T13:12:34.869076+00:00 |
+| Completed | 2026-09-06T13:12:34.869060+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestWALRepairDoesNotReissueDiscardedIndex ./internal/wal
+go test -race -run "TestCrashInjectionDiscardPathsRecoverAndLog" ./internal/wal
 ```
 
 ## Status note
