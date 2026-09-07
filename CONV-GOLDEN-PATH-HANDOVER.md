@@ -73,3 +73,31 @@ their agents' deaths — salvage its files if present). Also check `/tmp/convsen
 ## Progress log
 - 2026-08-31: 5/6 golden-path steps committed. CONV-SEND-BY-ID re-dispatched (`a4529b7`) after a
   session-limit death lost the prior worktree. Handover written to survive further token exhaustion.
+
+## 2026-09-07 — CONV v2 progress + remaining (resume point)
+Golden path (create → send-by-uuid → receive) shipped earlier. This session added the **membership-change
+cluster** (commit `454d835`, all gated + closed): CONV-MEMBER-CHANGE, CONV-AUTHZ-CREATOR, CONV-JOINPOINT,
+CONV-IDEM — creator-only recipient-list change via a durable `convmember` record (wal-entry-kind=4, spent),
+a removed participant gets exactly one final change-event then no further traffic, added members see no
+backfill (durable join-point), per-principal idempotency. HTTP route `internal/httpapi/conversationmembers.go`,
+CLI in `cmd/agent-busctl/conversation.go`, store `internal/store/conversationmember.go`.
+
+**Remaining CONV to finish the epic (priority order):**
+- **CONV-TRACK-ON-RECEIPT (`ed1e70ac`) + CONV-PEERQUOTA (`35cb7dc6`, P1)** — cross-bus: a bus tracks a
+  conversation on first receipt; PEERQUOTA bounds per-peer tracking on distinct conv-ids (the 8774f265
+  attack shape). **MUST land in the SAME wave — PEERQUOTA guards TRACK, never after it.** Bigger (cross-bus).
+- **CONV-LIFECYCLE (`fe5d14d5`)** + **CONV-SUCCESSION (`422be55b`)** — DECISION tasks: does a conversation
+  end / can a participant leave / what evicts one (LIFECYCLE); creator-only mutation freezes a conversation
+  when the creator's agent id disappears (SUCCESSION). Rulings + record in DECISIONS.md; report to operator.
+- **CONV-CRASH (`3078ad4e`)** — crash-injection proof that conversation create + membership change recover
+  to a prefix (durability evidence; the membership code is in, this is the dedicated crash proof).
+- **CONV-MULTI-CLI (`16686141`)** — was blocked by the now-CANCELLED COMMS-MULTI; NEEDS RE-SCOPE (does
+  multi-recipient send still make sense given send-by-conversation-id exists? likely fold or cancel).
+- **CONV-DOCS (`0abb8f8d`, P3)** — whole-epic doc sweep (PROTOCOL.md / CONTRACTS-* / AGENT_PROTOCOL).
+- **CONV-AUTHZ-ADMIN (`70dd573a`, P3)** — BLOCKED: no admin principal exists; do not invent one.
+- **fba16f74 (P3)** — tiny: `conversation create` missing from the exit-9 version-skew list.
+
+Resume: pick CONV-TRACK-ON-RECEIPT + CONV-PEERQUOTA as one wave (cross-bus), then the two decisions, then
+CRASH + DOCS. All build on the shipped conversation store/record. Standard resilient dispatch (inline +
+/tmp checkpoint + journal decision early); reconcile with merge-base-aware 3-way + build-check (a stale-base
+copy over hub.go broke main once this session — always compute the real merge-base).
