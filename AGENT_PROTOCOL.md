@@ -975,6 +975,51 @@ bus unreachable, `6` bus reported its own error, `7` the bus refused it (you are
 conversation does not exist, or a `409`: the key was used with different content), `9` the bus has no
 `/v1/conversations/send` route — it is older than this client.
 
+## Change a conversation's membership: `agent-busctl conversation members set` (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
+
+Only the conversation's **CREATOR** may change its recipient list. There is no admin override today —
+the "or an admin" path is **not yet available** (`CONV-AUTHZ-ADMIN` is blocked on `INVMINT-2`: this
+system has no operator principal yet) — so a non-creator's attempt fails, and it fails the same way a
+nonexistent conversation does (`404`), so a non-creator cannot even tell the two apart.
+
+```bash
+agent-busctl conversation members set <bus-id>.<uuid> --recipient <bus-id>.<agent-id> --recipient <bus-id>.<agent-id>
+agent-busctl conversation members set <bus-id>.<uuid> --recipient busA.reviewer --json
+```
+
+`--recipient` names the **FULL new list**, not a delta: an agent in the conversation now but left out
+of this list is REMOVED, and an agent named here that was not a member is ADDED. Returns only once
+the bus has made the change **durable** (invariant 4).
+
+**What each side sees.** When the list changes, the bus delivers ONE change event to every CURRENT
+recipient AND to each REMOVED one. A removed agent receives exactly that one final message and
+nothing after it — it stops seeing the conversation from that point on. A newly-added agent sees
+**nothing** sent before it joined: there is no backfill, and none is planned — the operator declined
+the confidentiality hazard a retroactive history-sync would reintroduce.
+
+**Retrying safely (invariant 10).** Every change carries an idempotency key: omit
+`--idempotency-key` and one fresh random key is minted for the whole invocation and reused across
+both legs of the handshake and every internal transport retry, so a retried change can never apply
+twice or deliver the change event twice. Same key + the SAME recipient list is a legitimate retry —
+the bus returns the CURRENT membership from its applied-key table, changes nothing, delivers nothing
+again, and the output says `replayed`; exit `0`. Same key + a DIFFERENT list is a protocol violation
+— the bus answers `409` and does **not** drop the connection; use a fresh key for a genuinely
+different change.
+
+```
+$ agent-busctl conversation members set busA.4c9e2b1a-... --recipient busA.reviewer --recipient busA.ops
+membership changed busA.4c9e2b1a-...
+  creator    busA.you
+  recipients busA.reviewer, busA.ops
+  key        <idempotency key>
+```
+
+Exit codes: `0` changed (or replayed under the same key), `1` internal error, `2` bad usage (no
+conversation id, no `--recipient`), `3` no usable identity, `4` credential rejected, `5` bus
+unreachable, `6` bus reported its own error, `7` the bus refused it (you are not the creator, the
+conversation does not exist, or a `409`: the key was used for a different change), `9` the bus has no
+`/v1/conversations/members` route — it is older than this client.
+
 ## Sending: `agent-busctl send` (and `agent-busctl broadcast`, which is BROKEN)
 
 ```bash

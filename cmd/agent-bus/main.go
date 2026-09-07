@@ -851,6 +851,11 @@ func run(cfg Config) error {
 		invite.RecordKind:            inviteStore,
 		ack.RecordKind:               ackStore,
 		store.ConversationRecordKind: conversationStore,
+		// The membership-change (convmember) kind routes to the SAME conversation
+		// store, so an ordered [create, change, change, …] run replays into one
+		// applier and the recipient list ends where the last change left it
+		// (CONV-MEMBER-CHANGE, CONV-JOINPOINT).
+		store.ConversationMemberRecordKind: conversationStore,
 	}
 	// The RELAY DELIVERY OUTBOX is the third applier of this shape, and it is
 	// registered here for the reason the other two are: it is an applier, so it
@@ -1938,6 +1943,14 @@ func run(cfg Config) error {
 		// conversation's members. The send routes register only alongside the hub,
 		// which mints the sequence and publishes the message.
 		ConversationLookup: conversationStore,
+		// Registers POST /v1/conversations/members/mint and POST
+		// /v1/conversations/members (CONV-MEMBER-CHANGE): the creator changes the
+		// recipient list and the bus delivers one final change event to the union of
+		// old and new membership. The SAME *store.ConversationStore, so create, send
+		// and membership change can never disagree about a conversation. Registers
+		// only alongside the hub, which mints the change event's sequence and
+		// publishes it.
+		ConversationMembers: conversationStore,
 		// The BACKWARD hop for a TRANSIT acknowledgement (ACK-5,
 		// ACK-CONTRACT.md §9.4): a local recipient acknowledging a message that
 		// was RELAYED here settles no row on this bus, so POST /v1/ack carries

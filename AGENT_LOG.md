@@ -7099,3 +7099,32 @@ docs-and-tests carve-out (generated docs, no guard/control-plane path); paths: S
 
 ## 2026-09-06 — SPEC mirror refresh after DUR e120153b close (WAL-reissue P0, done-not-flipped)
 Mirror-only. e120153b was already fixed at f56c723 (recover.go burns discarded tail index — inv 1); closed done-not-flipped. security — SKIPPED docs-and-tests carve-out; paths SPEC.md, SPEC/, AGENT_LOG.md.
+
+## 2026-09-06 — Conversation membership change (CONV-MEMBER-CHANGE, CONV-AUTHZ-CREATOR, CONV-JOINPOINT, CONV-IDEM)
+
+feature-runner (inline implementer). One increment satisfying four coupled tasks: the CREATOR of a
+conversation can change its recipient list. Invariants read IN FULL before coding: 1 (server
+authoritative on ids), 2 (fully-qualified agent ids), 3 (auth/sessions — creator from the session,
+routes behind default-deny), 4/5/6 (durable before ack; convmember record append-only; discards
+logged), 10 (idempotency three cases, no disconnect), 7 (CLI subcommand + AGENT_PROTOCOL in this
+task).
+
+Delivery model: a conversation send resolves CURRENT membership at send time and freezes a
+per-message recipient set (store.Message.VisibleTo delivers by that set), so no-backfill and
+removed-after are enforced structurally. The change event is a client-signed store.Message published
+to the UNION(old∪new) BEFORE the convmember record is made durable, so a removed member gets exactly
+one final message then nothing; the change's idempotency key is remembered only in the convmember
+wal.Entry, so a remembered key proves the event durable (gap-free). Join point = the convmember
+record's wal commit index, derived BY LOCATION, no join_pos field. Creator-only authz, fully-qualified
+compare, fail-closed; the admin arm (CONV-AUTHZ-ADMIN) is BLOCKED on INVMINT-2 and the refusal names
+it. Rationale in DECISIONS.md 2026-09-06.
+
+Files: internal/store/conversationmember.go (new), internal/store/conversationstore.go (Apply/Kinds),
+internal/idem/scope.go (OpConversationMemberChange), internal/httpapi/conversationmembers.go (new),
+internal/httpapi/conversations.go (error mapping), internal/httpapi/server.go (routes + wiring),
+cmd/agent-bus/main.go (applier map + Options wiring), client/conversationmembers.go (new),
+cmd/agent-busctl/conversation.go (`conversation members set`). Docs: CONTRACTS-HTTP.md,
+CONTRACTS-CLI.md, CONTRACTS-ONDISK.md, AGENT_PROTOCOL.md, DECISIONS.md, AGENT_LOG.md.
+
+Chain: spec-keeper → (inline implement) → test-engineer → reviewer → security (REQUIRED — membership
+authz, no-leak-to-removed-member, idempotency; not docs/tests-only). No skips taken.

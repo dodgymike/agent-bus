@@ -218,7 +218,7 @@ func TestIdempotencyKey(t *testing.T) {
 		want := map[idem.Operation]bool{
 			idem.OpEnrol: true, idem.OpSend: true, idem.OpBroadcast: true,
 			idem.OpLeave: true, idem.OpPeerEnrol: true, idem.OpRelay: true,
-			idem.OpConversationCreate: true,
+			idem.OpConversationCreate: true, idem.OpConversationMemberChange: true,
 		}
 		if len(idem.MutatingOperations) != len(want) {
 			t.Fatalf("MutatingOperations has %d entries, want %d", len(idem.MutatingOperations), len(want))

@@ -146,9 +146,15 @@ func NewConversationStore(o ConversationStoreOptions) (*ConversationStore, error
 	return s, nil
 }
 
-// Name and Kinds make this a wal.Applier for a kind-dispatching multiplexer.
-func (s *ConversationStore) Name() string    { return "conversation" }
-func (s *ConversationStore) Kinds() []string { return []string{ConversationRecordKind} }
+// Name and Kinds make this a wal.Applier for a kind-dispatching multiplexer. It
+// owns BOTH the conversation record kind (create) AND the convmember kind
+// (membership change), so replay routes an ordered [create, change, change, …]
+// run to this one applier and the recipient list ends where the last change left
+// it (CONV-MEMBER-CHANGE, CONV-JOINPOINT).
+func (s *ConversationStore) Name() string { return "conversation" }
+func (s *ConversationStore) Kinds() []string {
+	return []string{ConversationRecordKind, ConversationMemberRecordKind}
+}
 
 // Attach binds the durable log, after wal.Open has replayed it.
 func (s *ConversationStore) Attach(d ConversationDurableLog) error {
@@ -245,6 +251,9 @@ func (s *ConversationStore) Create(creator, name string, recipients []string) (C
 // this kind here; Create folds the identical canonical record in again
 // afterwards, which is idempotent.
 func (s *ConversationStore) Apply(c wal.Committed) error {
+	if c.Entry.Kind == ConversationMemberRecordKind {
+		return s.applyMemberEntry(c)
+	}
 	if c.Entry.Kind != ConversationRecordKind {
 		return nil
 	}
@@ -293,6 +302,49 @@ func (s *ConversationStore) Apply(c wal.Committed) error {
 		if rerr := s.idem.Recover(rec); rerr != nil {
 			s.log.Error("DISCARDING a conversation applied-key record refused by the applied-key table on replay; a retry of its idempotency key after this start will mint a NEW conversation. The conversation record itself was applied (invariant 6)",
 				"conversation_id", r.ID, "prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", rerr)
+		}
+	}
+	return nil
+}
+
+// applyMemberEntry folds one committed membership-change (convmember) record into
+// the serving copy: it replaces the target conversation's recipient list and
+// recovers the change's applied-key record. Like Apply it NEVER returns an error
+// — an error from an applier whose COMMIT record is already durable poisons the
+// whole log — so a record it cannot use is DISCARDED and logged loudly and
+// specifically (invariant 6). It is called on both the REPLAY path and, because a
+// kind-dispatching multiplexer routes this kind here, on the LIVE write;
+// ChangeMembership folds the identical canonical record in again afterwards, which
+// is idempotent.
+//
+// The join point of the members this change adds is this entry's commit index
+// (c.CommitIndex), derived BY LOCATION exactly as store.Message.Pos is
+// (message.go:625): it is not stored, and it is identical on the live and the
+// recovery paths, surviving restart with no on-disk format field (CONV-JOINPOINT).
+func (s *ConversationStore) applyMemberEntry(c wal.Committed) error {
+	r, err := DecodeConversationMemberRecord(c.Entry.Body)
+	if err != nil {
+		s.log.Error("DISCARDING a conversation membership-change record that could not be decoded off the log; the conversation's recipient list will NOT reflect this change, and its applied-key record is discarded with it. A record that fails the bounds Encode enforced was written by another version or the log was tampered with (invariant 6)",
+			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", err)
+		return nil
+	}
+	s.applyMemberChange(r)
+
+	// Recover the applied-key record, if this entry carried one, so a retry of the
+	// change's idempotency key after a restart returns the ORIGINAL outcome rather
+	// than re-publishing the change event and re-applying the change (invariant 10,
+	// durable across restart). Recover, not Remember: a record on disk proves
+	// admission already succeeded.
+	if len(c.Entry.Idem) > 0 {
+		rec, derr := idem.DecodeRecord(c.Entry.Idem)
+		if derr != nil {
+			s.log.Error("DISCARDING a membership-change applied-key record that could not be decoded off the log; a retry of its idempotency key after this start will re-publish the change event and re-apply the change. The recipient-list change itself was applied (invariant 6)",
+				"conversation_id", r.ConversationID, "prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", derr)
+			return nil
+		}
+		if rerr := s.idem.Recover(rec); rerr != nil {
+			s.log.Error("DISCARDING a membership-change applied-key record refused by the applied-key table on replay; a retry of its idempotency key after this start will re-publish the change event and re-apply the change. The recipient-list change itself was applied (invariant 6)",
+				"conversation_id", r.ConversationID, "prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", rerr)
 		}
 	}
 	return nil

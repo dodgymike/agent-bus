@@ -8504,3 +8504,95 @@ code; it moves no AGENT-facing surface (agents never hand-write the relay HTTP c
 cross-bus message simply arrives later). So no `cmd/agent-busctl` subcommand and no `AGENT_PROTOCOL.md`
 entry ship here; the contract lands in `CONTRACTS-HTTP.md` (the 429 behavior) and `CONTRACTS-CLI.md`
 (the two flags).
+
+## 2026-09-06 — Conversation membership change (CONV-MEMBER-CHANGE, CONV-AUTHZ-CREATOR, CONV-JOINPOINT, CONV-IDEM)
+
+The creator of a conversation can change its recipient list. The four coupled tasks were implemented
+as one increment. The design decisions and their rationale:
+
+**A SEPARATE durable `convmember` record (wal-entry-kind=4), NOT a rewrite of the conversation
+record.** The reserved value 4 = "convmember" is spent. A membership change writes a
+`conversationMemberRecord` (`internal/store/conversationmember.go`) — the target conversation id, the
+authorising creator, the new bounded recipient list, a changed-at timestamp — and
+`ConversationStore.Apply` routes both `conversation` (create) and `convmember` (change) kinds to the
+one store, so an ordered `[create, change, change, …]` run replays into the same applier and the
+recipient list ends where the last change left it. A separate append-only record was chosen over
+rewriting the create record because the log is append-only (invariant 6, no in-place edits): the
+create record states the ORIGINAL membership, each convmember record states one subsequent change, and
+recovery reconstructs the current list by replaying them in order. It rides inside the existing
+`TypePrepare`/`TypeCommit` WAL frames exactly as `conversation`, `message` and `seqfloor` do, so no
+numeric `record-type` reservation is needed and `internal/wal/format.go`'s Type enum is untouched.
+
+**The change event is delivered to the UNION of old and new membership, so a REMOVED participant gets
+exactly one final message, then nothing.** The natural implementation — apply the change, look up the
+now-current members, deliver — delivers the removal notice to everyone EXCEPT the person being
+removed. Delivering to `old members ∪ new members` is what avoids that. A conversation send resolves
+CURRENT membership at send time and freezes a per-message recipient set (`store.Message.VisibleTo`
+delivers by that set), so every send AFTER the change excludes the removed member automatically: the
+change event is the removed member's one and only final message.
+
+**The change event is CLIENT-SIGNED, delivered as an ordinary `store.Message` through the existing
+two-step mint→send machinery — NO new crypto, NO bus-signing-of-messages.** `store.NewMessage`
+requires a real 64-byte Ed25519 signature (SIGN-6) and the hub's `Wait` returns only `store.Message`,
+so the change event must be a signed message. Rather than introduce a server/bus signature over
+conversation messages (a new security-relevant concept — a message recipients would see as from the
+creator but signed by the bus — which would have needed operator sign-off and composition-root
+wiring of the bus key into the hub), the change event reuses the same client-signed flow as a
+conversation send: `POST /v1/conversations/members/mint` returns the union to sign plus a reservation,
+and `POST /v1/conversations/members` carries the signed change event. The client (`agent-busctl
+conversation members set`) constructs a small JSON descriptor body
+(`{"type":"conversation.membership_changed",…}`) so a removed member, seeing itself absent from the
+new recipient list, can tell what happened. This keeps invariant 9 untouched and needed no new
+composition-root key wiring.
+
+**PUBLISH the change event BEFORE the durable membership change, not after.** The change's idempotency
+key is remembered ONLY in the convmember `wal.Entry`, which is written AFTER the change event is
+durable. So a remembered key proves the event is durable, closing the gap where a crash between the
+two writes would leave a retry seeing `OutcomeRetry` yet the event never delivered. And on the
+`OutcomeNew` path the membership has not changed yet, so the union handed to the publisher
+(`old ∪ new`) is reproducible on a retry: the hub's own idempotency then replays the ORIGINAL change
+event rather than delivering a second (CONV-IDEM case 3). A full-success retry short-circuits on
+`OutcomeRetry` and never republishes. The cost is a benign race: a conversation send concurrent with
+an in-flight, not-yet-acked change may resolve the OLD membership — which is legitimate, because the
+removal is not effective until `ChangeMembership` returns. The load-bearing "no traffic to a removed
+member" property holds for every send that STARTS after the change is acked.
+
+**Creator-only authorization, fail-closed; the ADMIN arm is BLOCKED (CONV-AUTHZ-CREATOR).** The
+operator asked for "the creator, or an admin". The admin arm cannot ship: CONV-AUTHZ-ADMIN is blocked
+on INVMINT-2 (this system has no non-agent operator principal). So a non-creator change is REFUSED,
+and the refusal (`store.ErrConversationNotCreator`) names the not-yet-available admin path explicitly
+in its error text, the CLI help and AGENT_PROTOCOL, so "or an admin" does not become a silent
+divergence. The authenticated principal is compared FULLY QUALIFIED (invariant 2) against the durably
+recorded creator — `<bus>.planner-4` is not `<bus>.planner-3`. "Not found" and "not the creator" both
+answer 404 (leak-less), the same posture the send route takes, so a non-creator cannot probe for ids.
+
+**NO backfill, and the join point is a durable POSITION derived BY LOCATION — no `join_pos` field
+(CONV-JOINPOINT).** A newly-added participant sees NOTHING sent before it joined. This removes the
+retroactive-exposure hazard ENTIRELY: adding someone can never expose history they were not party to;
+it is both the cheaper and the safer answer, and a later history-sync feature would reintroduce a
+confidentiality hazard the operator has already declined. The join point is a delivery POSITION —
+`store.Message.Pos`, i.e. the `wal.Committed.CommitIndex` of the convmember record — NEVER `Seq` (the
+signed identity, not a position) and NEVER `OriginMessageID` (a correlation key, inert in ordering).
+It is NOT stored: writing a `join_pos` into the record would be the exact mistake `message.go:437`
+forbids for `Message.Pos` — a second copy free to disagree with the first — and it is unnecessary,
+because the frozen-per-message-recipient-set model already enforces no-backfill (an added member is
+absent from every message committed before the change) with no filtering machinery. The membership
+asymmetry is stated in the code: joining is EXCLUSIVE of prior history; leaving is INCLUSIVE of exactly
+one subsequent message (the change event).
+
+**Idempotency reuses `internal/idem`, per-principal, three cases NOT collapsed (CONV-IDEM).** A new
+`idem.OpConversationMemberChange` scopes the change in the conversation plane's own applied-key table,
+made durable in the SAME `wal.Entry` as the convmember record. Same key + same payload → the original
+outcome replayed (nothing changed, nothing re-delivered); same key + different payload →
+`ErrConversationKeyReused` (409, logged, NO disconnect — the key is the caller's own); a duplicate
+change event is neither applied twice (convmember idem) nor delivered twice (hub send idem). No
+disconnect is added: invariant 10's two questions both answer against it — a merely buggy client can
+reach the key-reuse path, and a change RPC carries one principal's traffic. The
+IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS tension does not bite here: the applied-key result stores ONLY
+the conversation id (~101 bytes, well under `idem.MaxResultBytes` 512), never the recipient list.
+
+**The change event's union is capped at `store.MaxRecipients` (64).** A conversation is effectively
+capped at 64 members, but the change event's union (old ∪ new) can be larger. When it exceeds the
+per-message recipient bound the change is refused with a 400 (`ErrConversationChangeEventTooLarge`),
+the same posture the send route takes for an over-large membership. Splitting the change event across
+several messages was rejected as unnecessary complexity for the common small-conversation case.

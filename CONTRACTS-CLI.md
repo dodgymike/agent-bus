@@ -1536,14 +1536,16 @@ damaged.
 | `ack <message-id>` | (`ACK-15`, added 2026-08-21) Acknowledge a message you RECEIVED: `delivered` by default, `--refuse <class>` for one of the three recipient classes. Signs the canonical acknowledgement bytes with the agent's **messaging** key. **Nothing else can move a row to `delivered`.** | yes — `POST /v1/ack` |
 | `conversation create --recipient <id> [--recipient <id> ...] [--name <label>] [--idempotency-key <key>]` | (`CONV-CREATE-CLI`, added 2026-08-30) Mint a server-tracked, multi-party conversation: the bus mints the id and records the CREATOR as the authenticated caller (invariant 1), never a value the client supplies. `--recipient` is repeatable, 1..64, each a fully-qualified `<bus-id>.<agent-id>` (invariant 2). Idempotent (invariant 10) — see `AGENT_PROTOCOL.md`'s conversations section for the retry contract. | yes — `POST /v1/conversations` |
 | `conversation send <conversation-id> [--body <text>] [body] [--file <path>] [--stdin] [--idempotency-key <key>]` | (`CONV-SEND-BY-ID`, added 2026-08-31) Send ONE message to a conversation by its id; the bus resolves the membership server-side, so the client never enumerates participants. Only a MEMBER (creator or a recipient) may send — a non-member and a nonexistent conversation both `404` (leak-less). Body from exactly one of `--body`/positional/`--file`/`--stdin`; at most 64 members; the sender is excluded from its own copy. Two-step signed send under the hood (resolve→sign→send), idempotent (invariant 10). See `AGENT_PROTOCOL.md`'s "Send to a conversation" section. | yes — `POST /v1/conversations/mint` + `POST /v1/conversations/send` |
+| `conversation members set <conversation-id> --recipient <id> [--recipient <id> ...] [--idempotency-key <key>]` | (`CONV-MEMBER-CHANGE`/`CONV-AUTHZ-CREATOR`/`CONV-JOINPOINT`/`CONV-IDEM`) REPLACES the conversation's recipient list with the `--recipient` set given: an agent in the conversation now but not in the new set is REMOVED, one in the new set but not now is ADDED. **Creator-only** — a non-creator and a nonexistent conversation both `404` (leak-less); the "or an admin" path is **not yet available** (`CONV-AUTHZ-ADMIN`, blocked on `INVMINT-2`). The bus delivers one final change event to every CURRENT member and each REMOVED one — a removed member gets that one message and nothing after; a newly-added member sees nothing sent before it joined (no backfill). Two-step signed change under the hood (resolve→sign→change), idempotent (invariant 10). See `AGENT_PROTOCOL.md`'s "Change a conversation's membership" section. | yes — `POST /v1/conversations/members/mint` + `POST /v1/conversations/members` |
 
 **There is no `agent-busctl keygen` and no `agent-busctl trust` subcommand.** `cmd/agent-busctl/root.go`
 registers **fifteen** commands: the fourteen rows above (eleven before `ack-status`, `ACK-9`,
 2026-08-16; twelve before `ack`, `ACK-15`, 2026-08-21; thirteen after `leave`, `AUTH-4`, 2026-08-22;
 fourteen after `conversation`, `CONV-CREATE-CLI`, 2026-08-30) plus `session`, which has its own
-section. The `conversation send` row (`CONV-SEND-BY-ID`, 2026-08-31) adds a SUBCOMMAND, not a new
-command — `conversation` is one registered command with two subcommands (`create`, `send`), so the
-count is unchanged. **The count above previously said the
+section. The `conversation send` row (`CONV-SEND-BY-ID`, 2026-08-31) and the `conversation members
+set` row (`CONV-MEMBER-CHANGE`) each add a SUBCOMMAND, not a new command — `conversation` is one
+registered command with three subcommands (`create`, `send`, `members set`), so the count is
+unchanged. **The count above previously said the
 table WAS the registry, which it never was** — corrected 2026-08-21 (`ACK-15` reviewer,
 minor/pre-existing). What matters is the claim the paragraph is actually making: `keygen` and `trust`
 are in NEITHER list. This matters because several error remedies in
@@ -1947,6 +1949,15 @@ No code changes meaning; some commands give one a more specific sense:
   key. A retry under the SAME key with the SAME payload is a replayed success and exits `0` — the
   output says `replayed` and prints the ORIGINAL conversation, nothing is minted twice. There is no
   `8`: the route always either mints or replays, never returns an empty result.
+
+- `7` — **`conversation members set` (`CONV-MEMBER-CHANGE`) mints NO new code either.** A `404`
+  (not the creator, or no such conversation — the two are byte-identical) and a `409` (the
+  idempotency key was already used for a DIFFERENT recipient list) are both `ExitRejected`; neither
+  disconnects (invariant 10), so both are ordinary and retryable — the 404 under a different key by
+  the actual creator, the 409 under a fresh key. A retry under the SAME key with the SAME list is a
+  replayed success and exits `0` — the output says `replayed` and prints the CURRENT membership,
+  nothing is changed and the change event is not re-delivered. There is no `8`: the route always
+  either changes or replays, never returns an empty result.
 
 ### JSON shapes — CONTRACT
 

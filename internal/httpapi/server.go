@@ -197,6 +197,16 @@ type Options struct {
 	// nothing, never a nil-valued *store.ConversationStore.
 	ConversationLookup ConversationLookup
 
+	// ConversationMembers changes a conversation's recipient list durably and
+	// idempotently (CONV-MEMBER-CHANGE). When it, ConversationLookup and Hub are
+	// all non-nil, POST /v1/conversations/members/mint and POST
+	// /v1/conversations/members are registered. It is satisfied by the same
+	// *store.ConversationStore as Conversations and ConversationLookup, wired from
+	// one store so a create, a send and a membership change can never disagree
+	// about a conversation. It carries the SAME typed-nil trap: pass a store or
+	// pass nothing, never a nil-valued *store.ConversationStore.
+	ConversationMembers ConversationMemberChanger
+
 	// AckTransit forwards a terminal outcome ONE HOP BACK toward the origin bus,
 	// for an acknowledgement this bus holds no durable row for because the
 	// message was RELAYED here (ACK-CONTRACT.md §9.4, ACK-5). POST /v1/ack calls
@@ -347,6 +357,11 @@ type Server struct {
 	// nil when this build does not serve it; see Options.ConversationLookup.
 	conversationLookup ConversationLookup
 
+	// conversationMembers changes a conversation's recipient list, or nil when
+	// this build does not serve the membership surface; see
+	// Options.ConversationMembers.
+	conversationMembers ConversationMemberChanger
+
 	// peerPrincipals resolves an inbound peer bus's client certificate; see
 	// Options.PeerPrincipals. A nil value means this bus can authorise no peer
 	// bus, and RequirePeerPrincipal refuses everything.
@@ -422,7 +437,8 @@ func New(opts Options) *Server {
 		// registered); there is no default, for the same reason Hub and AckStatus
 		// have none — a stand-in would be a route that refuses, i.e. a claim the
 		// surface exists.
-		conversations: opts.Conversations,
+		conversations:       opts.Conversations,
+		conversationMembers: opts.ConversationMembers,
 		// Wired from the same store as conversations; the send routes register
 		// only when this AND the hub are present. Nil means the send surface is
 		// not served (invariant 7's missing half would be a route that refuses).
@@ -613,6 +629,19 @@ func New(opts Options) *Server {
 	if s.conversationLookup != nil && s.hub != nil {
 		s.route(mux, RouteConversationMint, s.handleConversationMint)
 		s.route(mux, RouteConversationSend, s.handleConversationSend)
+	}
+
+	// The CHANGE-A-CONVERSATION'S-MEMBERSHIP surface (CONV-MEMBER-CHANGE): mint a
+	// reservation against the UNION of old and new membership, then change the
+	// recipient list and deliver the one final change event to that union.
+	// Registered only when the changer, a resolver AND a hub are all present — the
+	// mint reserves a sequence, the change publishes, both of which need the hub.
+	// Both patterns authenticate by being registered behind the default-deny
+	// middleware and are NOT on unauthenticatedRoutes; the creator check inside the
+	// handlers is what restricts the change to the creator (CONV-AUTHZ-CREATOR).
+	if s.conversationLookup != nil && s.conversationMembers != nil && s.hub != nil {
+		s.route(mux, RouteConversationMembersMint, s.handleConversationMembersMint)
+		s.route(mux, RouteConversationMembers, s.handleConversationMembersChange)
 	}
 
 	// The FEDERATION ingress (RELAY-20). Registered only when Options.Peer

@@ -35,17 +35,30 @@ const (
 	// (internal/store.ConversationStore), the same way OpEnrol's live in the
 	// auth plane's — each plane owns its own applied-key table.
 	OpConversationCreate Operation = "conversation-create"
+
+	// OpConversationMemberChange scopes the idempotency of "change a
+	// conversation's recipient list" (CONV-MEMBER-CHANGE / CONV-IDEM). It is a
+	// SEPARATE operation from OpConversationCreate for the same domain-separation
+	// reason every constant here is distinct: one agent reusing the same
+	// idempotency key for a create AND a membership change on the same
+	// conversation must not collide with itself (doc.go point 3). Its applied-key
+	// records live in the conversation plane's own idem.Store
+	// (internal/store.ConversationStore), alongside the create keys, and are made
+	// durable in the SAME wal.Entry as the convmember record so the key becomes
+	// durable when — and only when — the membership change does (invariant 10,
+	// durable across restart).
+	OpConversationMemberChange Operation = "conversation-member-change"
 )
 
 // MutatingOperations lists every Operation constant, in the order doc.go
 // point 6 enumerates them. It exists so a caller (a test, or a future
 // httpapi route table) can range over "every mutating operation" without
 // hand-copying the list and risking it drifting from the constants above.
-var MutatingOperations = []Operation{OpEnrol, OpSend, OpBroadcast, OpLeave, OpPeerEnrol, OpRelay, OpConversationCreate}
+var MutatingOperations = []Operation{OpEnrol, OpSend, OpBroadcast, OpLeave, OpPeerEnrol, OpRelay, OpConversationCreate, OpConversationMemberChange}
 
 func (op Operation) valid() bool {
 	switch op {
-	case OpEnrol, OpSend, OpBroadcast, OpLeave, OpPeerEnrol, OpRelay, OpConversationCreate:
+	case OpEnrol, OpSend, OpBroadcast, OpLeave, OpPeerEnrol, OpRelay, OpConversationCreate, OpConversationMemberChange:
 		return true
 	default:
 		return false

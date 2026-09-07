@@ -19,7 +19,7 @@ the on-disk format has been bumped once (`ondisk-format-version` namespace):
 | `record-type` | `1`=`TypePrepare`, `2`=`TypeCommit`, `3`=`TypeAbort`, `4`=`TypeAuditMessage` | WAL frame types (`internal/wal/format.go`) |
 | `ondisk-format-version` | `1` (legacy, read-only), `2` (current WAL frames), `3` (`agent-suffixes`, `internal/ids/suffixstore.go`), `4` (`wal-index-floor`, `internal/wal/indexfloor.go`), `5` (`message-seq-floor`, `internal/hub/seqfloorfile.go`), `6` (`peer-withdrawal-floor`, `internal/relay/peerstore.go`), `7` (authenticated WAL checkpoint generations, `internal/wal/checkpoint.go`) | **The namespace covers every ON-DISK FILE FORMAT this project defines, not only the WAL frame layout.** `1`/`2` are the WAL file/frame layout (`internal/wal/format.go`'s `FormatVersion`); version 2 replaced the unkeyed CRC32C of version 1 with a keyed HMAC-SHA256 (DUR-12). `3` is the per-name agent-id suffix floor file's own format (see "The durable applied-key store" and neighbouring sections below). `4` is the durable WAL record-index floor file's format (see the 2026-08-07 subsection below). `5` is the durable MESSAGE-SEQUENCE floor file's format — a DIFFERENT counter from `4`, and the distinction is load-bearing (see the `message-seq-floor` subsection below). `6` is the durable PEER WITHDRAWAL floor file's format (RELAY-34, reserved 2026-08-08 — see the `peer-withdrawal-floor` subsection below). `7` is the authenticated checkpoint-generation directory/manifest/snapshot format described below; its tail still uses WAL frame version 2. |
 | `cursor-format-version` | `1` (superseded), `2` (current, `internal/hub/cursor.go`) | The version prefix inside the OPAQUE read cursor. **Not an on-disk server format** — the cursor is a client-held token — but it is reserved from the same ledger because two agents bumping it independently would produce two incompatible `v2`s. `1` was the sequence-based cursor; `2` is the delivery-position cursor introduced by `SIGN-1-FU-REORDER-WATERMARK` (2026-08-14). A cursor carrying an unrecognised version is **accepted and remapped to position 0**, never rejected — see `CONTRACTS-HTTP.md`. Value `1` was allocated retrospectively to cover the already-shipped v1, exactly as `store-record-version` was seeded. |
-| `wal-entry-kind` | `1`=`"message"`, `2`=`"seqfloor"`, `3`=`"conversation"` (CONV-RECORD), `4`=`"convmember"` (reserved for CONV-MEMBER-CHANGE, unspent) | The STRING `wal.Entry.Kind` discriminator that rides INSIDE the `TypePrepare`/`TypeCommit` payload (`internal/wal/log.go`). **This namespace coordinates the string discriminator, not a numbered frame type — it consumes no `record-type` number.** It was introduced to this doc by CONV-RECORD and seeded RETROSPECTIVELY with `1`=`"message"` (`store.RecordKind`, already shipped) and `2`=`"seqfloor"` (`hub.SeqFloorRecordKind`, already shipped); the other in-use kinds (`"agent"`, `"invite"`, `"agent+invite"`, `"ack"`, the relay peer/bustrust/outbox kinds) predate the namespace and are documented in their own sections below. `3`=`"conversation"` was reserved 2026-08-15 (spec-keeper) and is spent by CONV-RECORD; `4`=`"convmember"` is reserved and unspent. A NEW kind is added by reserving from this namespace, never by hand-picking a string. |
+| `wal-entry-kind` | `1`=`"message"`, `2`=`"seqfloor"`, `3`=`"conversation"` (CONV-RECORD), `4`=`"convmember"` (CONV-MEMBER-CHANGE) | The STRING `wal.Entry.Kind` discriminator that rides INSIDE the `TypePrepare`/`TypeCommit` payload (`internal/wal/log.go`). **This namespace coordinates the string discriminator, not a numbered frame type — it consumes no `record-type` number.** It was introduced to this doc by CONV-RECORD and seeded RETROSPECTIVELY with `1`=`"message"` (`store.RecordKind`, already shipped) and `2`=`"seqfloor"` (`hub.SeqFloorRecordKind`, already shipped); the other in-use kinds (`"agent"`, `"invite"`, `"agent+invite"`, `"ack"`, the relay peer/bustrust/outbox kinds) predate the namespace and are documented in their own sections below. `3`=`"conversation"` was reserved 2026-08-15 (spec-keeper) and is spent by CONV-RECORD; `4`=`"convmember"` was reserved the same day and is spent by CONV-MEMBER-CHANGE (`store.ConversationMemberRecordKind`, `internal/store/conversationmember.go`). A NEW kind is added by reserving from this namespace, never by hand-picking a string. |
 
 Both tables are confirmed against the Spec Server reservations for this project (`GET
 /api/v1/projects/agent-bus/reservations?namespace=record-type` and `...=ondisk-format-version`) —
@@ -2900,3 +2900,73 @@ production writer until `CONV-CREATE-CLI` adds the route, so no `"conversation"`
 live WAL yet; the record format, write path and recovery are proven by
 `internal/store/conversation_test.go` and the SIGKILL crash-injection tests in
 `internal/store/conversation_crash_test.go`.**
+
+## `wal.Entry.Kind = "convmember"` — the durable membership-change record (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
+
+`wal-entry-kind` = **4** = `"convmember"` (spec-keeper, reserved 2026-08-15 — see the reservations
+table at the top of this file). `store.ConversationMemberRecordKind = "convmember"`
+(`internal/store/conversationmember.go`) rides INSIDE the existing `TypePrepare`/`TypeCommit` frames
+exactly as `"conversation"` does: no `record-type` reservation, no `ondisk-format-version` bump, no
+new on-disk file, no relay-wire change. It is replayed by the **SAME** `ConversationStore` applier as
+the `"conversation"` create record, so an ordered `[create, change, change, ...]` run reconstructs the
+current recipient list — one table, not a serving copy of one.
+
+### What it records, and what it is deliberately NOT
+
+One record supersedes ONE conversation's recipient list: the target `conversation_id`, the `creator`
+who authorised the change (fully-qualified, invariant 2, re-checked against the durably-recorded
+creator on apply), the NEW bounded `recipients` list, and a `changed_at` timestamp. It is METADATA AND
+ROUTING ONLY (invariant 6) — no message content.
+
+| field | type | rule |
+| --- | --- | --- |
+| `record_version` | int | `1`. A different value is REFUSED, never read with today's field meanings. |
+| `conversation_id` | string | the existing conversation this change applies to; must already be present in the serving copy (the create record precedes its changes in the append-only log). |
+| `creator` | string | fully-qualified `<bus-id>.<agent-id>` (invariant 2), the authorising principal. |
+| `recipients` | []string | the NEW membership list installed by this record: `1..64` (`store.MaxConversationRecipients`) fully-qualified agent ids, no duplicates. |
+| `changed_at` | RFC3339Nano | required. When this bus applied the change, by this bus's clock, UTC. |
+
+### THERE IS DELIBERATELY NO `join_pos` FIELD — the join point is a POSITION, not a stored value
+
+The join point of the members this change adds is a delivery **position**, and a position is
+`store.Message.Pos` — the `wal.Committed.CommitIndex` of the entry that made it durable — **never**
+`store.Message.Seq` (the pre-assigned signed identity, not a position) and **never**
+`OriginMessageID` (a correlation key, inert in every ordering/cursor/retention decision). Writing a
+`join_pos` into this record would record a fact the entry's own location already states, creating a
+second copy free to disagree with the first — the exact mistake `store.Message.Pos`'s own comment
+forbids, applied here to the same conflation. The join point is this record's commit index, derived
+by location on both the live and the recovery path, surviving restart with no on-disk format field.
+
+**The no-backfill rule, and its rationale.** A conversation send resolves CURRENT membership at send
+time and freezes a per-message recipient set (`CONV-SEND-BY-ID`), so no filtering machinery is needed
+at read time: a member added by a `convmember` record is simply ABSENT from the recipient set of
+every message committed before that record, and a member removed by it is absent from every message
+committed after it. **A newly-added participant sees nothing sent before it joined.** This is a
+deliberate choice, not an oversight: no-backfill removes the retroactive-exposure hazard entirely (a
+newly-added member can never be handed history it was not present for), and a later history-sync
+feature that changed this would reintroduce a confidentiality hazard the operator declined.
+
+**The removal asymmetry.** Joining is EXCLUSIVE of prior history (no backfill). Leaving is INCLUSIVE
+of exactly one subsequent message: the ONE change event this change delivers to the UNION of old and
+new membership (`store.ConversationEventPublisher`, called under `createMu` BEFORE the `convmember`
+record is written), so a removed member gets exactly that one final message and nothing after. Both
+are off-by-one hazards in OPPOSITE directions and a naive membership check gets each one wrong.
+
+### Durability, idempotency and recovery
+
+Written through the same two-phase `wal.Log.Write` (Begin→fsync PREPARE, Commit→fsync COMMIT) as
+every other durable record (invariant 4): the change event is published FIRST (durable via the hub's
+own two-phase write), then the `convmember` record and its idempotency key are written together in
+ONE transaction, so the key becomes durable only once the change event is already durable — closing
+the gap where a crash between the two writes would leave a retry seeing "key remembered" yet the
+event never delivered (`CONV-IDEM`). The three invariant-10 cases: same key + same recipient list is
+a legitimate retry (returns the CURRENT record, changes nothing, delivers nothing again); same key +
+a different list is a protocol violation (`store.ErrConversationKeyReused`, 409, connection kept);
+only the creator may apply a change at all (`store.ErrConversationNotCreator`, mapped to the same
+leak-less 404 as "no such conversation"). A torn or uncommitted-tail record is discarded by recovery
+and the bus still starts; a committed record naming a conversation the serving copy does not hold is
+DISCARDED and logged at ERROR (invariant 6) — the create record precedes its changes in the
+append-only log, so this is a server bug or a tampered log, never ordinary operation.
+
+CLI (invariant 7): `agent-busctl conversation members set` — see `CONTRACTS-CLI.md`'s Subcommands
+table and `CONTRACTS-HTTP.md`'s membership routes section.

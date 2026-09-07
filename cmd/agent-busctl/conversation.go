@@ -26,6 +26,8 @@ SUBCOMMANDS
   create   mint a new conversation with a recipient list and an optional name
   send     send one message to a conversation by its id; the bus resolves who
            the members are, so you do not track the participants yourself
+  members  change a conversation's recipient list (creator only); the bus sends
+           one final change event to every current AND removed member
 
 WHAT A CONVERSATION IS
   A server-minted, server-tracked, multi-party object. The bus assigns the id
@@ -78,12 +80,14 @@ func runConversation(ctx context.Context, env *cliEnv, args []string) error {
 		return runConversationCreate(ctx, env, operands)
 	case "send":
 		return runConversationSend(ctx, env, operands)
+	case "members":
+		return runConversationMembers(ctx, env, operands)
 	default:
 		return &client.Error{
 			Kind:    client.KindUsage,
 			Op:      "conversation",
 			Message: fmt.Sprintf("unknown subcommand %q", action),
-			Remedy:  "known subcommands: create, send",
+			Remedy:  "known subcommands: create, send, members",
 		}
 	}
 }
@@ -361,6 +365,168 @@ func runConversationSend(ctx context.Context, env *cliEnv, args []string) error 
 		return err
 	}
 	return emitSendResult(env, res)
+}
+
+// runConversationMembers dispatches the `conversation members` group. Today it
+// has one verb, `set`, which REPLACES the recipient list. The admin path (a
+// non-creator changing membership) is not yet available; see the help.
+func runConversationMembers(ctx context.Context, env *cliEnv, args []string) error {
+	if len(args) == 0 {
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "conversation members",
+			Message: "no verb",
+			Remedy:  "run `agent-busctl conversation members set <conversation-id> --recipient <bus-id>.<agent-id> ...`",
+		}
+	}
+	verb := args[0]
+	operands := args[1:]
+	switch verb {
+	case "set":
+		return runConversationMembersSet(ctx, env, operands)
+	default:
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "conversation members",
+			Message: fmt.Sprintf("unknown verb %q", verb),
+			Remedy:  "known verbs: set",
+		}
+	}
+}
+
+func conversationMembersSetCommandHelp() string {
+	return `agent-busctl conversation members set — change a conversation's recipient list.
+
+USAGE
+  agent-busctl conversation members set <conversation-id> --recipient <id> [--recipient <id> ...] [flags]
+
+WHAT IT DOES
+  REPLACES the conversation's recipient list with the ` + "`--recipient`" + ` set you
+  give. An agent in the conversation now but NOT in your set is REMOVED; an agent
+  in your set but not in the conversation now is ADDED. Returns only once the bus
+  has made the change DURABLE (invariant 4).
+
+  ONLY THE CREATOR may change the recipient list. A non-creator, and a
+  conversation that does not exist, both answer the same way (not found), so a
+  non-creator cannot probe for conversations. The "or an admin" path the operator
+  asked for is NOT YET AVAILABLE — CONV-AUTHZ-ADMIN is blocked because this system
+  has no operator principal yet — so today the change is creator-only.
+
+THE ONE FINAL CHANGE EVENT
+  When the list changes, the bus sends ONE change event message to every CURRENT
+  recipient AND to each REMOVED one. A removed agent receives exactly that one
+  final message and nothing after it. A newly-added agent sees NOTHING sent before
+  it joined (no backfill).
+
+FLAGS
+  --recipient <id>         a recipient's fully-qualified id; repeat for each one
+                           (at least one; at most 64). This is the FULL new list.
+  --idempotency-key <key>  retry a specific earlier change under its own key
+
+IDEMPOTENCY — HOW TO RETRY SAFELY
+  Every change carries an idempotency key. Omit --idempotency-key and one fresh
+  random key is minted for the whole invocation and reused across both legs of the
+  handshake and every internal transport retry, so a change that is retried inside
+  agent-busctl can never apply twice or deliver the change event twice.
+
+  Same key + SAME recipient list = a legitimate retry: the bus returns the current
+  membership, changes nothing, delivers nothing again, and the output says
+  "replayed"; exit 0. Same key + DIFFERENT list = a protocol violation: the bus
+  answers 409 and does NOT drop the connection (invariant 10). Use a fresh key for
+  a different change.
+
+OUTPUT
+  Human: the conversation id, creator, name, new recipients and the key.
+  --json: one object with conversation_id, creator, name, recipients, replayed,
+  idempotency_key.
+
+EXIT CODES
+  0 changed and durable         5 the bus is unreachable
+  1 internal error              6 the bus reported an error of its own
+  2 bad usage: no conversation   7 the bus refused it (you are not the creator, the
+    id, no recipient                conversation does not exist, or a 409: this key
+  3 no usable identity             was used for a different change)
+  4 credential rejected         9 the bus has no route: it is older than this client
+`
+}
+
+// runConversationMembersSet replaces a conversation's recipient list (creator
+// only). The bus delivers one final change event to every current and removed
+// member.
+func runConversationMembersSet(ctx context.Context, env *cliEnv, args []string) error {
+	fs, diagnostics := newCommandFlagSet("conversation members set", env.g)
+	var recipients recipientList
+	var key string
+	fs.Var(&recipients, "recipient", "a recipient's fully-qualified <bus-id>.<agent-id> (repeat for each; this is the full new list)")
+	fs.StringVar(&key, "idempotency-key", "", "retry a specific earlier change under its own key")
+
+	rest, err := parseWithPositionals(fs, args)
+	if err != nil {
+		if err == flagErrHelp {
+			fmt.Fprint(env.stdout, conversationMembersSetCommandHelp())
+			return printedHelp{}
+		}
+		return flagError("agent-busctl conversation members set", diagnostics, err)
+	}
+	env.out.json = env.g.json
+
+	if len(rest) == 0 {
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl conversation members set",
+			Message: "no conversation id",
+			Remedy:  "pass the conversation id as the first argument: `agent-busctl conversation members set <conversation-id> --recipient <bus-id>.<agent-id>`",
+		}
+	}
+	if len(rest) > 1 {
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl conversation members set",
+			Message: fmt.Sprintf("unexpected argument %q", rest[1]),
+			Remedy:  "name every recipient with --recipient <bus-id>.<agent-id>; the only positional argument is the conversation id",
+		}
+	}
+	conversationID := rest[0]
+	if len(recipients) == 0 {
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl conversation members set",
+			Message: "no recipients",
+			Remedy:  "pass the FULL new recipient list with --recipient <bus-id>.<agent-id> (at least one); an agent left out is removed",
+		}
+	}
+
+	c, err := env.client()
+	if err != nil {
+		return err
+	}
+	res, err := c.ChangeConversationMembership(ctx, client.ChangeMembershipOptions{
+		ConversationID: conversationID,
+		Recipients:     recipients,
+		IdempotencyKey: key,
+	})
+	if err != nil {
+		return err
+	}
+	return emitMembershipChangeResult(env, res)
+}
+
+// emitMembershipChangeResult renders a membership change. Every field of
+// client.MembershipChangeResult is in the --json object, including the two the bus
+// does not send in its body: replayed (a header) and idempotency_key.
+func emitMembershipChangeResult(env *cliEnv, res client.MembershipChangeResult) error {
+	return env.out.Emit(res, func(w io.Writer) {
+		fmt.Fprintf(w, "membership changed %s\n", res.ConversationID)
+		fmt.Fprintf(w, "  creator    %s\n", res.Creator)
+		if res.Name != "" {
+			fmt.Fprintf(w, "  name       %s\n", res.Name)
+		}
+		fmt.Fprintf(w, "  recipients %s\n", strings.Join(res.Recipients, ", "))
+		fmt.Fprintf(w, "  key        %s\n", res.IdempotencyKey)
+		if res.Replayed {
+			fmt.Fprintf(w, "  note       replayed — the bus had already applied this change under this key, so nothing changed and no change event was re-delivered; this is the CURRENT membership\n")
+		}
+	})
 }
 
 // resolveConversationSendBody resolves the body from exactly one source, failing

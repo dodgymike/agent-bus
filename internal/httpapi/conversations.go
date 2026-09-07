@@ -179,6 +179,24 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 	}
 
 	switch {
+	case errors.Is(err, store.ErrConversationNotFound), errors.Is(err, store.ErrConversationNotCreator):
+		// CONV-AUTHZ-CREATOR: a membership change on a conversation this bus does
+		// not hold, OR by a caller who is not the creator. BOTH answer 404, so a
+		// non-creator cannot tell the two apart and cannot probe for valid ids (the
+		// same leak-less choice resolveConversationMembers makes). The store log
+		// carries which of the two it was, and ErrConversationNotCreator's text names
+		// the not-yet-available admin path (CONV-AUTHZ-ADMIN).
+		s.log.Debug("conversation membership change refused: not found or not the creator (answered 404)", kv...)
+		s.writeJSON(w, r, http.StatusNotFound, ErrorResponse{Error: "conversation not found"})
+
+	case errors.Is(err, store.ErrConversationChangeEventTooLarge):
+		// CONV-MEMBER-CHANGE: the change event must reach the UNION of old and new
+		// membership, and that union exceeds the per-message recipient bound. Refused
+		// with a 400, the same posture the send route takes for an over-large
+		// membership.
+		s.log.Warn("conversation membership change refused: the change event's recipient set exceeds the per-message recipient bound", kv...)
+		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "the membership change event would need to reach more than " + strconv.Itoa(store.MaxRecipients) + " members (old plus new) and cannot be delivered as a single message"})
+
 	case errors.Is(err, store.ErrConversationKeyReused):
 		// Invariant 10: same key + DIFFERENT payload is a protocol violation, not
 		// a retry. Reject it and LOG it. THE CONNECTION IS KEPT — the key is the

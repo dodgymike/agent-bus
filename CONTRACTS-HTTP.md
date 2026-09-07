@@ -650,6 +650,51 @@ The mint body is capped at `httpapi.MaxConversationRequestBytes` (32 KiB) and th
 CLI (invariant 7): `agent-busctl conversation send` — see `CONTRACTS-CLI.md`'s Subcommands table and
 `AGENT_PROTOCOL.md`'s "Send to a conversation" section.
 
+## Conversation membership routes: `POST /v1/conversations/members/mint` + `POST /v1/conversations/members` — change a conversation's recipient list (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
+
+Registered in `internal/httpapi/conversationmembers.go`, **only when the composition root wires a
+`ConversationLookup`, a `ConversationMemberChanger` AND a `Hub`** (`Options.ConversationLookup`,
+`Options.ConversationMembers`, `Options.Hub`) — in `cmd/agent-bus` all three resolve to the same
+`*store.ConversationStore`/hub already wired for create and send, so create, send and membership
+change can never disagree about a conversation. When any is absent the two routes are not registered
+and 404 like any other unserved path.
+
+Changing membership is a **two-step, exactly like `/v1/conversations/mint` + `/v1/conversations/send`**
+and for the same SIGN-6 reason: the change event is an ordinary signed message, its signature covers
+the recipient SET, and the bus never verifies it, so the client must first be TOLD that set — the
+**UNION of old and new membership** — and given the server-minted id/sequence to sign. `members/mint`
+resolves the conversation, checks the caller is the **CREATOR**, and returns the reservation plus the
+union to sign; `members` durably applies the new recipient list and publishes the signed change event
+to that union so a **REMOVED** participant gets exactly one final message, then nothing.
+
+**Both routes authenticate**: neither is on the allow-list (`httpapi.UnauthenticatedRoutes()`), so
+both are reachable only after `authMiddleware`'s default-deny resolves a live session (invariant 3).
+
+| Method | Path | Auth | Status | Response |
+| --- | --- | --- | --- | --- |
+| `POST` | `/v1/conversations/members/mint` | bearer | 201 | `{"message_id":"<bus>-<seq>","seq":<n>,"sender":"<bus>.<agent>","op":"send","conversation_id":"<bus>.<uuid>","recipients":[<the UNION of old and new membership>],"expires_at":"<RFC3339Nano UTC>"}`. Resolves the conversation, checks the caller is the CREATOR (`CONV-AUTHZ-CREATOR`), reserves the id+sequence (`hub.Mint`, op `send`), and returns the union to sign. Request body: `{"conversation_id":"<bus>.<uuid>","recipients":[<the NEW list>],"idempotency_key":"..."}` — **no sender field** (invariant 1). |
+| `POST` | `/v1/conversations/members/mint` | bearer | 201 + `Idempotency-Replayed: true` | A re-mint under the same `(sender, op, idempotency_key)` returns the SAME reservation, allocating nothing (invariant 10). |
+| `POST` | `/v1/conversations/members` | bearer | 200 | `{"conversation_id":"<bus>.<uuid>","creator":"<bus>.<agent>","name":"...","recipients":[<the NEW list>]}`. Request body: `{"conversation_id","recipients"(the new list),"body"(base64 change-event descriptor),"idempotency_key","sender","message_id","seq","timestamp_ms","signature"}` — the same signed-field shape `/v1/conversations/send` uses, `sender` existing only so the SIGN-6 check that it equals the authenticated caller can be made (`checkSignedMint`). |
+| `POST` | `/v1/conversations/members` | bearer | 200 + `Idempotency-Replayed: true` | Same key + same payload is a legitimate retry: the response is the CURRENT membership from the applied-key table, nothing is changed and the change event is **not** re-delivered (invariant 10). |
+| both | `/v1/conversations/members{/mint,}` | bearer | 404 | The conversation does not exist, **or** the caller is not its CREATOR. The two are **byte-identical** on purpose — 404 leaks less than 403, so a non-creator cannot probe for conversation ids it does not own (the same leak-less choice `/v1/conversations/{mint,send}` makes for membership). The admin path (a non-creator changing membership) is **not yet available** (`CONV-AUTHZ-ADMIN`, blocked on `INVMINT-2`: no operator principal exists yet), so this fails CLOSED. The distinction is logged server-side at Debug. |
+| both | `/v1/conversations/members{/mint,}` | bearer | 400 | The change-event recipient set — the UNION of old and new membership — exceeds `store.MaxRecipients` (64) and cannot be delivered as one message (`store.ErrConversationChangeEventTooLarge`); **or**, on `members` only, an invalid `recipients` list (`store.ErrInvalidConversation`) or a missing/invalid `idempotency_key` (`idem.ErrMissingKey`/`ErrInvalidKey`/`ErrInvalidAgent`); **or**, on `members` only, the usual signed-send shape failures `checkSignedMint` reports. |
+| `POST` | `/v1/conversations/members` | bearer | 409 | `store.ErrConversationKeyReused` — the SAME `idempotency_key` presented with a DIFFERENT payload: a protocol violation, not a retry. Rejected and logged; **the connection is KEPT** (invariant 10 — the key is the caller's own). |
+
+`ConversationMembersMintRequestBody` / `ConversationMembersChangeRequestBody` /
+`ConversationMembersChangeResponseBody` live in `internal/httpapi/conversationmembers.go`. The mint
+body is capped at `httpapi.MaxConversationRequestBytes` (32 KiB) and the change body at
+`httpapi.MaxMessageRequestBytes` (128 KiB) before the decoder.
+
+**No backfill, and the removal asymmetry.** A newly-added recipient sees nothing sent before the
+membership change that added it — the join point is a delivery **position** (the change record's WAL
+commit index, `store.Message.Pos`), never a stored field, never `Seq`, never `OriginMessageID`
+(`CONV-JOINPOINT`). Joining is EXCLUSIVE of prior history; leaving is INCLUSIVE of exactly one
+subsequent message (the change event itself) — see `CONTRACTS-ONDISK.md`'s `convmember` record for
+the full reasoning.
+
+CLI (invariant 7): `agent-busctl conversation members set` — see `CONTRACTS-CLI.md`'s Subcommands
+table and `AGENT_PROTOCOL.md`'s "Change a conversation's membership" section.
+
 ## Headers
 
 | Header | Direction | Rule |
