@@ -7168,3 +7168,20 @@ Chain: spec-keeper (design posted to both task journals) -> inline implement -> 
 full -race suite) -> reviewer -> security (REQUIRED — touches internal/store product code, not
 docs/tests-only; not skipped). Docs: CONTRACTS-ONDISK.md (in-memory tracker table + bounds),
 DECISIONS.md (bound rationale + wire gap), this log.
+
+## 2026-09-08 — CONV-LIFECYCLE (fe5d14d5) + CONV-SUCCESSION (422be55b): decision rulings
+
+Decision tasks, design-only. Produced `docs/conv/LIFECYCLE-DECISION.md` (RULING_END: EXPIRING,
+RULING_LEAVE: REMOVAL_ONLY, RULING_EVICT: idle-TTL) and `docs/conv/SUCCESSION-DECISION.md`
+(RULING: CONVERSATION_EXPIRES; INVMINT-2 NOT on CONV's critical path), plus the DECISIONS.md block
+above. Both proof_cmds PASS via proof-check.sh (class=file-assertion, exit=0). Reported to operator
+for veto.
+
+Files: docs/conv/LIFECYCLE-DECISION.md (new), docs/conv/SUCCESSION-DECISION.md (new), DECISIONS.md
+(append), AGENT_LOG.md (this entry).
+
+Gate skips (docs-only decision tasks; new files are docs/conv/*.md + DECISIONS.md append — no product
+code, no GUARD file, no CONTROL-PLANE file):
+- reviewer: NOT RUN — decision/analysis docs; the operator is the arbiter of a decision ruling.
+  Precedent: deep-dive/analysis docs `61db229` (AUTH-8), `2856b13` (done-not-flipped).
+- security: SKIPPED — security carve-out (docs+tests only, no guard/control-plane file). Paths above.

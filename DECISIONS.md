@@ -8649,3 +8649,38 @@ assertion is evidence bounded by its own quota, not authority) and threading the
 principal from the peermount into a `Track` call. That wiring crosses `internal/httpapi/peermount.go`
 and the relay envelope and is filed as the paired follow-up; this task ships the security-critical
 primitive and its bound, fully tested, so the control is ready before any live ingress exists.
+
+## 2026-09-08 — CONV-LIFECYCLE + CONV-SUCCESSION: conversations EXPIRE on idleness; frozen-creator is collected by expiry, not an admin hatch
+
+Two coupled decision tasks (`fe5d14d5` CONV-LIFECYCLE, `422be55b` CONV-SUCCESSION), ruled together
+because they are one choice. Full reasoning in `docs/conv/LIFECYCLE-DECISION.md` and
+`docs/conv/SUCCESSION-DECISION.md`. Reported to the operator for veto.
+
+**CONV-LIFECYCLE.** `RULING_END: EXPIRING` — a conversation is collected when it has been idle (no
+send, no membership change) longer than an idle TTL (proposed 720h/30d, a server constant; only
+"EXPIRING" is load-bearing, not the number). `RULING_LEAVE: REMOVAL_ONLY` — no self-leave; membership
+change stays creator/admin-only per CONV-AUTHZ-CREATOR (self-leave would be a new authz concept the
+operator did not ask for, and expiry already serves the "agent wants out" case). `RULING_EVICT`: idle
+TTL evicts and removes the conversation + its `convmember` rows; any activity resets the clock; the
+hard `MaxConversations`=65536 ceiling and the CONV-PEERQUOTA per-peer bound remain above it. WHY:
+a never-collected conversation is unbounded state from HONEST use — the honest-traffic twin of
+CONV-PEERQUOTA's adversarial bound. Honest-use bound: live conversations ≤ creation_rate × TTL,
+hard-capped at 65536; a quiet bus drains to zero within the TTL.
+
+**CONV-SUCCESSION.** `RULING: CONVERSATION_EXPIRES` — when the creator's fully-qualified id disappears
+(never re-enrols, or the name SUFFIX ADVANCED so `<bus>.planner-4` ≠ the creator `<bus>.planner-3`;
+invariants 1+2: ids never reused, fully qualified, no by-name inheritance), the conversation freezes
+(immutable membership, a coherent state) and is then collected by the CONV-LIFECYCLE idle expiry. The
+new suffix inherits NOTHING — creator identity is the exact full id captured at creation. Chosen over
+`ADMIN_ESCAPE_HATCH` (which would make the admin principal LOAD-BEARING), `SUCCESSION_TRANSFER` (a new
+authz concept, and every transfer rule re-introduces the suffix hazard or picks arbitrarily), and
+`FROZEN_BY_DESIGN` (fine on authz but silent on the state bound — expiry is the superset).
+
+**INVMINT-2 is NOT on CONV's critical path under these rulings.** Because expiry, not an admin hatch,
+remedies the frozen creator, CONV is complete on the creator arm alone; CONV-AUTHZ-ADMIN (`70dd573a`)
+and the admin principal INVMINT-2 (P3, blocked by INVMINT-1) remain OPTIONAL convenience. Vetoing
+CONV-SUCCESSION toward `ADMIN_ESCAPE_HATCH` puts INVMINT-2 back on the critical path — flagged for the
+operator.
+
+**Implementation status:** design only; no expiry sweep is implemented yet. The idle-TTL collector is
+a separate implementation task to be filed against CONV-LIFECYCLE's ruling.
