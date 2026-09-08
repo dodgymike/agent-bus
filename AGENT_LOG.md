@@ -7240,3 +7240,73 @@ parsing" note was WRONG. Because a GUARD file is touched, security was REQUIRED 
   closed-set guard is untouched and passes. No leaked secrets; pinning surface untouched. Guard tests
   green: `go test -race -run 'TestEveryVersionSkewCommandDocumentsExitNine|TestExitCodeClosedSetCoversEveryClientExitConstant' ./cmd/agent-busctl` → ok.
   Paths audited: `cmd/agent-busctl/cli_test.go`, `CONTRACTS-CLI.md`.
+
+## 2026-09-08 — CONV-CRASH (3078ad4e): conversation-create + membership-change crash proof
+
+Added the dedicated crash-injection PROOF that conversation-create AND the membership-change
+(convmember) record recover to a PREFIX of accepted history. Test-only; no product code changed —
+the store already writes through the `store.ConversationDurableLog` interface seam, so a test log
+that kills the process mid-write is enough and NO injection hook was added to product code.
+
+Invariants read IN FULL: 1 (server-authoritative ids, never reused/reissued; on discard the
+sequence advances past the hole, never rewinds), 4 (nothing acked before durable; two-phase
+prepare->commit fsync, narrowed 2026-08-02 to our own write path), 5 (recover to a prefix; no torn
+or acked-but-lost records), 6 (damaged records discarded and the bus still starts, every discard
+LOGGED loudly and specifically; keyed MAC not CRC), 10 (idempotency durable across restart —
+CONV-IDEM).
+
+New file `internal/store/conversation_crash_recovery_test.go` (package `store_test`, build tag
+`linux || darwin`): `TestConversationCrashRecovery` with a real-SIGKILL child
+(`TestConversationCrashRecoveryChild`) and a `convKindKill` durable-log wrapper that kills on the
+nth write of a chosen `wal.Entry.Kind` at before-write / after-prepare-fsync / after-commit-fsync.
+Reuses the existing harness (`convKillSelf`, `openConvStore`, `openConvStoreSpy`, `recordUnion`,
+`sameSet`, `originCrashTruncate`). Four cases:
+1. create killed between PREPARE and COMMIT -> no half-created conversation (Len==1); the discarded
+   prepare's index is burned, not reissued (Dangling + NextIndex>burned + a real post-recovery
+   append taking PrepareIndex>burned). Inv 5, 1.
+2. create killed after COMMIT, before ack -> the conversation is durable (Len==2) and a retry under
+   the SAME idempotency key returns the ORIGINAL (replayed=true, id!=first, Len stays 2). Inv 4,
+   CONV-IDEM/10 durable across restart.
+3. membership change killed after COMMIT vs at PREPARE -> the join point (the convmember commit
+   index, derived BY LOCATION) and the applied membership are ONE durable entry: after-commit yields
+   the NEW set + 4 WAL frames + a keyed retry that replays without re-publishing (pub.calls==0);
+   at-prepare yields the OLD set + 3 frames (no convmember commit) + a FRESH change on retry
+   (replayed=false, pub.calls==1). CONV-JOINPOINT atomicity, inv 1/4/5/10.
+4. a torn conversation record on the tail -> Replay==ErrCorrupt confirms the tear, recovery starts,
+   the intact conversation behind it survives (Len==1), Repaired.Truncated + Removed>0, and the
+   discard is logged loudly and specifically ("wal discarded a damaged record" +
+   "wal truncated damage at the end of the log", emitted by product code at
+   internal/wal/recover.go). Inv 6.
+
+RED-before confirmed for all four cases: cases 1/2/3 by swapping the child crash phase (prepared
+write wrongly durable / committed write lost / prepared-only change visible / committed change
+lost), case 4 by flipping the expected discard log substring to an absent string. Each went RED,
+then was restored to GREEN.
+
+Proof: `bash scripts/proof-check.sh "go test -race -run 'TestConversationCrashRecovery'
+./internal/store"` = PASS, tests_run=8, top_level=2, skipped=1 (the SIGKILL child skips when driven
+directly), failed=0 — non-vacuous. Also PASS in a clean HEAD overlay (bb1e666 + only this file).
+Full `go test -race ./...` GREEN: 19 packages ok, 0 failed, 0 data races, exit 0
+(working-tree @ bb1e666). `go vet ./internal/store` and `go build ./...` clean; gofmt output empty.
+
+PROOF_CMD CORRECTION REQUESTED: the stored proof_cmd names `./internal/hub ./internal/wal`, but ALL
+conversation-create and membership-change logic lives in `internal/store`
+(ConversationStore.Create/CreateIdempotent/ChangeMembership/Apply/applyMemberEntry); the hub only
+supplies the change-event publisher callback. Run against hub/wal the proof is VACUOUS. spec-keeper
+should correct proof_cmd to `go test -race -run 'TestConversationCrashRecovery' ./internal/store`
+before CONV-CRASH is completed.
+
+WORKTREE BASE NOTE: this worktree branch was created 10 commits stale at 619d4cd (before the CONV
+membership code existed), so the membership dependencies were absent. Since 619d4cd is a linear
+ancestor of the task's stated base HEAD bb1e666, the worktree branch was fast-forwarded
+(`git reset --hard bb1e666`) to that stated base, which contains conversationmember.go /
+conversationtracker.go / the updated conversationstore.go. The only shipped artefact is the one new
+test file.
+
+Chain: spec-keeper (design/base note) -> inline implement (feature-runner, no nested implementer) ->
+full -race suite once -> reviewer (opus) PASS, no changes -> security (opus) PASS, no findings.
+Security REQUIRED (durability/recovery plane, GUARD-class crash-injection test) — NOT skipped.
+CONTRACTS-ONDISK.md NOT updated: no on-disk/WAL record shape change and no injection hook added to
+product code (the change uses the existing ConversationDurableLog seam).
+
+Files: internal/store/conversation_crash_recovery_test.go (new), AGENT_LOG.md (this entry).
