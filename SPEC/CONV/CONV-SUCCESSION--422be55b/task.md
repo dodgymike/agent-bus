@@ -5,14 +5,14 @@
 | Public id | `422be55b-8ba6-465a-947f-bf9ecc6de12c` |
 | Key | CONV-SUCCESSION |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:53:08.014144+00:00 |
-| Updated | 2026-08-15T08:53:08.014144+00:00 |
-| Completed | — |
+| Updated | 2026-09-08T07:12:57.756081+00:00 |
+| Completed | 2026-09-08T07:12:57.756064+00:00 |
 
 ## Proof command
 
@@ -63,6 +63,7 @@ Parallel-safety: design only.
 > task's own field.
 
 
+- **relates to** [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md)
 - **relates to** [CONV-AUTHZ-ADMIN](../CONV-AUTHZ-ADMIN--70dd573a/task.md)
 - **relates to** [CONV-AUTHZ-CREATOR](../CONV-AUTHZ-CREATOR--4abd8589/task.md)
 - **relates to** [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md)
@@ -74,7 +75,7 @@ Parallel-safety: design only.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (todo)
+- [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (done)
 - [INVMINT-1](../../INVMINT/INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
 - [INVMINT-2](../../INVMINT/INVMINT-2--ef18b37a/task.md) — INVMINT-2: introduce an OPERATOR PRINCIPAL — a bus-scoped, non-agent identity that can au… (superseded)
 
@@ -87,7 +88,8 @@ Parallel-safety: design only.
 
 - [CONV-AUTHZ-ADMIN](../CONV-AUTHZ-ADMIN--70dd573a/task.md) — CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… (blocked)
 - [CONV-AUTHZ-CREATOR](../CONV-AUTHZ-CREATOR--4abd8589/task.md) — CONV-AUTHZ-CREATOR: only the creator may change the recipient list -- the arm that can sh… (done)
-- [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (todo)
+- [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md) — CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE (todo)
+- [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (done)
 
 ---
 

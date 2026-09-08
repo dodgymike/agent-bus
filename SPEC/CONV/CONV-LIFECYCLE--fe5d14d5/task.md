@@ -5,14 +5,14 @@
 | Public id | `fe5d14d5-0986-42af-b9da-edc40dd011f6` |
 | Key | CONV-LIFECYCLE |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:53:07.774138+00:00 |
-| Updated | 2026-08-15T08:53:07.774138+00:00 |
-| Completed | — |
+| Updated | 2026-09-08T07:12:51.856872+00:00 |
+| Completed | 2026-09-08T07:12:51.856855+00:00 |
 
 ## Proof command
 
@@ -58,6 +58,7 @@ Parallel-safety: design only.
 > task's own field.
 
 
+- **relates to** [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md)
 - **relates to** [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md)
 - **relates to** [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md)
 
@@ -70,7 +71,7 @@ Parallel-safety: design only.
 
 - [CONV-AUTHZ-CREATOR](../CONV-AUTHZ-CREATOR--4abd8589/task.md) — CONV-AUTHZ-CREATOR: only the creator may change the recipient list -- the arm that can sh… (done)
 - [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (done)
-- [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (todo)
+- [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -79,8 +80,9 @@ Parallel-safety: design only.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md) — CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE (todo)
 - [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (done)
-- [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (todo)
+- [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)
 
 ---
 
