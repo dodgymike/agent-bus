@@ -2970,3 +2970,33 @@ append-only log, so this is a server bug or a tampered log, never ordinary opera
 
 CLI (invariant 7): `agent-busctl conversation members set` — see `CONTRACTS-CLI.md`'s Subcommands
 table and `CONTRACTS-HTTP.md`'s membership routes section.
+
+### Conversation tracking table (`store.ConversationTracker`) — IN-MEMORY, per-authenticated-peer bounded
+
+`store.ConversationTracker` records which conversation ids this bus has been asked to TRACK because
+a peer relayed a message referencing them (`CONV-TRACK-ON-RECEIPT`), and BOUNDS that tracking per
+authenticated peer (`CONV-PEERQUOTA`). It is **in-memory only**: no `wal.Entry.Kind` is reserved and
+nothing reaches the log, so there is no on-disk record format and no recovery path — a restart starts
+the table empty. Durable retention is deferred to `CONV-LIFECYCLE`.
+
+Tracking is an **unbounded, peer-triggered state-creation primitive** — a peer asserting N distinct
+conversation ids would create N records — which is the exact shape this repo forged end-to-end on
+2026-08-15 (`RELAY-FU-IDEM-METER-BY-PEER`, `8774f265`: 32,766 records from one authenticated peer
+certificate). So the table meters DISTINCT conversation ids by the **authenticated peer principal**
+(the bus id `RequirePeerPrincipal` resolves from the client certificate — invariant 3), never by any
+peer-asserted frame field (`ConversationTracker.Track` refuses a key that is not a bare bus id).
+
+| bound | value | rule |
+| --- | --- | --- |
+| `store.MaxTrackedConversationsPerPeer` | `1024` (`MaxConversations / 64`) | hard cap on DISTINCT tracked conversation ids attributable to ONE authenticated peer. The peer's next distinct id past the cap is REFUSED with `store.ErrConversationTrackingPeerQuota`, logged loudly (invariant 6), **no eviction and NO disconnect** (invariant 10 — a relay link is multi-principal). This is the operative fair-share guarantee: each peer is bounded independently, so an adversary at its cap cannot consume an honest peer's share. |
+| `store.MaxTrackedConversations` | `65536` (`= MaxTrackedConversationsPerPeer * 64`) | global ceiling; equals the sum of every peer's full per-peer share, so it is reachable ONLY when every budgeted peer is already at its own cap. Over it, `store.ErrConversationTrackingCapacity`, fail-closed, evicts nothing. `64` is the federation peer cap (`relay.MaxPeers`). |
+
+A peer-asserted conversation id whose bus half case-folds to THIS bus's id is REFUSED with
+`store.ErrConversationTrackingCollision` (invariant 1): a peer may not track or impersonate a
+locally-minted conversation id — `store.ConversationStore` is the sole authority on our own namespace.
+A repeat reference to an already-tracked id is an idempotent no-op (first-writer-wins attribution, no
+second quota consumed, no disconnect). **Not yet wired to a live ingress:** no conversation id is
+carried on the message/relay wire today, so populating the table from real relay traffic is a paired
+follow-up (a `conversation_id` envelope field + peermount threading of the peer principal); the
+primitive and its bound are proven by `internal/store/conversationtracker_test.go`,
+`internal/relay/conversationtrack_relay_test.go` and `internal/hub/conversationtrack_hub_test.go`.

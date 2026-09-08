@@ -7128,3 +7128,43 @@ CONTRACTS-CLI.md, CONTRACTS-ONDISK.md, AGENT_PROTOCOL.md, DECISIONS.md, AGENT_LO
 
 Chain: spec-keeper → (inline implement) → test-engineer → reviewer → security (REQUIRED — membership
 authz, no-leak-to-removed-member, idempotency; not docs/tests-only). No skips taken.
+
+## 2026-09-07 — CONV-PEERQUOTA (35cb7dc6) + CONV-TRACK-ON-RECEIPT (ed1e70ac): per-authenticated-peer distinct-conversation-id tracking bound
+
+feature-runner (inline). Invariants read IN FULL: 1 (server authoritative on ids; peer assertion is
+input to validate, collision guard on our namespace), 2 (fully-qualified conv-id + bus-scoped peer),
+3 (meter keyed on the authenticated peer principal, never a peer-asserted field), 6 (in-memory
+metadata table; every refusal logged loudly and specifically), 10 (bounded state; refuse-not-
+disconnect; the quota IS the guard; fail-closed evicts nothing).
+
+Added `internal/store/conversationtracker.go` — `store.ConversationTracker`: tracks conversation ids
+a peer references and BOUNDS distinct ids per authenticated peer at
+`MaxTrackedConversationsPerPeer=1024` (global `MaxTrackedConversations=65536 = 1024*64`,
+`64 = relay.MaxPeers`). Over-quota -> `ErrConversationTrackingPeerQuota`, logged, no eviction, no
+disconnect. Collision guard -> `ErrConversationTrackingCollision` for a peer-asserted id in our
+namespace. Idempotent first-writer-wins. Mirrors `peerAdmission`'s per-peer shape
+(`cmd/agent-bus/relaywiring.go`, RELAY-22 — `inFlight map[string]int` keyed on the cert principal,
+`maxConcurrentRelayIngestsPerPeer`): reuse, not a second meter. Both task ids satisfied by this one
+change (hard `blocks` co-land).
+
+FINDING (reported as follow-up, not worked here): no conversation id is on any message wire, so
+tracking-on-receipt is not yet LIVE end-to-end — the primitive + bound ship ready; live ingress
+wiring (a `conversation_id` envelope field + peermount peer-principal threading) is the paired
+follow-up. See DECISIONS.md 2026-09-07.
+
+Tests: `internal/store/conversationtracker_test.go` (unit: track/discover, idempotent, first-writer-
+wins, collision guard, spoofable-key refusal, malformed-id refusal); `TestConversationTrackOnFirstReceipt`
++ `TestConversationTrackingBoundedByPeer` in `internal/relay/conversationtrack_relay_test.go` and
+`internal/hub/conversationtrack_hub_test.go` (RED-first: an unbounded-config tracker grows one record
+per distinct id — the 8774f265 shape — while the bounded one caps at the per-peer bound; fair-share:
+honest peer's share survives an adversary at cap; keys on the authenticated peer not the asserted id).
+
+Verify: both task `proof_cmd`s PASS via `scripts/proof-check.sh` (verdict=PASS class=test tests_run=2
+top_level=2 skipped=0 empty_pkgs=0, each). `go build ./...` green, `go vet` clean on
+store/relay/hub, gofmt output empty. Full `go test -race ./...` GREEN on all packages
+(working-tree @ 619d4cd), incl. cmd/agent-bus (TestCLIEnrolEndToEnd did not flake this run).
+
+Chain: spec-keeper (design posted to both task journals) -> inline implement -> test-engineer (tests +
+full -race suite) -> reviewer -> security (REQUIRED — touches internal/store product code, not
+docs/tests-only; not skipped). Docs: CONTRACTS-ONDISK.md (in-memory tracker table + bounds),
+DECISIONS.md (bound rationale + wire gap), this log.

@@ -8596,3 +8596,56 @@ capped at 64 members, but the change event's union (old ∪ new) can be larger. 
 per-message recipient bound the change is refused with a 400 (`ErrConversationChangeEventTooLarge`),
 the same posture the send route takes for an over-large membership. Splitting the change event across
 several messages was rejected as unnecessary complexity for the common small-conversation case.
+
+## 2026-09-07 — CONV-PEERQUOTA + CONV-TRACK-ON-RECEIPT: per-authenticated-peer bound on distinct tracked conversation ids
+
+**Decision.** Conversation tracking-on-receipt is guarded by a per-AUTHENTICATED-peer bound on the
+number of DISTINCT conversation ids one peer can cause to be tracked, implemented as
+`store.ConversationTracker` (`internal/store/conversationtracker.go`). The two land together
+(hard `blocks` edge): the quota is not shipped after the primitive it guards.
+
+**Why a per-peer DISTINCT-KEYS bound and not a rate/byte/global cap.** Tracking on first receipt is an
+unbounded, peer-triggered state-creation primitive. This repo forged the exact attack end-to-end on
+2026-08-15 (`RELAY-FU-IDEM-METER-BY-PEER`, `8774f265`): 32,766 records from one authenticated peer
+certificate, each asserting a distinct key, all accepted. The load-bearing lesson carried verbatim:
+the quota bounds ENTRIES; the attack's currency is DISTINCT KEYS — different dimensions. A per-peer
+message-rate limit, a per-peer byte limit or a global conversation cap do not bound distinct
+identifiers. So the meter counts distinct conversation ids per peer.
+
+**Metered by the authenticated peer principal, never a peer-asserted field (invariant 3).** The key is
+the bus id `RequirePeerPrincipal` resolves from the client certificate; `Track` refuses a key that is
+not a bare bus id, so a caller cannot accidentally meter on a spoofable origin-bus/sender frame field.
+This mirrors the per-peer admission primitive `peerAdmission` (`cmd/agent-bus/relaywiring.go`,
+RELAY-22) — whose `buckets map[string]*peerBucket` is keyed on the cert-resolved peer principal and
+bounded per peer (`maxConcurrentRelayIngestsPerPeer`, a per-bucket `inFlight int`) — rather than
+inventing a second meter: same per-peer map keyed on the authenticated principal, distinct-keys
+dimension instead of an in-flight count.
+
+**Bounds chosen.** `MaxTrackedConversationsPerPeer = MaxConversations / relay.MaxPeers = 65536/64 =
+1024`; `MaxTrackedConversations = 1024 * 64 = 65536`. The global ceiling equals the sum of every
+peer's full per-peer share, so it is reachable only when EVERY budgeted peer is at its own cap — which
+makes the per-peer bound the operative fair-share guarantee: an adversary at its cap cannot consume an
+honest peer's share (the property `8774f265` lost). Derived from the same `MaxConversations` ceiling
+the locally-created table uses, so the bounds retune together. `64` is restated as a local constant
+(`maxTrackingPeers`) rather than imported to keep `internal/store` free of an `internal/relay`
+dependency; the doc names the coupling.
+
+**Fail-closed, refuse-not-disconnect, evict-nothing (invariants 6, 10).** Over-quota returns
+`ErrConversationTrackingPeerQuota`, logged loudly and specifically; nothing is evicted (dropping a
+live tracked conversation would be silent loss, not a bound) and nothing is disconnected (a relay link
+multiplexes a whole peer roster, and a merely buggy peer reaches this line trivially). Bounded
+retention of finished conversations is `CONV-LIFECYCLE`'s job.
+
+**Collision guard (invariant 1).** A peer-asserted conversation id whose bus half case-folds to this
+bus's id is refused (`ErrConversationTrackingCollision`): a peer may not track or impersonate a
+locally-minted id. `ConversationStore` remains the sole authority on our own namespace.
+
+**Wire gap — tracking-on-receipt is NOT yet live end-to-end.** No conversation id is carried on any
+message wire today (`store.Message`, `relay.RelayedMessage` and `internal/signing` all lack one; a
+conversation send is an ordinary directed multi-recipient message via `hub.SendConversation`). A
+receiving bus therefore cannot observe a conversation id in a relayed message. Making tracking-on-
+receipt live requires adding a `conversation_id` envelope field (unsigned/advisory — the peer's
+assertion is evidence bounded by its own quota, not authority) and threading the cert-derived peer
+principal from the peermount into a `Track` call. That wiring crosses `internal/httpapi/peermount.go`
+and the relay envelope and is filed as the paired follow-up; this task ships the security-critical
+primitive and its bound, fully tested, so the control is ready before any live ingress exists.
