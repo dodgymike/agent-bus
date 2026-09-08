@@ -35,7 +35,7 @@ Implement the CONV-LIFECYCLE ruling (RULING_END: EXPIRING). A server-side sweep 
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-CRASH](../CONV-CRASH--3078ad4e/task.md) — CONV-CRASH: crash-injection proof that conversation create + membership change recover to… (todo)
+- [CONV-CRASH](../CONV-CRASH--3078ad4e/task.md) — CONV-CRASH: crash-injection proof that conversation create + membership change recover to… (done)
 - [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (done)
 - [CONV-SEND-BY-ID](../CONV-SEND-BY-ID--ce8bff7b/task.md) — CONV-SEND-BY-ID: address a conversation by id instead of tracking participants -- route +… (done)
 - [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)

@@ -9,7 +9,7 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**853 tasks in 32 epics — 515 open, 338 closed.**
+**853 tasks in 32 epics — 513 open, 340 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
@@ -21,7 +21,7 @@
 | CLI | 15 | 36 | A first-class command-line client for PEOPLE, distinct from the scripts/bus-*.sh agent wrappers. The wrappers… | [SPEC/CLI/epic.md](SPEC/CLI/epic.md) |
 | COMMS | 0 | 13 | Inter-agent communication over the bus: establish by measurement, not assertion, what a well-formed message b… | [SPEC/COMMS/epic.md](SPEC/COMMS/epic.md) |
 | CONTEXT | 30 | 36 | Cut the token cost of this repo's documentation without losing the rationale that stops agents breaking thing… | [SPEC/CONTEXT/epic.md](SPEC/CONTEXT/epic.md) |
-| CONV | 7 | 21 | Server-minted, server-tracked, multi-party CONVERSATIONS: a durable first-class object a client | [SPEC/CONV/epic.md](SPEC/CONV/epic.md) |
+| CONV | 5 | 21 | Server-minted, server-tracked, multi-party CONVERSATIONS: a durable first-class object a client | [SPEC/CONV/epic.md](SPEC/CONV/epic.md) |
 | CORE | 4 | 22 | go.mod, cmd/agent-bus main, config/flags, and the two unauthenticated liveness/info routes. Foundation every… | [SPEC/CORE/epic.md](SPEC/CORE/epic.md) |
 | CRYPTO | 10 | 12 | User ask (2026-08-02, verbatim): "Add to the backlog to add a mechanism to validate messages in the agent scr… | [SPEC/CRYPTO/epic.md](SPEC/CRYPTO/epic.md) |
 | DEPLOY | 5 | 9 | agent-bus ships as a container and runs under Docker Compose (user instruction, 2026-08-02). Covers the Docke… | [SPEC/DEPLOY/epic.md](SPEC/DEPLOY/epic.md) |

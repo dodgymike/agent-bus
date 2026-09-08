@@ -5,19 +5,19 @@
 | Public id | `fba16f74-e61e-4641-bfbd-7d7cd3b5595c` |
 | Key | _(null in the export)_ |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-30T20:53:50.019192+00:00 |
-| Updated | 2026-08-30T20:53:50.019192+00:00 |
-| Completed | — |
+| Updated | 2026-09-08T17:03:36.938434+00:00 |
+| Completed | 2026-09-08T17:03:36.938417+00:00 |
 
 ## Proof command
 
 ```sh
-grep -q conversation cmd/agent-busctl/cli_test.go && go test -run TestVersionSkew ./cmd/agent-busctl
+go test -race -run 'TestEveryVersionSkewCommandDocumentsExitNine' ./cmd/agent-busctl
 ```
 
 ## Description

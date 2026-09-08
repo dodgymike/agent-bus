@@ -5,19 +5,19 @@
 | Public id | `3078ad4e-bc7e-4537-8761-9558d7feab4f` |
 | Key | CONV-CRASH |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:54:47.154289+00:00 |
-| Updated | 2026-08-15T08:54:47.154289+00:00 |
-| Completed | — |
+| Updated | 2026-09-08T17:37:50.538543+00:00 |
+| Completed | 2026-09-08T17:37:50.538527+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestConversationCrashRecovery' ./internal/hub ./internal/wal
+go test -race -run 'TestConversationCrashRecovery' ./internal/store
 ```
 
 ## Description
