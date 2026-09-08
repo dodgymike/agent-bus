@@ -83,9 +83,17 @@ backfill (durable join-point), per-principal idempotency. HTTP route `internal/h
 CLI in `cmd/agent-busctl/conversation.go`, store `internal/store/conversationmember.go`.
 
 **Remaining CONV to finish the epic (priority order):**
-- **CONV-TRACK-ON-RECEIPT (`ed1e70ac`) + CONV-PEERQUOTA (`35cb7dc6`, P1)** — cross-bus: a bus tracks a
-  conversation on first receipt; PEERQUOTA bounds per-peer tracking on distinct conv-ids (the 8774f265
-  attack shape). **MUST land in the SAME wave — PEERQUOTA guards TRACK, never after it.** Bigger (cross-bus).
+- ✅ **CONV-TRACK-ON-RECEIPT (`ed1e70ac`) + CONV-PEERQUOTA (`35cb7dc6`)** — DONE 2026-09-08, commit
+  `2ee22a8`. Shipped the security-critical `store.ConversationTracker` primitive + per-authenticated-peer
+  bound on DISTINCT tracked conv-ids (the 8774f265 attack shape), fully tested (store/hub/relay), gated
+  (security PASS, reviewer substance PASS). DELIBERATELY NOT wired live — no conversation_id rides any
+  message wire yet (store.Message/relay.RelayedMessage/internal/signing all lack one); the control lands
+  before the ingress that needs it. Scope recorded in DECISIONS.md (2026-09-07 block).
+- **CONV-TRACK-WIRE (`8bf8d87f`, P1)** — NEW follow-up: make tracking-on-receipt LIVE. Add an advisory
+  (unsigned, evidence-not-authority; inv 1) conversation_id to the message envelope, thread the
+  cert-derived peer principal from `internal/httpapi/peermount.go` into `ConversationTracker.Track` on
+  first receipt, expose by-id discoverability to local clients + the CLI half (inv 7). `blocks` edge from
+  CONV-TRACK-ON-RECEIPT. Crosses peermount, the relay envelope, internal/signing.
 - **CONV-LIFECYCLE (`fe5d14d5`)** + **CONV-SUCCESSION (`422be55b`)** — DECISION tasks: does a conversation
   end / can a participant leave / what evicts one (LIFECYCLE); creator-only mutation freezes a conversation
   when the creator's agent id disappears (SUCCESSION). Rulings + record in DECISIONS.md; report to operator.
