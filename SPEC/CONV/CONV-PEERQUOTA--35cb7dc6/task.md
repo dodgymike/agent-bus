@@ -5,14 +5,14 @@
 | Public id | `35cb7dc6-28f8-42a1-a51b-fdde277878cf` |
 | Key | CONV-PEERQUOTA |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:54:46.523190+00:00 |
-| Updated | 2026-08-15T08:54:46.523190+00:00 |
-| Completed | — |
+| Updated | 2026-09-08T06:43:48.446794+00:00 |
+| Completed | 2026-09-08T06:43:48.446778+00:00 |
 
 ## Proof command
 
@@ -86,7 +86,7 @@ files -- reuse its metering approach rather than inventing a second one.
 
 
 - [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (todo)
-- [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (todo)
+- [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (done)
 - [RELAY-FU-IDEM-METER-BY-PEER](../../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) — RELAY-FU-IDEM-METER-BY-PEER: Meter the applied-key table by the AUTHENTICATED PEER, not t… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -97,7 +97,8 @@ files -- reuse its metering approach rather than inventing a second one.
 
 
 - [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (todo)
-- [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (todo)
+- [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (done)
+- [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (todo)
 
 ---
 

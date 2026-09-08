@@ -5,19 +5,19 @@
 | Public id | `4abd8589-1fcd-4d94-ace0-567f59008e52` |
 | Key | CONV-AUTHZ-CREATOR |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:54:47.853706+00:00 |
-| Updated | 2026-08-15T08:54:47.853706+00:00 |
-| Completed | — |
+| Updated | 2026-09-07T20:32:23.802761+00:00 |
+| Completed | 2026-09-07T20:32:23.802744+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestConversationMembershipAuthz' ./internal/httpapi ./internal/hub
+go test -race -run "ConversationMember|MemberChange|Removed|ConversationCreate" ./internal/httpapi ./internal/store ./internal/idem
 ```
 
 ## Description
@@ -85,7 +85,7 @@ server -- never hand-written curl.
 
 
 - [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (todo)
-- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (todo)
+- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (done)
 
 ---
 

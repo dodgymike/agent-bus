@@ -66,8 +66,8 @@ Coordinate before starting.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-IDEM](../CONV-IDEM--aae5f71e/task.md) — CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… (todo)
-- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (todo)
+- [CONV-IDEM](../CONV-IDEM--aae5f71e/task.md) — CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… (done)
+- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -76,8 +76,8 @@ Coordinate before starting.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (todo)
-- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (todo)
+- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (done)
+- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (done)
 - [CONV-RECORD](../CONV-RECORD--cd3524c2/task.md) — CONV-RECORD: the durable conversation record -- wal.Entry.Kind "conversation" (reservatio… (done)
 
 ---

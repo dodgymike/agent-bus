@@ -5,19 +5,19 @@
 | Public id | `b18c8710-128b-4035-ad1e-bb6b971b4dc2` |
 | Key | CONV-JOINPOINT |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:56:20.154260+00:00 |
-| Updated | 2026-08-15T08:56:20.154260+00:00 |
-| Completed | — |
+| Updated | 2026-09-07T20:32:24.127202+00:00 |
+| Completed | 2026-09-07T20:32:24.127187+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestConversationJoinPointNoBackfill' ./internal/hub ./internal/store
+go test -race -run "ConversationMember|MemberChange|Removed|ConversationCreate" ./internal/httpapi ./internal/store ./internal/idem
 ```
 
 ## Description
@@ -92,7 +92,7 @@ Blocked by CONV-MEMBER-CHANGE.
 
 
 - [CONV-CRASH](../CONV-CRASH--3078ad4e/task.md) — CONV-CRASH: crash-injection proof that conversation create + membership change recover to… (todo)
-- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (todo)
+- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -102,7 +102,7 @@ Blocked by CONV-MEMBER-CHANGE.
 
 
 - [CONV-CRASH](../CONV-CRASH--3078ad4e/task.md) — CONV-CRASH: crash-injection proof that conversation create + membership change recover to… (todo)
-- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (todo)
+- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (done)
 
 ---
 

@@ -5,13 +5,13 @@
 | Public id | `09bc72d0-02af-44fb-b0e4-eb2986522d02` |
 | Key | LIVE-7 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:10.110351+00:00 |
-| Updated | 2026-08-09T08:59:10.110351+00:00 |
+| Updated | 2026-09-08T06:40:21.573617+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'go test -race -run ^TestLivenessSubscriptionAuthorizationAndPrivacy$ ./internal/httpapi'
 ```
+
+## Status note
+
+Blocked by LIVE-1 and LIVE-3, both still todo; stored proof_cmd is VACUOUS because TestLivenessSubscriptionAuthorizationAndPrivacy matched zero tests.
 
 ## Description
 
@@ -36,6 +40,16 @@ Authorize who may view/subscribe to each agent status; prevent roster/status enu
 - **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
 - **blocks** [LIVE-6](../LIVE-6--5825cf57/task.md)
 - **blocks** [LIVE-8](../LIVE-8--742dd0ec/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (todo)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (todo)
 
 ## Referenced by other tasks (derived, not authoritative)
 

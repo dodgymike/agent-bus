@@ -64,7 +64,7 @@ _None recorded._
 
 - [BACKLOG-FILE-96](../BACKLOG-FILE-96--b971e4e6/task.md) — BACKLOG-FILE-96: file every epic-less task into an epic, or say honestly why not (done)
 - [SWEEP-TWO-PASS-DISCIPLINE](../SWEEP-TWO-PASS-DISCIPLINE--268a0c73/task.md) — SWEEP-TWO-PASS-DISCIPLINE: a contract change needs a MECHANISM sweep and a PROSE sweep, n… (done)
-- [TRIAGE-LOCK](../TRIAGE-LOCK--25f0eac6/task.md) — TRIAGE-LOCK: backlog-triage mutex (in_progress)
+- [TRIAGE-LOCK](../TRIAGE-LOCK--25f0eac6/task.md) — TRIAGE-LOCK: backlog-triage mutex (done)
 - [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](../../UNASSIGNED/Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) — Reservation counters silently drift stale and hand out COLLIDING task keys (RELAY, DOCS,… (todo)
 
 ---

@@ -5,19 +5,19 @@
 | Public id | `03ebeed2-082f-4985-9057-a4a987ac3c95` |
 | Key | CONV-MEMBER-CHANGE |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:56:19.917567+00:00 |
-| Updated | 2026-08-15T08:56:19.917567+00:00 |
-| Completed | — |
+| Updated | 2026-09-07T20:32:23.406584+00:00 |
+| Completed | 2026-09-07T20:32:23.406567+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestConversationMembershipChangeEvent' ./internal/hub ./internal/httpapi
+go test -race -run "ConversationMember|MemberChange|Removed|ConversationCreate" ./internal/httpapi ./internal/store ./internal/idem
 ```
 
 ## Description
@@ -83,10 +83,10 @@ Blocked by CONV-AUTHZ-CREATOR (who may make the change) and CONV-RECORD.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-AUTHZ-CREATOR](../CONV-AUTHZ-CREATOR--4abd8589/task.md) — CONV-AUTHZ-CREATOR: only the creator may change the recipient list -- the arm that can sh… (todo)
+- [CONV-AUTHZ-CREATOR](../CONV-AUTHZ-CREATOR--4abd8589/task.md) — CONV-AUTHZ-CREATOR: only the creator may change the recipient list -- the arm that can sh… (done)
 - [CONV-CRASH](../CONV-CRASH--3078ad4e/task.md) — CONV-CRASH: crash-injection proof that conversation create + membership change recover to… (todo)
-- [CONV-IDEM](../CONV-IDEM--aae5f71e/task.md) — CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… (todo)
-- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (todo)
+- [CONV-IDEM](../CONV-IDEM--aae5f71e/task.md) — CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… (done)
+- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (done)
 - [CONV-RECORD](../CONV-RECORD--cd3524c2/task.md) — CONV-RECORD: the durable conversation record -- wal.Entry.Kind "conversation" (reservatio… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -96,7 +96,7 @@ Blocked by CONV-AUTHZ-CREATOR (who may make the change) and CONV-RECORD.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (todo)
+- [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (done)
 - [CONV-RECORD](../CONV-RECORD--cd3524c2/task.md) — CONV-RECORD: the durable conversation record -- wal.Entry.Kind "conversation" (reservatio… (done)
 
 ---

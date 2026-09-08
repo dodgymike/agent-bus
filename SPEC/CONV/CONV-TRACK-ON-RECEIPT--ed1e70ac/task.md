@@ -5,14 +5,14 @@
 | Public id | `ed1e70ac-7096-4c3d-b09e-6f3333e49d93` |
 | Key | CONV-TRACK-ON-RECEIPT |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:56:20.369559+00:00 |
-| Updated | 2026-08-15T08:56:20.369559+00:00 |
-| Completed | — |
+| Updated | 2026-09-08T06:43:45.864488+00:00 |
+| Completed | 2026-09-08T06:43:45.864473+00:00 |
 
 ## Proof command
 
@@ -64,6 +64,7 @@ Parallel-safety: internal/relay + internal/hub, heavily contended by RELAY. Coor
 
 - **blocked by** [CONV-ID-SHAPE](../CONV-ID-SHAPE--8914a5d8/task.md)
 - **blocked by** [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md)
+- **blocks** [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -73,7 +74,7 @@ Parallel-safety: internal/relay + internal/hub, heavily contended by RELAY. Coor
 
 
 - [CONV-ID-SHAPE](../CONV-ID-SHAPE--8914a5d8/task.md) — CONV-ID-SHAPE: decide the conversation id shape -- bare UUID vs &lt;bus-id&gt;.&lt;conv-id&gt; (ATTRI… (done)
-- [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (todo)
+- [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (done)
 - [RELAY-FU-IDEM-METER-BY-PEER](../../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) — RELAY-FU-IDEM-METER-BY-PEER: Meter the applied-key table by the AUTHENTICATED PEER, not t… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -83,7 +84,8 @@ Parallel-safety: internal/relay + internal/hub, heavily contended by RELAY. Coor
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (todo)
+- [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (done)
+- [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (todo)
 
 ---
 

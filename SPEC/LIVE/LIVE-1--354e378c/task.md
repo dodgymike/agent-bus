@@ -53,6 +53,7 @@ Define unknown/alive/suspect/dead/recovered states, strict alive rule observed a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (blocked)
 - [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
 
 ---

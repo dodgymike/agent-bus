@@ -2,15 +2,14 @@
 
 [← all epics](../../SPEC.md)
 
-**45 open / 53 total.** Full records live in `SPEC/PROCESS/<task>/task.md`.
+**44 open / 53 total.** Full records live in `SPEC/PROCESS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (45)
+## Open tasks (44)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| TRIAGE-LOCK | TRIAGE-LOCK: backlog-triage mutex | in_progress | P0 | [task.md](TRIAGE-LOCK--25f0eac6/task.md) | — | [RELAY-52-FU-HUBDISCARDS](../RELAY/RELAY-52-FU-HUBDISCARDS--d2cad9e7/task.md) [RELAY-54](../RELAY/RELAY-54--911841af/task.md) |
 | 016508f4-b57b-4bf1-8a7d-186e1fe82a7f | .claude/agents/implementer.md: require a measured tier report and state the raise-only ru… | todo | P1 | [task.md](claude-agents-implementer.md-require-a-measured-tier-rep--016508f4/task.md) | blocked by [4d990ef4-23ee-4971-ab00-84eb5ec137ae](Write-docs-CHANGE-TIERS.md-the-normative-tier-and-signal--4d990ef4/task.md)<br>blocks [445b17af-98c6-4013-8a4c-9faff3774dd1](Detect-and-record-estimate-vs-measure-tier-drift--445b17af/task.md) | [4d990ef4-23ee-4971-ab00-84eb5ec137ae](Write-docs-CHANGE-TIERS.md-the-normative-tier-and-signal--4d990ef4/task.md) |
 | 0f4a0736-979b-4a20-b75f-0b2950f2181c | gen-spec-mirror.sh REFUSES TO WRITE ("unexpected non-blank column-0 lines") -- markdown e… | todo | P1 | [task.md](gen-spec-mirror.sh-REFUSES-TO-WRITE-unexpected-non-blank--0f4a0736/task.md) | — | [TRIAGE-LOCK](TRIAGE-LOCK--25f0eac6/task.md) [BACKLOG-FILE-96](BACKLOG-FILE-96--b971e4e6/task.md) [SWEEP-TWO-PASS-DISCIPLINE](SWEEP-TWO-PASS-DISCIPLINE--268a0c73/task.md) [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](../UNASSIGNED/Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) |
 | 212e695b-c11c-485b-aaa4-730d2f0ebd13 | change-tier.sh: guard-file and verification-infrastructure signal | todo | P1 | [task.md](change-tier.sh-guard-file-and-verification-infrastructur--212e695b/task.md) | blocked by [b2567ffd-190d-4aff-8cc2-f6a2eb2d613e](scripts-change-tier.sh-diff-basis-contract-output-format--b2567ffd/task.md)<br>relates to [c9e89d5a-6f6f-475e-8c8e-24f663a060bc](Explicit-manifest-of-security-bearing-test-files-as-a-th--c9e89d5a/task.md) | [b2567ffd-190d-4aff-8cc2-f6a2eb2d613e](scripts-change-tier.sh-diff-basis-contract-output-format--b2567ffd/task.md) [c9e89d5a-6f6f-475e-8c8e-24f663a060bc](Explicit-manifest-of-security-bearing-test-files-as-a-th--c9e89d5a/task.md) |
@@ -56,10 +55,11 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | ac674a01-a471-4231-892b-caaff5d4146e | 97a315af-FU-COSMETIC-NITS: clean up three post-landing doc nits in the docs-and-tests sec… | todo | P3 | [task.md](97a315af-FU-COSMETIC-NITS-clean-up-three-post-landing-do--ac674a01/task.md) | — | [97a315af-70b3-4a64-8456-92335d8c9631](Make-security-skip-the-default-for-docs-and-tests-only-c--97a315af/task.md) |
 | ed3537a8-9c5f-489e-8aa8-8d3f61514d5f | Correct 0f8c5332: the relation-delete endpoint EXISTS | todo | P3 | [task.md](Correct-0f8c5332-the-relation-delete-endpoint-EXISTS--ed3537a8/task.md) | relates to [0f8c5332-1236-4e22-a249-72119401003f](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) | [0f8c5332-1236-4e22-a249-72119401003f](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) [c65a5051-678c-487c-bdae-37183e01f049](scripts-spec-cloud.sh-a-caller-supplied-w-breaks-status--c65a5051/task.md) |
 
-## Closed tasks (8) — done, cancelled, superseded
+## Closed tasks (9) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
+| TRIAGE-LOCK | TRIAGE-LOCK: backlog-triage mutex | done | P0 | [task.md](TRIAGE-LOCK--25f0eac6/task.md) | — | — |
 | c9e89d5a-6f6f-475e-8c8e-24f663a060bc | Explicit manifest of security-bearing test files, as a third guard check alongside the tw… | cancelled | P1 | [task.md](Explicit-manifest-of-security-bearing-test-files-as-a-th--c9e89d5a/task.md) | relates to [212e695b-c11c-485b-aaa4-730d2f0ebd13](change-tier.sh-guard-file-and-verification-infrastructur--212e695b/task.md) | [AUTH-6](../AUTH/AUTH-6--1640e0b4/task.md) [97a315af-70b3-4a64-8456-92335d8c9631](Make-security-skip-the-default-for-docs-and-tests-only-c--97a315af/task.md) [212e695b-c11c-485b-aaa4-730d2f0ebd13](change-tier.sh-guard-file-and-verification-infrastructur--212e695b/task.md) [afc2fe3f-848f-4804-b031-92e4ffbb015e](Spec-Server-creating-a-supersedes-edge-silently-flips-th--afc2fe3f/task.md) |
 | 564ad853-0c54-4797-9bda-85a253a6a646 | Amend the Cloudflare WAF to permit a scoped test path/header for trigger-shaped payloads… | done | P2 | [task.md](Amend-the-Cloudflare-WAF-to-permit-a-scoped-test-path-he--564ad853/task.md) | blocks [46afc19c-e0dd-48cf-b003-6f5fe3bac48c](scripts-spec-cloud.sh-reports-a-Cloudflare-WAF-block-as--46afc19c/task.md) | [46afc19c-e0dd-48cf-b003-6f5fe3bac48c](scripts-spec-cloud.sh-reports-a-Cloudflare-WAF-block-as--46afc19c/task.md) |
 | 97a315af-70b3-4a64-8456-92335d8c9631 | Make security skip the default for docs-and-tests-only changes, with a guard-file carve-o… | done | P2 | [task.md](Make-security-skip-the-default-for-docs-and-tests-only-c--97a315af/task.md) | relates to [4d990ef4-23ee-4971-ab00-84eb5ec137ae](Write-docs-CHANGE-TIERS.md-the-normative-tier-and-signal--4d990ef4/task.md)<br>relates to [748f6366-1a46-462e-b452-f024f607976b](claude-agents-security.md-scope-the-security-gate-by-tie--748f6366/task.md)<br>relates to [aeae5c7d-33f0-4ba1-a420-873bec8203d1](claude-agents-integrator.md-the-commit-gate-must-consult--aeae5c7d/task.md)<br>superseded by [e4e31233-cabe-4af4-986b-f28c84347214](CLAUDE.md-replace-the-flat-mandated-chain-rule-with-the--e4e31233/task.md) | [e4e31233-cabe-4af4-986b-f28c84347214](CLAUDE.md-replace-the-flat-mandated-chain-rule-with-the--e4e31233/task.md) |

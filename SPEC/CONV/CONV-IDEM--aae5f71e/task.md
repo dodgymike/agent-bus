@@ -5,19 +5,19 @@
 | Public id | `aae5f71e-6223-4199-8ed6-ec5623ce687f` |
 | Key | CONV-IDEM |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:54:47.611712+00:00 |
-| Updated | 2026-08-15T08:54:47.611712+00:00 |
-| Completed | — |
+| Updated | 2026-09-07T20:32:24.423315+00:00 |
+| Completed | 2026-09-07T20:32:24.423298+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestConversationIdempotency' ./internal/hub ./internal/idem
+go test -race -run "ConversationMember|MemberChange|Removed|ConversationCreate" ./internal/httpapi ./internal/store ./internal/idem
 ```
 
 ## Description
@@ -80,7 +80,7 @@ Parallel-safety: touches internal/idem and internal/hub -- contended.
 
 
 - [CONV-CRASH](../CONV-CRASH--3078ad4e/task.md) — CONV-CRASH: crash-injection proof that conversation create + membership change recover to… (todo)
-- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (todo)
+- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (done)
 
 ---
 

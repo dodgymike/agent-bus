@@ -77,7 +77,7 @@ _None recorded._
 - [DOCS-2](../../DOCS/DOCS-2--41c52cfa/task.md) — DOCS-2: PROTOCOL.md -- wire protocol + on-disk format (done)
 - [DUR-11](../DUR-11--884d3da4/task.md) — DUR-11: Close security's two OPEN HIGH truncation holes -- anchor the tail veto on record… (done)
 - [DUR-3](../DUR-3--d8a991ea/task.md) — DUR-3: Replay/recovery on start (done)
-- [DUR-4-FU-DOCS](../DUR-4-FU-DOCS--0b6d5c11/task.md) — DUR-4-FU-DOCS: state invariants 4/6 as explicit NARROWINGS + document the WAL recovery AP… (todo)
+- [DUR-4-FU-DOCS](../DUR-4-FU-DOCS--0b6d5c11/task.md) — DUR-4-FU-DOCS: state invariants 4/6 as explicit NARROWINGS + document the WAL recovery AP… (in_progress)
 - [bd3cc650-da3f-483d-a48d-321ab2a8d1dd](../CONTRACTS.md-55-is-stale-says-no-WAL-record-types-wire-v--bd3cc650/task.md) — CONTRACTS.md:55 is stale -- says no WAL record types/wire version exist yet, false as of… (todo)
 - [e875182a-aa12-48ba-8b58-71a1821e0c4d](../Codec-forward-compat-comment-contradicts-the-code-pre-ex--e875182a/task.md) — Codec forward-compat comment contradicts the code (pre-existing) -- reconcile or fix (todo)
 
@@ -89,7 +89,7 @@ _None recorded._
 
 
 - [DOCS-2](../../DOCS/DOCS-2--41c52cfa/task.md) — DOCS-2: PROTOCOL.md -- wire protocol + on-disk format (done)
-- [DUR-4-FU-DOCS](../DUR-4-FU-DOCS--0b6d5c11/task.md) — DUR-4-FU-DOCS: state invariants 4/6 as explicit NARROWINGS + document the WAL recovery AP… (todo)
+- [DUR-4-FU-DOCS](../DUR-4-FU-DOCS--0b6d5c11/task.md) — DUR-4-FU-DOCS: state invariants 4/6 as explicit NARROWINGS + document the WAL recovery AP… (in_progress)
 
 ---
 

@@ -5,13 +5,13 @@
 | Public id | `25f0eac6-9522-433e-96b5-4217226599c3` |
 | Key | TRIAGE-LOCK |
 | Epic | [PROCESS](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P0 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T12:58:23.855518+00:00 |
-| Updated | 2026-08-21T11:03:12.920859+00:00 |
+| Updated | 2026-09-08T06:32:30.654737+00:00 |
 | Completed | 2026-08-02T14:06:09.392131+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ n/a - process lock
 
 ## Status note
 
-HOLDER=relay-epic-20260821T-lineB-pass2 acquired=2026-08-21 (RELAY epic owner; operator answered all four decisions; dispatching dead-gate fix, RELAY-52-FU-HUBDISCARDS, invariant-3 task filing, RELAY-54)
+User authorized clearance on 2026-09-08; holder relay-epic-20260821T-lineB-pass2 was stale since 2026-08-21
 
 ## Description
 
@@ -36,16 +36,6 @@ Reusable mutex. in_progress = held, done = free. Whoever holds it is the only ag
 
 
 _None recorded._
-
-## Referenced in description (derived, not authoritative)
-
-> Derived by matching task keys, title prefixes and public-id fragments in free text.
-> The export has NO dependency field, so this is best-effort and NOT authoritative;
-> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
-
-
-- [RELAY-52-FU-HUBDISCARDS](../../RELAY/RELAY-52-FU-HUBDISCARDS--d2cad9e7/task.md) — RELAY-52-FU-HUBDISCARDS: remaining untested hub/mint/roster discard-and-recovery log lines (done)
-- [RELAY-54](../../RELAY/RELAY-54--911841af/task.md) — RELAY-54: an abandoned outbox job is invisible to every subcommand -- the drain a rollout… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 

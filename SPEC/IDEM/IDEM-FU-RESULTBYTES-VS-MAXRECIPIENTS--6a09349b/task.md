@@ -62,7 +62,7 @@ PROOF NOTE: the stored proof_cmd names the rewritten test plus an idem-side boun
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-IDEM](../../CONV/CONV-IDEM--aae5f71e/task.md) — CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… (todo)
+- [CONV-IDEM](../../CONV/CONV-IDEM--aae5f71e/task.md) — CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… (done)
 
 ---
 
