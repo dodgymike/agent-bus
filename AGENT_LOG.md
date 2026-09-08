@@ -7185,3 +7185,58 @@ code, no GUARD file, no CONTROL-PLANE file):
 - reviewer: NOT RUN — decision/analysis docs; the operator is the arbiter of a decision ruling.
   Precedent: deep-dive/analysis docs `61db229` (AUTH-8), `2856b13` (done-not-flipped).
 - security: SKIPPED — security carve-out (docs+tests only, no guard/control-plane file). Paths above.
+
+## 2026-09-08 — CONV (fba16f74): conversation missing from the exit-9 version-skew list
+
+Docs+tests-only completeness fix. `agent-busctl conversation create`'s own `--help` already
+documented exit 9 (bus older than client / no route) and the production behavior was already
+correct; the gap was that `cmd/agent-busctl/cli_test.go`'s `versionSkewCommands` list (consumed by
+`TestEveryVersionSkewCommandDocumentsExitNine`) omitted `conversation`, so that command's exit-9
+documentation was never actually checked, and CONTRACTS-CLI.md's exit-9 prose paragraph (under
+"Exit codes — CONTRACT") did not name `conversation` alongside `enrol`/`agents`/`watch`/`send`/
+`broadcast`/`leave`. No product code changed. Read INVARIANTS.md invariant 7 (CLI is the client;
+every reachable exit code needs a documented, tested contract) before editing.
+
+Added `"conversation"` to `versionSkewCommands` in `cli_test.go` (it calls `POST /v1/conversations`
+via `conversation create`, a fixed route with no per-resource 404 carve-out, same as `leave` and
+`broadcast` — contrast `send`, whose `/v1/send` 404 is carved out to `KindRejected` for
+"unknown recipient"), and extended the preceding doc comment. Extended CONTRACTS-CLI.md's exit-9
+paragraph to list `conversation` (`conversation create`'s `POST /v1/conversations`), dated
+"added `CONV`, 2026-09-08".
+
+Verified: `go build ./...` clean; `go vet ./cmd/agent-busctl/...` clean; gofmt output empty via
+`"$(go env GOROOT)/bin/gofmt" -l cmd/agent-busctl/cli_test.go`. The task-stored `proof_cmd`
+(`go test -run TestVersionSkew ./cmd/agent-busctl`) is VACUOUS — no test literally matches the
+substring `TestVersionSkew` (the real test is `TestEveryVersionSkewCommandDocumentsExitNine`); the
+correct narrower proof, `bash scripts/proof-check.sh "go test -race -run
+'TestEveryVersionSkewCommandDocumentsExitNine' ./cmd/agent-busctl"`, returns verdict=PASS,
+tests_run=1. RED-before-GREEN-after confirmed by temporarily deleting the exit-9 row from
+`conversationCommand()`'s help text (`cmd/agent-busctl/conversation.go`) and re-running the test —
+it failed with "conversation can exit 9 ... but its EXIT CODES table does not document it" — then
+restored (verified no diff remains on that file). CONTRACTS-CLI.md doc-check used the specific
+needle `` added `CONV`, 2026-09-08 `` (not the bare phrase "conversation create", which already
+appears elsewhere in the same section under the exit-7 discussion and would have been an
+incidental-match false pass): `bash scripts/doc-check.sh section CONTRACTS-CLI.md "Exit codes —
+CONTRACT" "added \`CONV\`, 2026-09-08"` PASSES, and the same needle is absent (0 matches) in that
+section at HEAD.
+
+Files: `cmd/agent-busctl/cli_test.go`, `CONTRACTS-CLI.md`, `AGENT_LOG.md` (this entry).
+
+Gates (CORRECTED 2026-09-08 — the security carve-out does NOT apply here). `cmd/agent-busctl/cli_test.go`
+is a GUARD file: it imports `go/ast`/`go/parser` and contains `TestExitCodeClosedSetCoversEveryClientExitConstant`
+(parses `client/errors.go`'s AST to enumerate every `Exit*` constant) and
+`TestEveryVersionSkewCommandDocumentsExitNine` (enforces invariant 7 — the exact test this diff extends).
+The integrator refused an earlier attempt that claimed the carve-out; the earlier "not a guard — no AST
+parsing" note was WRONG. Because a GUARD file is touched, security was REQUIRED and RAN.
+- reviewer: RAN — PASS. Confirmed scope matches the task exactly, the route/carve-out claim is
+  factually correct against `client/conversation.go`/`client/transport.go`/`client/session.go`,
+  independently reran both proofs (non-vacuous PASS on the test, PASS on the doc-check needle), and
+  flagged the task's stored `proof_cmd` as a pre-existing defect (not this diff's fault).
+- security: RAN — PASS (opus, 2026-09-08). The only non-comment change appends `"conversation"` to
+  `versionSkewCommands`, which can only ADD a required assertion (the guard iterates the slice and
+  requires each named command to document exit 9); nothing elsewhere in the file was relaxed. The
+  entry is non-vacuous (`conversation` is a registered subcommand whose help carries the exit-9 row;
+  its `/v1/conversations` fixed route maps a 404 to exit 9 in `client/transport.go`). The AST
+  closed-set guard is untouched and passes. No leaked secrets; pinning surface untouched. Guard tests
+  green: `go test -race -run 'TestEveryVersionSkewCommandDocumentsExitNine|TestExitCodeClosedSetCoversEveryClientExitConstant' ./cmd/agent-busctl` → ok.
+  Paths audited: `cmd/agent-busctl/cli_test.go`, `CONTRACTS-CLI.md`.

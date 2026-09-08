@@ -1879,11 +1879,13 @@ codes without copying a switch.
 produced by the single `KindVersionSkew` assignment in `client/transport.go`, and the subcommands
 that can return it are `enrol` (`POST /v1/enroll`), `agents` (`GET /v1/agents`), `watch`
 (`POST /v1/wait`, `GET /v1/messages`), `send` (`POST /v1/mint` — the id reservation it signs),
-`broadcast` (`POST /v1/broadcast`) and — **added `AUTH-4`, 2026-08-22** — `leave`
-(`POST /v1/leave`, a fixed non-session call, so a bus too old to serve it 404s and that 404 is version
-skew like every other fixed route); each of their `--help` EXIT CODES tables now carries the row, and
-`TestEveryVersionSkewCommandDocumentsExitNine` (`cmd/agent-busctl/cli_test.go`,
-`versionSkewCommands`) fails if one drops it. **Deliberately absent: `send`'s own `/v1/send` 404**,
+`broadcast` (`POST /v1/broadcast`), `leave` (`POST /v1/leave`, a fixed non-session call, so a bus too
+old to serve it 404s and that 404 is version skew like every other fixed route — **added `AUTH-4`,
+2026-08-22**) and `conversation` (`conversation create`'s `POST /v1/conversations`, a fixed route
+with no per-resource carve-out — **added `CONV`, 2026-09-08**); each of their `--help` EXIT CODES
+tables now carries the row, and `TestEveryVersionSkewCommandDocumentsExitNine`
+(`cmd/agent-busctl/cli_test.go`, `versionSkewCommands`) fails if one drops it. **Deliberately absent:
+`send`'s own `/v1/send` 404**,
 which is a per-resource "unknown recipient" carved out to `KindRejected`/`7`; and `whoami`, whose only
 remote calls are the session routes, where `annotateSessionError` overrides a 404 to `KindAuth`/`4`.
 

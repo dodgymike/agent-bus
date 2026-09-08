@@ -315,9 +315,12 @@ func validExitCodes() map[int]string {
 //	send       POST /v1/mint — the id reservation it signs. NOT /v1/send,
 //	           whose 404 is a per-resource "unknown recipient" and is
 //	           deliberately carved out to KindRejected.
-//	broadcast  POST /v1/broadcast
-//	leave      POST /v1/leave — a 404 on it is version skew like every fixed
-//	           route except routeSend (AUTH-4)
+//	broadcast    POST /v1/broadcast
+//	leave        POST /v1/leave — a 404 on it is version skew like every fixed
+//	             route except routeSend (AUTH-4)
+//	conversation POST /v1/conversations (`conversation create`) — a fixed
+//	             route with no per-resource carve-out, so a 404 is version
+//	             skew like every entry above except send
 //
 // Deliberately ABSENT: whoami, whose only remote calls are the two session
 // routes, where client/session.go's annotateSessionError overrides a 404 to
@@ -325,7 +328,7 @@ func validExitCodes() map[int]string {
 // which make no HTTP call at all. leave is NOT in that group: it makes a fixed
 // non-session call (POST /v1/leave), so a bus too old to serve it 404s and the
 // client reports version skew.
-var versionSkewCommands = []string{"enrol", "agents", "watch", "send", "broadcast", "leave"}
+var versionSkewCommands = []string{"enrol", "agents", "watch", "send", "broadcast", "leave", "conversation"}
 
 // TestEveryVersionSkewCommandDocumentsExitNine is the OTHER direction of the
 // help-table check, and the reviewer gate proved it was missing: deleting the
