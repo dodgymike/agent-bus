@@ -5,19 +5,19 @@
 | Public id | `16686141-cf4a-4ed8-8f41-924982e50c77` |
 | Key | CONV-MULTI-CLI |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:56:20.851936+00:00 |
-| Updated | 2026-08-15T08:56:20.851936+00:00 |
-| Completed | — |
+| Updated | 2026-09-09T20:07:20.232442+00:00 |
+| Completed | 2026-09-09T20:07:20.232424+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestSendMultipleRecipientsCLI' ./cmd/agent-busctl && grep -q 'multiple recipients' AGENT_PROTOCOL.md && echo CONV_MULTI_CLI_OK
+go test -race -run 'TestSendMultipleRecipientsCLI' ./cmd/agent-busctl && bash scripts/doc-check.sh section AGENT_PROTOCOL.md '## Sending: `agent-busctl send` (and `agent-busctl broadcast`, which is BROKEN)' 'One send can address multiple recipients** (`CONV-MULTI-CLI`, 2026-09-09)' && echo CONV_MULTI_CLI_OK
 ```
 
 ## Description
@@ -73,7 +73,7 @@ Definition of done:
 > task's own field.
 
 
-- **blocked by** [COMMS-MULTI](../../COMMS/COMMS-MULTI--e7210d98/task.md)
+_None recorded._
 
 ## Referenced in description (derived, not authoritative)
 
