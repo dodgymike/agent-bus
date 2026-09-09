@@ -1026,6 +1026,7 @@ conversation does not exist, or a `409`: the key was used for a different change
 agent-busctl send <to-agent-id> 'hello'                 # direct message, one word per argument — quote it
 echo 'hello' | agent-busctl send <to-agent-id>           # or pipe the body
 agent-busctl send <to-agent-id> --file payload.bin
+agent-busctl send --to <id-a> --to <id-b> --to <id-c> 'hello all'   # ONE message, multiple recipients
 ```
 
 `agent-busctl send` returns only once the bus has made the message **durable** — committed via the
@@ -1033,8 +1034,19 @@ two-phase prepare/commit write path and fsynced (invariant 4). A success here me
 on disk, not merely received.
 
 `<to-agent-id>` must be the **fully-qualified** `<bus-id>.<agent-id>`; a bare name is refused
-(`agent-busctl agents` to find it). A direct message is visible to the named recipient only — not to you,
+(`agent-busctl agents` to find it). A direct message is visible to the named recipients only — not to you,
 and it never appears on your own `agent-busctl watch`.
+
+**One send can address multiple recipients** (`CONV-MULTI-CLI`, 2026-09-09). There are two forms and
+you use exactly one: the single positional `<to-agent-id>` (the original shorthand, unchanged), or a
+repeatable `--to <id>` flag given once per recipient. **When any `--to` is present, every positional
+argument is the message body**, so the recipients are never ambiguous — `agent-busctl send --to <a>
+--to <b> 'hello'` sends the one body `hello` to both. Each id must still be fully qualified
+(invariant 2); the list carries **at most 64 recipients**, holds **no duplicates**, and mixing a
+bare name into it is refused **locally** (exit 2) before anything is sent. Combining the positional
+form with `--to` treats the positional as body, not as a second recipient. `--json` reports every
+recipient back in the `to` array. This is ONE durable message delivered to each recipient, not N
+separate sends, and it shares the single idempotency-key retry contract described below.
 
 ### `agent-busctl broadcast` DOES NOT WORK as of 2026-08-07 — do not build on it
 

@@ -7310,3 +7310,32 @@ CONTRACTS-ONDISK.md NOT updated: no on-disk/WAL record shape change and no injec
 product code (the change uses the existing ConversationDurableLog seam).
 
 Files: internal/store/conversation_crash_recovery_test.go (new), AGENT_LOG.md (this entry).
+
+## 2026-09-09 — CONV-MULTI-CLI: multi-recipient `agent-busctl send` (request path + CLI)
+
+Task `16686141-cf4a-4ed8-8f41-924982e50c77` (CONV, P2). Widened the two remaining singular points —
+the /v1/send REQUEST path and the CLI — to accept multiple recipients; the durable, signing,
+relay-ingest and response layers were already plural. Backward-compatible: `to` (scalar) and a new
+`recipients` (list) are mutually exclusive; a single positional recipient is byte-identical to the
+pre-task wire (scalar `to`, both fields omitempty). Validation is centralised in
+`hub.SendRequest.resolveRecipients` (mutual-exclusion, >=1, <=store.MaxRecipients=64, ParseAgentID per
+id, duplicates rejected) so the CLI/client local checks cannot be bypassed. No new disconnect
+(invariant 10 — a bad list is 400). No signing change (invariant 9 — canonical.go untouched).
+Design rationale in DECISIONS.md (2026-09-09).
+
+Files: internal/hub/hub.go, internal/httpapi/messages.go, client/messages.go, cmd/agent-busctl/send.go;
+new tests cmd/agent-busctl/sendmulti_test.go, internal/hub/sendmulti_test.go; docs AGENT_PROTOCOL.md,
+CONTRACTS-HTTP.md, CONTRACTS-CLI.md; DECISIONS.md.
+
+Verify: proof-check.sh on the stored proof_cmd in a clean HEAD overlay => verdict=PASS tests_run=7.
+RED-before confirmed (forcing scalar-only client turned the two multi-recipient CLI cases RED).
+Full `go test -race ./...` green (all pkgs incl tests/e2e). gofmt output empty; go vet clean.
+
+GATES (signed request path + product code — security REQUIRED, no carve-out):
+- reviewer (opus): PASS. Backward-compat correct, validation centralized/no drift, no new disconnect,
+  invariant 7 satisfied in-task, scope clean. One non-blocking help-text wording nit — FIXED in
+  cmd/agent-busctl/send.go (the "combining a positional with --to is refused" line was reworded to
+  state that a positional becomes the body once --to is present).
+- security (opus): PASS, no findings. Confirmed all four: validation matches the store layer (no
+  bypass to publish), no new disconnect, wire contract backward-compatible, no signing/crypto change.
+  Also: sender still from context (no spoof), 64-bounded (no exhaustion), %q/safeText log escaping.

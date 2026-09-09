@@ -193,9 +193,24 @@ type MintResponseBody struct {
 
 // SendRequestBody is the body of POST /v1/send.
 type SendRequestBody struct {
-	// To is the fully-qualified "<bus-id>.<agent-id>" of the recipient
-	// (invariant 2).
+	// To is the fully-qualified "<bus-id>.<agent-id>" of a SINGLE recipient
+	// (invariant 2). It is the original single-recipient shorthand and is kept so
+	// clients built before multi-recipient send keep working unchanged.
+	//
+	// It is MUTUALLY EXCLUSIVE with Recipients: a request sets exactly one of the
+	// two. Setting both — or neither — is refused with 400, never a disconnect
+	// (invariant 10: a malformed recipient list is a merely-buggy client, not the
+	// signed-replay case that hangs up). hub.Send enforces this in one place; see
+	// SendRequest.resolveRecipients.
 	To string `json:"to"`
+
+	// Recipients is the fully-qualified recipient list for a multi-recipient
+	// directed send (CONV-MULTI-CLI). When it is non-empty To must be empty. Each
+	// id must be fully qualified, the list must hold no duplicates, and it must
+	// not exceed store.MaxRecipients (64) — the same bounds the durable layer and
+	// signing.Canonicalize already apply. The list is stored verbatim as the set
+	// the caller signed over; the bus does not re-derive or verify it.
+	Recipients []string `json:"recipients"`
 
 	Body           string `json:"body"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -520,8 +535,13 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		// body.Sender was compared against this value in checkSignedMint and is
 		// then discarded; it is a claim that was validated, never the identity
 		// this send is attributed to (invariant 1).
-		Sender:         sender,
+		Sender: sender,
+		// Both are forwarded and hub.Send resolves them in ONE place
+		// (resolveRecipients): a request sets To (single) OR Recipients (a list),
+		// never both, and the mutual-exclusion, id-shape, duplicate and count
+		// rules all live there so this route and every other hub caller agree.
 		To:             body.To,
+		Recipients:     body.Recipients,
 		Body:           payload,
 		IdempotencyKey: body.IdempotencyKey,
 		SignedMint:     signed,

@@ -59,6 +59,13 @@ const (
 	// hub.MaxBatchLimit. Above it the bus answers 400.
 	MaxBatchLimit = 256
 
+	// MaxSendRecipients is the largest recipient list a single directed send may
+	// carry, mirroring store.MaxRecipients. Above it the bus answers 400
+	// (hub.ErrInvalidRecipient); this bound refuses EARLIER, with the actual
+	// count, so an over-large list never has to be signed and round-tripped only
+	// to be rejected. The server remains authoritative.
+	MaxSendRecipients = 64
+
 	// DefaultBatchLimit is the batch size the bus applies when no limit is
 	// requested, mirroring hub.DefaultBatchLimit.
 	//
@@ -213,8 +220,18 @@ type Message struct {
 
 // SendOptions is the input to Send.
 type SendOptions struct {
-	// To is the fully-qualified recipient `<bus-id>.<agent-id>` (invariant 2).
+	// To is the fully-qualified recipient `<bus-id>.<agent-id>` (invariant 2) for
+	// a SINGLE-recipient send. It is the original shorthand and is MUTUALLY
+	// EXCLUSIVE with Recipients — set exactly one. Send returns a usage error if
+	// both are set.
 	To string
+
+	// Recipients is the fully-qualified recipient list for a multi-recipient
+	// send. When it is non-empty To must be empty. The signature covers this
+	// exact set (the bus stores what was signed), so every id is validated and
+	// the list must hold no duplicates and at most 64 recipients — the bounds the
+	// bus and the canonical signing format both enforce.
+	Recipients []string
 
 	// Body is the message payload, DECODED. At most MaxBodyBytes.
 	Body []byte
@@ -435,9 +452,14 @@ type Batch struct {
 // Body is []byte and is marshalled by encoding/json as a standard-base64
 // string, which is the wire form the bus parses.
 type sendRequestBody struct {
-	To             string `json:"to"`
-	Body           []byte `json:"body"`
-	IdempotencyKey string `json:"idempotency_key"`
+	// To carries a SINGLE recipient; Recipients carries a list. Exactly one is
+	// populated per request (the bus refuses both). Both are omitempty so a
+	// single-recipient send is byte-for-byte the pre-CONV-MULTI-CLI wire — the
+	// scalar `to` with no `recipients` key — which is what an older bus expects.
+	To             string   `json:"to,omitempty"`
+	Recipients     []string `json:"recipients,omitempty"`
+	Body           []byte   `json:"body"`
+	IdempotencyKey string   `json:"idempotency_key"`
 
 	// Sender is this agent's own fully-qualified id, echoed up so the bus can
 	// make SIGN-6's third ingest check — that the CLAIMED sender equals the
@@ -635,8 +657,8 @@ type broadcastRequestBody struct {
 func (c *Client) Send(ctx context.Context, opts SendOptions) (SendResult, error) {
 	const op = "send"
 
-	to := strings.TrimSpace(opts.To)
-	if err := validateRecipient(op, to); err != nil {
+	recipients, err := resolveSendRecipients(op, opts)
+	if err != nil {
 		return SendResult{}, err
 	}
 	if err := validateSendBody(op, opts.Body); err != nil {
@@ -660,13 +682,12 @@ func (c *Client) Send(ctx context.Context, opts SendOptions) (SendResult, error)
 	if err != nil {
 		return SendResult{IdempotencyKey: key}, err
 	}
-	sig, timestampMS, err := c.signOutgoing(op, res, []string{to}, opts.Body)
+	sig, timestampMS, err := c.signOutgoing(op, res, recipients, opts.Body)
 	if err != nil {
 		return SendResult{IdempotencyKey: key}, err
 	}
 
-	return c.submit(ctx, op, routeSend, sendRequestBody{
-		To:             to,
+	body := sendRequestBody{
 		Body:           opts.Body,
 		IdempotencyKey: key,
 		Sender:         res.Sender,
@@ -674,7 +695,63 @@ func (c *Client) Send(ctx context.Context, opts SendOptions) (SendResult, error)
 		Seq:            res.Seq,
 		TimestampMS:    timestampMS,
 		Signature:      sig,
-	}, key)
+	}
+	// Keep the SINGLE-recipient wire byte-for-byte what it was: send the scalar
+	// `to`, not a one-element `recipients` array. The bus refuses a request that
+	// sets both, and older buses would not understand `recipients` at all, so a
+	// single recipient still travels as `to` and multi-recipient sends carry the
+	// list. resolveSendRecipients guarantees exactly one branch applies.
+	if len(recipients) == 1 && len(opts.Recipients) == 0 {
+		body.To = recipients[0]
+	} else {
+		body.Recipients = recipients
+	}
+	return c.submit(ctx, op, routeSend, body, key)
+}
+
+// resolveSendRecipients validates SendOptions.To / SendOptions.Recipients into
+// the single recipient list the send signs and transmits.
+//
+// To and Recipients are MUTUALLY EXCLUSIVE — exactly one is set. Each id is
+// trimmed and checked to be a well-formed fully-qualified `<bus-id>.<agent-id>`
+// (invariant 2), and the list must hold no duplicates. Duplicates and an
+// over-limit list are refused locally rather than surfacing later as a canonical
+// signing failure or a bus 400, so the caller learns the real cause. The bus
+// re-checks all of it; this is the earlier, clearer copy, not the authority.
+func resolveSendRecipients(op string, opts SendOptions) ([]string, error) {
+	if len(opts.Recipients) > 0 {
+		if strings.TrimSpace(opts.To) != "" {
+			return nil, usagef(op,
+				"set EITHER a single recipient OR a recipient list, not both",
+				"both a single recipient and a recipient list were given")
+		}
+		if len(opts.Recipients) > MaxSendRecipients {
+			return nil, usagef(op,
+				fmt.Sprintf("a send addresses at most %d recipients; split it into several sends", MaxSendRecipients),
+				"%d recipients, the limit is %d", len(opts.Recipients), MaxSendRecipients)
+		}
+		list := make([]string, 0, len(opts.Recipients))
+		seen := make(map[string]struct{}, len(opts.Recipients))
+		for _, raw := range opts.Recipients {
+			to := strings.TrimSpace(raw)
+			if err := validateRecipient(op, to); err != nil {
+				return nil, err
+			}
+			if _, dup := seen[to]; dup {
+				return nil, usagef(op,
+					"remove the duplicate; each recipient is addressed once",
+					"recipient %q appears more than once", safeText(to, 60))
+			}
+			seen[to] = struct{}{}
+			list = append(list, to)
+		}
+		return list, nil
+	}
+	to := strings.TrimSpace(opts.To)
+	if err := validateRecipient(op, to); err != nil {
+		return nil, err
+	}
+	return []string{to}, nil
 }
 
 // Broadcast delivers a message to every agent on the bus EXCEPT the sender, and

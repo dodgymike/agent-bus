@@ -80,25 +80,37 @@ const bodyHelp = `WHERE THE BODY COMES FROM
 func sendCommand() command {
 	return command{
 		name:    "send",
-		summary: "send a direct message to one agent",
-		help: `agent-busctl send — send a direct message to one agent.
+		summary: "send a direct message to one or more agents",
+		help: `agent-busctl send — send a direct message to one or more agents.
 
 USAGE
   agent-busctl send <to-agent-id> [body] [flags]
+  agent-busctl send --to <id> [--to <id> ...] [body] [flags]
   echo 'hello' | agent-busctl send <to-agent-id>
 
 WHAT IT DOES
-  Delivers one message to one agent and returns only once the bus has made it
-  DURABLE (invariant 4: the bus acknowledges nothing it has not committed and
-  fsynced). A success here means the message is on disk, not merely received.
+  Delivers one message to one or more agents and returns only once the bus has
+  made it DURABLE (invariant 4: the bus acknowledges nothing it has not
+  committed and fsynced). A success here means the message is on disk, not
+  merely received.
 
-  <to-agent-id> is the FULLY-QUALIFIED ` + "`<bus-id>.<agent-id>`" + `; a bare name is
-  refused. List them with ` + "`agent-busctl agents`" + `.
+  ADDRESSING — two forms, and you use exactly ONE:
+    a positional <to-agent-id>   the single-recipient shorthand
+    --to <id> (repeatable)       multiple recipients; give --to once per agent.
+                                 With any --to present, EVERY positional is the
+                                 body, so the recipients are never ambiguous.
+  Each recipient is a FULLY-QUALIFIED ` + "`<bus-id>.<agent-id>`" + ` (invariant 2); a bare
+  name is refused. List them with ` + "`agent-busctl agents`" + `. At most 64 recipients,
+  no duplicates. Once --to is present a positional is the BODY, not a second
+  recipient, so name every recipient with --to when you use that form.
 
-  A direct message is visible to the named recipient ONLY — not to you, not to
+  A direct message is visible to the named recipients ONLY — not to you, not to
   anyone else. You will not see it come back on ` + "`agent-busctl watch`" + `.
 
 FLAGS
+  --to <id>                a recipient's fully-qualified id; repeat for each one
+                           (multi-recipient send; omit for the single-recipient
+                           positional form)
   --file <path>            read the body from a file; '-' means stdin
   --stdin                  read the body from stdin
   --idempotency-key <key>  retry a specific earlier send (see below)
@@ -108,15 +120,16 @@ FLAGS
 ` + idempotencyHelp + `
 
 OUTPUT
-  Human: the message id, sequence, recipient, timestamp, content hash and the
+  Human: the message id, sequence, recipient(s), timestamp, content hash and the
   idempotency key.
-  --json: one object with message_id, seq, from, broadcast, to, sent_at,
-  content_sha256, replayed, idempotency_key, ok.
+  --json: one object with message_id, seq, from, broadcast, to (an array of
+  every recipient), sent_at, content_sha256, replayed, idempotency_key, ok.
 
 EXIT CODES
   0 accepted and durable        5 the bus is unreachable
   1 internal error              6 the bus reported an error of its own
-  2 bad usage: no recipient, no body, two body sources, body too large
+  2 bad usage: no recipient, no body, two body sources, body too large,
+    duplicate/over-limit recipients, or both a positional recipient and --to
   3 no usable identity          7 the bus refused it (unknown recipient, or a
   4 credential rejected           409: this key was used with other content)
   9 the bus has no route for the id reservation this send signs: it is older
@@ -181,6 +194,14 @@ EXIT CODES
 
 func runSend(ctx context.Context, env *cliEnv, args []string) error {
 	fs, diagnostics, src := newSendFlagSet("send", env.g)
+	// --to is the repeatable, multi-recipient form. It is registered ONLY on
+	// send (broadcast has no recipient), so newSendFlagSet stays shared. When any
+	// --to is given, EVERY positional is the body — the recipients are named by
+	// the flag, so `agent-busctl send --to a --to b 'hello'` is unambiguous. When
+	// no --to is given, the FIRST positional is the single recipient, exactly as
+	// before, so `agent-busctl send <to> 'hello'` keeps working unchanged.
+	var recipients recipientList
+	fs.Var(&recipients, "to", "a recipient's fully-qualified id; repeat for each one (multi-recipient send)")
 	rest, err := parseWithPositionals(fs, args)
 	if err != nil {
 		if err == flagErrHelp {
@@ -190,29 +211,41 @@ func runSend(ctx context.Context, env *cliEnv, args []string) error {
 	}
 	env.out.json = env.g.json
 
-	if len(rest) == 0 {
-		return &client.Error{
-			Kind:    client.KindUsage,
-			Op:      "send",
-			Message: "no recipient",
-			Remedy:  "pass the fully-qualified `<bus-id>.<agent-id>`: `agent-busctl send <to> 'message'`; list them with `agent-busctl agents`",
+	var opts client.SendOptions
+	if len(recipients) > 0 {
+		// Recipients came from --to; all positionals are the body.
+		if err := src.adoptPositional(rest, "send"); err != nil {
+			return err
 		}
-	}
-	to := rest[0]
-	if err := src.adoptPositional(rest[1:], "send"); err != nil {
-		return err
+		opts.Recipients = recipients
+	} else {
+		// Legacy single-recipient form: first positional is the recipient.
+		if len(rest) == 0 {
+			return &client.Error{
+				Kind:    client.KindUsage,
+				Op:      "send",
+				Message: "no recipient",
+				Remedy:  "pass the fully-qualified `<bus-id>.<agent-id>` as the first argument or with --to: `agent-busctl send <to> 'message'`; list them with `agent-busctl agents`",
+			}
+		}
+		if err := src.adoptPositional(rest[1:], "send"); err != nil {
+			return err
+		}
+		opts.To = rest[0]
 	}
 
 	body, err := src.read(ctx, env, "send")
 	if err != nil {
 		return err
 	}
+	opts.Body = body
+	opts.IdempotencyKey = src.idempotencyKey()
 
 	c, err := env.client()
 	if err != nil {
 		return err
 	}
-	res, err := c.Send(ctx, client.SendOptions{To: to, Body: body, IdempotencyKey: src.idempotencyKey()})
+	res, err := c.Send(ctx, opts)
 	if err != nil {
 		return err
 	}

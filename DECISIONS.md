@@ -8684,3 +8684,45 @@ operator.
 
 **Implementation status:** design only; no expiry sweep is implemented yet. The idle-TTL collector is
 a separate implementation task to be filed against CONV-LIFECYCLE's ruling.
+
+## 2026-09-09 — CONV-MULTI-CLI: multi-recipient `send`, backward-compatible request path + CLI
+
+Task `16686141-cf4a-4ed8-8f41-924982e50c77` (CONV, P2). COMMS-MULTI (which used to own the
+handler) was cancelled, so this task owns the full remaining narrowing. The durable, signing,
+relay-ingest and response layers were ALREADY plural (`store.Message.Recipients`,
+`store.MaxRecipients=64`, `signing.Canonicalize` sorts+rejects-duplicates, relay ingest bounds a
+list, `SendResponseBody.to` is an array). The only singular points were the REQUEST path
+(`httpapi.SendRequestBody.To`, `hub.SendRequest.To`) and the CLI (single positional recipient).
+
+**Backward-compat design (the decision).** `httpapi.SendRequestBody` and `hub.SendRequest` each gain
+a plural `recipients []string` ALONGSIDE the original singular `to`. The two are MUTUALLY EXCLUSIVE:
+a request sets exactly one; setting BOTH, or NEITHER, is 400 (`hub.ErrInvalidRecipient`). Mutual
+exclusion was chosen over a precedence rule because a silent winner would hide a client bug and could
+deliver to an audience the caller did not sign over. Both wire fields are `omitempty`, and the client
+sends the scalar `to` for a single positional recipient — so an existing client, and a single-recipient
+send from the new client, are BYTE-IDENTICAL to the pre-task wire. An older bus that does not know
+`recipients` is therefore unaffected by single-recipient traffic.
+
+**Validation lives in ONE place** — `hub.SendRequest.resolveRecipients`, reached by every hub caller
+(the /v1/send handler, tests, embedders) — so the CLI/client's earlier local refusals cannot be
+bypassed: each id must be a well-formed fully-qualified `<bus-id>.<agent-id>` (invariant 2), the list
+must hold no duplicates (REJECTED, not collapsed — the same rule `signing.Canonicalize` applies, so
+the stored set matches what was signed), and it must not exceed `store.MaxRecipients` (64). The client
+also refuses these EARLIER (`client.MaxSendRecipients=64`, mirroring the precedent of
+`client.MaxBodyBytes`) so an over-large or malformed list is not signed and round-tripped only to earn
+a 400.
+
+**No new disconnect (invariant 10).** A bad recipient list is a merely-buggy client, so it is a 4xx/
+usage refusal, never a socket drop. The signed-replay disconnect on /v1/send (sender-claim mismatch)
+is untouched.
+
+**No crypto change (invariant 9).** `internal/signing/canonical.go` was ALREADY plural and is NOT
+modified; the signature covers the sender-chosen recipient set exactly as before.
+
+**CLI.** `agent-busctl send` gains a repeatable `--to` flag (reusing the package's `recipientList`
+flag type). With any `--to` present, every positional is the body; without it, the first positional
+is the single recipient (unchanged). Exit codes unchanged. `--json` `to` already an array.
+
+Files: `internal/hub/hub.go`, `internal/httpapi/messages.go`, `client/messages.go`,
+`cmd/agent-busctl/send.go` (+ tests `cmd/agent-busctl/sendmulti_test.go`,
+`internal/hub/sendmulti_test.go`); docs `AGENT_PROTOCOL.md`, `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`.

@@ -1364,8 +1364,27 @@ type BroadcastRequest struct {
 
 // SendRequest is one directed send.
 type SendRequest struct {
-	Sender         string
-	To             string
+	Sender string
+
+	// To is the single-recipient shorthand and is the ORIGINAL field. A request
+	// that names exactly one recipient may set it and leave Recipients empty;
+	// that path is byte-for-byte what it was before multi-recipient send existed
+	// (CONV-MULTI-CLI). It is mutually exclusive with Recipients — Send refuses a
+	// request that sets both — so there is never a question of which one wins.
+	To string
+
+	// Recipients is the multi-recipient list. When it is non-empty Send uses it
+	// verbatim and IGNORES To (a request must not set both). Each id must be a
+	// well-formed fully-qualified `<bus-id>.<agent-id>` (invariant 2), the list
+	// must hold no duplicates, and it must not exceed store.MaxRecipients; a list
+	// that fails any of these is ErrInvalidRecipient and nothing is written.
+	//
+	// The signature the caller supplies covers this exact recipient set
+	// (signing.Canonicalize sorts and de-duplicates a copy), so the bus stores
+	// what the caller signed and the recipient reconstructs the same bytes — the
+	// bus never re-derives the set and never verifies the signature.
+	Recipients []string
+
 	Body           []byte
 	IdempotencyKey string
 	SignedMint
@@ -1401,19 +1420,64 @@ func (h *Hub) Broadcast(req BroadcastRequest) (Result, error) {
 // a local one (invariant 4); handing it onward is a later, separate step and is
 // never a substitute for the write.
 func (h *Hub) Send(req SendRequest) (Result, error) {
-	if _, _, _, err := ids.ParseAgentID(req.To); err != nil {
-		return Result{}, fmt.Errorf("%w: %s", ErrInvalidRecipient, err)
+	recipients, err := req.resolveRecipients()
+	if err != nil {
+		return Result{}, err
 	}
 	// See Broadcast for why the outcome is dropped on this route.
 	res, _, err := h.publish(publishRequest{
 		sender:     req.Sender,
 		broadcast:  false,
-		recipients: []string{req.To},
+		recipients: recipients,
 		body:       req.Body,
 		key:        req.IdempotencyKey,
 		signedMint: req.SignedMint,
 	})
 	return res, err
+}
+
+// resolveRecipients turns To/Recipients into the single validated recipient
+// list publish consumes, applying the SAME shape rules the store layer and the
+// signing layer already apply so nothing further down can be surprised by a
+// list this function admitted.
+//
+// The two fields are MUTUALLY EXCLUSIVE: a request may set To (the single
+// shorthand) or Recipients (the plural list), never both. Refusing the ambiguous
+// case rather than picking a precedence keeps the wire contract unambiguous — a
+// caller that populated both has a bug, and a silent winner would hide it and
+// could deliver to an audience the caller did not sign over. Both errors are
+// ErrInvalidRecipient (400), never a disconnect: a bad recipient list is a
+// merely-buggy client, not the signed-replay case invariant 10 disconnects on.
+func (req SendRequest) resolveRecipients() ([]string, error) {
+	list := req.Recipients
+	if len(list) > 0 {
+		if req.To != "" {
+			return nil, fmt.Errorf("%w: a send sets EITHER to (one recipient) OR recipients (a list), never both", ErrInvalidRecipient)
+		}
+	} else {
+		// Single-recipient shorthand, unchanged from before multi-recipient send.
+		list = []string{req.To}
+	}
+	if len(list) == 0 {
+		return nil, fmt.Errorf("%w: a send needs at least one recipient", ErrInvalidRecipient)
+	}
+	if len(list) > store.MaxRecipients {
+		return nil, fmt.Errorf("%w: %d recipients, the limit is %d", ErrInvalidRecipient, len(list), store.MaxRecipients)
+	}
+	seen := make(map[string]struct{}, len(list))
+	for _, r := range list {
+		if _, _, _, err := ids.ParseAgentID(r); err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrInvalidRecipient, err)
+		}
+		if _, dup := seen[r]; dup {
+			// Duplicates are REJECTED, not collapsed — the same rule
+			// signing.Canonicalize applies — because collapsing would change the
+			// recipient set the sender signed over.
+			return nil, fmt.Errorf("%w: recipient %q appears more than once; duplicates are rejected rather than collapsed", ErrInvalidRecipient, r)
+		}
+		seen[r] = struct{}{}
+	}
+	return list, nil
 }
 
 // publishRequest is the union of everything publish needs. It is a struct
