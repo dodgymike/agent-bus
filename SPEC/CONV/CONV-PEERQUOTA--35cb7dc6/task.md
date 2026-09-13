@@ -98,7 +98,7 @@ files -- reuse its metering approach rather than inventing a second one.
 
 - [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (done)
 - [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (done)
-- [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (todo)
+- [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (done)
 
 ---
 

@@ -5,14 +5,20 @@
 | Public id | `8bf8d87f-c905-48d3-a710-6e9cdf4462ea` |
 | Key | _(null in the export)_ |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-08T06:44:05.606839+00:00 |
-| Updated | 2026-09-08T06:44:05.606839+00:00 |
-| Completed | — |
+| Updated | 2026-09-13T19:37:35.596816+00:00 |
+| Completed | 2026-09-13T19:37:35.596800+00:00 |
+
+## Proof command
+
+```sh
+go test -race -run "TestSigningMessageExcludesConversationID|TestConversationIDDurableRoundTrip|TestConvTrackWireCarriedThroughIngestAndUnsigned|TestConvTrackWireRejectsMalformedTag|TestConversationTrackedOnFirstReceiptKeyedOnCertPeer|TestConversationTrackingCollisionStillDelivers|TestConversationTrackingQuotaStillDelivers|TestConversationTrackedRouteReportsTrackedAndPeer|TestConversationTrackedRouteReportsUntracked|TestConversationTrackedRouteRejectsMalformedID" ./internal/store/ ./internal/relay/ ./internal/httpapi/ ./cmd/agent-bus/
+```
 
 ## Description
 
@@ -26,6 +32,7 @@ Make CONV-TRACK-ON-RECEIPT live. Add an advisory (unsigned -- the peer's asserti
 
 
 - **blocked by** [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md)
+- **follow-up** [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -36,6 +43,15 @@ Make CONV-TRACK-ON-RECEIPT live. Add an advisory (unsigned -- the peer's asserti
 
 - [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (done)
 - [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING: cross-bus conversation-send routing: let a local client s… (todo)
 
 ---
 
