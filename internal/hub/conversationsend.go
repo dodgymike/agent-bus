@@ -36,6 +36,15 @@ type ConversationSendRequest struct {
 	Body           []byte
 	IdempotencyKey string
 	SignedMint
+
+	// ConversationID is the server-minted conversation this send is addressed to
+	// (CONV-TRACK-WIRE). It is ADVISORY metadata: publish stamps it onto the durable
+	// store.Message so that, if a member lives on another bus, the relay egress can
+	// carry it and the receiving bus can TRACK the conversation. It is NOT covered by
+	// the signature (invariant 9) and never changes the signed bytes — see
+	// store.Message.ConversationID. The httpapi layer resolved the membership from
+	// this same id, so it is server-authoritative, not a free-form client field.
+	ConversationID string
 }
 
 // SendConversation durably records a message addressed to an explicit recipient
@@ -75,6 +84,9 @@ func (h *Hub) SendConversation(req ConversationSendRequest) (Result, error) {
 		body:       req.Body,
 		key:        req.IdempotencyKey,
 		signedMint: req.SignedMint,
+		// Advisory, stamped onto the durable record so a cross-bus member's relay
+		// egress carries it (CONV-TRACK-WIRE). Empty on every non-conversation send.
+		conversationID: req.ConversationID,
 	})
 	return res, err
 }

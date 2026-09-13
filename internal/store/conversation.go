@@ -233,6 +233,18 @@ func isLowerHex(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 }
 
+// ValidateConversationID is the EXPORTED shape check for a conversation id
+// "<bus-id>.<uuid-v4>". It is the one entry point other packages use to bound a
+// conversation id they did not mint — the advisory conversation_id an origin bus
+// stamps onto a relayed message (CONV-TRACK-WIRE) and carries onto the durable
+// store.Message. It delegates to validateConversationID so the wire, the durable
+// record and the locally-minted id are all judged by ONE rule; a second copy of
+// the parse would be free to drift from the minting rule in NewConversationID. It
+// does NOT prove the id was minted here or is tracked — that is ConversationStore's
+// and ConversationTracker's job — only that it is a well-formed id (invariant 1: a
+// peer-asserted id is input to validate, never authority).
+func ValidateConversationID(id string) error { return validateConversationID(id) }
+
 // validateConversationName enforces the CONV-NAME-INV6 bound. Empty is allowed;
 // when present the name must be <= MaxConversationNameBytes bytes, valid UTF-8,
 // single-line and printable — no C0/C1 control codepoint (U+0000–U+001F,

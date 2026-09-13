@@ -250,6 +250,13 @@ func (s *Server) handleConversationSend(w http.ResponseWriter, r *http.Request) 
 		Body:           payload,
 		IdempotencyKey: body.IdempotencyKey,
 		SignedMint:     signed,
+		// The conversation this send is addressed to, stamped onto the durable
+		// message as ADVISORY metadata so that a cross-bus member's relay egress
+		// carries it and the receiving bus can TRACK the conversation
+		// (CONV-TRACK-WIRE). It is the id we RESOLVED membership against above — a
+		// durable conversation this caller is a member of — never a free-form field,
+		// and it is excluded from the signature (invariant 9).
+		ConversationID: body.ConversationID,
 	})
 	if err != nil {
 		s.writeHubError(w, r, "conversation send", err)

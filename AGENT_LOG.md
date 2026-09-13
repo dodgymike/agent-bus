@@ -7339,3 +7339,60 @@ GATES (signed request path + product code — security REQUIRED, no carve-out):
 - security (opus): PASS, no findings. Confirmed all four: validation matches the store layer (no
   bypass to publish), no new disconnect, wire contract backward-compatible, no signing/crypto change.
   Also: sender still from context (no spoof), 64-bounded (no exhaustion), %q/safeText log escaping.
+
+## 2026-09-13 — CONV-TRACK-WIRE (feature-runner)
+
+Made CONV-TRACK-ON-RECEIPT live: the store.ConversationTracker primitive (2ee22a8) existed but no
+conversation_id rode any message wire, so a receiving bus could never observe one. This task adds the
+advisory wire/on-disk field, the Track-on-receipt call keyed on the cert peer, by-id resolvability,
+and the CLI half.
+
+Worktree base note: this worktree was created at 619d4cd, which PREDATES 2ee22a8 (the tracker
+primitive). Reset the worktree to the orchestrator's stated base 626934b (= current main, contains
+the tracker) and re-applied all edits onto it.
+
+Invariants read IN FULL before coding: 1 (server authoritative on ids; peer-asserted conversation_id
+is input to validate, never authority), 2 (fully-qualified ids), 3 (peer principal is the
+cert-resolved identity), 6 (log records metadata/routing only; loud specific logging), 9 (NEVER touch
+crypto — conversation_id excluded from the signed canonical form), 10 (idempotency 3-case;
+refuse-not-disconnect; a relay link is multi-principal), 11 (mTLS peer identity).
+
+Change: advisory `conversation_id` on store.Message/Record (+ WithConversationID setter, exported
+ValidateConversationID), on relay.RelayRequest/RelayedMessage (ValidateRelayRequest shape-checks and
+carries; Forward carries verbatim), threaded through hub.publish (stamped before Encode, like the
+relay provenance) from both the conversation-send path (ConversationSendRequest) and the relay-ingest
+path (RelayedIngestRequest). Egress carries it (relayEgress.envelope, relayedOriginEnvelope).
+Track-on-receipt at cmd/agent-bus/relaywiring.go federation.acceptRelayFrom, keyed on the
+cert-resolved peerBusID; quota/collision refusal logs and STILL DELIVERS, no disconnect. By-id read
+seam GET /v1/conversations/tracked (httpapi ConversationTracking, wired from fed.Tracker()) + CLI
+`agent-busctl conversation tracked` + Client.LookupTrackedConversation.
+
+Versioning: no reservation. store.RecordVersion stays 2, relay.WireVersion stays 1 — additive
+omitempty fields, non-strict decode, old peers never send it (precedent: origin_message_id RELAY-24,
+origin_attestation RELAY-48). Recorded in DECISIONS.md.
+
+Scope: shipped wire + Track + by-id resolvability + CLI + origin egress. DEFERRED cross-bus
+conversation-SEND routing (local client on the receiving bus sending INTO a peer-originated
+conversation), filed as follow-up CONV-TRACK-WIRE-FU-SENDROUTING. Tracking is in-memory (does not
+survive restart; bounded retention is CONV-LIFECYCLE's job).
+
+Proof (proof-check.sh verdict PASS, tests_run=10, 0 skipped, 0 failed):
+`go test -race -run "TestSigningMessageExcludesConversationID|TestConversationIDDurableRoundTrip|TestConvTrackWireCarriedThroughIngestAndUnsigned|TestConvTrackWireRejectsMalformedTag|TestConversationTrackedOnFirstReceiptKeyedOnCertPeer|TestConversationTrackingCollisionStillDelivers|TestConversationTrackingQuotaStillDelivers|TestConversationTrackedRouteReportsTrackedAndPeer|TestConversationTrackedRouteReportsUntracked|TestConversationTrackedRouteRejectsMalformedID" ./internal/store/ ./internal/relay/ ./internal/httpapi/ ./cmd/agent-bus/`
+RED-before confirmed: keying test goes RED when Track keyed on m.OriginBus; signing test goes RED
+when conversation_id is injected into the signed Body. Full `go test -race ./...` GREEN at
+working-tree @ 626934b (0 failures, incl. tests/e2e 67s); go vet clean; gofmt output empty.
+
+Gates:
+- reviewer (opus): PASS. Verified invariant 9 exclusion in code (SigningMessage omits it), Track keys
+  on the cert peerBusID, quota/collision refusal still delivers + no disconnect, all round-trips
+  consistent, conversation_id correctly excluded from relayFingerprint, route off the unauthenticated
+  allow-list and federating-build-only. Ran the signing + keying tests against live files: PASS,
+  non-vacuous. One NON-BLOCKING item: the deferred follow-up CONV-TRACK-WIRE-FU-SENDROUTING is not yet
+  a Spec Server task — docs reworded to "recommended/to-be-filed" and its creation handed to
+  spec-keeper; the code deferral itself is honest (no partial send-routing).
+- security (opus): PASS, no changes. Confirmed all six: conversation_id NOT in signed bytes
+  (SigningMessage + relay CanonicalBytes; signing/canonical.go untouched), Track keyed on
+  PeerBusIDFromContext (tracker refuses non-bus-id principals), refusal delivers + never disconnects
+  (no new disconnect/panic in the diff), only bounded tracker state added, read route authenticated +
+  metadata-only + no enumeration oracle, malformed/oversized id bounded at every boundary and never
+  echoed raw. No crypto change, no auth gap.

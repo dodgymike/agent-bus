@@ -28,6 +28,8 @@ SUBCOMMANDS
            the members are, so you do not track the participants yourself
   members  change a conversation's recipient list (creator only); the bus sends
            one final change event to every current AND removed member
+  tracked  report whether this bus is TRACKING a conversation by id because a
+           peer relayed a message referencing it, and which peer it came from
 
 WHAT A CONVERSATION IS
   A server-minted, server-tracked, multi-party object. The bus assigns the id
@@ -82,12 +84,14 @@ func runConversation(ctx context.Context, env *cliEnv, args []string) error {
 		return runConversationSend(ctx, env, operands)
 	case "members":
 		return runConversationMembers(ctx, env, operands)
+	case "tracked":
+		return runConversationTracked(ctx, env, operands)
 	default:
 		return &client.Error{
 			Kind:    client.KindUsage,
 			Op:      "conversation",
 			Message: fmt.Sprintf("unknown subcommand %q", action),
-			Remedy:  "known subcommands: create, send, members",
+			Remedy:  "known subcommands: create, send, members, tracked",
 		}
 	}
 }
@@ -525,6 +529,88 @@ func emitMembershipChangeResult(env *cliEnv, res client.MembershipChangeResult) 
 		fmt.Fprintf(w, "  key        %s\n", res.IdempotencyKey)
 		if res.Replayed {
 			fmt.Fprintf(w, "  note       replayed — the bus had already applied this change under this key, so nothing changed and no change event was re-delivered; this is the CURRENT membership\n")
+		}
+	})
+}
+
+func conversationTrackedCommandHelp() string {
+	return `agent-busctl conversation tracked — is this bus tracking a conversation by id?
+
+USAGE
+  agent-busctl conversation tracked <conversation-id> [flags]
+
+WHAT IT DOES
+  Asks the bus whether it is TRACKING the given conversation id because a PEER bus
+  relayed a message referencing it (CONV-TRACK-ON-RECEIPT), and if so, which
+  authenticated peer first caused that tracking. This is how a local agent learns
+  that a conversation id it saw on an incoming message can be addressed here.
+
+  It reads only tracking METADATA — whether the id is tracked and the tracking
+  peer's bus id — never any message content (invariant 6). A conversation this bus
+  does not track is NOT an error: it reports tracked=false, exit 0. Tracking is
+  keyed on the AUTHENTICATED peer, never on anything a peer asserts (invariant 3),
+  and it is per-process in-memory state — it does not survive a bus restart.
+
+OUTPUT
+  Human: whether the id is tracked and, if so, the tracking peer.
+  --json: one object with conversation_id, tracked, tracking_peer.
+
+EXIT CODES
+  0 answered (tracked or not)    5 the bus is unreachable
+  1 internal error               6 the bus reported an error of its own
+  2 bad usage: no conversation   7 the bus refused it
+    id                           9 the bus has no route: it does not federate, or is
+  3 no usable identity             older than this client
+  4 credential rejected
+`
+}
+
+// runConversationTracked reports whether the bus is tracking a conversation by id.
+// It is a pure read; it never mints, sends or changes anything.
+func runConversationTracked(ctx context.Context, env *cliEnv, args []string) error {
+	fs, diagnostics := newCommandFlagSet("conversation tracked", env.g)
+	rest, err := parseWithPositionals(fs, args)
+	if err != nil {
+		if err == flagErrHelp {
+			fmt.Fprint(env.stdout, conversationTrackedCommandHelp())
+			return printedHelp{}
+		}
+		return flagError("agent-busctl conversation tracked", diagnostics, err)
+	}
+	env.out.json = env.g.json
+
+	if len(rest) == 0 {
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl conversation tracked",
+			Message: "no conversation id",
+			Remedy:  "pass the conversation id as the first argument: `agent-busctl conversation tracked <conversation-id>`",
+		}
+	}
+	if len(rest) > 1 {
+		return &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl conversation tracked",
+			Message: fmt.Sprintf("unexpected argument %q", rest[1]),
+			Remedy:  "the only argument is the conversation id",
+		}
+	}
+
+	c, err := env.client()
+	if err != nil {
+		return err
+	}
+	res, err := c.LookupTrackedConversation(ctx, rest[0])
+	if err != nil {
+		return err
+	}
+	return env.out.Emit(res, func(w io.Writer) {
+		fmt.Fprintf(w, "conversation %s\n", res.ConversationID)
+		if res.Tracked {
+			fmt.Fprintf(w, "  tracked       yes\n")
+			fmt.Fprintf(w, "  tracking_peer %s\n", res.TrackingPeer)
+		} else {
+			fmt.Fprintf(w, "  tracked       no — this bus is not tracking this conversation\n")
 		}
 	})
 }

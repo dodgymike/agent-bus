@@ -207,6 +207,15 @@ type Options struct {
 	// pass nothing, never a nil-valued *store.ConversationStore.
 	ConversationMembers ConversationMemberChanger
 
+	// ConversationTracking is the read seam over the conversation tracking table
+	// (CONV-TRACK-WIRE). When it is non-nil, GET /v1/conversations/tracked is
+	// registered so a local client can discover a peer-originated conversation by
+	// id. It is satisfied by *store.ConversationTracker, wired from the federation's
+	// single tracker instance so the read side sees exactly what the peer-triggered
+	// write side recorded. It carries the SAME typed-nil trap as the fields above:
+	// pass the tracker or pass nothing, never a nil-valued *store.ConversationTracker.
+	ConversationTracking ConversationTracking
+
 	// AckTransit forwards a terminal outcome ONE HOP BACK toward the origin bus,
 	// for an acknowledgement this bus holds no durable row for because the
 	// message was RELAYED here (ACK-CONTRACT.md §9.4, ACK-5). POST /v1/ack calls
@@ -362,6 +371,11 @@ type Server struct {
 	// Options.ConversationMembers.
 	conversationMembers ConversationMemberChanger
 
+	// conversationTracking is the read seam over the conversation tracking table, or
+	// nil when this build does not federate; see Options.ConversationTracking. When
+	// set, GET /v1/conversations/tracked is registered.
+	conversationTracking ConversationTracking
+
 	// peerPrincipals resolves an inbound peer bus's client certificate; see
 	// Options.PeerPrincipals. A nil value means this bus can authorise no peer
 	// bus, and RequirePeerPrincipal refuses everything.
@@ -439,6 +453,10 @@ func New(opts Options) *Server {
 		// surface exists.
 		conversations:       opts.Conversations,
 		conversationMembers: opts.ConversationMembers,
+		// The read seam over the conversation tracking table (CONV-TRACK-WIRE). Nil
+		// on a non-federating build, in which case the tracked-lookup route is not
+		// registered.
+		conversationTracking: opts.ConversationTracking,
 		// Wired from the same store as conversations; the send routes register
 		// only when this AND the hub are present. Nil means the send surface is
 		// not served (invariant 7's missing half would be a route that refuses).
@@ -642,6 +660,18 @@ func New(opts Options) *Server {
 	if s.conversationLookup != nil && s.conversationMembers != nil && s.hub != nil {
 		s.route(mux, RouteConversationMembersMint, s.handleConversationMembersMint)
 		s.route(mux, RouteConversationMembers, s.handleConversationMembersChange)
+	}
+
+	// The TRACKED-CONVERSATION LOOKUP surface (CONV-TRACK-WIRE): a local client asks
+	// whether a peer-originated conversation is being tracked by id. Registered only
+	// when a tracking table is wired, which is only on a federating build — a
+	// non-federating bus tracks nothing, so the route 404s through the catch-all
+	// rather than answering "not tracked" to everything. It authenticates by being
+	// registered behind the default-deny middleware and is NOT on
+	// unauthenticatedRoutes; the read carries only tracking metadata, never message
+	// content (invariant 6).
+	if s.conversationTracking != nil {
+		s.route(mux, RouteConversationTracked, s.handleConversationTracked)
 	}
 
 	// The FEDERATION ingress (RELAY-20). Registered only when Options.Peer

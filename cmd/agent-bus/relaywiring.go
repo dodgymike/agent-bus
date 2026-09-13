@@ -137,6 +137,10 @@ func (l hubIngest) AcceptRelayed(ctx context.Context, m relay.RelayedMessage) (r
 		BusPath:            m.BusPath,
 		TimestampUnixMilli: m.TimestampUnixMilli,
 		Signature:          m.Signature,
+		// The advisory conversation tag, so the durable local copy carries it and an
+		// onward hop rebuilt after a restart can too (CONV-TRACK-WIRE). Its shape was
+		// validated by relay.ValidateRelayRequest; hub re-checks before minting.
+		ConversationID: m.ConversationID,
 	})
 	if err != nil {
 		// The outcome is carried out on the error path too, because ONE error is
@@ -353,6 +357,11 @@ func relayedOriginEnvelope(localBusID string, m store.Message) (relay.RelayedMes
 		// Fingerprint is left ZERO deliberately: relayFingerprint is unexported,
 		// the receiving bus derives it itself inside ValidateRelayRequest, and a
 		// DIFFERENT value computed here would be worse than none.
+
+		// THE ADVISORY CONVERSATION TAG, carried verbatim from the durable record so
+		// an ONWARD hop rebuilt after a restart still carries it (CONV-TRACK-WIRE). It
+		// is UNSIGNED (invariant 9), so it changes no signature at the next hop.
+		ConversationID: m.ConversationID,
 	}, nil
 }
 
@@ -1175,6 +1184,14 @@ type federationOptions struct {
 	AppliedKeyWindow     time.Duration
 	MaxConcurrentPerPeer int
 
+	// TrackerMaxPerPeer overrides the conversation tracker's per-authenticated-peer
+	// distinct-conversation bound (CONV-PEERQUOTA). Zero means the derived default
+	// (store.MaxTrackedConversationsPerPeer). It exists for the same reason the
+	// admission bounds above are overridable: a test can demonstrate the
+	// quota-refusal-still-delivers behaviour at a bound of 1 instead of asserting it
+	// at 1024, which no fast test could reach.
+	TrackerMaxPerPeer int
+
 	// OriginRateLimit is the per-ORIGIN-AGENT ingest rate limit (RELAY-22 /
 	// 48223968), keyed on the fully-qualified m.Sender and enforced inside
 	// relay.Acceptor.Accept. It is the multi-principal abuse-control primitive:
@@ -1220,6 +1237,17 @@ type federation struct {
 	// DIFFERENT depending on which of the two this bus is, and "the egress
 	// forwarder is not wired yet" is a false statement on a bus where it is.
 	onward *onwardRelay
+
+	// tracker is the bounded per-authenticated-peer conversation tracking table
+	// (CONV-TRACK-ON-RECEIPT / CONV-PEERQUOTA). acceptRelayFrom calls Track on it
+	// keyed on the CERT-resolved peer principal (invariant 3) when a relayed message
+	// carries a conversation tag, so a local client can then discover that
+	// conversation by id (IsTracked/TrackingPeer). It is always non-nil on a
+	// federating build — newFederation constructs it — and it is the SAME instance
+	// the httpapi tracked-lookup route reads. Over-quota/collision REFUSES the
+	// TRACKING and logs it (invariant 6) but never drops the message or the peer
+	// (invariant 10); see trackConversation.
+	tracker *store.ConversationTracker
 
 	// mu guards rosterMemo and enrolMemo, AND IS HELD ACROSS THE REGISTRY CALL
 	// each of them guards. See applyRosterFrom for why that is not merely tidy.
@@ -1353,6 +1381,21 @@ func newFederation(opts federationOptions) (*federation, error) {
 		return nil, err
 	}
 
+	// THE CONVERSATION TRACKER (CONV-TRACK-ON-RECEIPT / CONV-PEERQUOTA). Its local
+	// bus id is what the collision guard measures a peer-asserted conversation id
+	// against (invariant 1). The default per-peer and global bounds apply; a
+	// federating build always has one, so a conversation-tagged relayed message can
+	// always be tracked keyed on the authenticated peer.
+	tracker, err := store.NewConversationTracker(store.ConversationTrackerOptions{
+		LocalBusID: opts.BusID,
+		MaxPerPeer: opts.TrackerMaxPerPeer,
+		Logger:     log,
+		Now:        opts.Now,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("relay wiring: building the conversation tracker: %w", err)
+	}
+
 	f := &federation{
 		busID:      opts.BusID,
 		registry:   registry,
@@ -1362,6 +1405,7 @@ func newFederation(opts federationOptions) (*federation, error) {
 		ackTransit: opts.AckTransit,
 		log:        log,
 		onward:     wrapped,
+		tracker:    tracker,
 		rosterMemo: make(map[string]rosterMemoEntry),
 		enrolMemo:  make(map[string]rosterMemoEntry),
 	}
@@ -1449,6 +1493,12 @@ func newFederation(opts federationOptions) (*federation, error) {
 
 // Surface is the value for httpapi.Options.Peer.
 func (f *federation) Surface() *httpapi.PeerSurface { return f.surface }
+
+// Tracker returns the conversation tracking table so the composition root can
+// wire the SAME instance into the httpapi tracked-lookup route (CONV-TRACK-WIRE):
+// the table a peer-triggered Track writes is the one a local client reads. It is
+// always non-nil on a federating build.
+func (f *federation) Tracker() *store.ConversationTracker { return f.tracker }
 
 // ---------------------------------------------------------------------------
 // The three callbacks. Each is an adapter plus a decision function.
@@ -1705,6 +1755,14 @@ func (f *federation) acceptRelayFrom(ctx context.Context, peerBusID string, m re
 		return relay.RelayAcceptance{}, err
 	}
 
+	// TRACK-ON-RECEIPT (CONV-TRACK-ON-RECEIPT), keyed on the CERT-resolved peer
+	// principal — never on the peer-asserted conversation-id namespace (invariant
+	// 3). It runs BEFORE the durable write, and its outcome NEVER affects delivery:
+	// a quota/collision refusal logs loudly (invariant 6) and the message is still
+	// accepted and delivered, and the peer is never dropped (invariant 10 — a relay
+	// link is multi-principal). See trackConversation.
+	f.trackConversation(peerBusID, m)
+
 	acc, err := f.acceptor.Accept(ctx, m)
 	if err != nil || acc.Duplicate {
 		// Nothing new landed in the applied-key table, so nothing is owed for it.
@@ -1713,6 +1771,55 @@ func (f *federation) acceptRelayFrom(ctx context.Context, peerBusID string, m re
 	}
 	f.warnIfCarriedNoFurther(m)
 	return acc, err
+}
+
+// trackConversation asks the tracker to remember a peer-originated conversation on
+// first receipt, keyed on the AUTHENTICATED peer principal (CONV-TRACK-ON-RECEIPT).
+//
+// # IT NEVER AFFECTS DELIVERY, AND THAT IS THE WHOLE OF INVARIANTS 6 AND 10 HERE
+//
+// The conversation id is ADVISORY, UNSIGNED, peer-asserted evidence bounded by the
+// peer's own quota — not authority (invariant 1). So every outcome of Track either
+// succeeds quietly or is LOGGED and swallowed, and in NO case is the message
+// dropped or the peer disconnected:
+//
+//   - created: the bus is now tracking a new conversation for this peer; a local
+//     client can discover it by id (IsTracked/TrackingPeer). Logged at Debug.
+//   - already tracked (created=false, nil err): the steady state of a cyclic
+//     federation; nothing to say.
+//   - ErrConversationTrackingPeerQuota / ...Capacity / ...Collision: the TRACKING
+//     is refused and NOTHING is tracked, but the message is STILL DELIVERED. The
+//     tracker already logged the refusal loudly and specifically; this only adds a
+//     Debug line for correlation so the WARN is not doubled.
+//
+// peerBusID is the RequirePeerPrincipal-resolved bus id (invariant 3): metering on
+// anything a peer asserts is the 8774f265 attack, which is why the tracker itself
+// refuses a peerPrincipal that is not a bus id. It is empty only on an unauthenticated
+// path acceptRelayFrom already refused before reaching here, so an empty one here is
+// treated as "cannot attribute — do not track" rather than passed to Track.
+func (f *federation) trackConversation(peerBusID string, m relay.RelayedMessage) {
+	if f.tracker == nil || m.ConversationID == "" || peerBusID == "" {
+		return
+	}
+	created, err := f.tracker.Track(peerBusID, m.ConversationID)
+	if err != nil {
+		// The tracker logged the specific refusal (invariant 6). The message is NOT
+		// dropped and the peer is NOT disconnected (invariant 10): tracking is
+		// advisory and a relay link carries a whole roster's traffic.
+		f.log.Debug("a relayed message will be delivered but its conversation was NOT tracked; the tracker refused and logged the specific reason, and delivery is unaffected (CONV-TRACK-ON-RECEIPT)",
+			"local_bus", f.busID,
+			"peer_bus", peerBusID,
+			"origin_message_id", m.OriginMessageID,
+		)
+		return
+	}
+	if created {
+		f.log.Debug("now tracking a peer-originated conversation on first receipt; a local client can discover it by id (CONV-TRACK-ON-RECEIPT)",
+			"local_bus", f.busID,
+			"peer_bus", peerBusID,
+			"origin_message_id", m.OriginMessageID,
+		)
+	}
 }
 
 // warnIfCarriedNoFurther says out loud that a message this bus accepted for

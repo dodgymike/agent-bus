@@ -312,6 +312,27 @@ type Message struct {
 	// SigningMessage below is the one place the mapping from this record to the
 	// bytes this signature covers is written down.
 	Signature []byte
+
+	// ConversationID is the ADVISORY, UNSIGNED conversation this message belongs
+	// to, "<bus-id>.<uuid-v4>" (CONV-TRACK-WIRE). It is present only on a message
+	// sent to a conversation; it is empty on every ordinary directed send and
+	// broadcast, and the omitempty tag keeps it off disk entirely in that case.
+	//
+	// IT IS DELIBERATELY EXCLUDED FROM SigningMessage AND FROM THE SIGNED CANONICAL
+	// FORM (invariant 9). The conversation id is ASSERTED by the ORIGIN and is
+	// evidence bounded by a tracking peer's own quota, NOT authority (invariant 1);
+	// adding it to signing.Message would be a signing-format change (forbidden
+	// without a DECISIONS.md record, and it would break every existing signature).
+	// So it rides ALONGSIDE the signed bytes as envelope/routing metadata — exactly
+	// the kind invariant 6 sanctions — and a verifier reconstructs the signed bytes
+	// without it. See SigningMessage, which names it in its "what is absent" list.
+	//
+	// It is carried onto the relay envelope at egress (relayEgress.envelope,
+	// relayedOriginEnvelope) so a RECEIVING bus can observe it and TRACK the
+	// conversation keyed on the authenticated peer (CONV-TRACK-ON-RECEIPT). It is
+	// never this bus's identity for anything and takes part in no ordering, cursor
+	// or retention decision.
+	ConversationID string
 }
 
 // Size reports the body size in bytes, which is the size the audit trail
@@ -491,6 +512,30 @@ func (m Message) WithRelayOrigin(originMessageID string, originAttestation attes
 // answer is a genuine, unrecoverable loss — and it is a loss confined to the
 // ONWARD hop of that message.
 func (m Message) HasOriginAttestation() bool { return !attestationIsZero(m.OriginAttestation) }
+
+// WithConversationID returns a COPY of m carrying the ADVISORY conversation id
+// (CONV-TRACK-WIRE). It is the ID-ONLY additive setter, in the same shape as
+// WithOriginMessageID, so the constructors are unchanged and only the two send
+// paths that HAVE a conversation id opt in (hub.publish, from a conversation send
+// or a relay ingest that carried one).
+//
+// conversationID MUST be non-empty and well-formed (store.ValidateConversationID):
+// this setter is called only when a conversation id was actually present, so an
+// empty one is a wiring bug rather than "no conversation", and a malformed one must
+// never reach disk on the origin path. On the RELAY-INGEST path the id is
+// peer-asserted input already bounded by the wire validator; validating again here
+// is the same disk-boundary discipline Decode applies to every other field. It does
+// NOT touch the signature or SigningMessage — the id is excluded from the signed
+// bytes (invariant 9) — and the returned copy shares Body/Recipients/BusPath with
+// the receiver, which is safe because a Message is immutable after construction.
+func (m Message) WithConversationID(conversationID string) (Message, error) {
+	if err := ValidateConversationID(conversationID); err != nil {
+		return Message{}, fmt.Errorf("%w: conversation id on message %s: %v", ErrInvalidMessage, m.ID, err)
+	}
+	out := m
+	out.ConversationID = conversationID
+	return out, nil
+}
 
 // validateOriginAttestation is the ONE definition of "this attestation is fit to
 // be stored beside this sender", applied on the write path (WithRelayOrigin) and
@@ -721,6 +766,25 @@ type Record struct {
 	// facts and only this one is covered by the signature.
 	TimestampUnixMilli int64 `json:"timestamp_ms"`
 
+	// ConversationID is the ADVISORY conversation this message belongs to
+	// (CONV-TRACK-WIRE), present only on a conversation send. See
+	// Message.ConversationID.
+	//
+	// # RecordVersion STAYS AT 2, AND NO NUMBER WAS RESERVED
+	//
+	// Same case, same reasoning as OriginMessageID and OriginAttestation above: an
+	// OPTIONAL added field is exactly what this record is shaped for, RecordVersion's
+	// own doc says an added optional field does not move it, and Decode is
+	// deliberately non-strict about unknown fields. Both directions of a rolling
+	// restart are already correct — an OLD build reading a NEW record ignores it, and
+	// a NEW build reading an OLD record gets "" (untagged), which is the right answer
+	// for a message sent before conversation-tagging existed.
+	//
+	// It is METADATA, not a body: it names a conversation, so DUR-5 may carry it, and
+	// it is NOT covered by the signature (invariant 9) — Message.SigningMessage omits
+	// it, and this field being present or absent never changes the signed bytes.
+	ConversationID string `json:"conversation_id,omitempty"`
+
 	// Signature is the sender's detached Ed25519 signature. encoding/json
 	// renders []byte as standard base64, so it costs 88 bytes on disk and stays
 	// readable with a JSON pretty-printer.
@@ -945,8 +1009,11 @@ func NewMessageWithBusPath(busID, sender string, broadcast bool, recipients []st
 //
 // NOTE WHAT IS ABSENT, and do not "complete" it: SentAt (this bus's clock),
 // BusPath (rewritten by every relay hop, deliberately uncovered — SIGN-1),
-// ContentSHA256 (derived from Body, which is already covered), IdempotencyKey
-// and Broadcast. A broadcast has an EMPTY Recipients, which
+// ContentSHA256 (derived from Body, which is already covered), IdempotencyKey,
+// Broadcast, and ConversationID (advisory, unsigned — CONV-TRACK-WIRE, invariant
+// 9: adding it here would be a signing-format change and would break every
+// existing signature; two messages differing ONLY in ConversationID must produce
+// identical signed bytes, and TestSigningMessageExcludesConversationID pins it). A broadcast has an EMPTY Recipients, which
 // signing.Canonicalize rejects outright — "an empty recipient set would sign an
 // audience of nobody" — which is exactly why /v1/broadcast is refused today
 // rather than accepting unsigned traffic. This method still returns the
@@ -991,7 +1058,12 @@ func (m Message) Record() Record {
 		IdempotencyKey: m.IdempotencyKey,
 
 		TimestampUnixMilli: m.TimestampUnixMilli,
-		Signature:          m.Signature,
+
+		// Empty on every ordinary send; the omitempty tag keeps it off disk unless
+		// the message was addressed to a conversation (CONV-TRACK-WIRE).
+		ConversationID: m.ConversationID,
+
+		Signature: m.Signature,
 
 		Body: m.Body,
 	}
@@ -1165,6 +1237,20 @@ func Decode(raw json.RawMessage) (Message, error) {
 			return Message{}, fmt.Errorf("record for %s: %w", rec.MessageID, err)
 		}
 	}
+	// THE CONVERSATION ID, when present, is validated with EXACTLY the rule
+	// WithConversationID applies on the write path — one function,
+	// ValidateConversationID — because this decoder is the boundary for bytes THIS
+	// PROCESS DID NOT VALIDATE (an older build, damaged media, a peer-handed record).
+	// Absent is legal and means "not a conversation send". A malformed one IS
+	// refused rather than carried: a value on OUR disk was written by
+	// WithConversationID, which already validated it, so a malformed one is a damaged
+	// record, and echoing an unbounded id to a log line is what
+	// ValidateConversationID's own length-first check prevents.
+	if rec.ConversationID != "" {
+		if err := ValidateConversationID(rec.ConversationID); err != nil {
+			return Message{}, fmt.Errorf("%w: record for %s: %v", ErrInvalidMessage, rec.MessageID, err)
+		}
+	}
 	// BusPath is VALIDATED, not merely carried, for the same reason and one
 	// more: it is echoed verbatim to every client that reads the message. An
 	// unvalidated hop list off disk is attacker-chosen content on a response
@@ -1232,6 +1318,12 @@ func Decode(raw json.RawMessage) (Message, error) {
 		IdempotencyKey: rec.IdempotencyKey,
 
 		TimestampUnixMilli: rec.TimestampUnixMilli,
-		Signature:          rec.Signature,
+
+		// Advisory, and "" for a non-conversation send or a record written before
+		// this field existed (CONV-TRACK-WIRE). It is excluded from the signature,
+		// so a recovered message re-derives identical signed bytes with or without it.
+		ConversationID: rec.ConversationID,
+
+		Signature: rec.Signature,
 	}, nil
 }

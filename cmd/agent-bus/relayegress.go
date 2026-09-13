@@ -456,6 +456,13 @@ func (e *relayEgress) envelope(m store.Message) (relay.RelayedMessage, error) {
 		// does not, and neither does Forwarder.Enqueue or targets — because the
 		// receiving bus derives it itself inside ValidateRelayRequest, which is
 		// the only place it may come from anyway.
+
+		// THE ADVISORY CONVERSATION TAG, carried onto the outbound envelope so a
+		// receiving bus can TRACK this conversation keyed on us as its authenticated
+		// peer (CONV-TRACK-WIRE). It is "" on every non-conversation send, and it is
+		// UNSIGNED (invariant 9) — Forward carries it verbatim and the far end
+		// re-derives the signed bytes without it.
+		ConversationID: m.ConversationID,
 	}, nil
 }
 

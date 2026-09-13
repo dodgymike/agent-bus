@@ -286,6 +286,22 @@ type RelayRequest struct {
 	// it, so the CRYPTO epic can put ciphertext here with nothing on this path
 	// changing.
 	Body []byte `json:"body"`
+
+	// ConversationID is the ADVISORY, UNSIGNED conversation this message belongs
+	// to, "<bus-id>.<uuid-v4>" (CONV-TRACK-WIRE). It is present only on a message
+	// the origin sent to a conversation; `omitempty` keeps it off the wire
+	// otherwise, which is what makes adding it backward-compatible — a peer built
+	// before this field existed simply never sets it, and this build reads its
+	// absence as "untagged" rather than as an error.
+	//
+	// IT IS EXCLUDED FROM THE SIGNATURE (invariant 9). signing.Canonicalize does
+	// not cover it — it is not a field of signing.Message — so Forward carries it
+	// verbatim like the signed fields but the far end re-derives the signed bytes
+	// WITHOUT it, and a hop that adds, drops or corrupts it changes no signature.
+	// It is evidence bounded by a tracking peer's quota, never authority
+	// (invariant 1): the receiving bus TRACKS the conversation keyed on the
+	// AUTHENTICATED PEER, never on this asserted field.
+	ConversationID string `json:"conversation_id,omitempty"`
 }
 
 // RelayResponse is the answer to a relay POST.
@@ -413,6 +429,20 @@ type RelayedMessage struct {
 	// IDENTITY-DEFINING content, computed by relayFingerprint. It deliberately
 	// EXCLUDES BusPath; read relayFingerprint's comment before changing that.
 	Fingerprint idem.Fingerprint
+
+	// ConversationID is the ADVISORY, UNSIGNED conversation id the origin asserted
+	// (CONV-TRACK-WIRE), validated for SHAPE at ingest and carried onto the local
+	// durable record and any onward hop. It is "" for an untagged message.
+	//
+	// IT IS DELIBERATELY NOT IN THE FINGERPRINT, for the same reason BusPath and
+	// OriginAttestation are not (see relayFingerprint): it is per-conversation
+	// routing metadata, not identity-defining content, and it is UNSIGNED, so an
+	// intermediate could set or change it. Covering it would turn a message that
+	// arrived with and without a conversation tag by two routes into an
+	// idem.OutcomeViolation between honest peers — a 409 the sender did not earn.
+	// It is evidence, never authority (invariant 1): the TRACK call keys on the
+	// authenticated peer, never on this value.
+	ConversationID string
 }
 
 // cloneAttestation snapshots both slices inside a value-typed attestation.
@@ -821,6 +851,25 @@ func ValidateRelayRequest(localBusID, idempotencyKey string, req RelayRequest, t
 		return RelayedMessage{}, fmt.Errorf("%w: this is a relayed broadcast, and the canonical signing format (version %d) refuses an empty recipient set, so no signature over it can exist; SIGN-3 must define a broadcast's signed audience before relayed broadcasts can be accepted, and exempting them from the signature requirement would be an unauthenticated downgrade selectable from the wire", ErrUnsignable, signing.FormatVersion)
 	}
 
+	// 11c. THE ADVISORY CONVERSATION ID, when present, must be WELL-FORMED
+	// (CONV-TRACK-WIRE). It is UNSIGNED and advisory — the TRACK decision keys on
+	// the authenticated peer, never on this value (invariant 1) — but SHAPE is
+	// still checked, exactly as every other structured field on this envelope is:
+	// store.ValidateConversationID bounds it (length first, so an oversized id is
+	// not echoed) and parses "<bus-id>.<uuid-v4>". A malformed one is refused with
+	// ErrInvalidRelay (400) rather than silently dropped, because it goes on to the
+	// durable record (store.Message.WithConversationID applies the SAME rule) and to
+	// a log line. A well-behaved origin only ever emits a valid one, so the honest
+	// path never trips this; a malformed one is a malformed envelope, and a hostile
+	// intermediate that corrupts it gains nothing it could not already get by
+	// corrupting any signed field (which fails verification). It is NOT part of the
+	// signature, so this check reads no signed bytes and moving it changes none.
+	if req.ConversationID != "" {
+		if err := store.ValidateConversationID(req.ConversationID); err != nil {
+			return RelayedMessage{}, fmt.Errorf("%w: advisory conversation id: %v", ErrInvalidRelay, err)
+		}
+	}
+
 	// 12. Build the record. EVERY SLICE IS COPIED: nothing may alias the
 	// decoded payload, because the decoder's buffers are the sending peer's
 	// bytes and a consumer that outlives the request must not be reading
@@ -845,6 +894,10 @@ func ValidateRelayRequest(localBusID, idempotencyKey string, req RelayRequest, t
 		IdempotencyKey:     idempotencyKey,
 		Fingerprint: relayFingerprint(req.OriginBus, req.MessageID, req.Sender, req.Broadcast,
 			req.Recipients, req.TimestampUnixMilli, req.Size, req.ContentSHA256),
+		// The advisory conversation id, carried onto the validated value. It is
+		// EXCLUDED from Fingerprint (see the field doc): covering an unsigned,
+		// per-route field would refuse honest duplicates.
+		ConversationID: req.ConversationID,
 	}
 
 	// 13. VERIFY. The record above is the value a caller would act on, so it is
@@ -910,6 +963,10 @@ func (m RelayedMessage) Forward(localBusID string) (RelayRequest, error) {
 		Size:               len(m.Body),
 		ContentSHA256:      m.ContentSHA256,
 		Body:               append([]byte(nil), m.Body...),
+		// VERBATIM, like the signed fields — but it is UNSIGNED (invariant 9), so
+		// carrying it onward changes no signature. An onward hop lets the NEXT bus
+		// track the same conversation keyed on THIS bus as its authenticated peer.
+		ConversationID: m.ConversationID,
 	}, nil
 }
 

@@ -1693,6 +1693,13 @@ func run(cfg Config) error {
 	var (
 		peerSurface    *httpapi.PeerSurface
 		peerPrincipals httpapi.InboundPeerPrincipals
+		// conversationTracking is the federation's conversation tracking table,
+		// surfaced to the httpapi tracked-lookup route (CONV-TRACK-WIRE). It is an
+		// INTERFACE-typed local so a non-federating build leaves it a genuine nil —
+		// assigning a nil *store.ConversationTracker to it would be a non-nil
+		// interface and register the route over a nil table (the typed-nil trap
+		// httpapi.Options.ConversationTracking warns about).
+		conversationTracking httpapi.ConversationTracking
 	)
 	bindable := bindablePeerCount(peerStore)
 	switch {
@@ -1769,6 +1776,11 @@ func run(cfg Config) error {
 		}
 		peerSurface = fed.Surface()
 		peerPrincipals = peerStore
+		// The SAME tracker instance the relay ingress writes to on first receipt is
+		// what the httpapi tracked-lookup route reads (CONV-TRACK-WIRE). Assigned only
+		// on this federating branch, so a non-federating build leaves the interface
+		// nil and the route is not registered.
+		conversationTracking = fed.Tracker()
 		// THIS LINE SAID SOMETHING FALSE UNTIL RELAY-24-BLOCKER-EGRESS. It read
 		// "it does NOT yet forward any onward, because the egress forwarder is
 		// not wired in this build", with onward_relay=false, and that was true
@@ -1951,6 +1963,12 @@ func run(cfg Config) error {
 		// only alongside the hub, which mints the change event's sequence and
 		// publishes it.
 		ConversationMembers: conversationStore,
+		// The read seam over the conversation tracking table (CONV-TRACK-WIRE).
+		// Registers GET /v1/conversations/tracked so a local client can discover a
+		// peer-originated conversation by id. It is the SAME tracker the relay ingress
+		// writes to (fed.Tracker()), and it is a genuine nil on a non-federating build,
+		// so the route is not registered there.
+		ConversationTracking: conversationTracking,
 		// The BACKWARD hop for a TRANSIT acknowledgement (ACK-5,
 		// ACK-CONTRACT.md §9.4): a local recipient acknowledging a message that
 		// was RELAYED here settles no row on this bus, so POST /v1/ack carries

@@ -8726,3 +8726,50 @@ is the single recipient (unchanged). Exit codes unchanged. `--json` `to` already
 Files: `internal/hub/hub.go`, `internal/httpapi/messages.go`, `client/messages.go`,
 `cmd/agent-busctl/send.go` (+ tests `cmd/agent-busctl/sendmulti_test.go`,
 `internal/hub/sendmulti_test.go`); docs `AGENT_PROTOCOL.md`, `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`.
+
+## 2026-09-13 — CONV-TRACK-WIRE: conversation_id rides the wire as ADVISORY, UNSIGNED metadata
+
+CONV-TRACK-ON-RECEIPT's primitive (`store.ConversationTracker`, `2ee22a8`) was inert because no
+`conversation_id` rode any message wire, so a receiving bus could never observe one. This task makes
+it LIVE by threading an advisory conversation tag through the send path, the durable record and the
+relay envelope, and calling `ConversationTracker.Track` on first receipt.
+
+DECISION 1 (load-bearing, invariant 9): `conversation_id` is ADVISORY and UNSIGNED and is NOT added
+to `internal/signing/canonical.go`'s `signing.Message`. It rides ALONGSIDE the signed bytes as
+envelope/routing metadata (invariant 6 sanctions it), never inside them. `store.Message.SigningMessage()`
+omits it; two messages differing ONLY in `conversation_id` produce byte-identical signable bytes and
+the same signature (`TestSigningMessageExcludesConversationID`, and the relay-level
+`TestConvTrackWireCarriedThroughIngestAndUnsigned`). Adding it to the signed form would be a
+signing-format change (a new `FormatVersion`) and would break every existing signature. It is
+peer-asserted EVIDENCE bounded by a tracking peer's quota, never AUTHORITY (invariant 1).
+
+DECISION 2 (versioning): no reservation taken. `store.RecordVersion` stays `2` and `relay.WireVersion`
+stays `1`. `conversation_id` is an additive `omitempty` field on both `store.Record` and
+`relay.RelayRequest`; `store.Decode` is non-strict about unknown fields and an old peer never sends
+the field, so both rolling-restart directions are already correct. This follows the exact precedent
+of `origin_message_id` (RELAY-24-FU) and `origin_attestation` (RELAY-48), which added optional
+fields without moving the number.
+
+DECISION 3 (Track keys on the CERT principal, invariant 3): the Track call lives at the relay-ingest
+wiring seam `cmd/agent-bus/relaywiring.go federation.acceptRelayFrom(ctx, peerBusID, m)`, where
+`peerBusID` is the `RequirePeerPrincipal`-resolved bus id — never the peer-asserted origin bus or the
+conversation-id's own namespace (metering on an asserted field is the 8774f265 attack). The relay
+package cannot import httpapi, so the call is made at the wiring site, which already holds the cert
+peer id. On `ErrConversationTrackingPeerQuota` / `...Capacity` / `...Collision` the TRACKING is
+refused and logged (the tracker logs loudly, invariant 6) but the message is STILL DELIVERED and the
+peer is NOT disconnected (invariant 10 — a relay link is multi-principal). Proven by
+`TestConversationTrackingCollisionStillDelivers` and `TestConversationTrackingQuotaStillDelivers`.
+
+DECISION 4 (scope): shipped the wire field + Track-on-receipt + by-id RESOLVABILITY (a read seam
+`GET /v1/conversations/tracked` + `agent-busctl conversation tracked` + `Client.LookupTrackedConversation`)
++ origin egress carrying the tag. DEFERRED: full cross-bus conversation-SEND routing (a local client
+on the RECEIVING bus sending INTO a peer-originated conversation), to be filed by spec-keeper as the
+follow-up `CONV-TRACK-WIRE-FU-SENDROUTING` (recommended key; not yet created at close). Tracking is
+in-memory and does not survive a restart (bounded
+retention is CONV-LIFECYCLE's job).
+
+Files: `internal/store/{message.go,conversation.go}`, `internal/relay/message.go`,
+`internal/hub/{hub.go,conversationsend.go,relayingest.go}`, `internal/httpapi/{conversationtracked.go,
+conversationsend.go,server.go}`, `cmd/agent-bus/{relaywiring.go,relayegress.go,main.go}`,
+`client/conversationtracked.go`, `cmd/agent-busctl/conversation.go`; docs `CONTRACTS-ONDISK.md`,
+`CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`.

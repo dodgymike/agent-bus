@@ -525,6 +525,61 @@ file.** The field rides inside the existing message record — same PREPARE fram
 ingested by the NEW binary: a relayed message already on disk carries no attestation and its onward
 hop remains unrecoverable.
 
+## `ConversationID` — the advisory conversation tag (`CONV-TRACK-WIRE`, added 2026-09-13)
+
+`store.Record` gains one more optional field: **`conversation_id`**, Go tag
+`json:"conversation_id,omitempty"`, a `string` (`internal/store/message.go`). It is the
+`"<bus-id>.<uuid-v4>"` conversation a message was addressed to (CONV-SEND-BY-ID), carried so a
+message relayed to another bus can be TRACKED there by id (`CONV-TRACK-ON-RECEIPT`). It is present
+ONLY on a message sent to a conversation — set by `SendConversation` on the origin path and by
+`IngestRelayed` for a relayed message that carried one — and absent (`omitempty` keeps it off disk
+entirely) on every ordinary directed send and broadcast.
+
+**Shape and size.** Bounded by `store.MaxConversationIDLen` (64 + 1 + 36 = 101 bytes) and validated
+against `store.ValidateConversationID` (a bus id, a `.`, and a canonical lowercase RFC 4122 UUIDv4).
+It does NOT count towards `Message.Size()`, which remains `len(Body)`.
+
+**It is ADVISORY and UNSIGNED, and MUST NOT enter the signed form (invariant 9).**
+`store.Message.SigningMessage()` OMITS it, so it changes neither the signature nor the audit content
+hash (`auditContentHash` derives from `SigningMessage`). Two messages differing ONLY in
+`conversation_id` produce byte-identical signed bytes; `TestSigningMessageExcludesConversationID`
+pins this. Adding it to `signing.Message` would be a signing-format change (a new `FormatVersion`)
+and would break every existing signature — which is exactly why it rides ALONGSIDE the signed bytes
+as envelope/routing metadata (invariant 6 sanctions it) rather than inside them. It is peer-asserted
+EVIDENCE bounded by a tracking peer's quota, never AUTHORITY (invariant 1): the receiving bus tracks
+the conversation keyed on the AUTHENTICATED PEER (`httpapi.PeerBusIDFromContext`), never on this
+field.
+
+**`store.RecordVersion` DELIBERATELY STAYS AT 2, and no number was reserved** — the same rule, and
+the same warning, as `origin_message_id` and `origin_attestation` above: `RecordVersion`'s own doc
+says an added OPTIONAL field does not move it, `Decode` is non-strict about unknown fields, and
+`Decode`'s EXACT version match means a bump to 3 would discard all existing message history on
+upgrade. The relay **wire** version is likewise UNCHANGED: `relay.WireVersion` stays `1` and no
+`relay-wire-version` was reserved, because `conversation_id` is an additive `omitempty` field on
+`RelayRequest` — an OLD peer never sends it and a NEW peer's absence of it reads as "untagged".
+
+**Validation, applied identically on both paths.** `store.ValidateConversationID` is the one
+definition, called by `Message.WithConversationID` on the write path and by `store.Decode` on the
+recovery path, so a restart can never load state the write path would refuse to create. The relay
+ingress applies the SAME rule at the wire boundary: `relay.ValidateRelayRequest` refuses a malformed
+`conversation_id` with `ErrInvalidRelay` (400) before it reaches the durable record, and
+`hub.validateRelayedShape` re-checks it before a local sequence is minted. A well-behaved origin only
+ever emits a valid one; a malformed one is a malformed envelope, and a hostile intermediate that
+corrupts it gains nothing it could not already get by corrupting a signed field (which fails
+verification).
+
+**Compatibility, both directions:**
+- An OLD build reading a NEW record ignores the field (non-strict unknown-field decoding) and serves
+  the message normally.
+- A NEW build reading an OLD record gets `""` — untagged — which is the correct answer for every
+  message sent before conversation-tagging existed. Nothing is lost: tracking is a live, in-memory
+  concern (it does not survive a restart by design; see `store.ConversationTracker`), and an untagged
+  message is delivered exactly as before.
+
+**Operator impact: rebuild the binary and restart the bus. No re-enrolment, no migration, no new
+file.** The field rides inside the existing message record — same PREPARE frame, same fsync, same
+`bus.wal`. Existing logs and enrolments are unaffected.
+
 ## The write-ahead log at startup (added 2026-08-02)
 
 `cmd/agent-bus`'s `run()` now opens `internal/wal` with

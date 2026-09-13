@@ -1560,6 +1560,18 @@ type publishRequest struct {
 	// Forwarder.Resume can rebuild an onward envelope after a restart, which it
 	// cannot do from anything else this bus holds.
 	originAttestation attest.Attestation
+
+	// conversationID is the ADVISORY conversation this message belongs to
+	// (CONV-TRACK-WIRE), set by SendConversation (a local conversation send) and by
+	// IngestRelayed (a relayed message that carried one). Empty on every ordinary
+	// Send and Broadcast.
+	//
+	// It is stamped onto the durable store.Message via store.Message.WithConversationID
+	// AFTER construction, and it is NOT covered by the signature (invariant 9): it
+	// changes no signed bytes, takes part in no audit input, and is neither this
+	// bus's identity nor authority for anything (invariant 1). It exists so a
+	// cross-bus member's relay egress can carry the conversation tag onward.
+	conversationID string
 }
 
 // publish is the ONE durable write path for a message. Broadcast and Send
@@ -1923,6 +1935,20 @@ func (h *Hub) publish(req publishRequest) (Result, idem.Outcome, error) {
 	// that rule; publish does not restate it.
 	if req.relayed {
 		m, err = m.WithRelayOrigin(req.originMessageID, req.originAttestation)
+		if err != nil {
+			return Result{}, idem.OutcomeNew, err
+		}
+	}
+	// THE ADVISORY CONVERSATION ID, stamped before Encode() for the SAME reason the
+	// relay provenance above is: store.Message.Record() is the only thing that
+	// carries it to disk and Encode()'s output IS the wal.Entry body. It is set for a
+	// conversation send (SendConversation) and for a relayed message that carried one
+	// (IngestRelayed). It is EXCLUDED from SigningMessage (invariant 9), so the
+	// signature and the audit content hash are unchanged by it — the same safety
+	// argument the relay-provenance block makes. WithConversationID validates the
+	// shape, so a malformed one fails the write here rather than reaching disk.
+	if req.conversationID != "" {
+		m, err = m.WithConversationID(req.conversationID)
 		if err != nil {
 			return Result{}, idem.OutcomeNew, err
 		}

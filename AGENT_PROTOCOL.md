@@ -1020,6 +1020,36 @@ unreachable, `6` bus reported its own error, `7` the bus refused it (you are not
 conversation does not exist, or a `409`: the key was used for a different change), `9` the bus has no
 `/v1/conversations/members` route — it is older than this client.
 
+## Is a conversation tracked here? `agent-busctl conversation tracked` (`CONV-TRACK-WIRE`, added 2026-09-13)
+
+Conversations can cross buses. When you send to a conversation whose members live on other buses, the
+message is relayed there carrying an advisory `conversation_id`, and the receiving bus starts
+TRACKING that conversation on first receipt — keyed on the authenticated PEER that relayed it, so a
+peer cannot forge or exhaust the tracking (invariant 1/3). `conversation tracked` is how a local
+agent discovers, by id, that a conversation it saw referenced on an incoming message is one THIS bus
+is tracking, and which peer it came from:
+
+```
+agent-busctl conversation tracked <conversation-id>
+agent-busctl conversation tracked <conversation-id> --json
+```
+
+It is a pure read — it mints, sends and changes nothing — and it reports only tracking METADATA
+(whether the id is tracked and the tracking peer's bus id), never message content. A conversation
+this bus does not track is `tracked:false` with exit `0`, not an error. `--json` returns one object:
+`{"conversation_id":"<bus>.<uuid>","tracked":<bool>,"tracking_peer":"<bus-id>"}` (`tracking_peer` is
+omitted when `tracked` is false).
+
+Two limits worth knowing. Tracking is **in-memory**: it does not survive a bus restart (bounded
+retention of finished conversations is a separate, later concern). And SENDING into a
+peer-originated conversation you did not create is **not yet wired** — this subcommand lets you
+OBSERVE the tracked conversation; cross-bus conversation-send routing is a planned follow-up.
+
+Exit codes: `0` answered (tracked or not), `1` internal error, `2` bad usage (no conversation id, or
+a malformed one), `3` no usable identity, `4` credential rejected, `5` bus unreachable, `6` bus
+reported its own error, `7` the bus refused it, `9` the bus has no `/v1/conversations/tracked` route
+— it does not federate, or it is older than this client.
+
 ## Sending: `agent-busctl send` (and `agent-busctl broadcast`, which is BROKEN)
 
 ```bash

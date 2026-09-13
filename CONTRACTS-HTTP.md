@@ -695,6 +695,45 @@ the full reasoning.
 CLI (invariant 7): `agent-busctl conversation members set` — see `CONTRACTS-CLI.md`'s Subcommands
 table and `AGENT_PROTOCOL.md`'s "Change a conversation's membership" section.
 
+## Tracked-conversation lookup route: `GET /v1/conversations/tracked` — is a peer-originated conversation tracked by id? (`CONV-TRACK-WIRE`, added 2026-09-13)
+
+Registered in `internal/httpapi/conversationtracked.go`, **only when the composition root wires a
+`ConversationTracking` seam** (`internal/httpapi/server.go`), which is satisfied by the federation's
+`*store.ConversationTracker` and is present ONLY on a FEDERATING build. On a non-federating bus the
+route is not registered and answers **404** through the catch-all, like any path this build does not
+serve — so it never reports "not tracked" to everything.
+
+It is the READ half of `CONV-TRACK-ON-RECEIPT`: when a peer relays a message carrying an advisory
+`conversation_id` (see `CONTRACTS-ONDISK.md`'s `ConversationID` section and the relay envelope field
+below), the relay ingress TRACKS that conversation keyed on the AUTHENTICATED peer principal
+(`httpapi.PeerBusIDFromContext`, invariant 3), and this route lets a local client discover it by id.
+The tracking table is in-memory and does not survive a restart (by design; `store.ConversationTracker`).
+
+| Method | Path | Auth | Status | Body / notes |
+|---|---|---|---|---|
+| `GET` | `/v1/conversations/tracked?conversation_id=<bus>.<uuid>` | bearer | 200 | `{"conversation_id":"<bus>.<uuid>","tracked":<bool>,"tracking_peer":"<bus-id>"}`. `tracking_peer` is the authenticated peer (a bus id) that first caused the conversation to be tracked, and is OMITTED (`omitempty`) when `tracked` is false. The answer carries only tracking METADATA, never message content (invariant 6). A conversation this bus does not track is NOT an error — `tracked:false`, 200. `HEAD` is accepted like every `requireGET` route. |
+| `GET` | `/v1/conversations/tracked` | bearer | 400 | `conversation_id` missing or malformed — validated against `store.ValidateConversationID` (length-first, then `<bus-id>.<uuid-v4>`), so a caller can tell a bad query from a genuine miss. |
+| `GET` | `/v1/conversations/tracked` | bearer | 401 | No authenticated principal — the same `authMiddleware` default-deny every other messaging route gets; this path is NOT on the allow-list. |
+| `GET` | `/v1/conversations/tracked` | bearer | 503 | `conversationTracking` seam absent on a build that somehow registered the route (unreachable: the route registers only when the seam is wired). |
+
+Conversation ids are unguessable UUIDs, so this is not an enumeration oracle; `tracking_peer` is a
+bus id, not sensitive.
+
+CLI (invariant 7): `agent-busctl conversation tracked <conversation-id>` — see `CONTRACTS-CLI.md`'s
+Subcommands table and `AGENT_PROTOCOL.md`'s conversations section.
+
+### The relay envelope gained an advisory `conversation_id` field
+
+`relay.RelayRequest` gains **`conversation_id`**, Go tag `json:"conversation_id,omitempty"`, carried
+between buses so a receiving bus can track the conversation. It is validated for SHAPE at ingest
+(`relay.ValidateRelayRequest` → `ErrInvalidRelay`/400 on malformed) and carried VERBATIM onward by
+`RelayedMessage.Forward`. It is **NOT covered by the signature** (invariant 9): `signing.Canonicalize`
+has no such field, so a hop that adds, drops or corrupts it changes no signature, and the receiving
+bus tracks keyed on the AUTHENTICATED peer, never on this asserted field (invariant 1). The relay
+**wire version is UNCHANGED** — `relay.WireVersion` stays `1`, no `relay-wire-version` reserved —
+because the field is additive `omitempty`: an old peer never sends it, and its absence reads as
+"untagged". See `CONTRACTS-ONDISK.md`'s `ConversationID` section for the durable side.
+
 ## Headers
 
 | Header | Direction | Rule |

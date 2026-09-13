@@ -121,6 +121,15 @@ type RelayedIngestRequest struct {
 	// holds the origin bus's attested key. It is carried so the local record is
 	// signed-by-construction like every other message.
 	Signature []byte
+
+	// ConversationID is the ADVISORY, UNSIGNED conversation the origin tagged this
+	// message with (CONV-TRACK-WIRE), or "" for an untagged message. The relay
+	// ingress validated its shape; validateRelayedShape re-checks it here (this
+	// method is exported) so a malformed one is refused BEFORE a local sequence is
+	// minted, and publish stamps it onto the durable record so an ONWARD hop after a
+	// restart still carries it. It is PROVENANCE only — never covered by the
+	// signature (invariant 9) and never this bus's authority (invariant 1).
+	ConversationID string
 }
 
 // RelayedIngestResult is what the local bus reports about a relayed message it
@@ -258,6 +267,10 @@ func (h *Hub) IngestRelayed(ctx context.Context, req RelayedIngestRequest) (Rela
 		// two fields above it is not an audit input at all: it never reaches
 		// wal.AuditRecord, which hub's auditRecordFor assembles field by field.
 		originAttestation: req.OriginAttestation,
+		// The advisory conversation tag, stamped onto the durable record so an onward
+		// hop after a restart still carries it (CONV-TRACK-WIRE). Not an audit input
+		// and not covered by the signature (invariant 9).
+		conversationID: req.ConversationID,
 	})
 	if err != nil {
 		if outcome == idem.OutcomeViolation {
@@ -362,6 +375,17 @@ func validateRelayedShape(req RelayedIngestRequest) error {
 		// length and never verifies — verification needs the origin bus's attested
 		// key and belongs to internal/relay, which does it before calling here.
 		return fmt.Errorf("%w: the signature is %d bytes, but every message carries a detached Ed25519 signature of exactly %d", ErrInvalidRelayedMessage, len(req.Signature), signing.SignatureSize)
+	}
+	// THE ADVISORY CONVERSATION ID, when present, must be well-formed BEFORE the
+	// sequence is minted (CONV-TRACK-WIRE). store.Message.WithConversationID applies
+	// the SAME rule inside publish, but publish runs after mintRelayedSeqLocked, so
+	// a malformed one there burns a peer-chosen sequence number per request. The
+	// relay ingress already validated it; this is the direct-caller belt, refusing
+	// with nothing durable created — length-first, so an oversized id is not echoed.
+	if req.ConversationID != "" {
+		if err := store.ValidateConversationID(req.ConversationID); err != nil {
+			return fmt.Errorf("%w: advisory conversation id: %v", ErrInvalidRelayedMessage, err)
+		}
 	}
 	return nil
 }
