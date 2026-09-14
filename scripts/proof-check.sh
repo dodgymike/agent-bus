@@ -265,27 +265,57 @@ sanitise_display() {
   printf '%s' "$1" | LC_ALL=C tr -c '[:print:]\t' '?'
 }
 
+# words SEGMENT — writes the segment's words, one per line, with quoting and
+# $( ) / backtick grouping tracked. This keeps an env-prefix assignment whose
+# value is a command substitution containing spaces (`G=$(go env GOROOT)`) as
+# a single word instead of splitting it into `G=$(go`, `env`, `GOROOT)`.
+# Without it, head_token would return `env` — a word from INSIDE the
+# substitution — and wrongly declare the segment's command unrunnable.
+words() {
+  printf '%s' "$1" | awk '
+    BEGIN { RS = "\0"; q = ""; depth = 0; bt = 0; w = ""; started = 0 }
+    {
+      s = $0; n = length(s); i = 1
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (q != "") {
+          if (q == "\"" && c == "\\") { w = w c substr(s, i+1, 1); started = 1; i += 2; continue }
+          if (c == q) { q = "" }
+          w = w c; started = 1; i++; continue
+        }
+        if (c == "\\")                    { w = w c substr(s, i+1, 1); started = 1; i += 2; continue }
+        if (c == "\047" || c == "\"")     { q = c; w = w c; started = 1; i++; continue }
+        if (c == "$" && substr(s, i+1, 1) == "(") { depth++; w = w "$("; started = 1; i += 2; continue }
+        # Backticks are their own toggle, matching split_segments, so a leading
+        # backtick cannot decrement the $( ) depth counter.
+        if (c == "`")                     { bt = !bt; w = w c; started = 1; i++; continue }
+        if (c == ")" && depth > 0)        { depth--; w = w c; started = 1; i++; continue }
+        if (depth > 0 || bt)              { w = w c; started = 1; i++; continue }
+        if (c == " " || c == "\t" || c == "\n") {
+          if (started) { print w; w = ""; started = 0 }
+          i++; continue
+        }
+        w = w c; started = 1; i++
+      }
+      if (started) print w
+    }'
+}
+
 # head_token SEGMENT — first word, with `NAME=value` env prefixes, a leading
 # `!`, and surrounding whitespace stripped. Empty if the segment is blank or a
-# pure comment.
+# pure comment. Word-splitting goes through words() above so that a command
+# substitution or backtick group is parsed as a unit and a word from inside it
+# is never mistaken for the segment's command.
 head_token() {
-  local seg="$1" tok
-  # `set -f` first: without it the unquoted expansion below GLOBS, so a segment
-  # starting with `*` would resolve to a filename in the caller's cwd (and a
-  # pathological pattern could stall). We want words, not matches.
-  set -f
-  # shellcheck disable=SC2086
-  set -- $seg
-  set +f
-  while (( $# > 0 )); do
-    tok="$1"
-    case "$tok" in
-      '!'|'(') shift; continue ;;
-      *=*) [[ "${tok%%=*}" =~ ^[A-Za-z_][A-Za-z_0-9]*$ ]] && { shift; continue; } ;;
+  local seg="$1" tok="" w
+  while IFS= read -r w; do
+    case "$w" in
+      '!'|'(') continue ;;
+      *=*) [[ "${w%%=*}" =~ ^[A-Za-z_][A-Za-z_0-9]*$ ]] && continue ;;
     esac
+    tok="$w"
     break
-  done
-  tok="${1:-}"
+  done < <(words "$seg")
   [[ "$tok" == '#'* ]] && tok=''
   printf '%s' "$tok"
 }
