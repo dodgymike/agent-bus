@@ -161,3 +161,36 @@ assert_forgery_vacuous() {
 assert_forgery_vacuous ""
 assert_forgery_vacuous "-json"
 echo "PASS: empty-package summaries override forged TestMain markers (plain text and JSON)"
+
+# --- Case 6 (a): command substitution parsed as a unit in head_token ------
+# `D=$(mktemp -d) && echo hi` has a segment whose first word is an assignment
+# whose value is a command substitution containing a space. The old
+# `set -- $seg` word-split that substitution and returned the interior word
+# `-d` as the head token, making the whole proof UNVERIFIABLE. It must PASS.
+MKTEMP_VERDICT="$(cd "$REPO_ROOT" && bash "$PROOF_CHECK" 'D=$(mktemp -d) && echo hi' 2>&1 | grep -o 'verdict=[A-Z]*' || true)"
+echo "mktemp -d assignment verdict: ${MKTEMP_VERDICT:-<none>}"
+if [[ "$MKTEMP_VERDICT" != "verdict=PASS" ]]; then
+  fail "mktemp -d assignment proof did not PASS (got '${MKTEMP_VERDICT:-<none>}') — head_token still splits \$( ) interiors"
+fi
+
+# --- Case 7 (b): git rev-parse assignment inside $( ) ----------------------
+# `R=$(git rev-parse --short HEAD) && test -n "$R"` is the task's own proof
+# shape; it must parse the substitution as a unit and PASS, not mis-read the
+# interior word `rev-parse` as the segment command.
+REVPARSE_VERDICT="$(cd "$REPO_ROOT" && bash "$PROOF_CHECK" 'R=$(git rev-parse --short HEAD) && test -n "$R"' 2>&1 | grep -o 'verdict=[A-Z]*' || true)"
+echo "git rev-parse assignment verdict: ${REVPARSE_VERDICT:-<none>}"
+if [[ "$REVPARSE_VERDICT" != "verdict=PASS" ]]; then
+  fail "git rev-parse assignment proof did not PASS (got '${REVPARSE_VERDICT:-<none>}') — head_token still splits substitution interiors"
+fi
+
+# --- Case 8 (c): genuine prose must stay UNVERIFIABLE ----------------------
+# A prose sentence is valid shell *syntax* (a simple command `the` with words)
+# but its first token is not runnable. This is the control that proves the new
+# substitution parsing did not turn the guard into an accept-everything.
+PROSE_VERDICT="$(cd "$REPO_ROOT" && bash "$PROOF_CHECK" 'the proof verifies the new head_token regression cases' 2>&1 | grep -o 'verdict=[A-Z]*' || true)"
+echo "prose control verdict: ${PROSE_VERDICT:-<none>}"
+if [[ "$PROSE_VERDICT" != "verdict=UNVERIFIABLE" ]]; then
+  fail "genuine prose proof did not stay UNVERIFIABLE (got '${PROSE_VERDICT:-<none>}') — guard would accept arbitrary prose"
+fi
+
+echo "PASS: head_token parses command-substitution assignments as a unit and still rejects prose"
