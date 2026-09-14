@@ -5,13 +5,13 @@
 | Public id | `5960dd68-e457-4f3f-a1f2-47d1380963c2` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P1 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-22T09:50:15.693289+00:00 |
-| Updated | 2026-08-22T09:50:15.693289+00:00 |
+| Updated | 2026-09-14T18:28:59.648638+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'bash scripts/proof-check.sh "D=\$(mktemp -d) && test -d \"\$D\" && rm -rf -- \"\$D\"" 2>&1 | grep -q "verdict=PASS" && bash scripts/proof-check.sh "R=\$(git rev-parse --short HEAD) && test -n \"\$R\"" 2>&1 | grep -q "verdict=PASS" && bash scripts/proof-check.sh "the manifest should list every guard file" 2>&1 | grep -q "verdict=UNVERIFIABLE" && grep -q "rev-parse" scripts/proof-check_test.sh && bash scripts/proof-check_test.sh >/dev/null 2>&1'
 ```
+
+## Status note
+
+HOLDER=run-1789410523-1047837915177 acquired=2026-09-14T18:28:43Z
 
 ## Description
 
