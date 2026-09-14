@@ -67,7 +67,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the receive-side requirement is produc
 
 
 - [CONV-CREATE-CLI](../../CONV/CONV-CREATE-CLI--627d20e0/task.md) — CONV-CREATE-CLI: mint a conversation -- HTTP route + agent-busctl subcommand + AGENT_PROT… (done)
-- [CONV-TRACK-WIRE-FU-SENDROUTING-XBUS](../../UNASSIGNED/CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… (todo)
+- [CONV-TRACK-WIRE-FU-SENDROUTING-XBUS](../../UNASSIGNED/CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… (superseded)
 - [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [ID-2-WIRING-OBSERVER](../../ID/ID-2-WIRING-OBSERVER--c31f6999/task.md) — ID-2-WIRING-OBSERVER: wal offers EVERY prepare (committed, aborted AND dangling) to an ob… (todo)
 - [IDEM-12](../../IDEM/IDEM-12--26dd5625/task.md) — IDEM-12: Idempotent send/broadcast -- retries return the original result, no new sequence… (in_progress)

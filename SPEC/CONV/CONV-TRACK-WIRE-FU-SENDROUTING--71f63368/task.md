@@ -31,6 +31,7 @@ CONV-TRACK-WIRE made a bus TRACK a peer-originated conversation on first receipt
 > task's own field.
 
 
+- **follow-up** [CONV-XBUS-POLICY](../CONV-XBUS-POLICY--f4963afd/task.md)
 - **follow-up of** [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -50,7 +51,7 @@ CONV-TRACK-WIRE made a bus TRACK a peer-originated conversation on first receipt
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-TRACK-WIRE-FU-SENDROUTING-XBUS](../../UNASSIGNED/CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… (todo)
+- [CONV-TRACK-WIRE-FU-SENDROUTING-XBUS](../../UNASSIGNED/CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… (superseded)
 
 ---
 

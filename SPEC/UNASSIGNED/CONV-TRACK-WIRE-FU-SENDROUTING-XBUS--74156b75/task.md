@@ -5,13 +5,13 @@
 | Public id | `74156b75-bb9c-4f26-a062-3bb4960a1f92` |
 | Key | CONV-TRACK-WIRE-FU-SENDROUTING-XBUS |
 | Epic | [UNASSIGNED](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-13T20:12:52.450423+00:00 |
-| Updated | 2026-09-13T20:12:52.450423+00:00 |
+| Updated | 2026-09-14T05:59:32.325961+00:00 |
 | Completed | — |
 
 ## Description
@@ -29,7 +29,7 @@ Must decide/handle: (1) a NEW peer-facing route that exposes conversation member
 > task's own field.
 
 
-_None recorded._
+- **superseded by** [CONV-XBUS-POLICY](../../CONV/CONV-XBUS-POLICY--f4963afd/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
