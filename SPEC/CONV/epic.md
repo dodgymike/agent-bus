@@ -2,20 +2,19 @@
 
 [← all epics](../../SPEC.md)
 
-**4 open / 22 total.** Full records live in `SPEC/CONV/<task>/task.md`.
+**3 open / 22 total.** Full records live in `SPEC/CONV/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (4)
+## Open tasks (3)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | CONV-EXPIRY-SWEEP | CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE | todo | P2 | [task.md](CONV-EXPIRY-SWEEP--0761fcee/task.md) | relates to [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
-| CONV-TRACK-WIRE-FU-SENDROUTING | CONV-TRACK-WIRE-FU-SENDROUTING: cross-bus conversation-send routing: let a local client s… | todo | P2 | [task.md](CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) | follow-up of [CONV-TRACK-WIRE](CONV-TRACK-WIRE--8bf8d87f/task.md) | [CONV-TRACK-WIRE](CONV-TRACK-WIRE--8bf8d87f/task.md) [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) |
 | CONV-AUTHZ-ADMIN | CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… | blocked | P3 | [task.md](CONV-AUTHZ-ADMIN--70dd573a/task.md) | blocked by [AUTH-10](../AUTH/AUTH-10--37993b49/task.md)<br>blocked by [AUTH-10-WIRING](../AUTH/AUTH-10-WIRING--b11ef24c/task.md)<br>blocked by [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [INVMINT-1](../INVMINT/INVMINT-1--1bed65a8/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-DOCS | CONV-DOCS: conversations in PROTOCOL.md, CONTRACTS-* and AGENT_PROTOCOL.md -- the whole-e… | todo | P3 | [task.md](CONV-DOCS--0abb8f8d/task.md) | — | — |
 
-## Closed tasks (18) — done, cancelled, superseded
+## Closed tasks (19) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -35,6 +34,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CONV-SEND-BY-ID | CONV-SEND-BY-ID: address a conversation by id instead of tracking participants -- route +… | done | P2 | [task.md](CONV-SEND-BY-ID--ce8bff7b/task.md) | blocked by [CONV-CREATE-CLI](CONV-CREATE-CLI--627d20e0/task.md) | [CONV-CREATE-CLI](CONV-CREATE-CLI--627d20e0/task.md) |
 | CONV-SUCCESSION | CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… | done | P2 | [task.md](CONV-SUCCESSION--422be55b/task.md) | relates to [CONV-EXPIRY-SWEEP](CONV-EXPIRY-SWEEP--0761fcee/task.md)<br>relates to [CONV-AUTHZ-ADMIN](CONV-AUTHZ-ADMIN--70dd573a/task.md)<br>relates to [CONV-AUTHZ-CREATOR](CONV-AUTHZ-CREATOR--4abd8589/task.md)<br>relates to [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) | [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [INVMINT-1](../INVMINT/INVMINT-1--1bed65a8/task.md) |
 | CONV-TRACK-ON-RECEIPT | CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… | done | P2 | [task.md](CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) | blocked by [CONV-ID-SHAPE](CONV-ID-SHAPE--8914a5d8/task.md)<br>blocked by [CONV-PEERQUOTA](CONV-PEERQUOTA--35cb7dc6/task.md)<br>blocks [CONV-TRACK-WIRE](CONV-TRACK-WIRE--8bf8d87f/task.md) | [CONV-PEERQUOTA](CONV-PEERQUOTA--35cb7dc6/task.md) [RELAY-FU-IDEM-METER-BY-PEER](../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) [CONV-ID-SHAPE](CONV-ID-SHAPE--8914a5d8/task.md) |
+| CONV-TRACK-WIRE-FU-SENDROUTING | CONV-TRACK-WIRE-FU-SENDROUTING: cross-bus conversation-send routing: let a local client s… | done | P2 | [task.md](CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) | follow-up of [CONV-TRACK-WIRE](CONV-TRACK-WIRE--8bf8d87f/task.md) | [CONV-TRACK-WIRE](CONV-TRACK-WIRE--8bf8d87f/task.md) [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) |
 | CONV-VS-THREAD | CONV-VS-THREAD: resolve the governance conflict with COMMS-THREAD-TRIAL/COMMS-THREAD-FIEL… | done | P2 | [task.md](CONV-VS-THREAD--c31d1c40/task.md) | relates to [COMMS-THREAD-FIELD](../COMMS/COMMS-THREAD-FIELD--35db4a7b/task.md)<br>relates to [COMMS-THREAD-TRIAL](../COMMS/COMMS-THREAD-TRIAL--3a7705b8/task.md) | [COMMS-THREAD-TRIAL](../COMMS/COMMS-THREAD-TRIAL--3a7705b8/task.md) [COMMS-THREAD-FIELD](../COMMS/COMMS-THREAD-FIELD--35db4a7b/task.md) |
 | fba16f74-e61e-4641-bfbd-7d7cd3b5595c | conversation create missing from the exit-9 version-skew list | done | P3 | [task.md](conversation-create-missing-from-the-exit-9-version-skew--fba16f74/task.md) | — | — |
 

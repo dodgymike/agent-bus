@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**14 open / 21 total.** Full records live in `SPEC/UNASSIGNED/<task>/task.md`.
+**15 open / 22 total.** Full records live in `SPEC/UNASSIGNED/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (14)
+## Open tasks (15)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CLI-ENROL-E2E-SIGTERM-STARTUP-RACE | TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists | todo | P2 | [task.md](CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) | — | [ACK-5](../ACK/ACK-5--5991ee1a/task.md) |
 | CLIENT-CREDSTORE-CONCURRENCY-FLAKE | client.TestStoreConcurrentMutationsLoseNothing is flaky and may be reporting a real lost… | todo | P2 | [task.md](CLIENT-CREDSTORE-CONCURRENCY-FLAKE--c3095855/task.md) | relates to [ACK-8](../ACK/ACK-8--bc12541b/task.md) | [ACK-8](../ACK/ACK-8--bc12541b/task.md) |
 | CLIENT-DOC-PHANTOM-VERIFYRECEIVED | CLIENT-DOC-PHANTOM-VERIFYRECEIVED: two comments name verifyReceivedMessage as the only ca… | todo | P2 | [task.md](CLIENT-DOC-PHANTOM-VERIFYRECEIVED--4a975a81/task.md) | — | [ACK-12-FU-WATCH-CORRELATION-KEY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY--f423959c/task.md) [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) |
+| CONV-TRACK-WIRE-FU-SENDROUTING-XBUS | CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… | todo | P2 | [task.md](CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) | — | [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV/CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) [SIGN-6](../SIGN/SIGN-6--c9e4aea1/task.md) |
 | RELAY-13-FU-KEYGEN | RELAY-13-FU-KEYGEN: 3 error-message remedy strings name the nonexistent agent-busctl keyg… | todo | P2 | [task.md](RELAY-13-FU-KEYGEN--518b18c0/task.md) | — | [RELAY-13](../RELAY/RELAY-13--97f3f1b4/task.md) [SIGN-8](../SIGN/SIGN-8--71ef73d5/task.md) |
 | 19595b60-16c8-4ce2-a67a-dcb8a1804ce1 | store.Message.WithOriginMessageID's doc undercounts what the returned copy shares: it say… | todo | — | [task.md](store.Message.WithOriginMessageID-s-doc-undercounts-what--19595b60/task.md) | — | [RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY](../RELAY/RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY--6e13a7d9/task.md) [88255314-6658-4bba-b1cd-76ebeec9806a](store.Append-retains-the-CALLER-s-slice-headers-and-hub--88255314/task.md) |
 | 88255314-6658-4bba-b1cd-76ebeec9806a | store.Append retains the CALLER's slice headers, and hub.publish keeps using the same Mes… | todo | — | [task.md](store.Append-retains-the-CALLER-s-slice-headers-and-hub--88255314/task.md) | — | [RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY](../RELAY/RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY--6e13a7d9/task.md) [RELAY-24-FU-STOREMSGLOOKUP](../RELAY/RELAY-24-FU-STOREMSGLOOKUP--c6530638/task.md) |

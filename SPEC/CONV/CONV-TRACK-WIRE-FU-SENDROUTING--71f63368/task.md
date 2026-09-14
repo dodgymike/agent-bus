@@ -5,14 +5,20 @@
 | Public id | `71f63368-d117-43c5-a369-0da13a80207d` |
 | Key | _(null in the export)_ |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-13T19:37:53.552239+00:00 |
-| Updated | 2026-09-13T19:37:53.552239+00:00 |
-| Completed | — |
+| Updated | 2026-09-14T05:44:55.031595+00:00 |
+| Completed | 2026-09-14T05:44:55.031570+00:00 |
+
+## Proof command
+
+```sh
+go test -race -run TestConversationSendIntoTrackedConversation ./internal/httpapi/
+```
 
 ## Description
 
@@ -36,6 +42,15 @@ CONV-TRACK-WIRE made a bus TRACK a peer-originated conversation on first receipt
 
 - [CONV-SEND-BY-ID](../CONV-SEND-BY-ID--ce8bff7b/task.md) — CONV-SEND-BY-ID: address a conversation by id instead of tracking participants -- route +… (done)
 - [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CONV-TRACK-WIRE-FU-SENDROUTING-XBUS](../../UNASSIGNED/CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… (todo)
 
 ---
 
