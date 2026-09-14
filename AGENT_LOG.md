@@ -7430,3 +7430,17 @@ half of CONV-TRACK-WIRE. Task `71f63368-d117-43c5-a369-0da13a80207d`, CONV, P2.
 - No skips beyond the mandated chain: reviewer AND security REQUIRED (relay/signed/authz surface, no
   carve-out) — both dispatched on the full diff; documentation done inline (this task, plane docs
   above). test-engineer role performed inline (resilience: no nested implementer).
+
+## 2026-09-14 — CONV-XBUS-POLICY: cross-bus membership exposure ruling (decision, docs-only)
+
+Task 0 of the CONV-TRACK-WIRE-FU-SENDROUTING-XBUS decomposition. Operator ruled
+EXPOSE_TO_ANY_TRUSTED_PEER (2026-09-14) for the new peer membership-query route; recorded in
+DECISIONS.md 2026-09-14 "CONV-XBUS-POLICY" block with the accepted disclosure residual (any bound
+peer learns the full participant set). Gates tasks 1-5 of path A.
+
+Files: DECISIONS.md (append), AGENT_LOG.md (this entry).
+
+Gate skips (docs-only decision ruling; DECISIONS.md + AGENT_LOG.md only — no product code, no GUARD
+file, no CONTROL-PLANE file):
+- reviewer: NOT RUN — decision/analysis ruling; the operator is the arbiter (precedent 61db229, 2856b13).
+- security: SKIPPED — docs-and-tests carve-out (no guard/control-plane path). Paths: DECISIONS.md, AGENT_LOG.md.

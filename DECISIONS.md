@@ -8858,3 +8858,42 @@ as such — no `test_summary` claims live cross-bus delivery.
 
 Files: `internal/httpapi/conversationsend.go` (+ `internal/httpapi/conversationsendtracked_test.go`);
 docs `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `AGENT_LOG.md`, `DECISIONS.md`.
+
+## 2026-09-14 — CONV-XBUS-POLICY: cross-bus conversation-membership exposure — ANY TRUSTED PEER (operator ruling)
+
+Task 0 of the CONV-TRACK-WIRE-FU-SENDROUTING-XBUS decomposition (path A cross-bus conversation-send
+delivery). Gates the new peer-facing membership-query route's response contract. Decided by the
+OPERATOR on 2026-09-14 after the tradeoff was put to them explicitly.
+
+**The question.** Cross-bus send into a peer-originated (tracked) conversation needs the AUTHORITATIVE
+(origin) bus to answer a peer's query for that conversation's full participant list (so the sender can
+sign the resolved recipient set — SIGN-6, no signing change; invariant 9). WHICH peers may be
+answered? Today a bus learns of a conversation only by being on a message's delivery path; this route
+discloses more — the complete membership, every member a fully-qualified `<bus>.<agent>` id
+(invariant 2).
+
+**RULING: EXPOSE_TO_ANY_TRUSTED_PEER.** The origin answers ANY cert-bound trusted peer that queries
+the route (authenticated by the `RequirePeerPrincipal`-resolved peer bus id from
+`PeerPrincipalFromContext`, never a body field — invariant 3). No membership-based gate on the asker.
+This matches the existing peer-trust model: a bound cert already relays this bus's traffic.
+
+**Alternatives considered and NOT chosen.**
+- `EXPOSE_TO_MEMBER_HOSTING_PEERS` (the planner's recommendation): answer only a peer hosting ≥1
+  member of that conversation. Bounds disclosure to parties already inside the conversation. Operator
+  chose the simpler policy over this.
+- `PER_HOP_SUBSET`: return only the asking peer's own members + the sender. Rejected as incompatible
+  with SIGN-6 — the sender must sign the FULL set, so subsets get re-unioned at the home bus anyway,
+  reinstating full disclosure there.
+
+**RESIDUAL / accepted risk (recorded per the invariant-change discipline).** Under this ruling a peer
+bus that hosts even ONE member of a conversation — or any cert-bound peer that queries — learns the
+FULL participant set across ALL buses, including members on buses that peer never relays to. This is
+strictly more disclosure than message delivery ever revealed (delivery only exposes the recipients on
+the path). It is a deliberate roster-disclosure widening, accepted by the operator for simplicity and
+consistency with the flat peer-trust model. Mitigations that remain in force: the route is
+peer-authenticated (mTLS, cert-resolved bus id, never on `unauthenticatedRoutes`); a totally untrusted
+(unbound) cert is still refused; the set is FQ ids capped at `store.MaxRecipients`; and per-peer relay
+quotas bound query traffic. A lying origin (adds/omits recipients) is bounded, not eliminated — the
+sender signs and therefore sees the exact set (surfaced at mint). If the disclosure boundary later
+needs tightening, narrowing to `EXPOSE_TO_MEMBER_HOSTING_PEERS` is the additive change and would be
+recorded here as a new dated ruling.
