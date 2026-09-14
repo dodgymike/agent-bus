@@ -7396,3 +7396,37 @@ Gates:
   (no new disconnect/panic in the diff), only bounded tracker state added, read route authenticated +
   metadata-only + no enumeration oracle, malformed/oversized id bounded at every boundary and never
   echoed raw. No crypto change, no auth gap.
+
+## 2026-09-13 — CONV-TRACK-WIRE-FU-SENDROUTING (feature-runner: convsendrouting)
+
+Sending INTO a peer-originated (tracked) conversation from a bus that only TRACKS it: the SEND
+half of CONV-TRACK-WIRE. Task `71f63368-d117-43c5-a369-0da13a80207d`, CONV, P2.
+
+- Invariants read IN FULL: 1 (server authoritative on ids; peer-asserted conv-id/membership is input
+  to validate, never adopted), 2 (FQ ids), 3 (principal = context identity, never body.Sender), 6
+  (metadata/routing only, loud logging), 9 (never touch/design signing without user consent), 10
+  (idempotency 3-case; refuse-not-disconnect), 11 (mTLS peer identity).
+- FOUND: the worktree was based on 619d4cd, three commits BEHIND main (af10de8) — CONV-TRACK-WIRE
+  (f6d24eb) and CONV-MULTI-CLI had landed but were absent. Reset the worktree branch to af10de8 (no
+  local changes yet) so the task builds on the CONV-TRACK-WIRE plumbing it depends on.
+- Design + blocker (full rationale in DECISIONS.md 2026-09-13): a tracking bus is NOT authoritative
+  on membership, and SIGN-6 requires the sender to sign the recipient SET — which the tracking bus
+  cannot hand the client, because it has no local record. So a signed cross-bus conversation-send is
+  not yet constructible from a tracking bus, and routing a recipient-less envelope toward the peer is
+  refused at relay ingress. Full delivery needs cross-bus membership resolution (a new peer route +
+  synchronous RPC + chain forwarding) — filed as CONV-TRACK-WIRE-FU-SENDROUTING-XBUS.
+- SHIPPED: `resolveConversationMembers` (shared by /v1/conversations/mint and /send) now, when there
+  is no LOCAL record, consults `s.conversationTracking`; a TRACKED id gets a distinct, honest
+  `501` (deliberate, non-retryable — same posture as /v1/broadcast) and is logged loudly with the
+  tracking peer; nothing is written. The byte-identical `404` is preserved exactly for a
+  genuinely-unknown id AND for a non-member of a LOCAL conversation. Authz unchanged: the principal is
+  the context identity (`conversationSendPrincipal`), never body.Sender, which the tracked path never
+  even reads. NOT live end-to-end: a send into a tracked conversation does NOT reach members yet.
+- Files: `internal/httpapi/conversationsend.go`, `internal/httpapi/conversationsendtracked_test.go`
+  (new); docs `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `DECISIONS.md`.
+- Proof: `bash scripts/proof-check.sh "go test -race -run TestConversationSendIntoTrackedConversation ./internal/httpapi/"`.
+  RED-before confirmed in a HEAD overlay carrying ONLY the new test (the tracked cases returned 404,
+  not 501); GREEN after. Full `go test -race ./...` run once for the review panel.
+- No skips beyond the mandated chain: reviewer AND security REQUIRED (relay/signed/authz surface, no
+  carve-out) — both dispatched on the full diff; documentation done inline (this task, plane docs
+  above). test-engineer role performed inline (resilience: no nested implementer).

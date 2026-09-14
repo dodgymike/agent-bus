@@ -8773,3 +8773,88 @@ Files: `internal/store/{message.go,conversation.go}`, `internal/relay/message.go
 conversationsend.go,server.go}`, `cmd/agent-bus/{relaywiring.go,relayegress.go,main.go}`,
 `client/conversationtracked.go`, `cmd/agent-busctl/conversation.go`; docs `CONTRACTS-ONDISK.md`,
 `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`.
+
+## 2026-09-13 — CONV-TRACK-WIRE-FU-SENDROUTING: sending INTO a tracked (peer-originated) conversation is refused 501, not routed yet
+
+CONV-TRACK-WIRE made a bus TRACK a peer-originated conversation on first receipt (conv-id →
+tracking-peer, `store.ConversationTracker`, resolvable via `GET /v1/conversations/tracked`). This
+task adds the SEND direction: a local enrolled client on a bus that TRACKS a peer-originated
+conversation wants to `agent-busctl conversation send <conv-id>`. Today that 404s (no local record).
+
+Invariants read in full: 1 (server authoritative on ids; a peer-asserted conv-id/membership is
+INPUT to validate, never adopted), 2 (FQ `<bus>.<agent>` ids), 3 (principal = cert/session-resolved
+context identity, never a body field; cross-check), 6 (relay/tracking metadata only, loud logging),
+9 (never touch/design signing/crypto without user consent), 10 (idempotency 3-case; refuse-not-
+disconnect; a relay link is multi-principal; loop-prevention complements idempotency), 11 (mTLS peer
+identity).
+
+### The design crux, resolved
+
+1. **Membership authority.** The AUTHORITATIVE (origin) bus owns the `ConversationRecord` and
+   resolves membership. A TRACKING bus holds only conv-id → tracking-peer and is NOT authoritative;
+   it must not fabricate membership. So a send into a tracked conversation must be resolved by /
+   routed toward the authoritative bus, never decided locally.
+2. **Local authz.** The sender is the context principal (`conversationSendPrincipal` →
+   `AgentIDFromContext`), never `body.Sender`; the message stays signed by that principal (SIGN-6).
+   This is not an open-relay hole: the sender is an enrolled principal, the traffic is quota/rate
+   bounded like any relay traffic, and the authoritative bus decides delivery.
+3. **Wire.** Prefer reusing the existing signed-send + recipient-addressed relay egress + advisory
+   `conversation_id` tag; no new relay op or wire-version bump if it suffices.
+
+### The blocker that makes full delivery a separate task (why this ships a 501, not a route)
+
+The existing conversation send is a TWO-STEP mint→sign→send, and SIGN-6 requires the sender to SIGN
+THE RECIPIENT SET (`signing.Canonicalize` covers `Recipients`; an empty set is refused). On a
+TRACKING bus there is NO local `ConversationRecord`, so the mint cannot hand the client a membership
+to sign, and the client cannot produce a valid signed conversation-send envelope from here. Routing
+an envelope toward the peer does not close the gap: relay ingress (`ValidateRelayRequest` step 8)
+REFUSES a recipient-less directed message, and a relayed broadcast is refused (no canonical
+signature). So egress-routing alone cannot deliver, and reaching members requires resolving one of:
+
+- **(A) cross-bus membership lookup (recommended, NO signing change):** the mint forwards a
+  membership query to the tracking peer; the authoritative bus returns the membership; the SENDER'S
+  HOME (tracking) bus mints the reservation (invariant 1 preserved for ids); the client signs the
+  full set; the existing conversation-send builds a directed multi-recipient message that egresses to
+  the remote members via the existing recipient-addressed relay. Cost: a NEW peer-facing route that
+  exposes conversation membership to a peer (mTLS peer identity + exposure policy), a SYNCHRONOUS
+  cross-bus RPC in the mint path (a new reliability failure mode), and intermediate-chain forwarding
+  one hop toward origin.
+- **(B) a signing-model change** so the sender need not sign the resolved set — invariant 9,
+  forbidden without explicit user consent in this file. Not pursued.
+
+Both are substantial, security-critical, and larger than one atomic change; and shipping half of (A)
+(routing an envelope the peer refuses) would violate the "do not claim a working send" rule.
+
+### Decision
+
+Ship the LOCAL send-side only, honestly:
+
+- `resolveConversationMembers` (shared by `/v1/conversations/mint` and `/v1/conversations/send`):
+  when there is no LOCAL record, consult `s.conversationTracking`. If the id is TRACKED from a peer,
+  return **`501 Not Implemented`** `{"error":"conversation is tracked from a peer bus; cross-bus
+  conversation send is not yet available on this bus"}` and log it loudly (invariant 6) with the
+  tracking peer. Nothing is written.
+- The byte-identical **`404`** is preserved exactly for a genuinely-unknown id AND for a non-member
+  of a LOCAL conversation. The `501` arm fires ONLY for a provably-tracked id, on a federated bus
+  (`s.conversationTracking != nil`).
+
+**Why 501 and not 502/503/404.** 501 is the fail-closed posture `/v1/broadcast` already uses for a
+deliberate, permanent, non-retryable refusal: the client maps 501 to `KindRejected`/"do not retry"
+(`client/transport.go`), so an agent is told plainly this will not work and not to spin on it. A
+generic 5xx (502/503) maps to `KindServer` and mis-frames a deliberate policy as a transient
+internal fault, and 503-without-Retry-After is reserved for a durability fault (invariant 4). A 404
+would be a lie — the conversation is real — and would silently discard the distinction the tracking
+table already exposes.
+
+**Why the 501-vs-404 split is not a new information leak.** Any enrolled agent can already learn
+whether a conversation id is tracked, and by which peer, from `GET /v1/conversations/tracked`. The
+leak-less 404 exists to stop a NON-MEMBER probing LOCAL conversation ids; that property is untouched.
+
+**What is live vs deferred.** Live: authz (context principal), the tracked-vs-unknown distinction,
+the honest 501, the preserved 404, and the CLI/agent-facing surface + docs. Deferred to a tight
+follow-up, `CONV-TRACK-WIRE-FU-SENDROUTING-XBUS`: the cross-bus membership resolution + delivery
+(path A above). A send into a tracked conversation does NOT reach members yet, and this is reported
+as such — no `test_summary` claims live cross-bus delivery.
+
+Files: `internal/httpapi/conversationsend.go` (+ `internal/httpapi/conversationsendtracked_test.go`);
+docs `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `AGENT_LOG.md`, `DECISIONS.md`.

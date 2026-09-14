@@ -283,9 +283,51 @@ func (s *Server) handleConversationSend(w http.ResponseWriter, r *http.Request) 
 // conversation create bounds recipients at store.MaxConversationRecipients (64),
 // and the creator can be one more, so the only way to reach this is a full 64
 // recipients none of which is the creator.
+//
+// # A TRACKED (PEER-ORIGINATED) CONVERSATION IS 501, NOT 404 (CONV-TRACK-WIRE-FU-SENDROUTING)
+//
+// When there is no LOCAL record but this bus is TRACKING the conversation because
+// a peer relayed it (store.ConversationTracker, wired via s.conversationTracking),
+// the conversation is real but this bus is NOT AUTHORITATIVE on its membership: it
+// holds only conv-id -> tracking-peer, never the member set. It therefore cannot
+// resolve recipients locally and — critically — cannot hand a mint the membership
+// the client must SIGN (SIGN-6 covers the recipient set, signing.Canonicalize),
+// so a signed send from here is not yet constructible. Rather than a misleading
+// 404 ("no such conversation") or a faked delivery, this is answered with a
+// distinct 501 Not Implemented that names the situation: the conversation lives on
+// a peer and cross-bus conversation-send routing is not yet available on this bus.
+// 501 is the same fail-closed posture /v1/broadcast uses (a deliberate, permanent,
+// non-retryable refusal — the client maps it to KindRejected "do not retry", NOT
+// to a transient 5xx). Reaching the conversation's members requires resolving
+// membership at the authoritative bus, tracked as a follow-up
+// (CONV-TRACK-WIRE-FU-SENDROUTING-XBUS; DECISIONS.md).
+//
+// This distinction leaks nothing new: any enrolled agent can already learn whether
+// a conversation id is tracked, and by which peer, from GET
+// /v1/conversations/tracked. The leak-LESS 404 for a genuinely-unknown id AND for a
+// NON-MEMBER of a LOCAL conversation is preserved exactly — the 501 arm fires only
+// for a conversation this bus is provably tracking from a peer, and only on a bus
+// with federation wired (s.conversationTracking != nil).
 func (s *Server) resolveConversationMembers(w http.ResponseWriter, r *http.Request, sender, conversationID string) ([]string, bool) {
 	rec, found := s.conversationLookup.Get(conversationID)
 	if !found {
+		// No local record. Before answering the leak-less 404, check whether this
+		// bus is TRACKING the conversation from a peer: a tracked conversation is
+		// real but not locally authoritative, so it gets a distinct, honest 501
+		// instead of a 404 that would claim it does not exist. On a non-federated
+		// bus s.conversationTracking is nil and this collapses to the 404 below.
+		if s.conversationTracking != nil {
+			if peer, tracked := s.conversationTracking.TrackingPeer(conversationID); tracked {
+				s.log.Info("conversation send refused: the conversation is TRACKED from a peer bus, not local; this bus is not authoritative on its membership and cross-bus conversation-send routing is not yet available (CONV-TRACK-WIRE-FU-SENDROUTING-XBUS). Nothing was written — the local send is neither delivered nor lost",
+					"request_id", RequestIDFromContext(r.Context()),
+					"agent_id", sender,
+					"conversation_id", conversationID,
+					"tracking_peer", peer,
+				)
+				s.writeJSON(w, r, http.StatusNotImplemented, ErrorResponse{Error: "conversation is tracked from a peer bus; cross-bus conversation send is not yet available on this bus"})
+				return nil, false
+			}
+		}
 		s.log.Debug("conversation send refused: no such conversation",
 			"request_id", RequestIDFromContext(r.Context()),
 			"agent_id", sender,

@@ -482,15 +482,17 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		e.Message = "the bus refused the request: " + detail
 		e.Remedy = "an idempotency key was reused with different content; use a fresh key for new content (invariant 10)"
 	case resp.StatusCode == http.StatusNotImplemented:
-		// A DELIBERATE, PERMANENT refusal, not a fault. Today the only route
-		// that answers 501 is /v1/broadcast (SIGN-6: a broadcast cannot be
-		// signed under signing format v1, and the bus fails CLOSED rather than
-		// carrying unsigned traffic — see the broadcast-specific annotation in
-		// messages.go for the remedy an agent can act on). Nothing was applied:
-		// the bus refuses before it even decodes the request body. KindRejected,
-		// not KindServer, and no retry is ever advised — the same request will
-		// fail the same way every time, so "retry" is actively wrong advice
-		// here, unlike an ordinary 5xx.
+		// A DELIBERATE, PERMANENT refusal, not a fault. Two routes answer 501:
+		// /v1/broadcast (SIGN-6: a broadcast cannot be signed under signing
+		// format v1, and the bus fails CLOSED rather than carrying unsigned
+		// traffic — see the broadcast-specific annotation in messages.go for the
+		// remedy an agent can act on), and /v1/conversations/{mint,send} for a
+		// conversation this bus only TRACKS from a peer (cross-bus conversation
+		// send is not yet available; CONV-TRACK-WIRE-FU-SENDROUTING). In both
+		// cases nothing was applied — the bus refuses before it acts on the
+		// request. KindRejected, not KindServer, and no retry is ever advised —
+		// the same request will fail the same way every time, so "retry" is
+		// actively wrong advice here, unlike an ordinary 5xx.
 		e.Kind = KindRejected
 		e.Message = "the bus deliberately refuses this request: " + detail
 		e.Remedy = "this is not a bus fault and not transient; do not retry"
