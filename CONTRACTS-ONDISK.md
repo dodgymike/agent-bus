@@ -2751,6 +2751,37 @@ RULES above are identical on both sides; only the spellings differ, and that dif
 
 ---
 
+## `relay-convquery-version = 1` — the peer conversation-membership query frame (`CONV-XBUS-QUERYROUTE`, 2026-09-14)
+
+The conversation-membership query at `POST /v1/peer/conversation/members` (`CONTRACTS-HTTP.md`) is a
+**third** bus-to-bus peer frame, and it carries its OWN wire-protocol version in its own reserved
+namespace — NOT `relay-wire-version`.
+
+| namespace | reserved values | meaning |
+| --- | --- | --- |
+| `relay-convquery-version` | `1` — reserved 2026-09-14, **SPENT by `CONV-XBUS-QUERYROUTE`** | The wire-protocol version of the peer conversation-membership query request/response (`relay.ConvQueryWireVersion`, JSON key `protocol_version`, `internal/relay/convquery.go`). |
+
+**Why a SEPARATE namespace rather than sharing `relay-wire-version`.** `relay-wire-version` versions
+the ACK frame and the relay envelope TOGETHER because `ACK-CONTRACT.md` §10 rules they are two frames
+of one protocol with a shared field lifecycle. The membership query is a distinct request/response
+frame with its own field set and its own evolution, so it is versioned independently — a future field
+added to the query must be able to bump WITHOUT forcing an ACK/relay-envelope version change, and vice
+versa. Reserving a fresh namespace is what keeps those independent. Nobody picks the next value by
+reading the constant; a bump needs a fresh reservation through
+`POST /api/v1/projects/agent-bus/reservations`.
+
+**The reading rules are the SAME as the other two peer frames** (`resolveConvQueryWireVersion`,
+`internal/relay/convquery.go`): a **missing** version reads as **1** (the literal `1` in that rule
+must NOT be respelled as the constant, for the reason stated above); an **unrecognised** version is
+**REJECTED, never defaulted**, answered `400 {"error":"unsupported_conv_query_version"}`
+(`relay.CodeUnsupportedConvQueryVersion` / `ErrUnsupportedConvQueryVersion`); the sentinel and code
+are distinct from the ACK and relay-envelope ones so a peer operator reads WHICH frame the far end
+could not parse. It is a 400, not a 503, and never disconnects (invariant 10). **This is a WIRE
+version only** — the query neither reads nor writes any on-disk record, so `store.RecordVersion` and
+every `ondisk-format-version` are untouched.
+
+---
+
 ## 2026-08-16 — `wal.Entry.Kind = "operator"`: the OPERATOR PRINCIPAL record (AUTH-10)
 
 `auth.OperatorRecordKind = "operator"` (`internal/auth/operatorrecord.go`) is a NEW application

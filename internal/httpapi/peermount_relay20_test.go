@@ -54,7 +54,19 @@ const (
 	pmLocalBus  = "bus-mount-local"
 	pmRemoteBus = "bus-mount-remote"
 	pmIdemKey   = "relay20-mount-probe"
+
+	// CONV-XBUS-QUERYROUTE. A conversation this LOCAL bus is the origin of, and
+	// its full member set, used by pmSurface's ConversationMembers resolver and by
+	// the query-route tests. pmConvUnknownID is a well-formed id this bus is NOT
+	// authoritative for.
+	pmConvID        = pmLocalBus + ".11111111-1111-1111-1111-111111111111"
+	pmConvUnknownID = pmLocalBus + ".22222222-2222-2222-2222-222222222222"
 )
+
+// pmConvMembers is the member set pmSurface's resolver returns for pmConvID:
+// creator first, fully-qualified (invariant 2), de-duplicated — the shape the
+// origin's real membership logic produces.
+var pmConvMembers = []string{pmLocalBus + ".alice", pmLocalBus + ".bob", pmRemoteBus + ".carol"}
 
 // pmTrust is a CrossBusTrust that pins nothing. It is enough for this file: the
 // mount's job is to decide WHETHER a route exists and WHO may reach it, never
@@ -92,6 +104,15 @@ type pmReached struct {
 	// the handler — and the two must not be able to cover for each other.
 	ackCalls     int
 	ackPeerBusID string
+
+	// convCalls and convPeerBusID record the conversation-membership query route
+	// (CONV-XBUS-QUERYROUTE): how many times the resolver ran, and the AUTHENTICATED
+	// peer bus id the Admit meter (and thus ServeAuthenticated) was handed. Separate
+	// from the pairs above for the same reason — the query route reaches its
+	// principal through servePeerConversationMembers, and must not be able to cover
+	// for the others.
+	convCalls     int
+	convPeerBusID string
 }
 
 func pmSurface(t *testing.T, reached *pmReached) *PeerSurface {
@@ -170,13 +191,35 @@ func pmSurface(t *testing.T, reached *pmReached) *PeerSurface {
 		t.Fatalf("relay.NewAckHandler: %v", err)
 	}
 
+	// CONV-XBUS-QUERYROUTE. The query handler resolves pmConvID to pmConvMembers
+	// (this bus is the origin) and answers not-authoritative for anything else. It
+	// records the peer id ServeAuthenticated was handed, so a test can prove the
+	// cert-resolved principal reached the handler.
+	convQuery, err := relay.NewConversationMembersHandler(relay.ConvQueryConfig{
+		Resolve: func(conversationID string) ([]string, bool, error) {
+			reached.convCalls++
+			if conversationID == pmConvID {
+				return append([]string(nil), pmConvMembers...), true, nil
+			}
+			return nil, false, nil
+		},
+		Admit: func(peerBusID string) (func(), error) {
+			reached.convPeerBusID = peerBusID
+			return func() {}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("relay.NewConversationMembersHandler: %v", err)
+	}
+
 	return &PeerSurface{
-		Enroll:   enroll,
-		Relay:    relayIngest,
-		Roster:   roster,
-		Ack:      ackIngest,
-		Registry: registry,
-		Trust:    trust,
+		Enroll:              enroll,
+		Relay:               relayIngest,
+		Roster:              roster,
+		Ack:                 ackIngest,
+		ConversationMembers: convQuery,
+		Registry:            registry,
+		Trust:               trust,
 	}
 }
 
@@ -232,7 +275,7 @@ func pmEnrolRequest(certs []*x509.Certificate) *http.Request {
 
 // pmPeerPaths is the surface under test, spelled through the constants so a
 // path rename cannot leave this file asserting on a route nobody serves.
-var pmPeerPaths = []string{relay.PeerEnrollPath, relay.PeerRelayPath, relay.PeerRosterPath, relay.PeerAckPath}
+var pmPeerPaths = []string{relay.PeerEnrollPath, relay.PeerRelayPath, relay.PeerRosterPath, relay.PeerAckPath, relay.PeerConversationMembersPath}
 
 // TestPeerRoutesRegisterOnlyWithRegistryAndTrust is this task's proof command.
 //
@@ -329,6 +372,18 @@ func TestPeerRoutesRegisterOnlyWithRegistryAndTrust(t *testing.T) {
 			surface: func(t *testing.T) *PeerSurface {
 				s := full(t)
 				s.Ack = nil
+				return s
+			},
+			resolver: func() InboundPeerPrincipals { return &pmResolver{} },
+			want:     false,
+		},
+		{
+			// CONV-XBUS-QUERYROUTE. Same "every field or none": a surface missing
+			// the conversation-membership query handler registers NOTHING.
+			name: "no conversation-members handler",
+			surface: func(t *testing.T) *PeerSurface {
+				s := full(t)
+				s.ConversationMembers = nil
 				return s
 			},
 			resolver: func() InboundPeerPrincipals { return &pmResolver{} },

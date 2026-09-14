@@ -427,6 +427,17 @@ func ErrorCode(err error) string {
 	case errors.Is(err, ErrUnsupportedRelayVersion):
 		return CodeUnsupportedRelayVersion
 
+	// The conversation-membership query frame's wire version
+	// (CONV-XBUS-QUERYROUTE), a third sibling of the two above and mapped for the
+	// identical reason: if the two buses disagree on the frame format, every other
+	// diagnosis answers a question we could not read. ErrInvalidConvQuery is a
+	// malformed field, decidable by the sender from its own bytes, so it is the
+	// generic 400 and leaks nothing.
+	case errors.Is(err, ErrUnsupportedConvQueryVersion):
+		return CodeUnsupportedConvQueryVersion
+	case errors.Is(err, ErrInvalidConvQuery):
+		return CodeInvalidRequest
+
 	// Signed relay ingest (SIGN-7). These sit ABOVE ErrInvalidRelay because a
 	// signature failure is the more specific and the more serious diagnosis: a
 	// peer told "invalid_relay" would go looking for a malformed field, when the

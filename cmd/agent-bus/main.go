@@ -1743,6 +1743,14 @@ func run(cfg Config) error {
 			// back-propagator is built on the same peer-store branch that made
 			// `bindable > 0` reachable.
 			AckTransit: ackTransitAdapter,
+			// THE PEER CONVERSATION-MEMBERSHIP QUERY RESOLVER (CONV-XBUS-QUERYROUTE).
+			// It closes over the SAME *store.ConversationStore the local send/mint
+			// routes resolve against (conversationStore, also passed to
+			// httpapi.Options.ConversationLookup below), so a peer querying a
+			// conversation's members and a local sender are told the identical set.
+			// Per CONV-XBUS-POLICY (EXPOSE_TO_ANY_TRUSTED_PEER) the origin answers any
+			// bound peer; a conversation this bus did not mint resolves not-authoritative.
+			ConversationMembers: httpapi.PeerConversationMembersResolver(conversationStore),
 			// The applied-key table's own pressure line, read live. It is what
 			// makes the per-peer share a BOUND rather than a speed limit: below
 			// the line a peer over its share is denying nobody anything and is

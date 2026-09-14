@@ -8897,3 +8897,40 @@ quotas bound query traffic. A lying origin (adds/omits recipients) is bounded, n
 sender signs and therefore sees the exact set (surfaced at mint). If the disclosure boundary later
 needs tightening, narrowing to `EXPOSE_TO_MEMBER_HOSTING_PEERS` is the additive change and would be
 recorded here as a new dated ruling.
+
+## 2026-09-14 — CONV-XBUS-QUERYROUTE: peer conversation-membership query frame and not-authoritative signal
+
+Implements step 1 of path A of cross-bus conversation-send (`CONV-XBUS-QUERYROUTE`): the peer route
+`POST /v1/peer/conversation/members`. The `CONV-XBUS-POLICY` ruling above (EXPOSE_TO_ANY_TRUSTED_PEER)
+is the gating decision this consumes; the two design choices below are this task's own.
+
+**1. A SEPARATE wire-version namespace, `relay-convquery-version` (reserved value 1), NOT
+`relay-wire-version`.** The ACK frame and the relay envelope share `relay-wire-version` because
+`ACK-CONTRACT.md` §10 rules they are two frames of one protocol versioned together. The membership
+query is a distinct request/response frame with its own field set and its own evolution path, so it
+gets its own namespace: a future field on the query must be able to bump without forcing an
+ACK/relay-envelope version change, and vice versa. The frame mirrors the ACK/relay reading rules
+exactly (absent→1 with a LITERAL 1 in the resolver; unrecognised→REJECTED with a distinct sentinel
+`ErrUnsupportedConvQueryVersion` and code `unsupported_conv_query_version`, 400 not 503, no
+disconnect). Value 1 was reserved through the Spec Server on 2026-09-14; nobody bumps by reading the
+constant. Frame types live in `internal/relay/convquery.go`; documented in `CONTRACTS-ONDISK.md`
+alongside the other two peer-frame wire versions.
+
+**2. A DISTINCT `not_authoritative` (404) code for a bus that is not the conversation's origin.** A
+bus holding no local `ConversationRecord` for the queried id answers 404 with the new stable code
+`relay.CodeNotAuthoritative`, kept separate from `unknown_recipient` and every other refusal so the
+caller can, in a later task, forward the query toward the origin (`CONV-XBUS-CHAINFWD`). Chosen 404 +
+distinct code over a 200-with-`authoritative:false` because the relay client already classifies a 4xx
+as final/non-retriable, which is the correct disposition — retrying the same bus cannot make it
+authoritative. It carries no member set and no peer id, so it discloses only "not here". This route
+does NOT forward; forwarding is `CONV-XBUS-CHAINFWD`.
+
+**Structural choices reused from the ACK plane, deliberately.** The handler
+(`relay.ConversationMembersHandler`) is NOT an `http.Handler` — it exposes
+`ServeAuthenticated(w, r, peerBusID)` so the mount MUST supply the certificate-resolved peer id
+(`PeerPrincipalFromContext` in `servePeerConversationMembers`), and the frame carries no bus-id field
+(invariants 1, 3, 11). Membership is resolved by reusing the SAME local logic the send/mint routes use
+(`httpapi.conversationMembers` over `Options.ConversationLookup`), exposed to the composition root as
+`httpapi.PeerConversationMembersResolver`, so a peer and a local sender can never disagree about a
+conversation's membership. The route is metered by the existing per-peer admission meter (no second
+scheme), and no refusal disconnects (invariant 10).

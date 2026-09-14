@@ -146,6 +146,16 @@ func newWiringAckStore(t *testing.T) *ack.Store {
 	return ack.NewStore(ack.Options{})
 }
 
+// wiringConvMembers is the conversation-membership resolver these federation
+// wiring tests supply for CONV-XBUS-QUERYROUTE's now-required
+// federationOptions.ConversationMembers. It answers not-authoritative for every
+// id: none of these tests exercises the query route, and a bus with no local
+// conversation record is exactly what a not-origin bus looks like. The route's
+// own behaviour is proven in internal/relay and internal/httpapi.
+func wiringConvMembers(string) (members []string, authoritative bool, err error) {
+	return nil, false, nil
+}
+
 // newWiringFederation assembles a federation with a stub local bus. share and
 // concurrent are the admission bounds; 0 means the production default.
 func newWiringFederation(t *testing.T, local relay.LocalIngest, share, concurrent int) *federation {
@@ -157,6 +167,7 @@ func newWiringFederation(t *testing.T, local relay.LocalIngest, share, concurren
 		Peers:                newWiringPeerStore(t),
 		Outbox:               newWiringOutbox(t, wiringLocalBus),
 		AckLifecycle:         newWiringAckStore(t),
+		ConversationMembers:  wiringConvMembers,
 		LocalAgents:          func() []string { return nil },
 		AppliedKeyShare:      share,
 		MaxConcurrentPerPeer: concurrent,
@@ -231,13 +242,14 @@ func localAgent(t *testing.T, name string) string {
 func TestRelayWiringComposesRoutesWhenPeersConfigured(t *testing.T) {
 	store := newWiringPeerStore(t)
 	fed, err := newFederation(federationOptions{
-		BusID:        wiringLocalBus,
-		Registry:     newWiringRegistry(t),
-		Local:        &stubIngest{},
-		Peers:        store,
-		Outbox:       newWiringOutbox(t, wiringLocalBus),
-		AckLifecycle: newWiringAckStore(t),
-		LocalAgents:  func() []string { return nil },
+		BusID:               wiringLocalBus,
+		Registry:            newWiringRegistry(t),
+		Local:               &stubIngest{},
+		Peers:               store,
+		Outbox:              newWiringOutbox(t, wiringLocalBus),
+		AckLifecycle:        newWiringAckStore(t),
+		ConversationMembers: wiringConvMembers,
+		LocalAgents:         func() []string { return nil },
 	})
 	if err != nil {
 		t.Fatalf("newFederation: %v", err)
@@ -250,10 +262,10 @@ func TestRelayWiringComposesRoutesWhenPeersConfigured(t *testing.T) {
 	// all. Naming them here means a future field added to PeerSurface and left
 	// unset by newFederation fails HERE rather than as an unexplained 404.
 	if surface.Enroll == nil || surface.Relay == nil || surface.Roster == nil ||
-		surface.Ack == nil || surface.Registry == nil || surface.Trust == nil {
-		t.Fatalf("incomplete PeerSurface: enroll=%v relay=%v roster=%v ack=%v registry=%v trust=%v",
+		surface.Ack == nil || surface.ConversationMembers == nil || surface.Registry == nil || surface.Trust == nil {
+		t.Fatalf("incomplete PeerSurface: enroll=%v relay=%v roster=%v ack=%v convmembers=%v registry=%v trust=%v",
 			surface.Enroll != nil, surface.Relay != nil, surface.Roster != nil,
-			surface.Ack != nil, surface.Registry != nil, surface.Trust != nil)
+			surface.Ack != nil, surface.ConversationMembers != nil, surface.Registry != nil, surface.Trust != nil)
 	}
 
 	newServer := func(peer *httpapi.PeerSurface, principals httpapi.InboundPeerPrincipals) *httpapi.Server {
@@ -267,12 +279,13 @@ func TestRelayWiringComposesRoutesWhenPeersConfigured(t *testing.T) {
 
 	srv := newServer(surface, store)
 	routes := srv.PeerRoutes()
-	// FOUR since ACK-3 added the peer acknowledgement ingest. The count is
-	// asserted rather than the set, deliberately: this file may not name a peer
-	// path (see the file header), so the number is the only handle it has, and a
-	// route that appears without a mount review makes it fail here.
-	if len(routes) != 4 {
-		t.Fatalf("PeerRoutes() = %v (%d routes), want 4 registered peer routes", routes, len(routes))
+	// FIVE since CONV-XBUS-QUERYROUTE added the peer conversation-membership query
+	// alongside ACK-3's acknowledgement ingest. The count is asserted rather than
+	// the set, deliberately: this file may not name a peer path (see the file
+	// header), so the number is the only handle it has, and a route that appears
+	// without a mount review makes it fail here.
+	if len(routes) != 5 {
+		t.Fatalf("PeerRoutes() = %v (%d routes), want 5 registered peer routes", routes, len(routes))
 	}
 
 	// GATED, not merely present. An anonymous caller over plain HTTP presents no
@@ -308,13 +321,14 @@ func TestRelayWiringComposesRoutesWhenPeersConfigured(t *testing.T) {
 func TestFederationRefusesAnIncompleteWiring(t *testing.T) {
 	full := func() federationOptions {
 		return federationOptions{
-			BusID:        wiringLocalBus,
-			Registry:     newWiringRegistry(t),
-			Local:        &stubIngest{},
-			Peers:        newWiringPeerStore(t),
-			Outbox:       newWiringOutbox(t, wiringLocalBus),
-			AckLifecycle: newWiringAckStore(t),
-			LocalAgents:  func() []string { return nil },
+			BusID:               wiringLocalBus,
+			Registry:            newWiringRegistry(t),
+			Local:               &stubIngest{},
+			Peers:               newWiringPeerStore(t),
+			Outbox:              newWiringOutbox(t, wiringLocalBus),
+			AckLifecycle:        newWiringAckStore(t),
+			ConversationMembers: wiringConvMembers,
+			LocalAgents:         func() []string { return nil },
 		}
 	}
 	for _, tc := range []struct {
@@ -333,6 +347,10 @@ func TestFederationRefusesAnIncompleteWiring(t *testing.T) {
 		// from outside, which is why they must fail at startup.
 		{"no outbox", func(o *federationOptions) { o.Outbox = nil }},
 		{"no ack lifecycle table", func(o *federationOptions) { o.AckLifecycle = nil }},
+		// CONV-XBUS-QUERYROUTE. Required for the same reason: a federating bus that
+		// cannot answer a peer's conversation-membership query would make the peer
+		// surface incomplete, so no peer route registers at all.
+		{"no conversation members resolver", func(o *federationOptions) { o.ConversationMembers = nil }},
 		{"no local roster", func(o *federationOptions) { o.LocalAgents = nil }},
 		{"invalid bus id", func(o *federationOptions) { o.BusID = "" }},
 		{"negative admission bound", func(o *federationOptions) { o.MaxConcurrentPerPeer = -1 }},
@@ -1022,15 +1040,16 @@ func TestTransitMessageIsAcknowledgedLoudly(t *testing.T) {
 	}
 	local := &stubIngest{enrolled: map[string]bool{to: true}, outcome: idem.OutcomeNew}
 	fed, err := newFederation(federationOptions{
-		BusID:         wiringLocalBus,
-		Registry:      newWiringRegistry(t),
-		Local:         local,
-		Peers:         newWiringPeerStore(t),
-		Outbox:        newWiringOutbox(t, wiringLocalBus),
-		AckLifecycle:  newWiringAckStore(t),
-		LocalAgents:   func() []string { return nil },
-		Logger:        logging.New(&logs, logging.LevelDebug),
-		UnderPressure: func() bool { return false },
+		BusID:               wiringLocalBus,
+		Registry:            newWiringRegistry(t),
+		Local:               local,
+		Peers:               newWiringPeerStore(t),
+		Outbox:              newWiringOutbox(t, wiringLocalBus),
+		AckLifecycle:        newWiringAckStore(t),
+		ConversationMembers: wiringConvMembers,
+		LocalAgents:         func() []string { return nil },
+		Logger:              logging.New(&logs, logging.LevelDebug),
+		UnderPressure:       func() bool { return false },
 	})
 	if err != nil {
 		t.Fatalf("newFederation: %v", err)

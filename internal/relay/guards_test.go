@@ -604,6 +604,12 @@ var peerRoutePathIdents = map[string]bool{
 	// guard exists to hold. The "/v1/peer/" prefix rule below already covers the
 	// LITERAL, but not a reference to the constant by name.
 	"PeerAckPath": true,
+	// CONV-XBUS-QUERYROUTE. A FIFTH peer surface, added here in the same change
+	// that declares the constant, for the same reason as PeerAckPath: a peer path
+	// constant this map does not name is a path anybody may register anywhere. The
+	// "/v1/peer/" prefix rule covers the LITERAL "/v1/peer/conversation/members",
+	// but not a reference to the constant by name.
+	"PeerConversationMembersPath": true,
 }
 
 // peerRoutePrefix is the value half of the same rule. All three constants live

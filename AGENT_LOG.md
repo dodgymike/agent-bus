@@ -7444,3 +7444,39 @@ Gate skips (docs-only decision ruling; DECISIONS.md + AGENT_LOG.md only — no p
 file, no CONTROL-PLANE file):
 - reviewer: NOT RUN — decision/analysis ruling; the operator is the arbiter (precedent 61db229, 2856b13).
 - security: SKIPPED — docs-and-tests carve-out (no guard/control-plane path). Paths: DECISIONS.md, AGENT_LOG.md.
+
+## 2026-09-14 — CONV-XBUS-QUERYROUTE (feature-runner)
+
+Added the peer-facing conversation-membership query route `POST /v1/peer/conversation/members`
+(federation ingress), step 1 of path A of cross-bus conversation-send. Rebased onto main 0d78e39
+(originally started on 619d4cd; CONV-TRACK-WIRE/SENDROUTING had since landed on the same peer-surface
+files — clean re-base, no 3-way).
+
+Invariants read in full and applied: 1 (server authoritative; peer-asserted conversation_id is
+untrusted input, bounded to store.MaxConversationIDLen and non-empty-checked, never an identity),
+2 (membership returned as FQ `<bus>.<agent>` ids), 3 (peer principal cert-resolved via
+RequirePeerPrincipal; new route NOT on unauthenticatedRoutes), 6 (metadata/routing only; loud
+specific logging of the disclosure), 11 (mTLS peer identity, one factor per RELAY-45/RELAY-20).
+
+Files: NEW internal/relay/convquery.go (frame, ConvQueryWireVersion=1, resolver, ConversationMembersHandler,
+Client.PeerConversationMembers), internal/relay/convquery_relay_test.go, internal/httpapi/peerconvquery.go
+(PeerConversationMembersResolver reusing conversationMembers), internal/httpapi/peerconvquery_test.go.
+MODIFIED internal/relay/handshake.go (+CodeNotAuthoritative, +CodeUnsupportedConvQueryVersion),
+internal/relay/peer.go (ErrorCode mapping), internal/relay/client.go (peerErrorCode allow-list),
+internal/relay/guards_test.go (+PeerConversationMembersPath in peerRoutePathIdents),
+internal/httpapi/peermount.go (PeerSurface.ConversationMembers field + missingParts + mount +
+servePeerConversationMembers adapter), internal/httpapi/peermount_relay20_test.go (surface field,
+constants, "no conversation-members handler" incomplete case, pmPeerPaths), cmd/agent-bus/relaywiring.go
+(federationOptions.ConversationMembers, required check, handler construction, surface literal),
+cmd/agent-bus/main.go (wire httpapi.PeerConversationMembersResolver(conversationStore)),
+cmd/agent-bus/{relaywiring_relay24_test,convtrackwire_test,relayonward_relay47_test}.go (supply the
+new required field at newFederation sites). Docs: CONTRACTS-HTTP.md, CONTRACTS-ONDISK.md, DECISIONS.md.
+
+Proof (proof-check.sh, clean overlay of HEAD 0d78e39 + only these files): PASS, tests_run=22,
+top_level=12, skipped=0, failed=0 — non-vacuous across BOTH internal/relay and internal/httpapi.
+RED-before confirmed in the overlay by mutation for: (b) not-origin 404 not_authoritative (flip to 200
+→ RED), and (a) bound peer membership with cert-resolved id (tamper peer id → RED). go build ./... and
+go vet ./... clean; gofmt output empty.
+
+Gates: reviewer (opus) and security (opus) REQUIRED (new federation ingress route + authz, no
+carve-out) — dispatched; verdicts recorded in the task journal.

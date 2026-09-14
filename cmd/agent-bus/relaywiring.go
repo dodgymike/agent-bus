@@ -1163,6 +1163,20 @@ type federationOptions struct {
 	// exactly one implementation and the typed-nil trap is the larger hazard.
 	AckTransit *ackTransit
 
+	// ConversationMembers resolves a conversation id to its full member set for
+	// the peer conversation-membership query route (CONV-XBUS-QUERYROUTE), and
+	// reports whether THIS bus is the origin (authoritative). Production passes
+	// httpapi.PeerConversationMembersResolver over the SAME *store.ConversationStore
+	// the local send and mint routes resolve against, so a peer and a local sender
+	// are told the identical membership (invariant 1).
+	//
+	// Required for federation: a federating bus that could not answer a peer's
+	// membership query would break step 1 of cross-bus conversation-send, and a nil
+	// resolver would make relay.NewConversationMembersHandler refuse at
+	// construction — a startup failure that names the missing piece rather than a
+	// peer's unexplained 500 later.
+	ConversationMembers relay.ConversationMembersResolver
+
 	// Logger is optional; nil discards.
 	Logger *logging.Logger
 
@@ -1342,6 +1356,9 @@ func newFederation(opts federationOptions) (*federation, error) {
 	if opts.AckLifecycle == nil {
 		return nil, errors.New("relay wiring: federationOptions.AckLifecycle is required; a peer acknowledgement route with nowhere durable to record an outcome would answer 200 to a peer and record nothing, which is indistinguishable from working")
 	}
+	if opts.ConversationMembers == nil {
+		return nil, errors.New("relay wiring: federationOptions.ConversationMembers is required; it resolves a conversation's membership for a peer query (CONV-XBUS-QUERYROUTE), and without it the peer surface is incomplete so no peer route registers at all")
+	}
 	registry := opts.Registry
 
 	// THE ONWARD SEAM (RELAY-47). newOnwardRelay returns a genuinely nil
@@ -1476,17 +1493,33 @@ func newFederation(opts federationOptions) (*federation, error) {
 		return nil, fmt.Errorf("relay wiring: %w", err)
 	}
 
+	// THE CONVERSATION-MEMBERSHIP QUERY ROUTE (CONV-XBUS-QUERYROUTE). It reuses the
+	// SAME per-peer admission meter as the relay and ACK surfaces (f.admission.enter)
+	// — the resolver takes the conversation store's read lock, and one meter across
+	// the peer surfaces is worth more than a second scheme. The resolver itself is
+	// supplied by the composition root over the same *store.ConversationStore the
+	// local routes use, so a peer and a local sender resolve identical membership.
+	convQuery, err := relay.NewConversationMembersHandler(relay.ConvQueryConfig{
+		Resolve: opts.ConversationMembers,
+		Admit:   f.admission.enter,
+		Logger:  log,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("relay wiring: %w", err)
+	}
+
 	// EVERY FIELD, OR NONE. httpapi.PeerSurface treats a partial surface as "this
 	// build does not federate" and registers nothing, so an omission here is a
 	// silent outage rather than a compile error — which is why the struct is
 	// filled in one literal with no conditional field.
 	f.surface = &httpapi.PeerSurface{
-		Enroll:   enroll,
-		Relay:    relayIngest,
-		Roster:   roster,
-		Ack:      ackIngest,
-		Registry: registry,
-		Trust:    opts.Peers,
+		Enroll:              enroll,
+		Relay:               relayIngest,
+		Roster:              roster,
+		Ack:                 ackIngest,
+		ConversationMembers: convQuery,
+		Registry:            registry,
+		Trust:               opts.Peers,
 	}
 	return f, nil
 }

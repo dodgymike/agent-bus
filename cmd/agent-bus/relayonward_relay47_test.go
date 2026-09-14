@@ -114,16 +114,17 @@ func onwardFederation(t *testing.T, busID string, local relay.LocalIngest, fwd r
 		t.Fatalf("relay.NewPeerStore(%s): %v", busID, err)
 	}
 	fed, err := newFederation(federationOptions{
-		BusID:         busID,
-		Registry:      reg,
-		Local:         local,
-		Onward:        fwd,
-		Peers:         peers,
-		Outbox:        newWiringOutbox(t, busID),
-		AckLifecycle:  newWiringAckStore(t),
-		LocalAgents:   func() []string { return nil },
-		Logger:        logging.New(logs, logging.LevelDebug),
-		UnderPressure: func() bool { return false },
+		BusID:               busID,
+		Registry:            reg,
+		Local:               local,
+		Onward:              fwd,
+		Peers:               peers,
+		Outbox:              newWiringOutbox(t, busID),
+		AckLifecycle:        newWiringAckStore(t),
+		ConversationMembers: wiringConvMembers,
+		LocalAgents:         func() []string { return nil },
+		Logger:              logging.New(logs, logging.LevelDebug),
+		UnderPressure:       func() bool { return false },
 	})
 	if err != nil {
 		t.Fatalf("newFederation(%s): %v", busID, err)

@@ -214,6 +214,22 @@ type PeerSurface struct {
 	// source of a bus id in scope is PeerPrincipalFromContext.
 	Ack *relay.AckHandler
 
+	// ConversationMembers answers POST /v1/peer/conversation/members: a peer bus
+	// asks the ORIGIN of a conversation for its full member set, step 1 of
+	// cross-bus conversation-send (CONV-XBUS-QUERYROUTE).
+	//
+	// ITS TYPE IS NOT http.Handler, for the same reason Ack's is not:
+	// *relay.ConversationMembersHandler has no ServeHTTP; it has
+	// ServeAuthenticated(w, r, peerBusID), and the peer bus id MUST be the one
+	// RequirePeerPrincipal resolved from the TLS client certificate. The exposure
+	// policy (CONV-XBUS-POLICY, EXPOSE_TO_ANY_TRUSTED_PEER) answers ANY bound peer,
+	// so the id does not gate the answer — but it is what makes the disclosure
+	// auditable, and sourcing an identity from a remote party's bytes is the
+	// mistake the whole peer surface refuses structurally. Making the field a
+	// non-http.Handler forces servePeerConversationMembers below to read the
+	// principal from PeerPrincipalFromContext rather than the frame.
+	ConversationMembers *relay.ConversationMembersHandler
+
 	// Registry is the peer roster and routing table the handlers' callbacks
 	// mutate. Required; see the type doc for why it is named here.
 	Registry *relay.Registry
@@ -245,6 +261,9 @@ func (p *PeerSurface) missingParts() []string {
 	}
 	if p.Ack == nil {
 		missing = append(missing, "Ack")
+	}
+	if p.ConversationMembers == nil {
+		missing = append(missing, "ConversationMembers")
 	}
 	if p.Registry == nil {
 		missing = append(missing, "Registry")
@@ -336,6 +355,7 @@ func (s *Server) mountPeerSurface(mux *http.ServeMux) {
 	s.mountPeerRoute(mux, relay.PeerRelayPath, s.peer.Relay)
 	s.mountPeerRoute(mux, relay.PeerRosterPath, s.peer.Roster)
 	s.mountPeerRoute(mux, relay.PeerAckPath, http.HandlerFunc(s.servePeerAck))
+	s.mountPeerRoute(mux, relay.PeerConversationMembersPath, http.HandlerFunc(s.servePeerConversationMembers))
 }
 
 // servePeerAck is THE ONE PLACE the authenticated peer principal meets the ACK
@@ -381,6 +401,35 @@ func (s *Server) servePeerAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.peer.Ack.ServeAuthenticated(w, r, principal.BusID)
+}
+
+// servePeerConversationMembers is THE ONE PLACE the authenticated peer principal
+// meets the conversation-membership query handler (CONV-XBUS-QUERYROUTE). Like
+// servePeerAck, its entire content is "read the proved identity, hand it over".
+//
+// # THE BUS ID COMES FROM THE CERTIFICATE, NOT THE FRAME
+//
+// principal.BusID is what RequirePeerPrincipal resolved from the presented client
+// certificate. relay.ConversationMembersHandler uses it only for the operator log
+// line — CONV-XBUS-POLICY (EXPOSE_TO_ANY_TRUSTED_PEER) answers ANY bound peer, so
+// the id does not gate the answer — but the query frame carries no bus-id field
+// precisely so there is nothing here to reach for, and the handler's non-http
+// type is what forced this adapter to be written at all. If you are editing this
+// line to read the peer id from anywhere else, that is what you are editing.
+func (s *Server) servePeerConversationMembers(w http.ResponseWriter, r *http.Request) {
+	principal, ok := PeerPrincipalFromContext(r.Context())
+	if !ok {
+		// UNREACHABLE: mountPeerRoute wraps this in RequirePeerPrincipal, which is
+		// fail-closed and refuses before the handler runs. Refused with the same
+		// fixed answer as every other case in that gate, so an anonymous caller
+		// cannot tell a mis-wired build from an unbound certificate.
+		s.log.Error("REFUSING a peer conversation-membership query: the request reached the route with no peer principal in its context, which means RequirePeerPrincipal did not run. The route is being served WITHOUT its authenticator",
+			"remedy", "mount it only through mountPeerRoute; nothing may be inserted between the gate and this handler",
+		)
+		s.writePeerForbidden(w, r)
+		return
+	}
+	s.peer.ConversationMembers.ServeAuthenticated(w, r, principal.BusID)
 }
 
 // mountPeerRoute registers ONE peer route behind the peer principal and records

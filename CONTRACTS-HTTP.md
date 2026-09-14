@@ -319,6 +319,31 @@ record's `next_hop_tls_cert_sha256` (`CONTRACTS-ONDISK.md`). An address with **n
 unpinned peer is never dialled. The certificate this bus presents as a client is its own serving leaf
 ("one identity, both directions").
 
+### Peer conversation-membership query — `POST /v1/peer/conversation/members` (`CONV-XBUS-QUERYROUTE`, 2026-09-14)
+
+**A NEW peer-surface (federation ingress) route.** It is step 1 of path A of cross-bus
+conversation-send: a peer bus holding a message addressed to a conversation asks the ORIGIN bus (the
+one that minted the conversation and holds its durable `ConversationRecord`) for that conversation's
+full member set. Chain-forwarding toward the origin is a separate task (`CONV-XBUS-CHAINFWD`) and is
+**not** implemented here.
+
+| | |
+| --- | --- |
+| Method / path | `POST /v1/peer/conversation/members` (`relay.PeerConversationMembersPath`). |
+| Authentication | The peer gate ONLY. Registered through `mountPeerRoute` behind `RequirePeerPrincipal`, so it is **NOT** on `unauthenticatedRoutes` and the peer bus id is resolved from the TLS **client certificate** (`PeerPrincipalFromContext`), never from the body. An unbound/absent certificate is refused **403** with the one fixed `peerPrincipalRefusal` reason before the handler runs (invariants 3, 11). |
+| Request body | `{"protocol_version":1,"conversation_id":"<bus-id>.<uuid>"}` (`relay.PeerConversationMembersRequest`). `protocol_version` is `omitempty`; absent reads as 1. `conversation_id` is UNTRUSTED input, bounded to `store.MaxConversationIDLen` and non-empty-checked (invariant 1). Decoded with `DisallowUnknownFields`. |
+| 200 body | `{"protocol_version":1,"recipients":[...]}` (`relay.PeerConversationMembersResponse`). `recipients` is the conversation's full membership — creator first, de-duplicated, fully-qualified `<bus-id>.<agent-id>` (invariant 2) — resolved by REUSING the same local logic the send/mint routes use (`httpapi.conversationMembers` over `Options.ConversationLookup`), so a peer and a local sender are told the identical set. |
+| Exposure policy | **`EXPOSE_TO_ANY_TRUSTED_PEER`** (`DECISIONS.md` 2026-09-14, `CONV-XBUS-POLICY`, RULED). The origin answers **ANY** cert-bound trusted peer; there is **NO** membership-based gate on the asker. Disclosing the full member set to a trusted peer is the accepted residual of that ruling, not a defect. This is deliberately UNLIKE the local send route's leak-less 404-to-a-non-member, which protects LOCAL agents from probing ids. |
+| 404 `not_authoritative` | This bus holds no local record for the id — it is **not the origin**. A DISTINCT stable code (`relay.CodeNotAuthoritative`) so the caller can forward toward the origin in a later task. FINAL, not retriable; carries no member set and no peer id. |
+| 400 | `invalid_request` for a malformed frame or an empty/oversized `conversation_id`; `unsupported_conv_query_version` (`relay.CodeUnsupportedConvQueryVersion`) for a `protocol_version` this bus does not speak. Both decidable by the sender from its own bytes. |
+| 405 / 415 / 503 | Non-POST → 405; non-JSON content type → 415; a metered refusal or an internal resolver failure → 503 (`unavailable`, retriable). Metered by the SAME per-peer admission meter as the relay and ACK surfaces (`f.admission.enter`); this route forks no second scheme. |
+| Disconnect | **None.** Every refusal is reject-and-log; a query link multiplexes an entire peer bus's traffic (invariant 10). |
+
+The frame's wire version is documented alongside the relay/ACK wire versions in
+`CONTRACTS-ONDISK.md` (the reserved `relay-convquery-version` = 1). Types live in
+`internal/relay/convquery.go`; the mount adapter is `servePeerConversationMembers` in
+`internal/httpapi/peermount.go`; the resolver builder is `httpapi.PeerConversationMembersResolver`.
+
 ### Signed sends: reserve-then-send, and what the bus does and does not check (SIGN-2/SIGN-6, added 2026-08-07)
 
 **A send is now a TWO-STEP.** SIGN-1 settled that the sender's signature covers the ORIGIN bus's

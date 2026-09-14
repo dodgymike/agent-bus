@@ -1,0 +1,442 @@
+package relay
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	"github.com/dodgymike/agent-bus/internal/logging"
+	"github.com/dodgymike/agent-bus/internal/store"
+)
+
+// THE PEER-FACING CONVERSATION-MEMBERSHIP QUERY ROUTE (CONV-XBUS-QUERYROUTE).
+//
+// This is step 1 of path A of cross-bus conversation-send: a peer bus that holds
+// a message addressed to a conversation asks the ORIGIN bus (the one that minted
+// the conversation and holds its durable ConversationRecord) "who are the
+// members of this conversation?", so it can fan the message out to them.
+//
+// This file owns the wire frame, its version and the route that authenticates a
+// query, meters it, and resolves membership through a callback the composition
+// root supplies. It does NOT forward: a bus that is not the origin returns a
+// distinct not-authoritative signal, and CHAIN-FORWARDING TOWARD THE ORIGIN IS A
+// SEPARATE TASK (CONV-XBUS-CHAINFWD) — deliberately not implemented here.
+//
+// # THE EXPOSURE POLICY IS EXPOSE_TO_ANY_TRUSTED_PEER (CONV-XBUS-POLICY, RULED)
+//
+// DECISIONS.md (2026-09-14, "CONV-XBUS-POLICY") rules that the origin answers ANY
+// authenticated, certificate-bound trusted peer — there is NO membership-based
+// gate on the ASKER. The only gate is that the caller is a bound peer, which
+// RequirePeerPrincipal already enforces by resolving the TLS client certificate
+// to exactly one adjacent bus id. That the full member set is disclosed to any
+// trusted peer is the ACCEPTED RESIDUAL of that ruling, not a defect: a peer we
+// have deliberately peered with is trusted to route to a conversation's members,
+// and the alternative (tracking which peers may see which conversations) buys
+// little against a party the operator already admitted to the federation.
+//
+// # WHY THE HANDLER IS NOT AN http.Handler (mirrors AckHandler)
+//
+// It has ServeAuthenticated(w, r, peerBusID), and peerBusID MUST be the bus id
+// RequirePeerPrincipal resolved from the TLS client certificate — supplied by the
+// mount (internal/httpapi/peermount.go), NEVER read from the frame. The peer id
+// is used only for the loud operator log line here (the policy does not gate on
+// it), but sourcing an identity from a remote party's bytes is the mistake ack.go
+// makes structural, and this route follows the same discipline: the frame has no
+// bus-id field, so there is nothing to read even by mistake.
+
+// PeerConversationMembersPath is the route this frame is POSTed to. It is a
+// peer-surface path and, like the other four, it may be registered ONLY through
+// internal/httpapi/peermount.go — internal/relay/guards_test.go enforces that,
+// and peerRoutePathIdents there carries this constant's name for the same reason
+// it carries the others.
+const PeerConversationMembersPath = "/v1/peer/conversation/members"
+
+// ---------------------------------------------------------------------------
+// Versioning
+// ---------------------------------------------------------------------------
+
+// ConvQueryWireVersion is the wire-protocol version of the conversation-membership
+// query frame below.
+//
+// IT SPENDS THE RESERVED `relay-convquery-version` = 1 AND RESERVES NOTHING. Value
+// 1 was allocated through the Spec Server `relay-convquery-version` namespace on
+// 2026-09-14. It is a SEPARATE reservation from the relay envelope's
+// `relay-wire-version` because this is a distinct request/response frame with its
+// own field lifecycle; the two are versioned independently. Nobody picks the next
+// one by reading this line — bump it only against a fresh reservation.
+const ConvQueryWireVersion = 1
+
+// convQueryWireVersionAbsent is what a frame carrying NO protocol_version decodes
+// to, because encoding/json leaves an absent int at its zero value and this frame
+// has no way to tell "absent" from "explicitly 0" without a pointer. Nobody may
+// transmit 0, so the only producer of a 0 is a frame written before the field
+// existed; the two are treated identically.
+const convQueryWireVersionAbsent = 0
+
+// ErrUnsupportedConvQueryVersion reports a query frame whose declared
+// wire-protocol version this bus does not implement. It is a 400, not a 503: a
+// retry cannot change the verdict — the frame is well formed and we do not speak
+// its format, and no amount of resending installs a new binary at either end.
+var ErrUnsupportedConvQueryVersion = errors.New("relay: unsupported conversation-membership query wire-protocol version")
+
+// ErrInvalidConvQuery reports a query frame that is malformed by its own bytes:
+// unparseable JSON, an unknown field, or an empty or oversized conversation_id.
+// It is a 400 and it leaks nothing — every one of these is decidable by the
+// sender from its own bytes.
+var ErrInvalidConvQuery = errors.New("relay: invalid conversation-membership query")
+
+// resolveConvQueryWireVersion maps a frame's declared version onto the version
+// this bus will interpret it as, or refuses it. An unrecognised version is
+// REJECTED, never defaulted (the same posture resolveAckWireVersion takes and for
+// the same reason: reading a frame under the wrong rules is reading the wrong
+// question). An absent version reads as 1, and THE LITERAL 1 IS DELIBERATE — a
+// versionless frame stays a v1 frame after any future bump, because it was encoded
+// by a binary that had never heard of v2.
+func resolveConvQueryWireVersion(declared int) (int, error) {
+	switch declared {
+	case convQueryWireVersionAbsent, 1:
+		return 1, nil
+	default:
+		return 0, fmt.Errorf("%w: the frame declares conversation-membership query wire-protocol version %d and this bus speaks version %d; a version this bus does not implement is refused rather than guessed at",
+			ErrUnsupportedConvQueryVersion, declared, ConvQueryWireVersion)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The frame
+// ---------------------------------------------------------------------------
+
+// MaxConvQueryBytes bounds the encoded query frame read from the network, before
+// it is decoded. The request carries only a version int and one bounded
+// conversation id (store.MaxConversationIDLen, ~101 bytes), so a few hundred bytes
+// is the widest legal frame; 4 KiB leaves ample headroom while an unbounded stream
+// still stops. It matches MaxAckBytes so the two small peer frames share one cap.
+const MaxConvQueryBytes = 4 << 10
+
+// PeerConversationMembersRequest is the body one bus POSTs to another at
+// PeerConversationMembersPath: "resolve the membership of this conversation".
+//
+// EVERY FIELD IS UNTRUSTED INPUT TO VALIDATE (invariant 1). ConversationID names
+// which conversation is being asked about; it is bounded and non-empty-checked
+// before it is used, and it is never treated as anything but a lookup key. There
+// is deliberately no field naming the asking bus — that identity comes from the
+// TLS client certificate at the route.
+type PeerConversationMembersRequest struct {
+	// ProtocolVersion is the query wire-protocol version of this frame. It is
+	// FIRST because it governs the reading of the field below it. It is
+	// `omitempty` so the zero value is ABSENT rather than an explicit 0; egress
+	// always sets it (Client.PeerConversationMembers writes ConvQueryWireVersion).
+	ProtocolVersion int `json:"protocol_version,omitempty"`
+
+	// ConversationID is the server-minted conversation id being asked about,
+	// "<bus-id>.<uuid-v4>". It is UNTRUSTED PEER INPUT: bounded to
+	// store.MaxConversationIDLen and rejected if empty, then handed to the resolver
+	// as a lookup key. The server is authoritative on membership; a peer naming an
+	// id this bus does not hold gets the not-authoritative answer, never a guess.
+	ConversationID string `json:"conversation_id"`
+}
+
+// PeerConversationMembersResponse is the 200 answer: the full member set of a
+// conversation this bus is authoritative for.
+type PeerConversationMembersResponse struct {
+	// ProtocolVersion is the RESOLVED version this bus answered under. Provenance
+	// for a rollout log; not an input to any decision on the receiving side.
+	ProtocolVersion int `json:"protocol_version"`
+
+	// Recipients is the conversation's full membership: fully-qualified
+	// "<bus-id>.<agent-id>" ids (invariant 2), creator first, de-duplicated —
+	// exactly the set the origin's local membership logic resolves. It is this
+	// bus's own durable data, not a peer's claim.
+	Recipients []string `json:"recipients"`
+}
+
+// ---------------------------------------------------------------------------
+// The route
+// ---------------------------------------------------------------------------
+
+// ConversationMembersResolver resolves a conversation id to its full member set,
+// and reports whether THIS bus is authoritative for that conversation.
+//
+// authoritative == false means this bus holds no local ConversationRecord for the
+// id — it is not the origin. members is then ignored and the route answers the
+// distinct not-authoritative status. A non-nil error is an internal failure (the
+// resolver is not wired, or a lookup dependency is down) and is answered "not
+// now" (503), never conflated with not-authoritative.
+//
+// The composition root satisfies this by reusing the ORIGIN bus's existing local
+// membership logic (internal/httpapi conversationMembers over the conversation
+// lookup): creator plus recipients, de-duplicated. It must NOT gate on the asking
+// peer — CONV-XBUS-POLICY is EXPOSE_TO_ANY_TRUSTED_PEER.
+type ConversationMembersResolver func(conversationID string) (members []string, authoritative bool, err error)
+
+// ConvQueryConfig configures the peer conversation-membership query route.
+type ConvQueryConfig struct {
+	// Resolve resolves membership. Required: a nil resolver would make every query
+	// unanswerable, which looks like a working route and is a total outage.
+	Resolve ConversationMembersResolver
+
+	// Admit meters this surface BY THE AUTHENTICATED PEER, before the resolver is
+	// consulted, returning a release to call when the request is done or an error
+	// to refuse with. Required, and required AT CONSTRUCTION rather than defaulted
+	// to "unmetered": the resolver takes the conversation store's read lock, which
+	// local reads and writes also take, so an unmetered query surface lets one peer
+	// contend with real traffic. It reuses the SAME per-peer meter the relay and
+	// ACK surfaces use (RELAY-22); this route forks no second scheme.
+	Admit func(peerBusID string) (release func(), err error)
+
+	// Logger receives the detailed, peer-supplied-byte-quoting failures the wire
+	// response deliberately omits. Optional; nil discards.
+	Logger *logging.Logger
+
+	// MaxRequestBytes overrides MaxConvQueryBytes, for tests. Zero means
+	// MaxConvQueryBytes; a negative value is a construction error.
+	MaxRequestBytes int64
+}
+
+// ConversationMembersHandler answers PeerConversationMembersPath. It is
+// deliberately NOT an http.Handler; see the file header.
+type ConversationMembersHandler struct {
+	resolve  ConversationMembersResolver
+	admit    func(string) (func(), error)
+	log      *logging.Logger
+	maxBytes int64
+}
+
+// NewConversationMembersHandler validates cfg and returns the peer query route.
+func NewConversationMembersHandler(cfg ConvQueryConfig) (*ConversationMembersHandler, error) {
+	if cfg.Resolve == nil {
+		return nil, errors.New("relay: ConvQueryConfig.Resolve is required; without it the route would authenticate a query and then answer nothing, which is indistinguishable from a bus that holds no conversations")
+	}
+	if cfg.Admit == nil {
+		return nil, errors.New("relay: ConvQueryConfig.Admit is required; the resolver takes the conversation store's read lock, so an unmetered query surface lets one peer contend with real traffic")
+	}
+	if cfg.MaxRequestBytes < 0 {
+		return nil, fmt.Errorf("relay: ConvQueryConfig.MaxRequestBytes is %d; it must be zero (meaning %d) or positive", cfg.MaxRequestBytes, MaxConvQueryBytes)
+	}
+	max := cfg.MaxRequestBytes
+	if max == 0 {
+		max = MaxConvQueryBytes
+	}
+	log := cfg.Logger
+	if log == nil {
+		log = logging.New(io.Discard, logging.LevelError)
+	}
+	return &ConversationMembersHandler{
+		resolve:  cfg.Resolve,
+		admit:    cfg.Admit,
+		log:      log,
+		maxBytes: max,
+	}, nil
+}
+
+// ServeAuthenticated answers one membership query on behalf of an
+// ALREADY-AUTHENTICATED peer bus.
+//
+// peerBusID MUST be httpapi.PeerPrincipal.BusID and MUST NOT come from anything a
+// remote party can influence — not a frame field (there is none), not a header.
+// It is used only for the operator log line: CONV-XBUS-POLICY answers ANY bound
+// peer, so the identity does not gate the answer; it makes the disclosure
+// auditable.
+//
+// # THE STATUS MAPPING
+//
+//   - 405 / 415 / 413 — the transport answers, identical to the other peer
+//     surfaces so a peer operator sees one vocabulary.
+//   - 503 CodeUnavailable for a metered refusal or an internal resolver failure —
+//     "not now", retriable, nothing was disclosed.
+//   - 400 CodeInvalidRequest for a malformed frame or an empty/oversized
+//     conversation id, and 400 CodeUnsupportedConvQueryVersion for a version we do
+//     not speak — both decidable by the sender from its own bytes.
+//   - 404 CodeNotAuthoritative when this bus holds no local record for the id: it
+//     is not the origin. DISTINCT from every other refusal so the caller can, in a
+//     later task, forward toward the origin (CONV-XBUS-CHAINFWD). Final, not
+//     retriable: retrying this bus cannot make it authoritative.
+//   - 200 with the full member set otherwise.
+//
+// NOTHING HERE CLOSES A CONNECTION (invariant 10): a query link multiplexes an
+// entire peer bus's traffic, and every refusal here is reachable by a merely buggy
+// peer.
+func (h *ConversationMembersHandler) ServeAuthenticated(w http.ResponseWriter, r *http.Request, peerBusID string) {
+	if peerBusID == "" {
+		// UNREACHABLE behind RequirePeerPrincipal, which refuses before the handler
+		// runs. Answered as OUR fault: the one way this fires is a mount that forgot
+		// to supply the principal.
+		h.fail(w, http.StatusInternalServerError, CodeInternal,
+			errors.New("relay: the conversation-membership query route was reached with no authenticated peer bus id; the mount must supply httpapi.PeerPrincipal.BusID and must never read it from the frame"))
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		h.fail(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, fmt.Errorf("relay: %s is not allowed on %s", r.Method, PeerConversationMembersPath))
+		return
+	}
+	if err := checkJSONContentType(r.Header.Get("Content-Type")); err != nil {
+		h.fail(w, http.StatusUnsupportedMediaType, CodeUnsupportedMediaType, err)
+		return
+	}
+
+	// THE METER, BEFORE THE BODY AND BEFORE THE STORE LOCK.
+	release, err := h.admit(peerBusID)
+	if err != nil {
+		h.fail(w, http.StatusServiceUnavailable, CodeUnavailable, err)
+		return
+	}
+	if release != nil {
+		defer release()
+	}
+
+	req, err := h.decodeRequest(r.Body)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrPayloadTooLarge) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		h.fail(w, status, ErrorCode(err), err)
+		return
+	}
+
+	if _, err := resolveConvQueryWireVersion(req.ProtocolVersion); err != nil {
+		h.fail(w, http.StatusBadRequest, ErrorCode(err), err)
+		return
+	}
+
+	// UNTRUSTED conversation id: bounded and non-empty-checked before use
+	// (invariant 1). Bounded BEFORE it is echoed anywhere, the bound-before-quote
+	// discipline the durable layer uses.
+	if req.ConversationID == "" {
+		h.fail(w, http.StatusBadRequest, CodeInvalidRequest, fmt.Errorf("%w: conversation_id is empty", ErrInvalidConvQuery))
+		return
+	}
+	if len(req.ConversationID) > store.MaxConversationIDLen {
+		h.fail(w, http.StatusBadRequest, CodeInvalidRequest, fmt.Errorf("%w: conversation_id is %d bytes, over the %d-byte limit; it is not echoed here because it is oversized", ErrInvalidConvQuery, len(req.ConversationID), store.MaxConversationIDLen))
+		return
+	}
+
+	members, authoritative, err := h.resolve(req.ConversationID)
+	if err != nil {
+		// "NOT NOW": an internal resolver failure, never conflated with
+		// not-authoritative. Retriable, nothing disclosed.
+		h.log.Warn("conversation-membership query could not be resolved",
+			"peer_bus", peerBusID,
+			"conversation_id", req.ConversationID,
+			"err", err.Error(),
+		)
+		h.fail(w, http.StatusServiceUnavailable, CodeUnavailable, err)
+		return
+	}
+	if !authoritative {
+		// This bus is not the origin. DISTINCT code so a caller can forward toward
+		// the origin in a later task; final, not retriable.
+		h.log.Info("conversation-membership query answered not-authoritative: this bus holds no local record for the conversation (it is not the origin); chain-forwarding toward the origin is CONV-XBUS-CHAINFWD and is not implemented here",
+			"peer_bus", peerBusID,
+			"conversation_id", req.ConversationID,
+		)
+		h.fail(w, http.StatusNotFound, CodeNotAuthoritative, fmt.Errorf("relay: this bus is not authoritative for conversation %q", req.ConversationID))
+		return
+	}
+
+	if members == nil {
+		members = []string{}
+	}
+	// The full member set is disclosed to ANY bound peer — CONV-XBUS-POLICY
+	// (EXPOSE_TO_ANY_TRUSTED_PEER). Logged loudly (invariant 6) so the disclosure
+	// is auditable: the peer, the conversation and the member COUNT, not the ids.
+	h.log.Info("conversation-membership query answered from the local (origin) record",
+		"peer_bus", peerBusID,
+		"conversation_id", req.ConversationID,
+		"members", len(members),
+	)
+	writeJSONBody(w, h.log, http.StatusOK, PeerConversationMembersResponse{
+		ProtocolVersion: ConvQueryWireVersion,
+		Recipients:      members,
+	})
+}
+
+// decodeRequest reads at most maxBytes and decodes strictly. decodeStrict sets
+// DisallowUnknownFields, so a peer that invents a field is refused 400 rather than
+// having it silently ignored — the same discipline as every other peer frame.
+func (h *ConversationMembersHandler) decodeRequest(body io.Reader) (PeerConversationMembersRequest, error) {
+	buf, err := io.ReadAll(io.LimitReader(body, h.maxBytes+1))
+	if err != nil {
+		return PeerConversationMembersRequest{}, fmt.Errorf("%w: reading body: %v", ErrInvalidRequest, err)
+	}
+	if int64(len(buf)) > h.maxBytes {
+		return PeerConversationMembersRequest{}, fmt.Errorf("%w: body exceeds %d bytes", ErrPayloadTooLarge, h.maxBytes)
+	}
+	var req PeerConversationMembersRequest
+	if err := decodeStrict(buf, &req); err != nil {
+		return PeerConversationMembersRequest{}, err
+	}
+	return req, nil
+}
+
+// fail logs the detailed failure and writes the stable, non-echoing code.
+func (h *ConversationMembersHandler) fail(w http.ResponseWriter, status int, code string, err error) {
+	failJSON(w, h.log.With("surface", "peer-conv-query"), status, code, err)
+}
+
+// ---------------------------------------------------------------------------
+// The sending half
+// ---------------------------------------------------------------------------
+
+// PeerConversationMembers POSTs a membership query to ONE adjacent peer and
+// returns its answer.
+//
+// peerBaseURL is the peer's base URL; this appends PeerConversationMembersPath
+// itself, and peerURL enforces the https-only origin rule (invariant 11). The
+// redirect policy NewClient installs is inherited and MUST NOT be weakened.
+//
+// A NOT-AUTHORITATIVE peer answers 404 CodeNotAuthoritative, surfaced as a
+// *PeerRefusedError the caller can classify; this method does not forward — that
+// is CONV-XBUS-CHAINFWD.
+func (c *Client) PeerConversationMembers(ctx context.Context, peerBaseURL, conversationID string) (PeerConversationMembersResponse, error) {
+	req := PeerConversationMembersRequest{
+		// Set HERE rather than trusted from the caller: every frame this bus emits
+		// declares the version this bus speaks.
+		ProtocolVersion: ConvQueryWireVersion,
+		ConversationID:  conversationID,
+	}
+	endpoint, err := peerURL(peerBaseURL, PeerConversationMembersPath)
+	if err != nil {
+		return PeerConversationMembersResponse{}, err
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return PeerConversationMembersResponse{}, fmt.Errorf("relay: encoding conversation-membership query for %s: %w", conversationID, err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return PeerConversationMembersResponse{}, fmt.Errorf("relay: building conversation-membership query request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return PeerConversationMembersResponse{}, fmt.Errorf("relay: querying conversation %s membership from %s: %w", conversationID, endpoint, err)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxConvQueryBytes))
+		_ = resp.Body.Close()
+	}()
+
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, MaxConvQueryBytes+1))
+	if err != nil {
+		return PeerConversationMembersResponse{}, fmt.Errorf("relay: reading conversation-membership response from %s: %w", endpoint, err)
+	}
+	if len(buf) > MaxConvQueryBytes {
+		return PeerConversationMembersResponse{}, fmt.Errorf("%w: response from %s exceeds %d bytes", ErrPayloadTooLarge, endpoint, MaxConvQueryBytes)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return PeerConversationMembersResponse{}, &PeerRefusedError{Endpoint: endpoint, StatusCode: resp.StatusCode, Code: peerErrorCode(buf)}
+	}
+	var decoded PeerConversationMembersResponse
+	if err := decodeStrict(buf, &decoded); err != nil {
+		return PeerConversationMembersResponse{}, fmt.Errorf("decoding conversation-membership response from %s: %w", endpoint, err)
+	}
+	return decoded, nil
+}

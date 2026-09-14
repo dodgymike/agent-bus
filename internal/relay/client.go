@@ -333,7 +333,14 @@ func peerErrorCode(buf []byte) string {
 		// listed for the identical reason: it is emitted during a PARTIAL ROLLOUT
 		// when the two buses run different binaries, failJSON puts only the code on
 		// the wire, and omitted here it would arrive as "unrecognised error code".
-		CodeUnsupportedRelayVersion:
+		CodeUnsupportedRelayVersion,
+		// CONV-XBUS-QUERYROUTE's two codes. CodeNotAuthoritative is the answer a
+		// non-origin bus gives to a membership query and is the signal the caller
+		// routes on toward the origin; CodeUnsupportedConvQueryVersion is emitted
+		// during a partial rollout when the two buses run different binaries. Both
+		// are final, operator- or caller-actionable verdicts, and omitted here
+		// either would arrive as "unrecognised error code".
+		CodeNotAuthoritative, CodeUnsupportedConvQueryVersion:
 		return body.Error
 	default:
 		return "unrecognised error code"

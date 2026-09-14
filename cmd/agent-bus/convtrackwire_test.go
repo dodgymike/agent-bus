@@ -25,14 +25,15 @@ import (
 func newWiringFederationBounded(t *testing.T, local *stubIngest, trackerMaxPerPeer int) *federation {
 	t.Helper()
 	fed, err := newFederation(federationOptions{
-		BusID:             wiringLocalBus,
-		Registry:          newWiringRegistry(t),
-		Local:             local,
-		Peers:             newWiringPeerStore(t),
-		Outbox:            newWiringOutbox(t, wiringLocalBus),
-		AckLifecycle:      newWiringAckStore(t),
-		LocalAgents:       func() []string { return nil },
-		TrackerMaxPerPeer: trackerMaxPerPeer,
+		BusID:               wiringLocalBus,
+		Registry:            newWiringRegistry(t),
+		Local:               local,
+		Peers:               newWiringPeerStore(t),
+		Outbox:              newWiringOutbox(t, wiringLocalBus),
+		AckLifecycle:        newWiringAckStore(t),
+		ConversationMembers: wiringConvMembers,
+		LocalAgents:         func() []string { return nil },
+		TrackerMaxPerPeer:   trackerMaxPerPeer,
 	})
 	if err != nil {
 		t.Fatalf("newFederation: %v", err)

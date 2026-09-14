@@ -136,6 +136,31 @@ const (
 	// a code pointing at a malformed field would be the entire — and entirely wrong
 	// — diagnosis the far-end operator ever sees.
 	CodeUnsupportedRelayVersion = "unsupported_relay_version"
+
+	// CodeNotAuthoritative (404) says the queried bus holds NO local record for
+	// the conversation named in a peer conversation-membership query
+	// (CONV-XBUS-QUERYROUTE): it is not the ORIGIN of that conversation. It is a
+	// DISTINCT code, not CodeUnknownRecipient, because the two answer different
+	// questions and lead to different remedies — "no such recipient in my roster"
+	// versus "the conversation lives on another bus, forward toward it". The
+	// caller uses it to route toward the origin in a later task
+	// (CONV-XBUS-CHAINFWD); this task does not forward.
+	//
+	// IT IS FINAL. Retrying the same bus cannot make it authoritative for a
+	// conversation it never minted. It carries no member set and no peer id, so it
+	// discloses nothing beyond "not here".
+	CodeNotAuthoritative = "not_authoritative"
+
+	// CodeUnsupportedConvQueryVersion (400) says a peer conversation-membership
+	// query frame declares a wire-protocol version this bus does not implement
+	// (ErrUnsupportedConvQueryVersion, CONV-XBUS-QUERYROUTE). It is its own code —
+	// separate from CodeUnsupportedAckVersion and CodeUnsupportedRelayVersion — for
+	// the identical reason those two are separate from each other: a peer operator
+	// reads WHICH FRAME the far end could not parse, and failJSON puts only this
+	// code on the wire, so a code pointing at a malformed field would be the
+	// entire, and entirely wrong, diagnosis. FINAL: a retry installs no new binary
+	// at either end.
+	CodeUnsupportedConvQueryVersion = "unsupported_conv_query_version"
 )
 
 // ErrPeerRejected is what an AcceptPeer callback returns to DECLINE a peer that
