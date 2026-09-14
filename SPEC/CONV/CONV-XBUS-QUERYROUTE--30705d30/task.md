@@ -5,14 +5,14 @@
 | Public id | `30705d30-6d62-4a76-9be0-e091d0d4cd29` |
 | Key | CONV-XBUS-QUERYROUTE |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-14T05:56:38.673975+00:00 |
-| Updated | 2026-09-14T05:56:38.673975+00:00 |
-| Completed | — |
+| Updated | 2026-09-14T17:25:08.329996+00:00 |
+| Completed | 2026-09-14T17:25:08.329978+00:00 |
 
 ## Proof command
 

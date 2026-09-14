@@ -50,7 +50,7 @@ Proof: bash scripts/doc-check.sh section DECISIONS.md "2026-09-14 -- CONV-XBUS-P
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-XBUS-QUERYROUTE](../CONV-XBUS-QUERYROUTE--30705d30/task.md) — CONV-XBUS-QUERYROUTE: peer-facing conversation-membership query route (origin answers) (todo)
+- [CONV-XBUS-QUERYROUTE](../CONV-XBUS-QUERYROUTE--30705d30/task.md) — CONV-XBUS-QUERYROUTE: peer-facing conversation-membership query route (origin answers) (done)
 
 ---
 
