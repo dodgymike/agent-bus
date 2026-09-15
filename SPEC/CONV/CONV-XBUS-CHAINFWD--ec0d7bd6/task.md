@@ -5,14 +5,14 @@
 | Public id | `ec0d7bd6-6ed9-4677-a2f4-9c8344220ca8` |
 | Key | CONV-XBUS-CHAINFWD |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-14T05:56:39.113981+00:00 |
-| Updated | 2026-09-14T05:56:39.113981+00:00 |
-| Completed | — |
+| Updated | 2026-09-15T19:20:32.264952+00:00 |
+| Completed | 2026-09-15T19:20:32.264935+00:00 |
 
 ## Proof command
 

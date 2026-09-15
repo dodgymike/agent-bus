@@ -2,22 +2,21 @@
 
 [← all epics](../../SPEC.md)
 
-**6 open / 28 total.** Full records live in `SPEC/CONV/<task>/task.md`.
+**5 open / 28 total.** Full records live in `SPEC/CONV/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (6)
+## Open tasks (5)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| CONV-XBUS-CHAINFWD | CONV-XBUS-CHAINFWD: intermediate-chain forwarding of the membership query with a hop bound | todo | P1 | [task.md](CONV-XBUS-CHAINFWD--ec0d7bd6/task.md) | blocked by [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md)<br>blocked by [CONV-XBUS-QUERYCLIENT](CONV-XBUS-QUERYCLIENT--10c8d0ec/task.md)<br>blocked by [CONV-XBUS-QUERYROUTE](CONV-XBUS-QUERYROUTE--30705d30/task.md)<br>blocks [CONV-XBUS-SEND](CONV-XBUS-SEND--24011a83/task.md) | — |
 | CONV-XBUS-MINT | CONV-XBUS-MINT: wire the mint path to resolve cross-bus membership (drop the 501) | todo | P1 | [task.md](CONV-XBUS-MINT--c1b5f69c/task.md) | blocked by [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md)<br>blocked by [CONV-XBUS-QUERYCLIENT](CONV-XBUS-QUERYCLIENT--10c8d0ec/task.md)<br>blocked by [CONV-XBUS-QUERYROUTE](CONV-XBUS-QUERYROUTE--30705d30/task.md)<br>blocks [CONV-XBUS-SEND](CONV-XBUS-SEND--24011a83/task.md) | — |
 | CONV-XBUS-SEND | CONV-XBUS-SEND: wire the send path + end-to-end cross-bus delivery + docs | todo | P1 | [task.md](CONV-XBUS-SEND--24011a83/task.md) | blocked by [CONV-XBUS-CHAINFWD](CONV-XBUS-CHAINFWD--ec0d7bd6/task.md)<br>blocked by [CONV-XBUS-MINT](CONV-XBUS-MINT--c1b5f69c/task.md)<br>blocked by [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md) | — |
 | CONV-EXPIRY-SWEEP | CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE | todo | P2 | [task.md](CONV-EXPIRY-SWEEP--0761fcee/task.md) | relates to [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-AUTHZ-ADMIN | CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… | blocked | P3 | [task.md](CONV-AUTHZ-ADMIN--70dd573a/task.md) | blocked by [AUTH-10](../AUTH/AUTH-10--37993b49/task.md)<br>blocked by [AUTH-10-WIRING](../AUTH/AUTH-10-WIRING--b11ef24c/task.md)<br>blocked by [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [INVMINT-1](../INVMINT/INVMINT-1--1bed65a8/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-DOCS | CONV-DOCS: conversations in PROTOCOL.md, CONTRACTS-* and AGENT_PROTOCOL.md -- the whole-e… | todo | P3 | [task.md](CONV-DOCS--0abb8f8d/task.md) | — | — |
 
-## Closed tasks (22) — done, cancelled, superseded
+## Closed tasks (23) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -25,6 +24,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CONV-XBUS-QUERYROUTE | CONV-XBUS-QUERYROUTE: peer-facing conversation-membership query route (origin answers) | done | P0 | [task.md](CONV-XBUS-QUERYROUTE--30705d30/task.md) | blocked by [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md)<br>blocks [CONV-XBUS-CHAINFWD](CONV-XBUS-CHAINFWD--ec0d7bd6/task.md)<br>blocks [CONV-XBUS-MINT](CONV-XBUS-MINT--c1b5f69c/task.md)<br>blocks [CONV-XBUS-QUERYCLIENT](CONV-XBUS-QUERYCLIENT--10c8d0ec/task.md) | [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md) |
 | CONV-PEERQUOTA | CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… | done | P1 | [task.md](CONV-PEERQUOTA--35cb7dc6/task.md) | blocks [CONV-TRACK-ON-RECEIPT](CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md)<br>relates to [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md)<br>relates to [RELAY-FU-IDEM-METER-BY-PEER](../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) | [CONV-TRACK-ON-RECEIPT](CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) [RELAY-FU-IDEM-METER-BY-PEER](../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) |
 | CONV-TRACK-WIRE | CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… | done | P1 | [task.md](CONV-TRACK-WIRE--8bf8d87f/task.md) | blocked by [CONV-TRACK-ON-RECEIPT](CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md)<br>follow-up [CONV-TRACK-WIRE-FU-SENDROUTING](CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) | [CONV-TRACK-ON-RECEIPT](CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) [CONV-PEERQUOTA](CONV-PEERQUOTA--35cb7dc6/task.md) |
+| CONV-XBUS-CHAINFWD | CONV-XBUS-CHAINFWD: intermediate-chain forwarding of the membership query with a hop bound | done | P1 | [task.md](CONV-XBUS-CHAINFWD--ec0d7bd6/task.md) | blocked by [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md)<br>blocked by [CONV-XBUS-QUERYCLIENT](CONV-XBUS-QUERYCLIENT--10c8d0ec/task.md)<br>blocked by [CONV-XBUS-QUERYROUTE](CONV-XBUS-QUERYROUTE--30705d30/task.md)<br>blocks [CONV-XBUS-SEND](CONV-XBUS-SEND--24011a83/task.md) | — |
 | CONV-XBUS-QUERYCLIENT | CONV-XBUS-QUERYCLIENT: outbound membership-query client + resolver seam | done | P1 | [task.md](CONV-XBUS-QUERYCLIENT--10c8d0ec/task.md) | blocked by [CONV-XBUS-POLICY](CONV-XBUS-POLICY--f4963afd/task.md)<br>blocked by [CONV-XBUS-QUERYROUTE](CONV-XBUS-QUERYROUTE--30705d30/task.md)<br>blocks [CONV-XBUS-CHAINFWD](CONV-XBUS-CHAINFWD--ec0d7bd6/task.md)<br>blocks [CONV-XBUS-MINT](CONV-XBUS-MINT--c1b5f69c/task.md) | — |
 | CONV-AUTHZ-CREATOR | CONV-AUTHZ-CREATOR: only the creator may change the recipient list -- the arm that can sh… | done | P2 | [task.md](CONV-AUTHZ-CREATOR--4abd8589/task.md) | blocks [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-AUTHZ-ADMIN](CONV-AUTHZ-ADMIN--70dd573a/task.md) [CONV-NAME-INV6](CONV-NAME-INV6--a11d59cd/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-CRASH | CONV-CRASH: crash-injection proof that conversation create + membership change recover to… | done | P2 | [task.md](CONV-CRASH--3078ad4e/task.md) | blocked by [CONV-RECORD](CONV-RECORD--cd3524c2/task.md)<br>relates to [CONV-JOINPOINT](CONV-JOINPOINT--b18c8710/task.md) | [CONV-IDEM](CONV-IDEM--aae5f71e/task.md) [CONV-JOINPOINT](CONV-JOINPOINT--b18c8710/task.md) |
