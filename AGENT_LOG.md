@@ -7710,3 +7710,25 @@ so proof-check is RED today and the task is genuinely open, not stale-complete. 
 must read PROTOCOL.md's existing record-type section before editing.
 
 SCOPE GUARD: single logical doc change in PROTOCOL.md only; no code, no scripts.
+
+## 2026-09-15T21:48:44.341Z — GATE-DISPATCH (plan step 7): task 804fa84c-e97b-4737-8866-801f87468da4
+
+Worker: bus-matv6xu7ronvdq7o.claude-main-1 (claude-main), birdsong identity
+/home/mike/source/elastic-agent/.birdsong.agentbus.
+
+REVIEWER GATE — DISPATCHED. AgentBus DM to bus-matv6xu7ronvdq7o.codex-1
+(message_id bus-matv6xu7ronvdq7o-4896, exit 0) naming task
+804fa84c-e97b-4737-8866-801f87468da4 and diff scope PROTOCOL.md only (commit 939f120,
+9 insertions / 2 deletions: docs-only discard-and-continue contract for unknown WAL record
+types). kind=request note POSTed to /tasks/804fa84c-e97b-4737-8866-801f87468da4/notes
+(HTTP 201).
+
+SECURITY GATE — SKIPPED under the docs-and-tests carve-out (CLAUDE.md "Agent roster",
+DECISIONS.md 2026-08-22). The change touches ONLY docs and no GUARD file and no
+CONTROL-PLANE file. Skipped tier: security. Exact skipped paths: PROTOCOL.md.
+- not control plane: PROTOCOL.md is not CLAUDE.md / AGENTS.md / INVARIANTS.md, not under
+  .claude/, not a check/gate script, and not docs/doc-*.tsv.
+- not a guard file: no *_test.go touched; no go/ast, go/parser, InsecureSkipVerify or
+  VerifyPeerCertificate content; no invariant-enforcing assertion is removed or weakened.
+kind=report skip note POSTed to /tasks/804fa84c-e97b-4737-8866-801f87468da4/notes
+(HTTP 201).
