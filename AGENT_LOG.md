@@ -7480,3 +7480,46 @@ go vet ./... clean; gofmt output empty.
 
 Gates: reviewer (opus) and security (opus) REQUIRED (new federation ingress route + authz, no
 carve-out) — dispatched; verdicts recorded in the task journal.
+
+## 2026-09-15 — CONV-XBUS-QUERYCLIENT (feature-runner)
+
+Completed the OUTBOUND half of step 1 of path A: the round-trip test for `relay.Client.PeerConversationMembers`
+against the `CONV-XBUS-QUERYROUTE` handler over a real TLS transport, a typed egress error taxonomy
+with a bounded timeout, and the outbound resolver seam wired at the composition root (NOT consumed —
+the mint stays 501; `CONV-XBUS-MINT` owns the consumer). Worktree base 06639e4 (main tip at start;
+CONV-XBUS-QUERYROUTE had landed at 1fbfaf7 → 06639e4). The stale worktree was reset from 619d4cd,
+which predated CONV-XBUS-QUERYROUTE, onto 06639e4 so the dependency was present.
+
+Invariants read in full and applied: 11 (mTLS mutual, self-signed, no-TOFU, `InsecureSkipVerify`
+confined to `client/pin.go` behind the AST guard — reused the SAME pinned peer client and
+`Registry.PeerBaseURL` the forwarder uses; ZERO new `InsecureSkipVerify`, `client/pin.go` and
+`relaydial.go` dial policy untouched); 4 (READ RPC — writes/fsyncs/acks nothing, no durability
+claim); 1/2 (returned recipients are the origin's server-minted FQ ids, validated as well-formed FQ
+ids via `ids.ParseAgentID` and treated as DATA, never authority).
+
+What already existed vs added: `Client.PeerConversationMembers` and the INBOUND resolver seam
+(`relay.ConversationMembersResolver`, `httpapi.PeerConversationMembersResolver`,
+`federationOptions.ConversationMembers`) existed from CONV-XBUS-QUERYROUTE — but the egress method
+returned raw errors, had NO round-trip test and NO production caller. ADDED: two sentinels
+(`ErrConvQueryUnavailable`, `ErrConvQueryNotAuthoritative`) + status-based mapping on the egress
+method; the OUTBOUND seam `ConversationMembersQuery` + `PeerBaseURLResolver` +
+`NewConversationMembersQuery` (applies `DefaultConvQueryTimeout`=15s, validates FQ ids); the
+round-trip/timeout/taxonomy tests; the composition-root wiring (`convMembersQuery`) reported as
+`conv_membership_query_wired` in the FEDERATION-served startup log.
+
+Files: MODIFIED internal/relay/convquery.go (sentinels + egress mapping + timeout constant + seam
+type/constructor), cmd/agent-bus/main.go (build + report the seam). NEW
+internal/relay/convqueryclient_relay_test.go (9 tests). Docs: DECISIONS.md, AGENT_LOG.md. No
+`CONTRACTS-*` change: no CLI subcommand, HTTP route, on-disk record, env var or agent-facing surface
+moved (the peer route and its wire version were documented by CONV-XBUS-QUERYROUTE).
+
+Proof (proof-check.sh, clean overlay of HEAD 06639e4 + only these files):
+`go test -race -run 'TestQueryConversationMembers' ./internal/relay` → PASS, tests_run=9,
+top_level=9, skipped=0, failed=0 — non-vacuous. RED-before confirmed by reverting just the error
+mapping: the transport-error path (unreachable + timeout) and the non-200 switch (not-authoritative +
+retriable-503) all failed their `errors.Is(err, ErrConvQuery*)` assertions before the fix. Full
+`go test -race ./...` green (working-tree @ 06639e4). go build ./... and go vet ./... clean; gofmt
+output empty.
+
+Gates: reviewer (opus) and security (opus) REQUIRED — touches the pinned relay transport, no
+carve-out. Verdicts recorded in the task journal.

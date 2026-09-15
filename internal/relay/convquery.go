@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
+	"github.com/dodgymike/agent-bus/internal/ids"
 	"github.com/dodgymike/agent-bus/internal/logging"
 	"github.com/dodgymike/agent-bus/internal/store"
 )
@@ -88,6 +90,43 @@ var ErrUnsupportedConvQueryVersion = errors.New("relay: unsupported conversation
 // It is a 400 and it leaks nothing — every one of these is decidable by the
 // sender from its own bytes.
 var ErrInvalidConvQuery = errors.New("relay: invalid conversation-membership query")
+
+// ---------------------------------------------------------------------------
+// The egress error taxonomy (CONV-XBUS-QUERYCLIENT)
+// ---------------------------------------------------------------------------
+//
+// PeerConversationMembers and the ConversationMembersQuery seam above it map
+// every failure onto exactly one of three outcomes, so the eventual caller (the
+// mint, CONV-XBUS-MINT) can decide RETRY vs FORWARD vs GIVE-UP without parsing
+// error strings:
+//
+//   - nil error + a member set — the queried peer IS the origin and answered.
+//   - ErrConvQueryNotAuthoritative — the peer is NOT the origin (it answered 404
+//     CodeNotAuthoritative). DISTINCT and FINAL: retrying this peer cannot make it
+//     authoritative; the caller forwards toward the origin in a later task
+//     (CONV-XBUS-CHAINFWD). Never collapsed into the transient sentinel.
+//   - ErrConvQueryUnavailable — a TRANSIENT failure the caller may retry: the peer
+//     was unreachable, the connection was refused, the deadline elapsed, or the
+//     peer answered "not now" (5xx / 429 / 408). All of these collapse to this one
+//     sentinel precisely so a retry policy has a single thing to test.
+//
+// Anything else — a 400/403/413, an unsupported-version 400, an oversized or
+// unparseable response — is a PERMANENT failure returned as a *PeerRefusedError
+// (or a plain wrapped error for a malformed body): a verdict on THIS request that
+// resending cannot change, and NOT retryable. The split mirrors
+// PeerRefusedError.Retriable(), which is decided from the HTTP STATUS alone.
+
+// ErrConvQueryUnavailable is the ONE retryable sentinel a membership query
+// collapses every transient failure onto: unreachable origin, refused connection,
+// elapsed deadline, or a peer "not now" (5xx / 429 / 408). A caller retries on
+// this and only this.
+var ErrConvQueryUnavailable = errors.New("relay: conversation-membership query failed transiently and may be retried")
+
+// ErrConvQueryNotAuthoritative reports that the queried peer is not the origin of
+// the conversation (it answered 404 CodeNotAuthoritative). It is FINAL, not
+// retryable, and is the signal a caller routes on toward the origin
+// (CONV-XBUS-CHAINFWD). It is NEVER collapsed into ErrConvQueryUnavailable.
+var ErrConvQueryNotAuthoritative = errors.New("relay: queried peer is not authoritative for the conversation")
 
 // resolveConvQueryWireVersion maps a frame's declared version onto the version
 // this bus will interpret it as, or refuses it. An unrecognised version is
@@ -417,7 +456,13 @@ func (c *Client) PeerConversationMembers(ctx context.Context, peerBaseURL, conve
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return PeerConversationMembersResponse{}, fmt.Errorf("relay: querying conversation %s membership from %s: %w", conversationID, endpoint, err)
+		// UNREACHABLE / REFUSED / TIMED-OUT all land here — an unreachable host, a
+		// refused connection and an elapsed context deadline are all reported by
+		// http.Client.Do as an error rather than a status. They collapse to the ONE
+		// retryable sentinel: the underlying detail is preserved with %v for the
+		// operator log, and %w carries ErrConvQueryUnavailable for the caller's
+		// errors.Is check. The detail is an internal log line, never a wire body.
+		return PeerConversationMembersResponse{}, fmt.Errorf("relay: querying conversation %s membership from %s: %v: %w", conversationID, endpoint, err, ErrConvQueryUnavailable)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxConvQueryBytes))
@@ -432,11 +477,123 @@ func (c *Client) PeerConversationMembers(ctx context.Context, peerBaseURL, conve
 		return PeerConversationMembersResponse{}, fmt.Errorf("%w: response from %s exceeds %d bytes", ErrPayloadTooLarge, endpoint, MaxConvQueryBytes)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return PeerConversationMembersResponse{}, &PeerRefusedError{Endpoint: endpoint, StatusCode: resp.StatusCode, Code: peerErrorCode(buf)}
+		refused := &PeerRefusedError{Endpoint: endpoint, StatusCode: resp.StatusCode, Code: peerErrorCode(buf)}
+		switch {
+		case resp.StatusCode == http.StatusNotFound && refused.Code == CodeNotAuthoritative:
+			// The peer is not the origin. A DISTINCT, final signal — not a
+			// transient failure — the caller routes on toward the origin later
+			// (CONV-XBUS-CHAINFWD). The 404+CodeNotAuthoritative pair is required:
+			// a bare 404 (no matching code) means the route/version is absent, which
+			// is a permanent refusal, not a not-authoritative answer. Keying on Code
+			// here is a routing hint from an mTLS-bound TRUSTED peer, and it drives
+			// only retry/forward behaviour — never a security decision — so it does
+			// not violate the "never branch on peer Code" discipline that governs
+			// retriability (which stays status-only, below).
+			return PeerConversationMembersResponse{}, fmt.Errorf("%w: %s", ErrConvQueryNotAuthoritative, refused.Error())
+		case refused.Retriable():
+			// 5xx / 429 / 408 — "not now". Collapses to the same retryable sentinel
+			// as a transport failure, so the caller tests one thing.
+			return PeerConversationMembersResponse{}, fmt.Errorf("%w: %s", ErrConvQueryUnavailable, refused.Error())
+		default:
+			// Every other 4xx (400 malformed, 400 unsupported-version, 403, 413) and
+			// a bare 404 — a PERMANENT verdict on this request. Returned as the typed
+			// *PeerRefusedError, not a sentinel: it is neither retryable nor
+			// not-authoritative.
+			return PeerConversationMembersResponse{}, refused
+		}
 	}
 	var decoded PeerConversationMembersResponse
 	if err := decodeStrict(buf, &decoded); err != nil {
 		return PeerConversationMembersResponse{}, fmt.Errorf("decoding conversation-membership response from %s: %w", endpoint, err)
 	}
 	return decoded, nil
+}
+
+// ---------------------------------------------------------------------------
+// The OUTBOUND resolver seam (CONV-XBUS-QUERYCLIENT)
+// ---------------------------------------------------------------------------
+
+// DefaultConvQueryTimeout bounds ONE outbound membership query end to end, and
+// exists so the query can NEVER hang even if the caller passes an unbounded
+// context (context.Background()). A membership query is a small read RPC against
+// an adjacent peer; 15s is generous for that yet still bounds an unresponsive
+// origin. NewConversationMembersQuery applies it as a per-call
+// context.WithTimeout, which also composes with — never lengthens — any deadline
+// the caller's own context already carries.
+const DefaultConvQueryTimeout = 15 * time.Second
+
+// PeerBaseURLResolver resolves a peer bus id to its base URL and reports whether
+// one is known. Its signature is exactly Registry.PeerBaseURL's, so the
+// composition root passes registry.PeerBaseURL directly. An unknown peer (ok
+// false, or an empty URL) is a routing gap the query collapses to
+// ErrConvQueryUnavailable: it is transient in the sense that peering the missing
+// bus makes it resolvable, and it must not be mistaken for a definitive
+// not-authoritative answer from an origin that was actually reached.
+type PeerBaseURLResolver func(peerBusID string) (baseURL string, ok bool)
+
+// ConversationMembersQuery resolves the membership of a conversation held on
+// ANOTHER (origin) bus by querying that peer over the pinned relay transport. It
+// is the OUTBOUND counterpart of ConversationMembersResolver (which answers an
+// inbound peer query from THIS bus's local records), and it is the seam
+// CONV-XBUS-MINT consumes: given a conversation id and the bus id of the peer
+// believed to hold it (the tracking peer), it returns the conversation's full
+// fully-qualified member set, or one of the typed egress errors above
+// (ErrConvQueryNotAuthoritative, ErrConvQueryUnavailable, or a *PeerRefusedError
+// for a permanent refusal).
+//
+// The returned ids are the origin's server-minted data (invariant 1), treated
+// here as DATA and validated as well-formed fully-qualified ids (invariant 2)
+// before they are handed on — never trusted as authority.
+type ConversationMembersQuery func(ctx context.Context, peerBusID, conversationID string) ([]string, error)
+
+// NewConversationMembersQuery composes a Client, a peer-address resolver and a
+// per-query timeout into a ConversationMembersQuery.
+//
+// timeout <= 0 means DefaultConvQueryTimeout. Every call is wrapped in a
+// context.WithTimeout, so the query is bounded even under context.Background();
+// when the caller's own context carries a shorter deadline, that shorter one
+// still wins.
+func NewConversationMembersQuery(c *Client, peerBaseURL PeerBaseURLResolver, timeout time.Duration) (ConversationMembersQuery, error) {
+	if c == nil {
+		return nil, errors.New("relay: NewConversationMembersQuery requires a non-nil Client; without it the query would have no pinned transport to reach the origin over")
+	}
+	if peerBaseURL == nil {
+		return nil, errors.New("relay: NewConversationMembersQuery requires a non-nil PeerBaseURLResolver; without it a tracking-peer bus id cannot be resolved to an address to dial")
+	}
+	if timeout <= 0 {
+		timeout = DefaultConvQueryTimeout
+	}
+	return func(ctx context.Context, peerBusID, conversationID string) ([]string, error) {
+		base, ok := peerBaseURL(peerBusID)
+		if !ok || base == "" {
+			// No route to the tracking peer. Collapsed to the retryable sentinel:
+			// it is not a not-authoritative answer (no origin was reached), and
+			// re-peering the missing bus can make it resolvable.
+			return nil, fmt.Errorf("%w: no route to peer %q for conversation %q", ErrConvQueryUnavailable, peerBusID, conversationID)
+		}
+		// The BOUND that makes the query un-hangable regardless of the caller's
+		// context. WithTimeout composes with an already-shorter caller deadline.
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		resp, err := c.PeerConversationMembers(cctx, base, conversationID)
+		if err != nil {
+			// The typed taxonomy from PeerConversationMembers is passed through
+			// unchanged: ErrConvQueryNotAuthoritative, ErrConvQueryUnavailable and
+			// *PeerRefusedError already say what the caller needs.
+			return nil, err
+		}
+		// The returned set is DATA (invariant 1): validate every id is a
+		// well-formed fully-qualified agent id (invariant 2) before handing it on,
+		// so a malformed or under-qualified entry from the far end is rejected here
+		// rather than routed on by a later consumer. A malformed set is a broken
+		// answer, not a transient one, so it is a permanent error — never the
+		// retryable sentinel.
+		for _, id := range resp.Recipients {
+			if _, _, _, verr := ids.ParseAgentID(id); verr != nil {
+				return nil, fmt.Errorf("relay: origin %q returned a malformed member id for conversation %q: %w", peerBusID, conversationID, verr)
+			}
+		}
+		return resp.Recipients, nil
+	}, nil
 }

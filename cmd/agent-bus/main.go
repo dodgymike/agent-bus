@@ -1282,6 +1282,19 @@ func run(cfg Config) error {
 		relayForwarder *relay.Forwarder
 		egressAdapter  *relayEgress
 
+		// convMembersQuery is the OUTBOUND membership-query seam
+		// (CONV-XBUS-QUERYCLIENT): given a tracked conversation id and the bus id
+		// of the peer believed to hold it, it queries that peer for the
+		// conversation's members over the pinned relay transport. It is the egress
+		// counterpart of the inbound ConversationMembers resolver wired below, and
+		// it is assembled ONLY on the federating branch from relayClient plus
+		// relayRegistry.PeerBaseURL. It is NOT yet consumed: cross-bus
+		// conversation-send (the mint) still answers 501 (CONV-XBUS-MINT owns the
+		// consumer). It is retained and reported at startup so the seam's readiness
+		// is observable before the mint lands, and so the egress client has a
+		// production construction site rather than being reachable only from tests.
+		convMembersQuery relay.ConversationMembersQuery
+
 		// ackBackPropagator is the EMITTING half of the acknowledgement plane's
 		// backward path (ACK-5): it is told an upstream bus id and resolves that
 		// id's ADDRESS through the peer registry. Nil on a bus with no peer
@@ -1339,6 +1352,19 @@ func run(cfg Config) error {
 		})
 		if err != nil {
 			return fmt.Errorf("creating the peer relay client: %w", err)
+		}
+
+		// THE OUTBOUND MEMBERSHIP-QUERY SEAM (CONV-XBUS-QUERYCLIENT). It composes
+		// the SAME pinned relayClient the forwarder uses with the SAME
+		// relayRegistry.PeerBaseURL the forwarder routes with, so a membership
+		// query dials a tracking peer over exactly the transport and to exactly the
+		// address that egress already trusts (invariant 11 — no new pin, no new
+		// InsecureSkipVerify). It applies relay.DefaultConvQueryTimeout so a query
+		// can never hang. It is NOT consumed here: the mint stays 501 until
+		// CONV-XBUS-MINT wires it into the tracked-conversation send path.
+		convMembersQuery, err = relay.NewConversationMembersQuery(relayClient, relayRegistry.PeerBaseURL, 0)
+		if err != nil {
+			return fmt.Errorf("creating the outbound conversation-membership query seam: %w", err)
 		}
 
 		relayForwarder, err = relay.NewForwarder(relay.ForwarderOptions{
@@ -1872,6 +1898,12 @@ func run(cfg Config) error {
 			"egress_forwarder_wired", relayForwarder != nil,
 			"peers_seeded", peersSeeded,
 			"onward_relay", onwardForwarder != nil,
+			// conv_membership_query_wired reports that the OUTBOUND
+			// membership-query seam (CONV-XBUS-QUERYCLIENT) is assembled. It is a
+			// SEPARATE fact from egress_forwarder_wired: the machinery to ASK a
+			// peer who is in a conversation exists, but it is not yet CONSUMED —
+			// cross-bus conversation-send still answers 501 until CONV-XBUS-MINT.
+			"conv_membership_query_wired", convMembersQuery != nil,
 		)
 	case len(peerStore.TrustedBuses()) > 0 || len(peerStore.ActivePeers()) > 0:
 		// Configured, but not usable. LOUD, because from outside this is

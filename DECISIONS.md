@@ -8934,3 +8934,50 @@ does NOT forward; forwarding is `CONV-XBUS-CHAINFWD`.
 `httpapi.PeerConversationMembersResolver`, so a peer and a local sender can never disagree about a
 conversation's membership. The route is metered by the existing per-peer admission meter (no second
 scheme), and no refusal disconnects (invariant 10).
+
+## 2026-09-15 — CONV-XBUS-QUERYCLIENT: outbound membership-query error taxonomy, bounded timeout, resolver seam
+
+Completes the OUTBOUND half of step 1 of path A: `relay.Client.PeerConversationMembers` gets a typed
+error taxonomy and a round-trip test against the `CONV-XBUS-QUERYROUTE` handler over a real TLS
+transport, and the composition root gains an outbound resolver seam the mint (`CONV-XBUS-MINT`) will
+consume. This is a READ RPC: it writes nothing, fsyncs nothing, acknowledges nothing, and makes no
+durability claim (invariant 4). The returned recipient set is the origin's server-minted data,
+treated as DATA and validated as well-formed fully-qualified ids (invariants 1, 2), never as
+authority. It reuses the SAME pinned peer `*http.Client` and the SAME `Registry.PeerBaseURL` the
+egress forwarder uses — ZERO new `InsecureSkipVerify`, no new pin, `client/pin.go` untouched
+(invariant 11).
+
+**1. THREE outcomes, mapped from the HTTP STATUS, not the peer's error-code string.** A caller (the
+mint) must decide RETRY vs FORWARD vs GIVE-UP without parsing error text, so every failure collapses
+onto exactly one of:
+- `nil` + a member set — the peer IS the origin and answered.
+- `ErrConvQueryNotAuthoritative` — the peer answered 404 `not_authoritative`: it is not the origin.
+  DISTINCT and FINAL; the caller forwards toward the origin later (`CONV-XBUS-CHAINFWD`). NEVER
+  collapsed into the retryable sentinel.
+- `ErrConvQueryUnavailable` — the ONE retryable sentinel: transport unreachable, connection refused,
+  context deadline elapsed, OR a peer "not now" (5xx / 429 / 408). All collapse here so a retry
+  policy tests one thing.
+- anything else (400 malformed, 400 unsupported-version, 403, 413, a bare 404 with no matching code)
+  — a PERMANENT `*PeerRefusedError`, neither sentinel, not retryable.
+
+Retriability is decided from the STATUS via the existing `PeerRefusedError.Retriable()`, preserving
+the plane's "never branch on the peer's untrusted error-code string" discipline. The ONE place the
+code IS read is the `404 + CodeNotAuthoritative` pair: a bare 404 means the route/version is absent
+(a permanent refusal), so the code disambiguates not-authoritative from route-absent. That is a
+routing hint from an mTLS-bound TRUSTED peer that drives only retry/forward behaviour — never a
+security decision — so it does not weaken the discipline that governs retriability.
+
+**2. A bounded timeout so the query can NEVER hang.** `NewConversationMembersQuery` wraps every call
+in `context.WithTimeout(ctx, DefaultConvQueryTimeout)` (15s; overridable), so even a caller passing
+`context.Background()` is bounded, and a caller's own shorter deadline still wins. A slow or
+unreachable origin returns `ErrConvQueryUnavailable` at the deadline rather than blocking — asserted
+by `TestQueryConversationMembersSeamTimeoutNeverHangs`, which fails RED without the sentinel mapping.
+
+**3. The seam is WIRED at the composition root but NOT consumed.** `main.go` builds
+`convMembersQuery` from `relayClient` + `relayRegistry.PeerBaseURL` on the federating branch and
+reports `conv_membership_query_wired` in the FEDERATION-served startup log. Cross-bus
+conversation-send still answers 501; `CONV-XBUS-MINT` owns the consumer. Wiring it now gives the
+egress client a production construction site (the reviewer had flagged it had none) and makes the
+seam's readiness observable before the mint lands. No CLI subcommand, HTTP route, on-disk record,
+env var or agent-facing surface changed, so no `CONTRACTS-*` plane file changed — the peer route and
+its wire version were already documented by `CONV-XBUS-QUERYROUTE`.
