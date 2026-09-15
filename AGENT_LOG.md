@@ -7653,3 +7653,60 @@ CHOSEN TASK:
 - blocked-by: none (GET /tasks/b890e3d6-79df-4950-aac4-5ba1dc88b30e/relations -> [])
 
 Claiming the task (PATCH in_progress) is the next plan step.
+
+## 2026-09-15T21:31:25Z — TASK-SELECTION (plan step 2): chose 804fa84c-e97b-4737-8866-801f87468da4
+
+Worker: bus-matv6xu7ronvdq7o.claude-main-1 (claude-main). This is the selection
+rationale only; no SpecKeeper task-state mutation was made in this step (read-only
+GETs). Reservation (PATCH owner/status) is step 3.
+
+QUERY. SpecKeeper GET /tasks?status=todo&priority=P1&limit=200 (projectSlug agent-bus)
+-> HTTP 200, x-has-more=false, x-total-count=126. 126 tasks returned in one page.
+
+FILTER (unowned/unleased/unblocked candidates). From the authoritative list fields:
+owner=null, lease_expires_at=null, status_note=null, and proof_cmd non-null required.
+- 22 tasks have proof_cmd=null and are not selectable (DUR-12-FU-V1LAUNDER,
+  CLI-2-FU-LEAVE, IDEM-11-FU-DOWNGRADE, MSG-FU-SUFFIXFLOOR-FU-{STREAMSCAN,DOCS,UNSEAL},
+  MTLS re-bind, DEPLOY-REDEPLOY, backfill wrapper, DISCOVERY-DOC-FU-CLI, ROSTERASSERT,
+  MTLS-CROSSCHECK-FU-CERTEXPIRY, roster-reclaim bound, AUTH-7, DOCS-5/8/11/16/17/18/29,
+  ACK-5-FU-TRANSIT-503-IS-PERMANENT).
+- 5 tasks have non-null status_note and are excluded (DOCS-3, DUR-11-FU-CONTRACTS,
+  MTLS-expiry reconciliation, AUTH-ROSTER-RECLAIM, CONTEXT-KEY-IDENTITY).
+
+TIE-BREAK (deterministic), applied in order:
+1. proof_cmd present -> required (null-proof_cmd excluded above).
+2. smallest scope/blast radius: blast-radius class ascending =
+   documentation-only < comment-only-source < test-only < single-package code <
+   multi-package code < scripts/control-plane; within the same class, fewer files
+   touched is smaller.
+3. earliest key/public_id: earliest created_at (SpecKeeper list is oldest-first);
+   public_id is the tie-break identifier (many tasks have key=null).
+
+WINNER (smallest class, earliest in class):
+  804fa84c-e97b-4737-8866-801f87468da4
+  title: "Document what the bus does with an UNKNOWN WAL record type -- the answer is
+         now discard-and-continue, not refuse-to-start (REVERSED 2026-08-02)"
+  class: documentation-only, single file (PROTOCOL.md), created 2026-08-02T13:53:04Z
+  proof_cmd: test -f PROTOCOL.md && grep -q 'unknown record type' PROTOCOL.md
+  component=docs, epic=DUR, priority=P1, status=todo.
+
+VERIFICATION (server-authoritative, read-only):
+- GET /tasks/804fa84c-e97b-4737-8866-801f87468da4 -> owner=null,
+  lease_expires_at=null, status_note=null, status=todo, priority=P1, proof_cmd present.
+- GET /tasks/804fa84c-e97b-4737-8866-801f87468da4/relations -> [] (no incoming
+  blocks edge, no relations of any kind).
+
+RUNNER-UPS checked (all later-created in the same or a larger class, so they lose the
+tie-break; all also unblocked, relations=[]):
+- 180f11f8-d526-4023-b06b-9b991851bcd3 (DUR-4-FU-DECISIONS, DECISIONS.md, 2026-08-02T14:59)
+- aba6e399-5e0f-4b3b-985c-eff2ad381715 (CLI-10, AGENT_PROTOCOL.md, 2026-08-02T18:08)
+- 9c183c8e-ca4f-4b5a-9d74-30c9c2d6f812 (ID-2-WIRING-SEAL-FU-CONTRACTS, CONTRACTS*.md, 2026-08-02T20:55)
+
+PROOF-STATE OBSERVATION (for step 4/5, not a selection blocker): PROTOCOL.md exists
+(111,126 bytes) and already carries the discard-and-continue contract in substance
+(e.g. line 111 "An **unknown** record type is deliberately *not* rejected..."), but the
+stored proof phrase 'unknown record type' is absent verbatim (grep literal -> 0 matches),
+so proof-check is RED today and the task is genuinely open, not stale-complete. Step 4
+must read PROTOCOL.md's existing record-type section before editing.
+
+SCOPE GUARD: single logical doc change in PROTOCOL.md only; no code, no scripts.
