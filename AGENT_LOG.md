@@ -7523,3 +7523,34 @@ output empty.
 
 Gates: reviewer (opus) and security (opus) REQUIRED — touches the pinned relay transport, no
 carve-out. Verdicts recorded in the task journal.
+
+## 2026-09-15 — plan step 2 of 11: P1 task selection (agent)
+
+Server state read from the SpecKeeper task-list endpoint (HTTP 200, x-total-count=861), paginated
+via offset 0/200/400/600/800 so the whole queue was enumerated; filtered to priority=P1 AND
+status=todo. No SPEC mirror file was treated as authoritative for selection.
+
+Selected candidate (mirror-preferred, still todo and unblocked):
+  public_id  221f89c0-474a-4c13-b1ef-e6d0c25543ce
+  display_id MSG-FU-MAINWIRING
+  key        null (record carries no key; display_id is the human identifier)
+  title      MSG-FU-MAINWIRING: main should construct the hub and pass it as BOTH
+             httpapi.Options.Hub and wal.LogOptions.Applier
+  priority   P1
+  status     todo
+  epic_key   CORE
+
+Qualification checks, each confirmed against the live server record:
+  owner=null, lease_expires_at=null, status_note=null (no holder, not blocked, not in_progress).
+  The task's relations endpoint returned an empty array -- no blocked-by relation, and in fact no
+  relations at all.
+  proof_cmd present and non-null: go test -race -run TestRunWiresTheHub ./cmd/agent-bus.
+
+Tie-break applied: the step instruction gives MSG-FU-MAINWIRING preference over other P1+todo
+tasks when it is todo and unblocked, which holds. Independently it satisfies the documented
+deterministic ordering keys: unblocked (no blocked-by edge, no owner), proof_cmd present, and
+smallest blast radius (single-package wiring change in cmd/agent-bus -- construct the hub and pass
+it as both httpapi.Options.Hub and wal.LogOptions.Applier -- versus the multi-file P1+todo
+alternatives in the same filtered set).
+
+No SpecKeeper task-state mutation was made in this step; claiming the task is the next step.
