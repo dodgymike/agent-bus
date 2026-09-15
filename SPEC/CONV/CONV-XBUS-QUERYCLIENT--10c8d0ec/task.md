@@ -5,14 +5,14 @@
 | Public id | `10c8d0ec-32c4-4ee1-a167-3f497550590c` |
 | Key | CONV-XBUS-QUERYCLIENT |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-14T05:56:38.914066+00:00 |
-| Updated | 2026-09-14T05:56:38.914066+00:00 |
-| Completed | — |
+| Updated | 2026-09-15T06:31:30.635002+00:00 |
+| Completed | 2026-09-15T06:31:30.634986+00:00 |
 
 ## Proof command
 
