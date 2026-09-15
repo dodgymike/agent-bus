@@ -5,14 +5,14 @@
 | Public id | `5960dd68-e457-4f3f-a1f2-47d1380963c2` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P1 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-22T09:50:15.693289+00:00 |
-| Updated | 2026-09-14T18:28:59.648638+00:00 |
-| Completed | — |
+| Updated | 2026-09-15T06:15:53.385614+00:00 |
+| Completed | 2026-09-15T06:15:53.385599+00:00 |
 
 ## Proof command
 
