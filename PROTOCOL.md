@@ -108,9 +108,16 @@ every future version, so they are not free to change.
 | 3 | `abort` | a prepared record that will never commit |
 | 4 | `audit_message` | a message record in the append-only audit log |
 
-An **unknown** record type is deliberately *not* rejected by a reader whose tag verified: the tag
+An **unknown record type** is deliberately *not* rejected by a reader whose tag verified: the tag
 proves some writer wrote those bytes intact under our key, and refusing them would turn a
-forward-compatibility question into data loss.
+forward-compatibility question into data loss. A reader cannot tell a record written by a newer
+binary from one whose type field was damaged — that indistinguishability is exactly why refusing to
+start was a downgrade trap. The bus **discards** the record, logs a specific
+line naming the byte offset, the WAL record index, the unrecognised type value, and the byte count
+discarded, and **continues** to a serving state — damage is never fatal (§6). A burst of such
+discards after a rollback is the signature of a **downgrade**, not of media failure; run the newer
+binary again rather than repairing the log. Non-damage errors — permission denied, an I/O failure,
+a data-directory lock held, a missing or unwritable data directory — still refuse to start (§6).
 
 ## 4. The MAC key
 
