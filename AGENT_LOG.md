@@ -7554,3 +7554,23 @@ it as both httpapi.Options.Hub and wal.LogOptions.Applier -- versus the multi-fi
 alternatives in the same filtered set).
 
 No SpecKeeper task-state mutation was made in this step; claiming the task is the next step.
+
+## 2026-09-15 — plan step 7 of 11: review/security gates (agent)
+
+Changed paths under review for MSG-FU-MAINWIRING (221f89c0-474a-4c13-b1ef-e6d0c25543ce):
+commit a8fa1f7, cmd/agent-bus/main_test.go ONLY — a test-only change: TestShutdownReleasesLongPoll
+was re-pointed at the real GET /v1/wait route (real WAL + auth service + hub + httpapi.Options.Hub)
+instead of a synthetic handler. No production, GUARD, or CONTROL-PLANE file was touched.
+
+security — SKIPPED under the docs-and-tests roster carve-out: the change touches only a test file,
+with no GUARD file (not an AST guard and not a *guard*_test.go; its removal disables no
+INVARIANTS.md check — unlike client/guard_test.go / invariant 11) and no CONTROL-PLANE file (not
+{CLAUDE,AGENTS,INVARIANTS}.md, .claude/**, docs/*.tsv, or scripts/{doc,proof}-check.sh).
+Exact skipped path: cmd/agent-bus/main_test.go.
+
+reviewer — REQUIRED (a Go test change still owes the reviewer gate; only security's default
+flips). Dispatched via AgentBus DMs bus-matv6xu7ronvdq7o-4631 -> claude-main-1 and
+bus-matv6xu7ronvdq7o-4632 -> codex-1, plus a SpecKeeper kind=request note (HTTP 201) on the task.
+No AgentBus reply arrived in the 60s + 90s watch windows and no kind=response note is in the
+journal as of 2026-09-15T07:57Z. Reviewer gate UNRETURNED -> blocker; the task stays in_progress
+and is not marked done.
