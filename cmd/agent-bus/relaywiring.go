@@ -1177,6 +1177,20 @@ type federationOptions struct {
 	// peer's unexplained 500 later.
 	ConversationMembers relay.ConversationMembersResolver
 
+	// ConversationForward enables INTERMEDIATE-CHAIN forwarding of the membership
+	// query (CONV-XBUS-CHAINFWD): when this bus is NOT the origin but DOES track the
+	// conversation, the query is forwarded one hop toward the origin over this
+	// forwarder instead of answered not-authoritative. It is paired inside
+	// newFederation with the tracker's own TrackingPeer resolver, which names the
+	// cert-bound adjacent peer to forward to (invariant 1/3 — never a peer-asserted
+	// address).
+	//
+	// OPTIONAL. Nil is the LEAF configuration: forwarding is disabled and a
+	// not-origin bus answers not-authoritative, exactly as before this task.
+	// Production supplies it on the federating branch, built over the SAME pinned
+	// relay client and peer registry the egress forwarder uses.
+	ConversationForward relay.ConversationMembersForwarder
+
 	// Logger is optional; nil discards.
 	Logger *logging.Logger
 
@@ -1499,11 +1513,23 @@ func newFederation(opts federationOptions) (*federation, error) {
 	// the peer surfaces is worth more than a second scheme. The resolver itself is
 	// supplied by the composition root over the same *store.ConversationStore the
 	// local routes use, so a peer and a local sender resolve identical membership.
-	convQuery, err := relay.NewConversationMembersHandler(relay.ConvQueryConfig{
+	convQueryCfg := relay.ConvQueryConfig{
 		Resolve: opts.ConversationMembers,
 		Admit:   f.admission.enter,
 		Logger:  log,
-	})
+	}
+	// CHAIN-FORWARDING (CONV-XBUS-CHAINFWD), wired BOTH-OR-NEITHER. On the
+	// federating branch opts.ConversationForward is non-nil, and it is paired with
+	// THIS bus's own tracker (tracker.TrackingPeer): the tracker names the SINGLE
+	// cert-bound adjacent peer a conversation was tracked through (invariant 1/3),
+	// and the forwarder dials only that peer's pinned registry address. On a leaf
+	// build the forwarder is nil, so NEITHER is set and a not-origin bus answers
+	// not-authoritative exactly as before — the handler refuses a half-wired pair.
+	if opts.ConversationForward != nil {
+		convQueryCfg.TrackingPeer = tracker.TrackingPeer
+		convQueryCfg.Forward = opts.ConversationForward
+	}
+	convQuery, err := relay.NewConversationMembersHandler(convQueryCfg)
 	if err != nil {
 		return nil, fmt.Errorf("relay wiring: %w", err)
 	}

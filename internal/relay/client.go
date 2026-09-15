@@ -340,7 +340,12 @@ func peerErrorCode(buf []byte) string {
 		// during a partial rollout when the two buses run different binaries. Both
 		// are final, operator- or caller-actionable verdicts, and omitted here
 		// either would arrive as "unrecognised error code".
-		CodeNotAuthoritative, CodeUnsupportedConvQueryVersion:
+		CodeNotAuthoritative, CodeUnsupportedConvQueryVersion,
+		// CONV-XBUS-CHAINFWD's terminal. A tracked-but-not-origin bus emits it when
+		// the query's hop budget is spent; it is final and caller-actionable (the
+		// chain is over-deep or cyclic), and omitted here it would arrive as
+		// "unrecognised error code" instead of the real reason.
+		CodeConvQueryHopBudgetExhausted:
 		return body.Error
 	default:
 		return "unrecognised error code"

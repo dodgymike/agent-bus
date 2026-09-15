@@ -2761,6 +2761,20 @@ namespace — NOT `relay-wire-version`.
 | --- | --- | --- |
 | `relay-convquery-version` | `1` — reserved 2026-09-14, **SPENT by `CONV-XBUS-QUERYROUTE`** | The wire-protocol version of the peer conversation-membership query request/response (`relay.ConvQueryWireVersion`, JSON key `protocol_version`, `internal/relay/convquery.go`). |
 
+**`CONV-XBUS-CHAINFWD` (2026-09-15) added the request field `hop_budget` (JSON key `hop_budget`,
+`omitempty`) as an ADDITIVE change to version 1 — it spends NO new reservation.** It is the number of
+further forwards a query frame may make toward the origin; a bus that is not the origin but tracks the
+conversation forwards the query one hop with `hop_budget-1`, and a spent budget FAILS CLOSED with
+`404 {"error":"conv_query_hop_budget_exhausted"}` (`relay.CodeConvQueryHopBudgetExhausted`). It is
+additive because a versionless/budget-less frame is byte-identical to the pre-CHAINFWD frame (absent
+`omitempty` int → 0 → "do not forward", the fail-closed default) and decodes cleanly on a v1 reader
+that predates the field only if that reader does NOT use `DisallowUnknownFields`; a peer running the
+CHAINFWD binary at BOTH ends is what a forwarded (`hop_budget > 0`) frame requires, since the receiver
+strict-decodes. The field is UNTRUSTED input that only ever shrinks the work a bus does (clamped
+non-negative), so it cannot amplify traffic; the hop budget is the query plane's loop bound (the
+frame carries no traversed-bus path, so `path.go`'s message-plane loop prevention does not cover it —
+invariant 10).
+
 **Why a SEPARATE namespace rather than sharing `relay-wire-version`.** `relay-wire-version` versions
 the ACK frame and the relay envelope TOGETHER because `ACK-CONTRACT.md` §10 rules they are two frames
 of one protocol with a shared field lifecycle. The membership query is a distinct request/response

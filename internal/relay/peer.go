@@ -435,6 +435,14 @@ func ErrorCode(err error) string {
 	// generic 400 and leaks nothing.
 	case errors.Is(err, ErrUnsupportedConvQueryVersion):
 		return CodeUnsupportedConvQueryVersion
+	case errors.Is(err, ErrConvQueryHopBudgetExhausted):
+		// CONV-XBUS-CHAINFWD's terminal. Its own code, ABOVE the generic
+		// ErrInvalidConvQuery 400 below it: the frame is NOT malformed — a
+		// tracked-but-not-origin bus would have forwarded it, but the hop budget
+		// is spent, so the query fails closed here rather than circulating a
+		// cyclic tracking topology. A peer told "invalid_request" would go looking
+		// for a bad field it does not have.
+		return CodeConvQueryHopBudgetExhausted
 	case errors.Is(err, ErrInvalidConvQuery):
 		return CodeInvalidRequest
 

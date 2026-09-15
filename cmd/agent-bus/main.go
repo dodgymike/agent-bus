@@ -1295,6 +1295,17 @@ func run(cfg Config) error {
 		// production construction site rather than being reachable only from tests.
 		convMembersQuery relay.ConversationMembersQuery
 
+		// convMembersForward is the INTERMEDIATE-CHAIN forwarder seam
+		// (CONV-XBUS-CHAINFWD): when this bus is not the origin of a queried
+		// conversation but tracks it, the peer query route forwards the query one
+		// hop toward the origin over this seam. Like convMembersQuery it is built
+		// ONLY on the federating branch from the SAME pinned relayClient and
+		// relayRegistry.PeerBaseURL — the forward dials only the tracking peer's
+		// pinned registry address (invariant 1/11, no SSRF). It is consumed HERE:
+		// newFederation pairs it with the tracker to activate forwarding, and a nil
+		// one (a non-federating build) leaves the route answering not-authoritative.
+		convMembersForward relay.ConversationMembersForwarder
+
 		// ackBackPropagator is the EMITTING half of the acknowledgement plane's
 		// backward path (ACK-5): it is told an upstream bus id and resolves that
 		// id's ADDRESS through the peer registry. Nil on a bus with no peer
@@ -1365,6 +1376,19 @@ func run(cfg Config) error {
 		convMembersQuery, err = relay.NewConversationMembersQuery(relayClient, relayRegistry.PeerBaseURL, 0)
 		if err != nil {
 			return fmt.Errorf("creating the outbound conversation-membership query seam: %w", err)
+		}
+
+		// THE INTERMEDIATE-CHAIN FORWARDER SEAM (CONV-XBUS-CHAINFWD). It composes the
+		// SAME pinned relayClient and SAME relayRegistry.PeerBaseURL as the query seam
+		// and the egress forwarder, so a FORWARDED membership query dials only the
+		// tracking peer's pinned, cert-verified registry address (invariant 1/11 — no
+		// peer-asserted address, no new pin, no new InsecureSkipVerify). It threads a
+		// caller-decremented hop budget onto the onward frame; newFederation pairs it
+		// with the conversation tracker to activate one-hop forwarding on the peer
+		// query route.
+		convMembersForward, err = relay.NewConversationMembersForwarder(relayClient, relayRegistry.PeerBaseURL, 0)
+		if err != nil {
+			return fmt.Errorf("creating the intermediate-chain conversation-membership forwarder seam: %w", err)
 		}
 
 		relayForwarder, err = relay.NewForwarder(relay.ForwarderOptions{
@@ -1777,6 +1801,12 @@ func run(cfg Config) error {
 			// Per CONV-XBUS-POLICY (EXPOSE_TO_ANY_TRUSTED_PEER) the origin answers any
 			// bound peer; a conversation this bus did not mint resolves not-authoritative.
 			ConversationMembers: httpapi.PeerConversationMembersResolver(conversationStore),
+			// THE INTERMEDIATE-CHAIN FORWARDER (CONV-XBUS-CHAINFWD). Non-nil on this
+			// federating branch: paired inside newFederation with the tracker so a
+			// query for a conversation this bus TRACKS but did not mint is forwarded
+			// one hop toward the origin (over the cert-bound tracking peer) instead of
+			// answered not-authoritative. It dials only pinned registry addresses.
+			ConversationForward: convMembersForward,
 			// The applied-key table's own pressure line, read live. It is what
 			// makes the per-peer share a BOUND rather than a speed limit: below
 			// the line a peer over its share is denying nobody anything and is
@@ -1904,6 +1934,13 @@ func run(cfg Config) error {
 			// peer who is in a conversation exists, but it is not yet CONSUMED —
 			// cross-bus conversation-send still answers 501 until CONV-XBUS-MINT.
 			"conv_membership_query_wired", convMembersQuery != nil,
+			// conv_membership_forward_wired reports that the INTERMEDIATE-CHAIN
+			// forwarder seam (CONV-XBUS-CHAINFWD) is assembled AND paired with the
+			// tracker on the peer query route: a query for a conversation this bus
+			// tracks but did not mint is forwarded one hop toward the origin rather
+			// than answered not-authoritative. It is a SEPARATE fact from
+			// conv_membership_query_wired (that seam asks; this one relays).
+			"conv_membership_forward_wired", convMembersForward != nil,
 		)
 	case len(peerStore.TrustedBuses()) > 0 || len(peerStore.ActivePeers()) > 0:
 		// Configured, but not usable. LOUD, because from outside this is

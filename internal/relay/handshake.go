@@ -161,6 +161,26 @@ const (
 	// entire, and entirely wrong, diagnosis. FINAL: a retry installs no new binary
 	// at either end.
 	CodeUnsupportedConvQueryVersion = "unsupported_conv_query_version"
+
+	// CodeConvQueryHopBudgetExhausted (404) says a peer conversation-membership
+	// query reached a bus that is NOT the origin but DOES track the conversation,
+	// so it would forward the query one hop toward the origin — except the query's
+	// hop budget is spent (CONV-XBUS-CHAINFWD). It is the query plane's loop / TTL
+	// terminal: the frame carries no origin-message-id and no traversed-bus path,
+	// so it is NOT covered by the relay message flow's path loop-prevention
+	// (path.go), and the hop budget is what bounds a cyclic tracking topology. When
+	// the budget is spent the query FAILS CLOSED here rather than circulating.
+	//
+	// It is DISTINCT from CodeNotAuthoritative even though both are 404: that one
+	// says "not here, and I hold no pointer onward" (a dead end), this one says "I
+	// hold a pointer onward but the budget to follow it is gone". A caller reading
+	// them apart can tell an unreachable origin from an over-deep-or-cyclic chain.
+	//
+	// IT IS FINAL and non-retriable (404, never 5xx): resending the identical frame
+	// with the identical budget cannot change the verdict, and a cyclic topology
+	// would re-exhaust it every time. The exhausted-budget drop is logged loudly
+	// and specifically at the bus that spends it (invariant 6).
+	CodeConvQueryHopBudgetExhausted = "conv_query_hop_budget_exhausted"
 )
 
 // ErrPeerRejected is what an AcceptPeer callback returns to DECLINE a peer that

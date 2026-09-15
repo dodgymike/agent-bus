@@ -128,6 +128,17 @@ var ErrConvQueryUnavailable = errors.New("relay: conversation-membership query f
 // (CONV-XBUS-CHAINFWD). It is NEVER collapsed into ErrConvQueryUnavailable.
 var ErrConvQueryNotAuthoritative = errors.New("relay: queried peer is not authoritative for the conversation")
 
+// ErrConvQueryHopBudgetExhausted reports that a membership query reached a
+// tracked-but-not-origin bus whose hop budget was spent (it answered 404
+// CodeConvQueryHopBudgetExhausted). It is FINAL and never retryable: the chain
+// toward the origin is over-deep or cyclic, and resending the identical frame
+// with the identical budget re-exhausts it. It is DISTINCT from
+// ErrConvQueryNotAuthoritative — that is a dead end (no pointer onward), this is
+// a live pointer with no budget to follow it — and it is NEVER collapsed into
+// ErrConvQueryUnavailable. It is the query plane's loop terminal (CONV-XBUS-CHAINFWD),
+// the complement to path.go's message-plane loop prevention (invariant 10).
+var ErrConvQueryHopBudgetExhausted = errors.New("relay: conversation-membership query hop budget exhausted before reaching an authoritative bus")
+
 // resolveConvQueryWireVersion maps a frame's declared version onto the version
 // this bus will interpret it as, or refuses it. An unrecognised version is
 // REJECTED, never defaulted (the same posture resolveAckWireVersion takes and for
@@ -177,6 +188,27 @@ type PeerConversationMembersRequest struct {
 	// as a lookup key. The server is authoritative on membership; a peer naming an
 	// id this bus does not hold gets the not-authoritative answer, never a guess.
 	ConversationID string `json:"conversation_id"`
+
+	// HopBudget is the number of FURTHER forwards this frame is permitted to make
+	// toward the origin (CONV-XBUS-CHAINFWD). It is the query plane's loop / TTL
+	// bound: this frame carries no origin-message-id and no traversed-bus path, so
+	// it is NOT covered by path.go's message-plane loop prevention, and without
+	// this budget a cyclic tracking topology would circulate the query forever
+	// (invariant 10 — loop prevention COMPLEMENTS idempotency).
+	//
+	// It is ADDITIVE to relay-convquery-version 1 and spends NO new reservation: it
+	// is `omitempty`, so an absent field decodes to 0, and 0 means "do not forward"
+	// — a versionless or budget-less frame therefore behaves EXACTLY as before this
+	// task (answered locally when this bus is the origin, otherwise not-authoritative
+	// or, at a tracked-but-not-origin bus, budget-exhausted). That fail-closed zero
+	// is the safe default. When a bus forwards it decrements by one and sends the
+	// remainder; a tracked-but-not-origin bus that receives 0 is at the terminal and
+	// answers CodeConvQueryHopBudgetExhausted rather than forwarding.
+	//
+	// It is UNTRUSTED PEER INPUT like every other field: it only ever SHRINKS the
+	// work this bus will do (fewer permitted forwards), never grows it, and it is
+	// clamped non-negative on read, so a peer cannot use it to amplify traffic.
+	HopBudget int `json:"hop_budget,omitempty"`
 }
 
 // PeerConversationMembersResponse is the 200 answer: the full member set of a
@@ -212,6 +244,32 @@ type PeerConversationMembersResponse struct {
 // peer — CONV-XBUS-POLICY is EXPOSE_TO_ANY_TRUSTED_PEER.
 type ConversationMembersResolver func(conversationID string) (members []string, authoritative bool, err error)
 
+// ConversationTrackingResolver reports the SINGLE adjacent, cert-bound peer this
+// bus tracks a conversation through, and whether it is tracked at all
+// (CONV-XBUS-CHAINFWD). It is satisfied by store.ConversationTracker.TrackingPeer.
+//
+// The returned peer bus id is the principal that a relayed conversation-tagged
+// message was CERT-RESOLVED to when it was tracked (invariant 3) — never a
+// peer-asserted address. The route forwards a membership query ONLY to this bus
+// id, resolved to an address through the pinned peer registry, so a peer can
+// never steer a forward at an address of its choosing (invariant 1, no SSRF).
+type ConversationTrackingResolver func(conversationID string) (trackingPeerBusID string, tracked bool)
+
+// ConversationMembersForwarder forwards a membership query ONE HOP to the
+// cert-bound tracking peer and returns its answer (CONV-XBUS-CHAINFWD).
+//
+// trackingPeerBusID is the bus id ConversationTrackingResolver returned — a
+// server-tracked, cert-resolved adjacent peer, resolved to a dial address only
+// through the pinned peer registry inside the forwarder (never from the frame).
+// hopBudget is the REMAINING budget to place on the onward frame; the caller has
+// already decremented it, and the forwarder transmits it verbatim.
+//
+// It returns the same typed egress taxonomy as ConversationMembersQuery — a
+// member set on success, or ErrConvQueryNotAuthoritative / ErrConvQueryUnavailable
+// / ErrConvQueryHopBudgetExhausted / a *PeerRefusedError — so the route can map a
+// downstream outcome onto its own response without parsing strings.
+type ConversationMembersForwarder func(ctx context.Context, trackingPeerBusID, conversationID string, hopBudget int) (members []string, err error)
+
 // ConvQueryConfig configures the peer conversation-membership query route.
 type ConvQueryConfig struct {
 	// Resolve resolves membership. Required: a nil resolver would make every query
@@ -231,6 +289,25 @@ type ConvQueryConfig struct {
 	// response deliberately omits. Optional; nil discards.
 	Logger *logging.Logger
 
+	// TrackingPeer and Forward together enable CHAIN-FORWARDING (CONV-XBUS-CHAINFWD):
+	// when this bus is NOT the origin but DOES track the conversation, the query is
+	// forwarded ONE HOP toward the origin instead of answered not-authoritative.
+	//
+	// They are BOTH-OR-NEITHER. Both nil is the LEAF configuration: forwarding is
+	// disabled and a not-origin bus answers not-authoritative exactly as before this
+	// task (or budget-exhausted only where a tracker says the conversation is
+	// tracked). Exactly one set is a CONSTRUCTION ERROR: half a forwarder — a tracker
+	// with no way to forward, or a forwarder with no way to know WHO to forward to —
+	// is a silent outage that looks like a working route.
+	//
+	// TrackingPeer is production-supplied as store.ConversationTracker.TrackingPeer,
+	// which returns the cert-resolved adjacent peer (invariant 3). Forward is a
+	// ConversationMembersForwarder built over the SAME pinned relay client and peer
+	// registry the egress forwarder uses, so a forwarded query dials only a
+	// registry-known address (invariant 1, no SSRF).
+	TrackingPeer ConversationTrackingResolver
+	Forward      ConversationMembersForwarder
+
 	// MaxRequestBytes overrides MaxConvQueryBytes, for tests. Zero means
 	// MaxConvQueryBytes; a negative value is a construction error.
 	MaxRequestBytes int64
@@ -239,10 +316,12 @@ type ConvQueryConfig struct {
 // ConversationMembersHandler answers PeerConversationMembersPath. It is
 // deliberately NOT an http.Handler; see the file header.
 type ConversationMembersHandler struct {
-	resolve  ConversationMembersResolver
-	admit    func(string) (func(), error)
-	log      *logging.Logger
-	maxBytes int64
+	resolve      ConversationMembersResolver
+	admit        func(string) (func(), error)
+	trackingPeer ConversationTrackingResolver
+	forward      ConversationMembersForwarder
+	log          *logging.Logger
+	maxBytes     int64
 }
 
 // NewConversationMembersHandler validates cfg and returns the peer query route.
@@ -252,6 +331,13 @@ func NewConversationMembersHandler(cfg ConvQueryConfig) (*ConversationMembersHan
 	}
 	if cfg.Admit == nil {
 		return nil, errors.New("relay: ConvQueryConfig.Admit is required; the resolver takes the conversation store's read lock, so an unmetered query surface lets one peer contend with real traffic")
+	}
+	// CHAIN-FORWARDING is both-or-neither (CONV-XBUS-CHAINFWD). Exactly one set is a
+	// silent outage: a tracker with no forwarder can never route onward, and a
+	// forwarder with no tracker has no cert-bound peer to route TO — and either
+	// looks like a working route until a tracked-but-not-origin query arrives.
+	if (cfg.TrackingPeer == nil) != (cfg.Forward == nil) {
+		return nil, errors.New("relay: ConvQueryConfig.TrackingPeer and Forward are both-or-neither: chain-forwarding needs the tracker to name the cert-bound onward peer AND the forwarder to reach it, and supplying one without the other is a silent routing outage")
 	}
 	if cfg.MaxRequestBytes < 0 {
 		return nil, fmt.Errorf("relay: ConvQueryConfig.MaxRequestBytes is %d; it must be zero (meaning %d) or positive", cfg.MaxRequestBytes, MaxConvQueryBytes)
@@ -265,10 +351,12 @@ func NewConversationMembersHandler(cfg ConvQueryConfig) (*ConversationMembersHan
 		log = logging.New(io.Discard, logging.LevelError)
 	}
 	return &ConversationMembersHandler{
-		resolve:  cfg.Resolve,
-		admit:    cfg.Admit,
-		log:      log,
-		maxBytes: max,
+		resolve:      cfg.Resolve,
+		admit:        cfg.Admit,
+		trackingPeer: cfg.TrackingPeer,
+		forward:      cfg.Forward,
+		log:          log,
+		maxBytes:     max,
 	}, nil
 }
 
@@ -368,9 +456,19 @@ func (h *ConversationMembersHandler) ServeAuthenticated(w http.ResponseWriter, r
 		return
 	}
 	if !authoritative {
-		// This bus is not the origin. DISTINCT code so a caller can forward toward
-		// the origin in a later task; final, not retriable.
-		h.log.Info("conversation-membership query answered not-authoritative: this bus holds no local record for the conversation (it is not the origin); chain-forwarding toward the origin is CONV-XBUS-CHAINFWD and is not implemented here",
+		// This bus is not the origin. CHAIN-FORWARDING (CONV-XBUS-CHAINFWD): if
+		// forwarding is wired AND this bus TRACKS the conversation, forward the query
+		// ONE HOP toward the origin over the cert-bound tracking peer; otherwise the
+		// distinct not-authoritative answer stands, exactly as before this task.
+		if h.forward != nil && h.trackingPeer != nil {
+			if trackingPeer, tracked := h.trackingPeer(req.ConversationID); tracked {
+				h.forwardToward(w, r, peerBusID, trackingPeer, req.ConversationID, req.HopBudget)
+				return
+			}
+		}
+		// Not tracked (or forwarding not wired): a genuine dead end. DISTINCT code so
+		// a caller routes on toward the origin elsewhere; final, not retriable.
+		h.log.Info("conversation-membership query answered not-authoritative: this bus holds no local record for the conversation (it is not the origin) and does not track it, so there is no adjacent peer to forward toward",
 			"peer_bus", peerBusID,
 			"conversation_id", req.ConversationID,
 		)
@@ -387,6 +485,108 @@ func (h *ConversationMembersHandler) ServeAuthenticated(w http.ResponseWriter, r
 	h.log.Info("conversation-membership query answered from the local (origin) record",
 		"peer_bus", peerBusID,
 		"conversation_id", req.ConversationID,
+		"members", len(members),
+	)
+	writeJSONBody(w, h.log, http.StatusOK, PeerConversationMembersResponse{
+		ProtocolVersion: ConvQueryWireVersion,
+		Recipients:      members,
+	})
+}
+
+// forwardToward is the CHAIN-FORWARDING arm (CONV-XBUS-CHAINFWD): this bus is not
+// the origin but tracks conversationID through trackingPeer, so it forwards the
+// query one hop toward the origin, decrementing the hop budget.
+//
+// hopBudget is the budget THIS frame arrived with (already clamped by the JSON
+// int; a peer-supplied negative is treated as 0 here). The rules:
+//
+//   - budget <= 0 → the terminal. This bus WOULD forward but the budget is spent,
+//     so the query FAILS CLOSED with CodeConvQueryHopBudgetExhausted and the drop
+//     is logged loudly and specifically (invariant 6). This is what bounds a cyclic
+//     tracking topology: the frame carries no traversed-bus path, so path.go's
+//     message-plane loop prevention does not cover it, and this budget is the
+//     query plane's substitute (invariant 10 — a complement to idempotency).
+//   - budget > 0 → forward to the CERT-BOUND trackingPeer (never a peer-asserted
+//     address; invariant 1) with budget-1, and relay the downstream outcome back.
+//
+// The forwarder is dialled with the request's context so a client cancellation
+// propagates; the forwarder also applies its own per-hop timeout so one forward
+// can never hang this handler regardless of the caller's context.
+func (h *ConversationMembersHandler) forwardToward(w http.ResponseWriter, r *http.Request, peerBusID, trackingPeer, conversationID string, hopBudget int) {
+	if hopBudget <= 0 {
+		// LOUD + SPECIFIC (invariant 6): name the peer that asked, the conversation,
+		// and the tracking peer we WOULD have forwarded to, so the exhausted-budget
+		// drop is auditable rather than a silent stop.
+		h.log.Warn("conversation-membership query FAILED CLOSED: hop budget exhausted before reaching an authoritative bus; this bus tracks the conversation but will not forward with no budget left (the chain is over-deep or cyclic)",
+			"peer_bus", peerBusID,
+			"conversation_id", conversationID,
+			"would_forward_to", trackingPeer,
+			"hop_budget", hopBudget,
+		)
+		h.fail(w, http.StatusNotFound, CodeConvQueryHopBudgetExhausted, fmt.Errorf("%w: conversation %q is tracked via peer %q but the query's hop budget is spent", ErrConvQueryHopBudgetExhausted, conversationID, trackingPeer))
+		return
+	}
+
+	remaining := hopBudget - 1
+	h.log.Info("conversation-membership query forwarded one hop toward the origin",
+		"peer_bus", peerBusID,
+		"conversation_id", conversationID,
+		"forward_to", trackingPeer,
+		"hop_budget_in", hopBudget,
+		"hop_budget_out", remaining,
+	)
+	members, err := h.forward(r.Context(), trackingPeer, conversationID, remaining)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrConvQueryHopBudgetExhausted):
+			// A DOWNSTREAM bus spent the budget. Propagate the SAME terminal upward,
+			// non-retriable, so the whole chain fails closed rather than any hop
+			// re-offering it. Logged so each hop's drop is visible.
+			h.log.Warn("conversation-membership query FAILED CLOSED: a downstream hop exhausted the budget",
+				"peer_bus", peerBusID,
+				"conversation_id", conversationID,
+				"forward_to", trackingPeer,
+				"err", err.Error(),
+			)
+			h.fail(w, http.StatusNotFound, CodeConvQueryHopBudgetExhausted, err)
+		case errors.Is(err, ErrConvQueryNotAuthoritative):
+			// The tracking pointer led to a bus that is neither the origin nor a
+			// tracker — a dead end. Answer the caller not-authoritative, honestly:
+			// the conversation was not reachable via this chain.
+			h.log.Info("conversation-membership query forwarded to a tracking peer that is not authoritative and does not track it: answering not-authoritative",
+				"peer_bus", peerBusID,
+				"conversation_id", conversationID,
+				"forward_to", trackingPeer,
+			)
+			h.fail(w, http.StatusNotFound, CodeNotAuthoritative, fmt.Errorf("relay: forwarded conversation %q reached a non-authoritative peer", conversationID))
+		default:
+			// Transient (ErrConvQueryUnavailable), a permanent downstream refusal
+			// (*PeerRefusedError), or a malformed downstream answer. All are answered
+			// "not now" (503, retriable) to the caller and NOTHING is disclosed: we
+			// do not fabricate a not-authoritative (which would wrongly tell the
+			// caller "stop, not here") from an unreached origin. Logged loudly with
+			// the detail (invariant 6); the wire body carries only the stable code.
+			h.log.Warn("conversation-membership query could not be forwarded",
+				"peer_bus", peerBusID,
+				"conversation_id", conversationID,
+				"forward_to", trackingPeer,
+				"err", err.Error(),
+			)
+			h.fail(w, http.StatusServiceUnavailable, CodeUnavailable, err)
+		}
+		return
+	}
+
+	if members == nil {
+		members = []string{}
+	}
+	// Relayed the origin's answer back. Logged loudly (invariant 6) so the
+	// disclosure is auditable: the asking peer, the tracking peer it came through,
+	// the conversation and the member COUNT — never the ids.
+	h.log.Info("conversation-membership query answered by forwarding to the tracking peer",
+		"peer_bus", peerBusID,
+		"conversation_id", conversationID,
+		"forward_to", trackingPeer,
 		"members", len(members),
 	)
 	writeJSONBody(w, h.log, http.StatusOK, PeerConversationMembersResponse{
@@ -429,15 +629,32 @@ func (h *ConversationMembersHandler) fail(w http.ResponseWriter, status int, cod
 // itself, and peerURL enforces the https-only origin rule (invariant 11). The
 // redirect policy NewClient installs is inherited and MUST NOT be weakened.
 //
-// A NOT-AUTHORITATIVE peer answers 404 CodeNotAuthoritative, surfaced as a
-// *PeerRefusedError the caller can classify; this method does not forward — that
-// is CONV-XBUS-CHAINFWD.
+// A NOT-AUTHORITATIVE peer answers 404 CodeNotAuthoritative and a
+// budget-exhausted tracking peer answers 404 CodeConvQueryHopBudgetExhausted;
+// both are surfaced as distinct sentinels the caller can classify (see the egress
+// taxonomy above). This method sends hop budget 0 — a LEAF query that never asks a
+// peer to forward. The chain-forwarding variant that sends a positive budget is
+// NewConversationMembersForwarder.
 func (c *Client) PeerConversationMembers(ctx context.Context, peerBaseURL, conversationID string) (PeerConversationMembersResponse, error) {
+	return c.peerConversationMembers(ctx, peerBaseURL, conversationID, 0)
+}
+
+// peerConversationMembers is the shared implementation, parameterised on the hop
+// budget it places on the frame (CONV-XBUS-CHAINFWD). hopBudget 0 (the public
+// PeerConversationMembers) emits no hop_budget field (omitempty), byte-identical
+// to the pre-CHAINFWD frame; a positive budget is emitted only when this bus is
+// forwarding a query onward, and it is clamped non-negative so a caller bug cannot
+// place a negative on the wire.
+func (c *Client) peerConversationMembers(ctx context.Context, peerBaseURL, conversationID string, hopBudget int) (PeerConversationMembersResponse, error) {
+	if hopBudget < 0 {
+		hopBudget = 0
+	}
 	req := PeerConversationMembersRequest{
 		// Set HERE rather than trusted from the caller: every frame this bus emits
 		// declares the version this bus speaks.
 		ProtocolVersion: ConvQueryWireVersion,
 		ConversationID:  conversationID,
+		HopBudget:       hopBudget,
 	}
 	endpoint, err := peerURL(peerBaseURL, PeerConversationMembersPath)
 	if err != nil {
@@ -479,6 +696,17 @@ func (c *Client) PeerConversationMembers(ctx context.Context, peerBaseURL, conve
 	if resp.StatusCode != http.StatusOK {
 		refused := &PeerRefusedError{Endpoint: endpoint, StatusCode: resp.StatusCode, Code: peerErrorCode(buf)}
 		switch {
+		case resp.StatusCode == http.StatusNotFound && refused.Code == CodeConvQueryHopBudgetExhausted:
+			// The peer tracks the conversation but its hop budget was spent
+			// (CONV-XBUS-CHAINFWD). A DISTINCT, final terminal — the chain toward the
+			// origin is over-deep or cyclic, and resending the identical budget
+			// re-exhausts it. Keyed on the 404+code pair for the same reason as
+			// not-authoritative below: a bare 404 means the route is absent, a
+			// permanent refusal, not this terminal. The Code drives only
+			// retry/give-up behaviour from an mTLS-bound trusted peer, never a
+			// security decision, so it does not violate the status-only retriability
+			// discipline. Never collapsed into the retryable sentinel.
+			return PeerConversationMembersResponse{}, fmt.Errorf("%w: %s", ErrConvQueryHopBudgetExhausted, refused.Error())
 		case resp.StatusCode == http.StatusNotFound && refused.Code == CodeNotAuthoritative:
 			// The peer is not the origin. A DISTINCT, final signal — not a
 			// transient failure — the caller routes on toward the origin later
@@ -592,6 +820,72 @@ func NewConversationMembersQuery(c *Client, peerBaseURL PeerBaseURLResolver, tim
 		for _, id := range resp.Recipients {
 			if _, _, _, verr := ids.ParseAgentID(id); verr != nil {
 				return nil, fmt.Errorf("relay: origin %q returned a malformed member id for conversation %q: %w", peerBusID, conversationID, verr)
+			}
+		}
+		return resp.Recipients, nil
+	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// The intermediate-chain FORWARDER seam (CONV-XBUS-CHAINFWD)
+// ---------------------------------------------------------------------------
+
+// NewConversationMembersForwarder composes a Client, a peer-address resolver and a
+// per-hop timeout into a ConversationMembersForwarder — the seam the query route
+// uses to forward a membership query ONE HOP toward the origin.
+//
+// It is the near-twin of NewConversationMembersQuery, and deliberately a SEPARATE
+// seam rather than a parameter on it: the query seam (CONV-XBUS-QUERYCLIENT) is a
+// LEAF query that asks a peer to answer from its own record and never to forward
+// (hop budget 0), whereas this seam threads a positive, caller-decremented budget
+// onto the onward frame so the receiving bus MAY forward it further. Keeping them
+// distinct keeps "never forward" un-flippable by a caller that merely reuses the
+// query seam.
+//
+// The forward dials ONLY the address peerBaseURL resolves the tracking peer bus id
+// to — the registry's pinned, cert-verified peer address (invariant 11) — never an
+// address from the frame (invariant 1, no SSRF). An unknown tracking peer collapses
+// to the retryable sentinel, exactly as the query seam treats a missing route.
+//
+// timeout <= 0 means DefaultConvQueryTimeout; every call is wrapped in a
+// context.WithTimeout so one forward can never hang, composing with any shorter
+// caller deadline.
+func NewConversationMembersForwarder(c *Client, peerBaseURL PeerBaseURLResolver, timeout time.Duration) (ConversationMembersForwarder, error) {
+	if c == nil {
+		return nil, errors.New("relay: NewConversationMembersForwarder requires a non-nil Client; without it a forwarded query would have no pinned transport to reach the tracking peer over")
+	}
+	if peerBaseURL == nil {
+		return nil, errors.New("relay: NewConversationMembersForwarder requires a non-nil PeerBaseURLResolver; without it a tracking-peer bus id cannot be resolved to a pinned address to dial, which is the only address a forward may ever use")
+	}
+	if timeout <= 0 {
+		timeout = DefaultConvQueryTimeout
+	}
+	return func(ctx context.Context, trackingPeerBusID, conversationID string, hopBudget int) ([]string, error) {
+		base, ok := peerBaseURL(trackingPeerBusID)
+		if !ok || base == "" {
+			// No pinned route to the cert-bound tracking peer. Collapsed to the
+			// retryable sentinel: no origin was reached, and re-peering the missing
+			// bus can make it resolvable. It is NEVER a not-authoritative answer.
+			return nil, fmt.Errorf("%w: no route to tracking peer %q for conversation %q", ErrConvQueryUnavailable, trackingPeerBusID, conversationID)
+		}
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		resp, err := c.peerConversationMembers(cctx, base, conversationID, hopBudget)
+		if err != nil {
+			// The typed taxonomy is passed through unchanged: ErrConvQueryNotAuthoritative,
+			// ErrConvQueryHopBudgetExhausted, ErrConvQueryUnavailable and *PeerRefusedError
+			// already say what the route needs to map onto its own response.
+			return nil, err
+		}
+		// The returned set is DATA (invariant 1): validate every id is a well-formed
+		// fully-qualified agent id (invariant 2) before relaying it back, so a
+		// malformed entry from a downstream bus is rejected here, not routed on. A
+		// malformed set is a broken answer, not a transient one — a permanent error,
+		// never the retryable sentinel.
+		for _, id := range resp.Recipients {
+			if _, _, _, verr := ids.ParseAgentID(id); verr != nil {
+				return nil, fmt.Errorf("relay: tracking peer %q returned a malformed member id for conversation %q: %w", trackingPeerBusID, conversationID, verr)
 			}
 		}
 		return resp.Recipients, nil

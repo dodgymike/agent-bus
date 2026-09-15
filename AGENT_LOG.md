@@ -7574,3 +7574,47 @@ bus-matv6xu7ronvdq7o-4632 -> codex-1, plus a SpecKeeper kind=request note (HTTP 
 No AgentBus reply arrived in the 60s + 90s watch windows and no kind=response note is in the
 journal as of 2026-09-15T07:57Z. Reviewer gate UNRETURNED -> blocker; the task stays in_progress
 and is not marked done.
+
+## 2026-09-15 — `CONV-XBUS-CHAINFWD`: intermediate-chain forwarding of the membership query, with a hop bound (feature-runner)
+
+Worktree base sha `2a2280d` (ancestor of main; fast-forwarded onto it to pick up the committed
+`CONV-XBUS-QUERYROUTE`+`QUERYCLIENT` dependency `convquery.go`, which the original base `619d4cd`
+predated). Invariants read IN FULL: 1, 3, 6, 10 (and 11 confirmed untouched).
+
+What changed. A bus that is NOT the origin of a queried conversation but TRACKS it now FORWARDS the
+membership query one hop toward the origin (to the single cert-bound `store.ConversationTracker.
+TrackingPeer`) instead of answering `not_authoritative`; not-origin-AND-not-tracked still answers
+`not_authoritative`. The query frame gained an additive `hop_budget` field (spends no reservation,
+extends `relay-convquery-version=1`); a forwarding bus sends `hop_budget-1`; a spent budget FAILS
+CLOSED with the distinct terminal `404 conv_query_hop_budget_exhausted` and is logged loudly and
+specifically (invariant 6). The hop budget is the query plane's loop prevention — the frame carries
+no traversed-bus path, so `path.go` does not cover it — bounding a cyclic tracking topology
+(invariant 10). Forwarding dials ONLY the registry-resolved tracking-peer address (invariant 1/11 —
+no SSRF, no new pin/InsecureSkipVerify); the tracking peer is cert-resolved, never a body field
+(invariant 3). No new disconnect (invariant 10).
+
+Files: `internal/relay/convquery.go` (frame field, forwarder seam `NewConversationMembersForwarder`,
+handler `forwardToward`, sentinel `ErrConvQueryHopBudgetExhausted`, client budget threading),
+`internal/relay/handshake.go` (`CodeConvQueryHopBudgetExhausted`), `internal/relay/peer.go`
+(`ErrorCode` arm), `internal/relay/client.go` (`peerErrorCode` allow-list),
+`cmd/agent-bus/relaywiring.go` + `cmd/agent-bus/main.go` (wire `ConversationForward` both-or-neither
+with the tracker; `conv_membership_forward_wired` startup line), test
+`internal/relay/convquery_chainforward_test.go`. Docs: `CONTRACTS-HTTP.md`, `CONTRACTS-ONDISK.md`,
+`DECISIONS.md`, this log.
+
+Proof: `bash scripts/proof-check.sh "go test -race -run 'TestConversationMembersChainForward'
+./internal/relay"` → PASS, tests_run=4, top_level=1, skipped=0, failed=0 — non-vacuous. Covers
+(a) 3-bus chain origin←mid←home resolves through to the origin; (b) exhausted budget fails closed
+with `ErrConvQueryHopBudgetExhausted` AND the spending bus (mid) logs "FAILED CLOSED"/"hop budget
+exhausted"/"would_forward_to"; (c) a cyclic A↔B tracking topology TERMINATES within the bound (does
+not hang). RED-before: removing the per-hop decrement (`remaining := hopBudget`) made (b) resolve
+instead of exhausting (err=nil) and (c) HANG to the 10s in-test ceiling — both went RED; decrement
+restored. `go build ./...`, `go vet ./...` clean; gofmt output empty on changed dirs.
+
+Gates: reviewer (opus) AND security (opus) REQUIRED — relay federation forwarding + loop/amplification
+safety, no carve-out (touches the pinned relay transport, control-plane none). BOTH COMPLETED: reviewer
+PASS (atomic, correct hop-budget arithmetic + forward error mapping, backward-compatible additive
+field, docs match code); security PASS (all five confirmations — cyclic topology terminates via the
+per-hop decrement, forward dials only the cert-bound registry-resolved TrackingPeer with no SSRF,
+exhausted budget fails closed + logs, no pinning/crypto change / no new InsecureSkipVerify, no new
+disconnect). Verdicts also in the task journal (kind=response).

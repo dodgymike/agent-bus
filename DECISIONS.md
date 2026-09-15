@@ -8981,3 +8981,69 @@ egress client a production construction site (the reviewer had flagged it had no
 seam's readiness observable before the mint lands. No CLI subcommand, HTTP route, on-disk record,
 env var or agent-facing surface changed, so no `CONTRACTS-*` plane file changed — the peer route and
 its wire version were already documented by `CONV-XBUS-QUERYROUTE`.
+
+## 2026-09-15 — `CONV-XBUS-CHAINFWD`: intermediate-chain forwarding of the membership query, with a hop budget
+
+Base sha `2a2280d`. Invariants read in full: 1 (server authoritative on ids; forward only to the
+cert-bound tracking peer), 3 (peer principal is cert-resolved, never a body field), 6 (loud+specific
+logging of the exhausted-budget drop), 10 (idempotency; refuse-not-disconnect; loop prevention
+complements idempotency). Files: `internal/relay/{convquery,handshake,peer,client}.go`,
+`cmd/agent-bus/{relaywiring,main}.go`, test `internal/relay/convquery_chainforward_test.go`.
+
+**The problem.** `CONV-XBUS-QUERYROUTE` had a not-origin bus answer `not_authoritative` and stop. A
+message addressed to a conversation whose origin is two hops away could not resolve membership: the
+bus adjacent to the sender tracks the conversation (via `CONV-TRACK-ON-RECEIPT`) but is not the
+origin, so it could only say "not here". `CONV-XBUS-CHAINFWD` makes such a bus FORWARD the query one
+hop toward the origin — to the single cert-bound `TrackingPeer` the tracker recorded — using the
+outbound client from `CONV-XBUS-QUERYCLIENT`, and relay the answer back.
+
+**Decision 1 — a hop budget carried in the query frame, decremented on each forward, fails closed at
+zero.** The membership query carries **no origin-message-id and no traversed-bus path**, so it is NOT
+covered by the relay message plane's loop prevention (`internal/relay/path.go`, which keys on the
+path). In a cyclic tracking topology (A tracks the conversation via B, B via A) an un-bounded forward
+would circulate the query forever, amplifying traffic on every correct bus on the ring — the exact
+harm `path.go` exists to stop on the message plane. The hop budget IS that loop prevention for the
+query plane (invariant 10: a complement to idempotency, never a substitute). It is the smallest thing
+that bounds the cycle: a per-hop decrement collapses unbounded circulation to at most `budget` hops.
+
+**Decision 2 — the budget lives in a NEW additive field `hop_budget` on
+`relay.PeerConversationMembersRequest`, spending NO new reservation.** It reuses/extends the reserved
+`relay-convquery-version = 1` as an additive field per the task guidance. It is `omitempty`, so an
+absent field decodes to `0`, and **`0` means "do not forward"** — a versionless or budget-less frame
+is byte-identical to the pre-CHAINFWD frame and behaves exactly as before (answered locally at the
+origin, otherwise `not_authoritative`, or budget-exhausted only where a tracker says it is tracked).
+That zero default is the fail-closed reading. `hop_budget` counts the FURTHER forwards this frame may
+make; a forwarding bus sends `hop_budget-1`. It is untrusted input that only ever SHRINKS the work a
+bus does (clamped non-negative on read and on the wire), so a peer cannot use it to amplify.
+
+Considered and rejected: a separate loop-detection path list on the query frame (heavier, and the
+frame has no durable identity to key it on) and a fixed server-side max-depth with no wire field (a
+peer could not lower it, and a deep-but-legitimate chain could not raise it). A caller-supplied,
+server-decremented budget is both simpler and gives the eventual mint control over how far a query
+may chase an origin.
+
+**Decision 3 — a DISTINCT terminal code `conv_query_hop_budget_exhausted` (404), separate from
+`not_authoritative`.** Both are 404 and both are FINAL/non-retriable, but they answer different
+questions: `not_authoritative` is a dead end ("not here, and I hold no pointer onward"), while
+`conv_query_hop_budget_exhausted` is a live pointer with no budget to follow it ("the chain is
+over-deep or cyclic"). A caller reading them apart tells an unreachable origin from a too-deep chain.
+404 (not 5xx) keeps `PeerRefusedError.Retriable()` false so a spent budget is never retried; the
+outbound client keys on the `404 + code` pair (as it already does for `not_authoritative`) to produce
+the distinct sentinel `ErrConvQueryHopBudgetExhausted`. The exhausted-budget drop is logged loudly
+and specifically at the bus that spends it — the asking peer, the conversation, and the tracking peer
+it WOULD have forwarded to (invariant 6). A downstream exhaustion propagates the same terminal upward
+so the whole chain fails closed; a transient/refused/malformed forward answer becomes `503 unavailable`
+(never fabricated into a `not_authoritative`, which would wrongly tell the caller "stop, not here").
+
+**Decision 4 — forward ONLY to the cert-bound `TrackingPeer`, dialled through the pinned registry.**
+The forward target is `store.ConversationTracker.TrackingPeer(conv-id)` — the peer principal that was
+CERT-resolved when a conversation-tagged relayed message was tracked (invariant 3), never a
+peer-asserted address (invariant 1). The new seam `relay.NewConversationMembersForwarder(client,
+registry.PeerBaseURL, timeout)` resolves that bus id to an address ONLY through the same pinned peer
+registry the egress forwarder uses, so a forwarded query dials only a registry-known, cert-verified
+address — no SSRF, no new pin, no new `InsecureSkipVerify`, no pinning/crypto change (invariant 11).
+The forwarder is a SEPARATE seam from `NewConversationMembersQuery` (the leaf query that never
+forwards) so "never forward" stays un-flippable by a caller that merely reuses the query seam;
+`ConvQueryConfig.TrackingPeer` and `Forward` are wired BOTH-OR-NEITHER (a half-wired pair is a
+construction error), and a leaf build with neither answers `not_authoritative` exactly as before.
+No new disconnect is added anywhere (invariant 10).
