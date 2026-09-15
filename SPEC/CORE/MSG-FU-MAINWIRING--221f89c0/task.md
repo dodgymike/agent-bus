@@ -5,20 +5,24 @@
 | Public id | `221f89c0-474a-4c13-b1ef-e6d0c25543ce` |
 | Key | _(null in the export)_ |
 | Epic | [CORE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | core |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T22:31:37.635908+00:00 |
-| Updated | 2026-08-08T10:29:48.765019+00:00 |
-| Completed | — |
+| Updated | 2026-09-15T19:03:57.713660+00:00 |
+| Completed | 2026-09-15T19:03:57.713642+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestRunWiresTheHub ./cmd/agent-bus
+go test -race -run "TestShutdownReleasesLongPoll" ./cmd/agent-bus
 ```
+
+## Status note
+
+HOLDER=run-1789455948-25920 acquired=2026-09-15T07:05:48Z
 
 ## Description
 
