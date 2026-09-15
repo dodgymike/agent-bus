@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"io"
@@ -9,13 +11,17 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/dodgymike/agent-bus/internal/auth"
 	"github.com/dodgymike/agent-bus/internal/dirlock"
+	"github.com/dodgymike/agent-bus/internal/httpapi"
+	"github.com/dodgymike/agent-bus/internal/hub"
+	"github.com/dodgymike/agent-bus/internal/ids"
 	"github.com/dodgymike/agent-bus/internal/logging"
+	"github.com/dodgymike/agent-bus/internal/wal"
 )
 
 // TestParseFlags covers the accept path and every rejection validate() owes the
@@ -242,19 +248,85 @@ func TestShutdownReleasesLongPoll(t *testing.T) {
 	rootCtx, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
 
-	var parkOnce, releaseOnce sync.Once
-	parked := make(chan struct{})   // closed once the handler is parked
-	released := make(chan struct{}) // closed once the handler observes cancellation
+	// Point the guard at the REAL GET /v1/wait surface, not a synthetic park:
+	// the ordering below only matters for a handler that actually blocks in
+	// hub.Wait until its request context is done. Build the same composition
+	// the production root uses -- a real WAL, a real auth service and a real
+	// hub -- so the request parks in handleWait.
+	lg := logging.New(io.Discard, logging.LevelError)
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		parkOnce.Do(func() { close(parked) })
-		<-r.Context().Done() // the long-poll park
-		releaseOnce.Do(func() { close(released) })
-		w.WriteHeader(http.StatusNoContent)
+	dir := t.TempDir()
+	walLog, err := wal.Open(wal.LogOptions{Dir: dir, Logger: lg})
+	if err != nil {
+		t.Fatalf("opening the write-ahead log in %q: %v", dir, err)
+	}
+	t.Cleanup(func() {
+		if err := walLog.Close(); err != nil {
+			t.Errorf("closing the write-ahead log: %v", err)
+		}
 	})
 
+	const busID = "bus-shutdown-poll"
+	minter, err := ids.NewAgentIDMinter(busID, ids.NewNameSuffixes())
+	if err != nil {
+		t.Fatalf("building the agent id minter: %v", err)
+	}
+	roster := auth.NewMemoryRoster()
+	svc, err := auth.NewService(auth.Options{Minter: minter, Roster: roster})
+	if err != nil {
+		t.Fatalf("building the auth service: %v", err)
+	}
+
+	h, err := hub.Open(hub.Options{
+		BusID:   busID,
+		DataDir: dir,
+		Durable: walLog,
+		Replay: func(fn func(wal.Committed) error) (wal.Recovered, error) {
+			return wal.Replay(walLog.Path(), fn)
+		},
+		NextIndex:   walLog.Recovered().NextIndex,
+		Roster:      hubRoster{roster: roster},
+		Logger:      lg,
+		PollTimeout: defaultPollTimeout,
+	})
+	if err != nil {
+		t.Fatalf("opening the messaging hub: %v", err)
+	}
+
+	apiSrv := httpapi.New(httpapi.Options{
+		Identity:    ids.BusIdentity(busID),
+		Logger:      lg,
+		Durable:     walLog,
+		Auth:        svc,
+		Hub:         h,
+		PollTimeout: defaultPollTimeout,
+	})
+
+	// Enrol one agent and mint a live session the way a client does, so the
+	// poll below carries a credential the real authMiddleware accepts.
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generating the enrolment keypair: %v", err)
+	}
+	enrol, err := svc.Enrol(auth.EnrolRequest{
+		Name:           "shutdown-poll",
+		PublicKey:      pub,
+		IdempotencyKey: "shutdown-poll-1",
+	})
+	if err != nil {
+		t.Fatalf("enrolling the polling agent: %v", err)
+	}
+	chal, err := svc.BeginSession(enrol.AgentID)
+	if err != nil {
+		t.Fatalf("beginning a session for %q: %v", enrol.AgentID, err)
+	}
+	sig := ed25519.Sign(priv, []byte(auth.SessionSigningContext+chal.Token))
+	if _, err := svc.CompleteSession(chal.Token, sig); err != nil {
+		t.Fatalf("completing the session: %v", err)
+	}
+
 	srv := &http.Server{
-		Handler:           handler,
+		Handler:           apiSrv,
 		BaseContext:       func(net.Listener) context.Context { return rootCtx },
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
@@ -267,27 +339,31 @@ func TestShutdownReleasesLongPoll(t *testing.T) {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 
-	// Park a request inside the handler.
+	// Park a request inside the real GET /v1/wait handler.
 	reqDone := make(chan struct{})
 	go func() {
 		defer close(reqDone)
-		resp, err := http.Get("http://" + ln.Addr().String() + "/wait")
+		req, err := http.NewRequest(http.MethodGet,
+			"http://"+ln.Addr().String()+httpapi.RouteWait+"?timeout=60", nil)
+		if err != nil {
+			t.Errorf("building the long-poll request: %v", err)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+chal.Token)
+		resp, err := http.DefaultClient.Do(req)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 		}
 	}()
 
-	select {
-	case <-parked:
-	case <-time.After(bound):
-		t.Fatal("handler never reached the park point")
-	}
+	// The real handler is parked once its waiter is registered in the hub.
+	// Poll rather than wait on a synthetic channel: WaiterCount only rises
+	// after the request has authenticated and entered hub.Wait.
+	waitForWaiter(t, h, bound)
 
 	sigCh := make(chan os.Signal, 1)
 	sigCh <- syscall.SIGTERM
-
-	lg := logging.New(io.Discard, logging.LevelError)
 
 	done := make(chan error, 1)
 	start := time.Now()
@@ -304,20 +380,34 @@ func TestShutdownReleasesLongPoll(t *testing.T) {
 	}
 
 	select {
-	case <-released:
+	case <-reqDone:
 	case <-time.After(bound):
-		t.Fatal("parked handler was never released by the shutdown path")
+		t.Fatal("client request never completed after shutdown")
 	}
 
 	if elapsed := time.Since(start); elapsed >= bound {
 		t.Fatalf("shutdown took %s, want well under the %s grace period", elapsed, shutdownGrace)
 	}
 
-	select {
-	case <-reqDone:
-	case <-time.After(bound):
-		t.Fatal("client request never completed")
+	if n := h.WaiterCount(); n != 0 {
+		t.Fatalf("hub still holds %d parked waiters after shutdown, want 0", n)
 	}
+}
+
+// waitForWaiter polls the hub until a long-poll waiter is registered or the
+// deadline expires. TestShutdownReleasesLongPoll needs this because the REAL
+// GET /v1/wait handler has no synthetic channel to close: its only observable
+// park signal is the waiter count inside the hub.
+func waitForWaiter(t *testing.T, h *hub.Hub, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if h.WaiterCount() > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the real GET /v1/wait handler never registered a parked waiter within %s", timeout)
 }
 
 // TestRunRefusesALockedDataDir is the regression guard for the wiring in run():
