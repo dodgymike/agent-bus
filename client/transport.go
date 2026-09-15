@@ -364,7 +364,7 @@ func (c *Client) attempt(ctx context.Context, doer HTTPDoer, urlStr string, payl
 	res := &response{Status: httpResp.StatusCode, Header: httpResp.Header}
 	if httpResp.StatusCode >= 200 && httpResp.StatusCode < 300 {
 		if req.out != nil {
-			if err := json.Unmarshal(body, req.out); err != nil {
+			if err := decodeStrict(body, req.out); err != nil {
 				return nil, wrapError(KindServer, req.op,
 					"the bus returned a "+strconv.Itoa(httpResp.StatusCode)+" whose body is not the expected JSON",
 					"check that --bus points at an agent-bus server and not at another service",

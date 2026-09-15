@@ -1050,14 +1050,14 @@ func validateBatch(op string, b *Batch) error {
 		if err := validateServerField(op, "message id", m.MessageID); err != nil {
 			return err
 		}
-		if err := validateServerField(op, "sender id", m.From); err != nil {
+		if err := validateServerAgentID(op, "sender id", m.From); err != nil {
 			return err
 		}
 		if err := validateServerTimestamp(op, "sent_at", m.SentAt); err != nil {
 			return err
 		}
 		for _, to := range m.To {
-			if err := validateServerField(op, "recipient id", to); err != nil {
+			if err := validateServerAgentID(op, "recipient id", to); err != nil {
 				return err
 			}
 		}
@@ -1296,6 +1296,27 @@ func splitQualifiedID(id string) (busID, agentID string, ok bool) {
 		return "", "", false
 	}
 	return id[:i], id[i+1:], true
+}
+
+// validateServerAgentID checks an id-like field the bus returned AND that it is
+// fully qualified (invariant 2).
+//
+// It is the sender/recipient/agent-id counterpart of validateServerField, and
+// the split is deliberate: a message id is `<bus-id>-<seq>` and a bus-path
+// element is a bare bus id, so neither is ever required to carry a '.'. The
+// sender and the recipients ARE fully-qualified `<bus-id>.<agent-id>` ids, and
+// an unqualified value there does not mean "one odd message" — it means the
+// thing on the other end is not speaking the wire contract this package trusts.
+func validateServerAgentID(op, field, value string) error {
+	if err := validateServerField(op, field, value); err != nil {
+		return err
+	}
+	if _, _, ok := splitQualifiedID(value); !ok {
+		return newError(KindServer, op,
+			"the bus returned a "+field+" that is not fully qualified: "+safeText(value, 60),
+			"every agent id is `<bus-id>.<agent-id>` (invariant 2); check that --bus points at an agent-bus server")
+	}
+	return nil
 }
 
 // resolveIdempotencyKey returns the caller's key, validated, or a fresh one.
