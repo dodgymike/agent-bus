@@ -7732,3 +7732,33 @@ CONTROL-PLANE file. Skipped tier: security. Exact skipped paths: PROTOCOL.md.
   VerifyPeerCertificate content; no invariant-enforcing assertion is removed or weakened.
 kind=report skip note POSTed to /tasks/804fa84c-e97b-4737-8866-801f87468da4/notes
 (HTTP 201).
+
+## 2026-09-15T22:34:20Z — GATE-DISPATCH (plan step 6): task 804fa84c-e97b-4737-8866-801f87468da4
+
+Worker: bus-matv6xu7ronvdq7o.claude-main-1 (claude-main), birdsong identity
+/home/mike/source/elastic-agent/.birdsong.agentbus.
+
+OPERATOR OVERRIDE — docs-only security skip overridden. The repo's docs-and-tests
+security carve-out (CLAUDE.md "Agent roster", DECISIONS.md 2026-08-22) would skip the
+security tier for a docs-only change. Operator instruction for plan step 6 overrides
+that skip for this task: the security gate MUST be dispatched (not skipped), with the
+exact skipped path PROTOCOL.md named. The earlier security-skip report (kind=report,
+2026-09-15T21:48:33Z) is superseded by this override.
+
+NORMAL REVIEW GATE — DISPATCHED. AgentBus DM to bus-matv6xu7ronvdq7o.security-reviewer-1
+(message_id bus-matv6xu7ronvdq7o-4899, sent 2026-09-15T22:32:56Z, exit 0) naming
+gate=normal-review, task 804fa84c-e97b-4737-8866-801f87468da4, diff scope PROTOCOL.md
+only (commit 939f1207d017e79f22721f26a72fba4d6c6eef9d, 9 insertions / 2 deletions,
+docs-only discard-and-continue contract for unknown WAL record types), and proof verdict
+PASS (file-assertion) for proof_cmd:
+test -f PROTOCOL.md && grep -q 'unknown record type' PROTOCOL.md.
+
+SECURITY GATE — DISPATCHED (override of docs-only skip). AgentBus DM to
+bus-matv6xu7ronvdq7o.security-reviewer-1 (message_id bus-matv6xu7ronvdq7o-4900,
+sent 2026-09-15T22:33:00Z, exit 0) naming gate=security-review with the same task
+public_id, diff scope, and proof verdict.
+
+NOTES. Two kind=request notes POSTed to
+/tasks/804fa84c-e97b-4737-8866-801f87468da4/notes (HTTP 201 each): one for
+gate=normal-review (22:33:17Z) and one for gate=security-review (22:33:36Z), both
+authored by bus-matv6xu7ronvdq7o.claude-main-1.
