@@ -60,7 +60,7 @@ Wrapper for GET /v1/agents. Pairs with the roster-listing task; per invariant 7 
 
 
 - [AGENTIF-9](../AGENTIF-9--4f78ecb1/task.md) — AGENTIF-9: Envelope/schema validation in scripts/bus-*.sh before accepting a server respo… (cancelled)
-- [AGENTIF-9](../../CLI/AGENTIF-9--b890e3d6/task.md) — CLI-VALIDATE: envelope/schema validation in the CLIENT before a message is handed to the… (todo)
+- [AGENTIF-9](../../CLI/AGENTIF-9--b890e3d6/task.md) — CLI-VALIDATE: envelope/schema validation in the CLIENT before a message is handed to the… (in_progress)
 - [CLI-5](../../CLI/CLI-5--86dea094/task.md) — CLI-5: agents -- roster listing (replaces bus-agents.sh) (done)
 
 ---

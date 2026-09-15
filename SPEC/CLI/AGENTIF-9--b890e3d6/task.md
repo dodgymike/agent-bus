@@ -5,13 +5,13 @@
 | Public id | `b890e3d6-79df-4950-aac4-5ba1dc88b30e` |
 | Key | AGENTIF-9 |
 | Epic | [CLI](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P1 |
 | Component | agentif |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T10:00:39.112686+00:00 |
-| Updated | 2026-08-02T18:03:51.162261+00:00 |
+| Updated | 2026-09-15T19:59:26.615931+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestClientRejectsMalformedEnvelope' ./client/...
 ```
+
+## Status note
+
+HOLDER=agent-bus-step3-20260915T195912Z-b890e3d6 acquired=2026-09-15T19:59:12Z
 
 ## Description
 

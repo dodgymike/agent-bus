@@ -5,13 +5,13 @@
 | Public id | `804fa84c-e97b-4737-8866-801f87468da4` |
 | Key | _(null in the export)_ |
 | Epic | [DUR](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P1 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T13:53:04.514887+00:00 |
-| Updated | 2026-08-02T18:00:51.401752+00:00 |
+| Updated | 2026-09-15T21:35:48.577329+00:00 |
 | Completed | — |
 
 ## Proof command

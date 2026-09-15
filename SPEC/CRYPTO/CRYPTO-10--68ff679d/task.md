@@ -73,7 +73,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the existing `client/wedge_test.go` pr
 
 - [4eb903f8-04cd-497c-ba4a-7eadceb65725](../../SIGN/SEC-ed25519.Verify-panics-on-wrong-size-public-key-remot--4eb903f8/task.md) — SEC: ed25519.Verify panics on wrong-size public key -- remote DoS across AUTH-1/CRYPTO-10… (todo)
 - [AGENTIF-9](../../AGENTIF/AGENTIF-9--4f78ecb1/task.md) — AGENTIF-9: Envelope/schema validation in scripts/bus-*.sh before accepting a server respo… (cancelled)
-- [AGENTIF-9](../../CLI/AGENTIF-9--b890e3d6/task.md) — CLI-VALIDATE: envelope/schema validation in the CLIENT before a message is handed to the… (todo)
+- [AGENTIF-9](../../CLI/AGENTIF-9--b890e3d6/task.md) — CLI-VALIDATE: envelope/schema validation in the CLIENT before a message is handed to the… (in_progress)
 - [AUTH-1](../../AUTH/AUTH-1--54fa94c0/task.md) — AUTH-1: POST /v1/enroll -- signed credential issuance (done)
 - [CRYPTO-12](../CRYPTO-12--eb1827ff/task.md) — CRYPTO-12: PROTOCOL.md wire format + CONTRACTS.md for the crypto surface (todo)
 - [RATCHET-6](../../RATCHET/RATCHET-6--fd0f3ca3/task.md) — RATCHET-6: RFC 8032 Ed25519 known-answer tests wired into the sign/verify implementation (todo)
