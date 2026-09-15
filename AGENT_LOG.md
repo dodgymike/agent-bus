@@ -7618,3 +7618,38 @@ field, docs match code); security PASS (all five confirmations — cyclic topolo
 per-hop decrement, forward dials only the cert-bound registry-resolved TrackingPeer with no SSRF,
 exhausted budget fails closed + logs, no pinning/crypto change / no new InsecureSkipVerify, no new
 disconnect). Verdicts also in the task journal (kind=response).
+
+## 2026-09-15 — plan step 2: deterministic P1+todo selection (AGENTIF-9 / CLI-VALIDATE)
+
+Read-only step: no SpecKeeper task-state mutation was performed.
+
+Method:
+1. Server list: GET /tasks?status=todo&priority=P1&limit=200 (projectSlug agent-bus) -> HTTP 200,
+   x-total-count=127, x-has-more=false (the full P1+todo set was returned in one page).
+2. Client-side filters applied to those 127: owner=null, lease_expires_at=null, status_note=null,
+   proof_cmd present (non-empty), and no blocked-by relation. Blocked-by is read from
+   GET /tasks/<public_id>/relations: a relation of kind=blocks with direction=incoming means another
+   task blocks this one. Roughly 100 of the 127 passed the field filters.
+3. Deterministic tie-break (smallest blast radius, then earliest key, then public_id):
+   - blast radius := number of distinct repository paths named in the task description + proof_cmd,
+     normalised (strip a leading "./"; collapse a trailing "/..." glob onto its package/dir; a named
+     file maps to its package/dir, while root-level doc files stay as themselves).
+   - ordering: blast radius ascending -> key ascending (null keys last) -> public_id ascending.
+4. Minimum blast radius = 1. Radius-1 finalists with non-null keys, in key order:
+   AGENTIF-9 (b890e3d6), CLI-10 (aba6e399), CRYPTO-4 (13f3947e), ID-4 (72c97d23),
+   ID-2-WIRING-SEAL-FU-CONTRACTS (9c183c8e), INVITE-CLIENT-FU-PRUNETTL-RACE (da0b3a39),
+   INVITE-GATE-ENFORCE-FU-BUSCTLTEST (837631a4), LIVE-4 (6376660b), LIVE-6 (5825cf57),
+   MTLS-ROTATE-FU-SERVERSIDE (b624915b), CONV-XBUS-MINT (c1b5f69c).
+   CRYPTO-4 is excluded by the blocked-by filter (its relations list carries an incoming blocks edge
+   from CRYPTO-1). AGENTIF-9's relations list is empty, so it is the first unblocked finalist.
+
+CHOSEN TASK:
+- public_id: b890e3d6-79df-4950-aac4-5ba1dc88b30e
+- key: AGENTIF-9
+- title: "CLI-VALIDATE: envelope/schema validation in the CLIENT before a message is handed to the caller (was AGENTIF-9, was a bash+jq check)"
+- priority: P1
+- status: todo (owner=null, lease_expires_at=null, status_note=null)
+- proof_cmd: go test -race -run 'TestClientRejectsMalformedEnvelope' ./client/...
+- blocked-by: none (GET /tasks/b890e3d6-79df-4950-aac4-5ba1dc88b30e/relations -> [])
+
+Claiming the task (PATCH in_progress) is the next plan step.
