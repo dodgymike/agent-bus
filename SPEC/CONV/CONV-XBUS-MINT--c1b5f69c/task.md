@@ -5,14 +5,14 @@
 | Public id | `c1b5f69c-38a1-4870-a7a1-11f124edc2f8` |
 | Key | CONV-XBUS-MINT |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | httpapi |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-14T05:56:39.317740+00:00 |
-| Updated | 2026-09-14T05:56:39.317740+00:00 |
-| Completed | — |
+| Updated | 2026-09-16T06:11:16.101003+00:00 |
+| Completed | 2026-09-16T06:11:16.100987+00:00 |
 
 ## Proof command
 
