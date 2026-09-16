@@ -962,17 +962,21 @@ that authorised it (`DECISIONS.md`, `CONV-SEND-BY-ID`). It is **signed**, like e
 signature covers that member list; `agent-busctl` handles the two-step (resolve membership, sign,
 send) for you, so you never see or type the participants.
 
-**Sending into a PEER-ORIGINATED (tracked) conversation is not available yet (`CONV-TRACK-WIRE-FU-SENDROUTING`, 2026-09-13; delivery still pending `CONV-XBUS-SEND`).**
+**Sending into a PEER-ORIGINATED (tracked) conversation now works end to end on a federated bus
+(`CONV-XBUS-SEND`, 2026-09-16).**
 If `agent-busctl conversation tracked <id>` reports `tracked:yes` for a conversation this bus does
-NOT own locally, `conversation send <id>` still fails, surfaced as a deliberate rejection, and
-**nothing is delivered**. As of `CONV-XBUS-MINT` (2026-09-16) the FIRST leg — resolving the
-membership — now works cross-bus on a federated bus: the mint queries the tracking peer (which
-chain-forwards toward the origin) and returns the authoritative member set to sign, with a
-home-minted reservation. But the DELIVERY leg (`conversation send`'s fan-out into a peer-tracked
-conversation) is still unavailable and answers `501` — that cross-bus send is the follow-up
-`CONV-XBUS-SEND`. So the end-to-end `conversation send` into a tracked conversation still does not
-deliver. A conversation this bus does NOT track and does NOT own is a genuinely-unknown id and still
-answers the leak-less `404`.
+NOT own locally, `conversation send <id>` now DELIVERS: both legs resolve the membership cross-bus.
+The mint (`CONV-XBUS-MINT`) and the send (`CONV-XBUS-SEND`) each query the tracking peer (which
+chain-forwards toward the origin) over the pinned relay transport and return/use the authoritative
+member set; the reservation and message id are home-minted (invariant 1). The send then publishes one
+directed message, and members on ANOTHER bus are carried to their home bus by the existing relay
+egress, over the pinned transport, from the durable outbox written after the local commit
+(invariants 4, 11). The advisory conversation id rides the relay envelope so the receiving bus tracks
+the conversation. If the origin cannot be reached in time the send fails as a CLEAN RETRYABLE outcome
+(`503` + retry shortly), and a permanent federation-topology fault is a `502`; only a bus with NO
+cross-bus query seam wired (a non-federating build) still answers the honest `501`. A conversation
+this bus does NOT track and does NOT own is a genuinely-unknown id and still answers the leak-less
+`404`.
 
 **Retrying safely (invariant 10).** Every send carries an idempotency key: omit `--idempotency-key`
 and one fresh random key is minted for the whole invocation and reused across both legs of the
@@ -985,9 +989,10 @@ Exit codes: `0` accepted (or replayed under the same key), `1` internal error, `
 conversation id, no body, two body sources), `3` no usable identity, `4` credential rejected, `5`
 bus unreachable, `6` bus reported its own error, `7` the bus refused it (you are not a member, the
 conversation does not exist, a `409`: the key was used with different content, or a `501`: the
-conversation is tracked from a peer and cross-bus conversation send is not yet available — see the
-tracked-conversation note above), `9` the bus has no `/v1/conversations/send` route — it is older
-than this client.
+conversation is tracked from a peer and this bus has NO cross-bus query seam wired (a non-federating
+build) — a `503`/`502` from a transient/permanent cross-bus resolve failure surfaces as the generic
+bus-error exit instead; see the tracked-conversation note above), `9` the bus has no
+`/v1/conversations/send` route — it is older than this client.
 
 ## Change a conversation's membership: `agent-busctl conversation members set` (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
 
@@ -1054,10 +1059,11 @@ this bus does not track is `tracked:false` with exit `0`, not an error. `--json`
 `{"conversation_id":"<bus>.<uuid>","tracked":<bool>,"tracking_peer":"<bus-id>"}` (`tracking_peer` is
 omitted when `tracked` is false).
 
-Two limits worth knowing. Tracking is **in-memory**: it does not survive a bus restart (bounded
-retention of finished conversations is a separate, later concern). And SENDING into a
-peer-originated conversation you did not create is **not yet wired** — this subcommand lets you
-OBSERVE the tracked conversation; cross-bus conversation-send routing is a planned follow-up.
+One limit worth knowing. Tracking is **in-memory**: it does not survive a bus restart (bounded
+retention of finished conversations is a separate, later concern). SENDING into a peer-originated
+conversation you did not create IS wired as of `CONV-XBUS-SEND` (2026-09-16) on a federated bus —
+this subcommand lets you OBSERVE the tracked conversation, and `conversation send` then delivers to
+it cross-bus (see "Send to a conversation").
 
 Exit codes: `0` answered (tracked or not), `1` internal error, `2` bad usage (no conversation id, or
 a malformed one), `3` no usable identity, `4` credential rejected, `5` bus unreachable, `6` bus

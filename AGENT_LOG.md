@@ -7808,3 +7808,45 @@ FQ by the seam via ids.ParseAgentID; InsecureSkipVerify still only client/pin.go
 the registry-pinned tracking peer; no new disconnect, route stays off the auth allow-list; error taxonomy
 not conflated; no new info leak — a local non-member never reaches the RPC, a tracked non-member gets the
 leak-less 404 with no member list disclosed). Verdicts also in the task journal (kind=response).
+
+## 2026-09-16 — `CONV-XBUS-SEND`: SEND path resolves cross-bus and delivers end to end, flips the 501 (feature-runner)
+
+Base sha `b437c00` (worktree reset onto current `main`, which carries CONV-XBUS-MINT `b437c00` and the
+QUERYROUTE/QUERYCLIENT/CHAINFWD deps; the worktree's original checkout `619d4cd` did NOT contain MINT,
+so it was reset). Task `24011a83-7533-417f-98ec-6632f5ebc9d0`. FINAL task of cross-bus
+conversation-send path A. Flipped `handleConversationSend`'s send-time membership resolution to
+`allowCrossBus=true`, so a peer-tracked conversation now resolves cross-bus through the SAME seam the
+mint uses (`resolveTrackedConversationMembers`) and the send delivers to the resolved set; remote
+members egress over the EXISTING per-recipient relay path (`hub.routeRemote` → `forwardOnward` →
+`Egress.Forward` → `relay.Forwarder.targets`, split-horizon, durable outbox fsynced before the offer).
+No new delivery mechanism built — the egress was already wired and tested; this task wires the resolve
+and proves end-to-end delivery. Invariants read IN FULL: 1, 2, 4, 6, 10, 11.
+
+Files: `internal/httpapi/conversationsend.go` (send call `allowCrossBus` false→true; comment updated;
+`resolveTrackedConversationMembers` doc + log wording genericized from mint-only to both paths, since
+it is now shared — invariant 6 accuracy), new test `internal/httpapi/conversationsendxbus_test.go`.
+Docs: `CONTRACTS-HTTP.md` (send 201 cross-bus row + resolve row; 503/502 rows extended from mint to
+both; 501 row narrowed to a no-query-seam build), `AGENT_PROTOCOL.md` (send-to-a-conversation +
+tracked note now say cross-bus send delivers; exit-code note), `CONTRACTS-CLI.md` (`conversation send`
+row), `DECISIONS.md`.
+
+id authority (invariant 1): the receiving/home bus mints ids; the origin supplies membership DATA
+only. Durability (invariant 4): the resolve runs strictly BEFORE `checkSignedMint` and
+`hub.SendConversation`, so a failed query writes nothing and burns no id; the local signed send
+commits+fsyncs before ack; relay egress is post-commit from the durable outbox. Egress over the pinned
+relay transport (invariant 11) — no crypto/pinning change, no new `InsecureSkipVerify`. No new
+disconnect (invariant 10). Leak-less byte-identical 404 preserved for genuinely-unknown ids; error
+taxonomy (transient 503+Retry-After / permanent 502 / 501 only with no seam) preserved on send.
+
+Proof: `bash scripts/proof-check.sh 'go test -race -run "TestConversationSendCrossBusDelivers" ./internal/httpapi'`
+→ verdict=PASS tests_run=1 (non-vacuous). The test stands up a TWO-BUS topology (HOME tracks the
+conversation from PEER; a member lives on PEER) and asserts the remote member ACTUALLY RECEIVES the
+message via `peerHub.Wait`, carrying the advisory `conversation_id`; the HOME hub's Egress is an
+in-process bridge to the PEER hub's `IngestRelayed` (the pinned TLS relay transport itself is proven in
+internal/relay). RED-before confirmed: with the send call at `allowCrossBus=false` (mint left true) the
+mint succeeds and the SEND returns 501, failing the status assertion; restored to true → green.
+`go build ./...`, `go vet ./internal/httpapi` clean; `go fmt` reformatted nothing; full `go test -race
+./...` run once at working-tree @ `b437c00` for the review panel.
+
+Gates: reviewer (opus) AND security (opus) REQUIRED — send path + cross-bus delivery + durability of
+egress, no carve-out. [verdicts recorded on completion]

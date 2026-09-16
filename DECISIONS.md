@@ -9099,3 +9099,45 @@ initiating a POSITIVE hop budget from the mint is a follow-up, needing a hop-bud
 does not specify, and the proof does not exercise multi-hop. When no query seam is wired
 (`ConversationMembersQuery == nil`, a non-federating build) the mint keeps the honest `501`. No
 crypto/pinning change, no new `InsecureSkipVerify`, no new disconnect (invariants 9, 10, 11).
+
+## 2026-09-16 — `CONV-XBUS-SEND`: the SEND path resolves cross-bus and delivers end to end; the 501 becomes real delivery
+
+Base sha `b437c00` (current `main`, which carries `CONV-XBUS-MINT`). FINAL task of cross-bus
+conversation-send path A. Invariants read in full: 1 (server authoritative on ids; the home/receiving
+bus mints), 2 (FQ ids; remote-vs-local decided by the bus-id prefix in `hub.routeRemote`), 4 (nothing
+acked before durable; the local signed send commits+fsyncs before ack, the cross-bus resolve runs
+before any write, relay egress is post-commit from the durable outbox), 6 (metadata/routing; loud
+logging), 10 (idempotency; refuse-not-disconnect), 11 (mTLS; egress over the pinned relay transport).
+Files: `internal/httpapi/conversationsend.go`, test `internal/httpapi/conversationsendxbus_test.go`.
+
+**The problem.** `CONV-XBUS-MINT` deliberately gated the cross-bus resolve to the MINT path
+(`resolveConversationMembers(..., allowCrossBus)`; mint `true`, send `false`), so
+`/v1/conversations/send` into a peer-tracked conversation still returned `501` — the membership was
+resolvable but the send did not yet deliver. This task closes that.
+
+**Decision 1 — SEND resolves through the SAME seam, `allowCrossBus=true`.** The send now calls the
+shared `resolveTrackedConversationMembers` (the mint's seam), so mint and send resolve identically and
+cannot drift; the client signed exactly the set the mint returned, and the send delivers to it. The
+resolve runs strictly BEFORE `checkSignedMint` and `hub.SendConversation`, so a failed query writes
+nothing, acks nothing and burns no id (invariants 1, 4) — the same failure discipline the mint has.
+
+**Decision 2 — reuse the EXISTING egress; build no new delivery mechanism.** Remote members (FQ bus id
+!= this bus) egress via the already-shipped, already-tested per-recipient relay path: `publish` →
+`routeRemote` → `forwardOnward` → `Egress.Forward` → `relay.Forwarder.targets`, with split-horizon
+`NextHopAllowed` and the durable outbox fsynced before the offer. The advisory unsigned
+`conversation_id` already rides the envelope (`CONV-TRACK-WIRE`), stamped onto the durable message by
+`publish` via `WithConversationID`. This task wires the resolve and PROVES end-to-end delivery; it adds
+no second write or delivery path.
+
+**Decision 3 — the shared resolver's log/doc wording is now path-neutral (invariant 6).** Because
+`resolveTrackedConversationMembers` is now reached by both mint and send, its server-log lines and doc
+comment were changed from "conversation mint …" to "conversation membership query …
+(CONV-XBUS-MINT/SEND)", so a send-triggered cross-bus failure is not mislabelled as a mint. Behaviour is
+unchanged; only the wording is corrected for accurate loud logging.
+
+**Decision 4 — the error taxonomy and the leak-less 404 carry over unchanged.** On send as on mint:
+transient `relay.ErrConvQueryUnavailable` → `503` + `Retry-After` (retryable, distinct from the BARE
+`503` durability fatal); every other typed outcome → `502` (permanent federation fault, logged loudly);
+`501` only on a build with NO query seam wired (a non-federating build). A genuinely-unknown id and a
+non-member still get the byte-identical leak-less `404`. No new disconnect (invariant 10), no
+crypto/pinning change and no new `InsecureSkipVerify` (invariants 9, 11).
