@@ -7762,3 +7762,49 @@ NOTES. Two kind=request notes POSTed to
 /tasks/804fa84c-e97b-4737-8866-801f87468da4/notes (HTTP 201 each): one for
 gate=normal-review (22:33:17Z) and one for gate=security-review (22:33:36Z), both
 authored by bus-matv6xu7ronvdq7o.claude-main-1.
+
+## 2026-09-16 — `CONV-XBUS-MINT`: mint path resolves cross-bus membership, drops the 501 (feature-runner)
+
+Base sha `419d12c` (worktree; local `main` at this base contains the QUERYROUTE/QUERYCLIENT/CHAINFWD
+deps; `origin/main` `619d4cd` is an ancestor of it). Task `c1b5f69c-38a1-4870-a7a1-11f124edc2f8`.
+Wired the MINT path (`POST /v1/conversations/mint`) to resolve a peer-tracked conversation's
+membership cross-bus through the previously-unconsumed `convMembersQuery` seam
+(`relay.NewConversationMembersQuery`) instead of returning `501`, and to return the origin's
+authoritative member set with a HOME-minted reservation. Invariants read IN FULL: 1, 2, 4, 6.
+
+Files: `internal/httpapi/conversationsend.go` (new `CrossBusConversationMembersQuery` type;
+`resolveConversationMembers` gains an `allowCrossBus` flag; new `resolveTrackedConversationMembers`
+helper that queries the tracking peer, maps errors, and enforces the caller-is-member +
+`MaxRecipients` checks on the resolved set), `internal/httpapi/server.go` (new
+`Options.ConversationMembersQuery` + `Server.conversationMembersQuery` field), `cmd/agent-bus/main.go`
+(wire the existing `convMembersQuery` into the httpapi Options), test
+`internal/httpapi/conversationmintxbus_test.go`. Docs: `CONTRACTS-HTTP.md` (mint 501 → resolve, plus
+the new 503+Retry-After and 502 rows; the 501 row narrowed to SEND and to a no-seam mint),
+`AGENT_PROTOCOL.md` (tracked-conversation note: mint leg resolves cross-bus, delivery still pending
+`CONV-XBUS-SEND`), `DECISIONS.md`.
+
+SEND-PATH DECISION: `/v1/conversations/send` into a tracked conversation still returns `501` — the
+cross-bus send fan-out is the separate task `CONV-XBUS-SEND`. The new resolve is gated to the mint
+path (`allowCrossBus`), so send is not half-wired.
+
+id authority (invariant 1): the origin returns membership DATA only; `hub.Mint` runs AFTER the resolve
+and mints the home id/seq — never adopts the origin's. Failure path (invariant 4): the query writes
+and acks nothing and runs before `hub.Mint`, so a failure burns no sequence and mints no id. Error
+mapping: transient (`ErrConvQueryUnavailable`) → 503+Retry-After (retryable, distinct from bare-503
+durability fatal and from 501 do-not-retry); permanent (not-authoritative / hop-exhausted / peer-refused
+/ malformed) → 502, logged loudly. RPC bounded (per-call timeout, cannot hang). Resolved ids validated
+FQ by the seam (invariant 2). No crypto/pinning change, no new disconnect.
+
+Proof: `bash scripts/proof-check.sh 'go test -race -run "TestConversationMintTrackedResolves|TestConversationMintOriginUnreachable" ./internal/httpapi'` → verdict=PASS tests_run=4 top_level=2 skipped=0 failed=0 (non-vacuous). RED-before confirmed for BOTH load-bearing assertions: id-authority (made the handler echo `body.ConversationID` as `message_id` → RED: `message_id "peerbus-1...." is not home-minted`) and no-burned-sequence (made the failure path call `hub.Mint` → RED: `local seq went 1 -> 3`); both restored. Full `go test -race ./...` PASS at working-tree @ `419d12c`; `go build ./...`, `go vet` clean; `go fmt` reformatted nothing.
+
+Gates: reviewer (opus) AND security (opus) REQUIRED — mint path + cross-bus RPC + id authority, no
+carve-out. BOTH COMPLETED, both PASS. reviewer PASS (smallest gated change; SEND genuinely left at 501;
+id-authority — response uses m.MessageID/m.Seq from hub.Mint, never body.ConversationID; 503+Retry-After
+distinguishable from the bare durability 503; leak-less 404 + MaxRecipients preserved; func→func nil
+conversion has no typed-nil trap; tests load-bearing; docs match). security PASS (all six confirmations:
+inv 1 resolve strictly before hub.Mint; inv 4 every failure returns before hub.Mint so no burned seq /
+no ack-before-durable; RPC bounded by relay's per-call 15s WithTimeout, cannot hang; inv 2 ids validated
+FQ by the seam via ids.ParseAgentID; InsecureSkipVerify still only client/pin.go, no SSRF — dials only
+the registry-pinned tracking peer; no new disconnect, route stays off the auth allow-list; error taxonomy
+not conflated; no new info leak — a local non-member never reaches the RPC, a tracked non-member gets the
+leak-less 404 with no member list disclosed). Verdicts also in the task journal (kind=response).

@@ -2046,6 +2046,17 @@ func run(cfg Config) error {
 		// writes to (fed.Tracker()), and it is a genuine nil on a non-federating build,
 		// so the route is not registered there.
 		ConversationTracking: conversationTracking,
+		// THE OUTBOUND CROSS-BUS MEMBERSHIP QUERY the MINT path consumes for a
+		// peer-tracked conversation (CONV-XBUS-MINT). It is the SAME convMembersQuery
+		// seam built above on the federating branch (relay.NewConversationMembersQuery
+		// over the pinned relayClient and relayRegistry.PeerBaseURL), now WIRED into the
+		// mint handler so a mint into a tracked conversation resolves the origin's
+		// membership over the pinned transport instead of returning 501. It is a plain
+		// function value, so a nil one (a non-federating build, where convMembersQuery
+		// was never assigned) is a genuine nil and the mint keeps the honest 501 — no
+		// typed-nil trap. The reservation and message id are minted HERE by the hub
+		// (invariant 1); the seam returns membership DATA only.
+		ConversationMembersQuery: httpapi.CrossBusConversationMembersQuery(convMembersQuery),
 		// The BACKWARD hop for a TRANSIT acknowledgement (ACK-5,
 		// ACK-CONTRACT.md §9.4): a local recipient acknowledging a message that
 		// was RELAYED here settles no row on this bus, so POST /v1/ack carries

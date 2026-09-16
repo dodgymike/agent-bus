@@ -216,6 +216,23 @@ type Options struct {
 	// pass the tracker or pass nothing, never a nil-valued *store.ConversationTracker.
 	ConversationTracking ConversationTracking
 
+	// ConversationMembersQuery is the OUTBOUND cross-bus membership query the MINT
+	// path (CONV-XBUS-MINT) consumes to resolve a peer-tracked conversation's
+	// authoritative membership: given the tracking peer's bus id and the
+	// conversation id it returns the origin's full fully-qualified member set for
+	// the client to sign. It is satisfied at the composition root by
+	// relay.ConversationMembersQuery (NewConversationMembersQuery over the pinned
+	// relay client and peer registry), which dials only pinned peer addresses
+	// (invariant 11), bounds every call so it cannot hang (invariant 4) and
+	// validates every returned id (invariant 2). The origin supplies membership
+	// DATA only; the reservation and message id are minted HERE (invariant 1).
+	//
+	// It is OPTIONAL and nil on a build with no query egress; the mint then keeps
+	// the honest 501 for a tracked conversation. Unlike the store-backed seams
+	// above it is a plain function value, so it carries no typed-nil trap: a nil
+	// function is a nil function.
+	ConversationMembersQuery CrossBusConversationMembersQuery
+
 	// AckTransit forwards a terminal outcome ONE HOP BACK toward the origin bus,
 	// for an acknowledgement this bus holds no durable row for because the
 	// message was RELAYED here (ACK-CONTRACT.md §9.4, ACK-5). POST /v1/ack calls
@@ -376,6 +393,13 @@ type Server struct {
 	// set, GET /v1/conversations/tracked is registered.
 	conversationTracking ConversationTracking
 
+	// conversationMembersQuery is the outbound cross-bus membership query the MINT
+	// path uses to resolve a peer-tracked conversation's authoritative membership,
+	// or nil on a build that does not federate a query egress; see
+	// Options.ConversationMembersQuery. When nil the mint keeps the honest 501 for a
+	// tracked conversation (CONV-XBUS-MINT).
+	conversationMembersQuery CrossBusConversationMembersQuery
+
 	// peerPrincipals resolves an inbound peer bus's client certificate; see
 	// Options.PeerPrincipals. A nil value means this bus can authorise no peer
 	// bus, and RequirePeerPrincipal refuses everything.
@@ -457,6 +481,11 @@ func New(opts Options) *Server {
 		// on a non-federating build, in which case the tracked-lookup route is not
 		// registered.
 		conversationTracking: opts.ConversationTracking,
+		// The outbound cross-bus membership query the MINT path consumes for a
+		// peer-tracked conversation (CONV-XBUS-MINT). Nil on a build with no query
+		// egress, in which case the mint keeps the honest 501 for a tracked
+		// conversation.
+		conversationMembersQuery: opts.ConversationMembersQuery,
 		// Wired from the same store as conversations; the send routes register
 		// only when this AND the hub are present. Nil means the send surface is
 		// not served (invariant 7's missing half would be a route that refuses).

@@ -962,16 +962,17 @@ that authorised it (`DECISIONS.md`, `CONV-SEND-BY-ID`). It is **signed**, like e
 signature covers that member list; `agent-busctl` handles the two-step (resolve membership, sign,
 send) for you, so you never see or type the participants.
 
-**Sending into a PEER-ORIGINATED (tracked) conversation is not available yet (`CONV-TRACK-WIRE-FU-SENDROUTING`, 2026-09-13).**
+**Sending into a PEER-ORIGINATED (tracked) conversation is not available yet (`CONV-TRACK-WIRE-FU-SENDROUTING`, 2026-09-13; delivery still pending `CONV-XBUS-SEND`).**
 If `agent-busctl conversation tracked <id>` reports `tracked:yes` for a conversation this bus does
-NOT own locally, `conversation send <id>` is refused with `501`, surfaced as a deliberate,
-**non-retryable** rejection, and **nothing is written**. The reason is structural: this bus holds
-only "this conversation is tracked from peer X", not its membership, so it is not authoritative on
-who the members are and cannot hand your client the member set to sign (the signature must cover the
-recipient set). Delivering into such a conversation means resolving membership at the AUTHORITATIVE
-bus that owns it; that cross-bus routing is the follow-up `CONV-TRACK-WIRE-FU-SENDROUTING-XBUS`.
-Retrying the same send will fail the same way — do not retry. A conversation this bus does NOT track
-and does NOT own is a genuinely-unknown id and still answers the leak-less `404`.
+NOT own locally, `conversation send <id>` still fails, surfaced as a deliberate rejection, and
+**nothing is delivered**. As of `CONV-XBUS-MINT` (2026-09-16) the FIRST leg — resolving the
+membership — now works cross-bus on a federated bus: the mint queries the tracking peer (which
+chain-forwards toward the origin) and returns the authoritative member set to sign, with a
+home-minted reservation. But the DELIVERY leg (`conversation send`'s fan-out into a peer-tracked
+conversation) is still unavailable and answers `501` — that cross-bus send is the follow-up
+`CONV-XBUS-SEND`. So the end-to-end `conversation send` into a tracked conversation still does not
+deliver. A conversation this bus does NOT track and does NOT own is a genuinely-unknown id and still
+answers the leak-less `404`.
 
 **Retrying safely (invariant 10).** Every send carries an idempotency key: omit `--idempotency-key`
 and one fresh random key is minted for the whole invocation and reused across both legs of the

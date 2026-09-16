@@ -9047,3 +9047,55 @@ forwards) so "never forward" stays un-flippable by a caller that merely reuses t
 `ConvQueryConfig.TrackingPeer` and `Forward` are wired BOTH-OR-NEITHER (a half-wired pair is a
 construction error), and a leaf build with neither answers `not_authoritative` exactly as before.
 No new disconnect is added anywhere (invariant 10).
+
+## 2026-09-16 — `CONV-XBUS-MINT`: the mint path resolves cross-bus membership; the home bus mints the id; the failure path burns nothing
+
+Base sha `419d12c`. Invariants read in full: 1 (server authoritative on ALL ids; the HOME/sender bus
+mints the message id + reservation, never adopts the origin's), 2 (the resolved recipient set must be
+fully-qualified `<bus>.<agent>` ids), 4 (nothing acked before durable; the failure path burns no
+sequence), 6 (loud logging of a resolve failure). Files: `internal/httpapi/conversationsend.go`,
+`internal/httpapi/server.go`, `cmd/agent-bus/main.go`, test
+`internal/httpapi/conversationmintxbus_test.go`.
+
+**The problem.** `CONV-TRACK-WIRE-FU-SENDROUTING` had `resolveConversationMembers` (shared by
+`POST /v1/conversations/mint` and `/v1/conversations/send`) answer an honest `501` when a conversation
+is tracked-from-a-peer: this bus holds no local `ConversationRecord`, so it cannot resolve membership
+and cannot hand the client the member set to sign. `CONV-XBUS-QUERYCLIENT` (the outbound query seam)
+and `CONV-XBUS-CHAINFWD` (the intermediate forwarder) now make that membership reachable. This task
+wires the MINT path to consume them.
+
+**Decision 1 — the MINT path resolves cross-bus; SEND stays `501`.** The new behaviour is GATED to the
+mint path (`resolveConversationMembers(..., allowCrossBus bool)`; mint passes `true`, send `false`).
+The send FAN-OUT into a peer-tracked conversation is the separate task `CONV-XBUS-SEND`; wiring it here
+would half-implement send and make this task's proof dishonest. So `/v1/conversations/send` into a
+tracked conversation still returns `501`.
+
+**Decision 2 — id authority (invariant 1, the crux).** The cross-bus query returns membership DATA
+only (`[]string`), and it runs STRICTLY BEFORE `hub.Mint`. The reservation and message id are minted by
+THIS (the home/sender) bus from that membership; the origin's answer is never a source of an id or
+sequence. A test asserts the returned `message_id` carries the HOME bus id and never the origin's
+tracking-peer namespace, and it was observed RED when the handler was made to echo the origin's id.
+
+**Decision 3 — the reliability / failure model (invariants 4, 6).** The query is a bounded synchronous
+RPC in the mint path (`relay.NewConversationMembersQuery` applies a per-call timeout, so it can never
+hang even under `context.Background`). Because it writes and acks nothing and runs before `hub.Mint`, a
+failure burns NO sequence and leaves no acknowledged-but-lost state (invariant 4). A test asserts the
+home sequence counter is unchanged across a failed cross-bus mint, and it was observed RED when the
+failure path was made to mint before returning. Error mapping, distinct from the permanent `501`
+(`KindRejected`/do-not-retry) and the BARE `503` (a durability fault, invariant 4, classified fatal by
+the client): transient `relay.ErrConvQueryUnavailable` (unreachable/refused/timeout/peer 5xx) →
+`503` WITH `Retry-After` (the client maps this to retry-in-a-few-seconds); every other typed outcome
+(`ErrConvQueryNotAuthoritative`, `ErrConvQueryHopBudgetExhausted`, a `*relay.PeerRefusedError`, or a
+malformed set) → `502` Bad Gateway, a permanent federation-topology fault logged loudly (invariant 6).
+
+**Decision 4 — consume the leaf query seam (`convMembersQuery`), gated on it being wired.** The mint
+consumes the pre-built, previously-unconsumed `convMembersQuery`
+(`relay.NewConversationMembersQuery`, hop budget 0) that `cmd/agent-bus/main.go` already names
+`CONV-XBUS-MINT` as owner. In the shipped one-hop relay topology the tracking peer IS the origin (a
+conversation-tagged message relayed one hop is tracked with `trackingPeer` = the sender's bus = the
+origin that holds the record), so the leaf query resolves at the origin directly. When the tracking
+peer is instead an intermediate, the peer chain-forwards toward the origin (`CONV-XBUS-CHAINFWD`);
+initiating a POSITIVE hop budget from the mint is a follow-up, needing a hop-budget policy this task
+does not specify, and the proof does not exercise multi-hop. When no query seam is wired
+(`ConversationMembersQuery == nil`, a non-federating build) the mint keeps the honest `501`. No
+crypto/pinning change, no new `InsecureSkipVerify`, no new disconnect (invariants 9, 10, 11).

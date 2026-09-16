@@ -1,13 +1,39 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/dodgymike/agent-bus/internal/hub"
 	"github.com/dodgymike/agent-bus/internal/idem"
+	"github.com/dodgymike/agent-bus/internal/relay"
 	"github.com/dodgymike/agent-bus/internal/store"
 )
+
+// CrossBusConversationMembersQuery resolves a TRACKED conversation's authoritative
+// membership from the peer bus that holds it, over the pinned relay transport. It
+// is the OUTBOUND query seam the MINT path (CONV-XBUS-MINT) consumes when a
+// conversation is tracked-from-a-peer and this bus therefore holds no local
+// ConversationRecord to resolve membership from: given the tracking peer's bus id
+// and the conversation id, it returns the origin's full fully-qualified member
+// set, or one of relay's typed egress errors the handler maps to an HTTP outcome.
+//
+// It is satisfied at the composition root by relay.ConversationMembersQuery
+// (internal/relay, NewConversationMembersQuery over the same pinned relay client
+// and peer registry the egress forwarder uses): it dials ONLY the tracking peer's
+// pinned, cert-verified registry address (invariant 11 — no SSRF, no new pin), it
+// applies a per-call timeout so the query can NEVER hang even under an unbounded
+// caller context (invariant 4), and it validates every returned id is a
+// well-formed fully-qualified agent id (invariant 2) before returning it. The
+// origin supplies membership DATA only; the reservation and message id are minted
+// HERE by the home bus (invariant 1), never adopted from the origin's answer.
+//
+// It is OPTIONAL: a non-federating build (or one built before the query seam was
+// wired) leaves it nil, and the mint then keeps the honest 501 for a tracked
+// conversation rather than pretending cross-bus resolution is available.
+type CrossBusConversationMembersQuery func(ctx context.Context, trackingPeerBusID, conversationID string) ([]string, error)
 
 // The send-to-a-conversation surface (CONV-SEND-BY-ID): address a message by a
 // conversation id and let the bus resolve WHO the members are, so a client sends
@@ -153,7 +179,12 @@ func (s *Server) handleConversationMint(w http.ResponseWriter, r *http.Request) 
 	if !s.decodeJSONRequest(w, r, &body, MaxConversationRequestBytes) {
 		return
 	}
-	members, ok := s.resolveConversationMembers(w, r, sender, body.ConversationID)
+	// allowCrossBus = true: on the MINT path a conversation TRACKED from a peer is
+	// resolved cross-bus through the outbound query seam (CONV-XBUS-MINT), instead
+	// of the honest 501 the SEND path still returns. The resolve runs strictly
+	// BEFORE hub.Mint below, so a failed query burns NO sequence and mints NO id
+	// (invariants 1, 4).
+	members, ok := s.resolveConversationMembers(w, r, sender, body.ConversationID, true)
 	if !ok {
 		return
 	}
@@ -221,7 +252,10 @@ func (s *Server) handleConversationSend(w http.ResponseWriter, r *http.Request) 
 	// membership is fixed at create today, so the two agree, and the durable
 	// record freezes the send-time membership, which is exactly what authorised
 	// delivery (DECISIONS.md, CONV-SEND-BY-ID).
-	members, ok := s.resolveConversationMembers(w, r, sender, body.ConversationID)
+	// allowCrossBus = false: the SEND fan-out into a peer-tracked conversation is
+	// CONV-XBUS-SEND, not this task. A tracked conversation therefore still returns
+	// the honest 501 here, so this change does not half-wire send.
+	members, ok := s.resolveConversationMembers(w, r, sender, body.ConversationID, false)
 	if !ok {
 		return
 	}
@@ -308,16 +342,20 @@ func (s *Server) handleConversationSend(w http.ResponseWriter, r *http.Request) 
 // NON-MEMBER of a LOCAL conversation is preserved exactly — the 501 arm fires only
 // for a conversation this bus is provably tracking from a peer, and only on a bus
 // with federation wired (s.conversationTracking != nil).
-func (s *Server) resolveConversationMembers(w http.ResponseWriter, r *http.Request, sender, conversationID string) ([]string, bool) {
+func (s *Server) resolveConversationMembers(w http.ResponseWriter, r *http.Request, sender, conversationID string, allowCrossBus bool) ([]string, bool) {
 	rec, found := s.conversationLookup.Get(conversationID)
 	if !found {
 		// No local record. Before answering the leak-less 404, check whether this
 		// bus is TRACKING the conversation from a peer: a tracked conversation is
-		// real but not locally authoritative, so it gets a distinct, honest 501
-		// instead of a 404 that would claim it does not exist. On a non-federated
-		// bus s.conversationTracking is nil and this collapses to the 404 below.
+		// real but not locally authoritative. On the MINT path (allowCrossBus) with
+		// an outbound query seam wired, resolve its membership cross-bus; otherwise
+		// it gets the distinct, honest 501. On a non-federated bus
+		// s.conversationTracking is nil and this collapses to the 404 below.
 		if s.conversationTracking != nil {
 			if peer, tracked := s.conversationTracking.TrackingPeer(conversationID); tracked {
+				if allowCrossBus && s.conversationMembersQuery != nil {
+					return s.resolveTrackedConversationMembers(w, r, sender, conversationID, peer)
+				}
 				s.log.Info("conversation send refused: the conversation is TRACKED from a peer bus, not local; this bus is not authoritative on its membership and cross-bus conversation-send routing is not yet available (CONV-TRACK-WIRE-FU-SENDROUTING-XBUS). Nothing was written — the local send is neither delivered nor lost",
 					"request_id", RequestIDFromContext(r.Context()),
 					"agent_id", sender,
@@ -359,6 +397,115 @@ func (s *Server) resolveConversationMembers(w http.ResponseWriter, r *http.Reque
 		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "conversation has more than " + strconv.Itoa(store.MaxRecipients) + " members and cannot be delivered as a single message"})
 		return nil, false
 	}
+	return members, true
+}
+
+// resolveTrackedConversationMembers resolves a peer-tracked conversation's
+// membership CROSS-BUS for the MINT path (CONV-XBUS-MINT). It is reached only when
+// the conversation has no local record, this bus tracks it from trackingPeer, the
+// outbound query seam is wired, and the caller asked for cross-bus resolution
+// (the mint). It queries the tracking peer — which chain-forwards toward the
+// origin when it is not itself authoritative — and returns the origin's
+// authoritative member set for the client to sign.
+//
+// # IT RUNS BEFORE hub.Mint — SO A FAILURE BURNS NOTHING (invariants 1, 4)
+//
+// The query writes and acknowledges nothing, and it runs strictly before the
+// handler calls hub.Mint. Every failure path here returns (nil, false), so the
+// mint handler returns WITHOUT allocating a sequence or minting a message id: no
+// id is burned, and there is no acknowledged-but-lost state (invariant 4). The
+// reservation and message id are always minted by THIS (the home) bus from the
+// members returned here (invariant 1); the origin supplies membership DATA only
+// and is never trusted for an id.
+//
+// # THE RELIABILITY / STATUS MAPPING
+//
+// The query is a bounded synchronous RPC that can never hang (the seam applies a
+// per-call timeout; invariant 4). Its typed outcomes map to statuses distinct from
+// both the permanent 501 (KindRejected, do-not-retry) and the bare 503 (durability
+// fault, invariant 4):
+//
+//   - success → the authoritative member set, after the same caller-is-member and
+//     recipient-bound checks the local path applies.
+//   - relay.ErrConvQueryUnavailable (unreachable / refused / elapsed deadline /
+//     peer "not now") → 503 WITH Retry-After: a CLEAN RETRYABLE "try again", which
+//     the CLI maps to retry-in-a-few-seconds (client/transport.go), never the bare
+//     503's fatal durability verdict.
+//   - any other typed error (ErrConvQueryNotAuthoritative,
+//     ErrConvQueryHopBudgetExhausted, a *relay.PeerRefusedError, or a malformed
+//     answer) → 502 Bad Gateway: a permanent federation-topology fault the chain
+//     could not resolve, logged loudly for an operator (invariant 6). Not
+//     retryable, and never conflated with the transient sentinel.
+//
+// Nothing here closes a connection (invariant 10): every refusal is an ordinary
+// HTTP response a merely-buggy client can reach.
+func (s *Server) resolveTrackedConversationMembers(w http.ResponseWriter, r *http.Request, sender, conversationID, trackingPeer string) ([]string, bool) {
+	members, err := s.conversationMembersQuery(r.Context(), trackingPeer, conversationID)
+	if err != nil {
+		if errors.Is(err, relay.ErrConvQueryUnavailable) {
+			// TRANSIENT: the origin could not be reached in time or answered "not
+			// now". Nothing was written anywhere and no id was minted, so this is a
+			// clean retry (invariant 4). Logged loudly (invariant 6); the wire body
+			// carries no peer bytes.
+			s.log.Warn("conversation mint: cross-bus membership query failed transiently; nothing was written and no reservation was minted — the client should retry (CONV-XBUS-MINT)",
+				"request_id", RequestIDFromContext(r.Context()),
+				"agent_id", sender,
+				"conversation_id", conversationID,
+				"tracking_peer", trackingPeer,
+				"err", err.Error(),
+			)
+			w.Header().Set("Retry-After", capacityRetryAfterSeconds)
+			s.writeJSON(w, r, http.StatusServiceUnavailable, ErrorResponse{Error: "the conversation's membership could not be resolved from its origin bus right now; retry shortly"})
+			return nil, false
+		}
+		// PERMANENT: the tracking chain dead-ended (not-authoritative), exhausted its
+		// hop budget, the origin refused, or returned a malformed set. The request
+		// cannot be satisfied and retrying will not help; logged loudly (invariant 6)
+		// as a federation-topology fault. Distinct from the retryable sentinel above.
+		s.log.Warn("conversation mint: cross-bus membership query permanently failed; the conversation's membership could not be resolved through the tracking chain (CONV-XBUS-MINT). Nothing was written and no reservation was minted",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", sender,
+			"conversation_id", conversationID,
+			"tracking_peer", trackingPeer,
+			"err", err.Error(),
+		)
+		s.writeJSON(w, r, http.StatusBadGateway, ErrorResponse{Error: "the conversation's membership could not be resolved from its origin bus"})
+		return nil, false
+	}
+	// The origin's answer is DATA (invariant 1): the seam already validated every id
+	// is a well-formed fully-qualified agent id (invariant 2). Apply the SAME
+	// caller-is-member and recipient-bound checks the local path applies, so a
+	// non-member gets the leak-less 404 and an over-large membership is refused
+	// before it reaches the hub.
+	if !containsString(members, sender) {
+		s.log.Debug("conversation mint refused: the caller is not a member of this cross-bus conversation (answered 404 so it cannot be told apart from a nonexistent conversation)",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", sender,
+			"conversation_id", conversationID,
+			"tracking_peer", trackingPeer,
+		)
+		s.writeJSON(w, r, http.StatusNotFound, ErrorResponse{Error: "conversation not found"})
+		return nil, false
+	}
+	if len(members) > store.MaxRecipients {
+		s.log.Warn("conversation mint refused: the cross-bus membership exceeds the durable message recipient bound",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", sender,
+			"conversation_id", conversationID,
+			"tracking_peer", trackingPeer,
+			"members", len(members),
+			"limit", store.MaxRecipients,
+		)
+		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "conversation has more than " + strconv.Itoa(store.MaxRecipients) + " members and cannot be delivered as a single message"})
+		return nil, false
+	}
+	s.log.Info("conversation mint: resolved membership cross-bus from the origin (CONV-XBUS-MINT)",
+		"request_id", RequestIDFromContext(r.Context()),
+		"agent_id", sender,
+		"conversation_id", conversationID,
+		"tracking_peer", trackingPeer,
+		"members", len(members),
+	)
 	return members, true
 }
 
