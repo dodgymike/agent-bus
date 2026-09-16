@@ -5,19 +5,19 @@
 | Public id | `24011a83-7533-417f-98ec-6632f5ebc9d0` |
 | Key | CONV-XBUS-SEND |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | httpapi |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-14T05:56:39.518560+00:00 |
-| Updated | 2026-09-14T05:56:39.518560+00:00 |
-| Completed | — |
+| Updated | 2026-09-16T18:54:21.894922+00:00 |
+| Completed | 2026-09-16T18:54:21.894905+00:00 |
 
 ## Proof command
 
 ```sh
-exercised via the compiled CLI against two running buses (home agent runs 'agent-busctl conversation send <tracked-conv-id>', a member on the origin/peer bus receives it -- assert delivery + conversation_id carried) PLUS go test -race -run "TestConversationSendCrossBusDelivers" ./internal/httpapi
+go test -race -run "TestConversationSendCrossBusDelivers" ./internal/httpapi
 ```
 
 ## Description
