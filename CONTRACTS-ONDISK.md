@@ -19,7 +19,7 @@ the on-disk format has been bumped once (`ondisk-format-version` namespace):
 | `record-type` | `1`=`TypePrepare`, `2`=`TypeCommit`, `3`=`TypeAbort`, `4`=`TypeAuditMessage` | WAL frame types (`internal/wal/format.go`) |
 | `ondisk-format-version` | `1` (legacy, read-only), `2` (current WAL frames), `3` (`agent-suffixes`, `internal/ids/suffixstore.go`), `4` (`wal-index-floor`, `internal/wal/indexfloor.go`), `5` (`message-seq-floor`, `internal/hub/seqfloorfile.go`), `6` (`peer-withdrawal-floor`, `internal/relay/peerstore.go`), `7` (authenticated WAL checkpoint generations, `internal/wal/checkpoint.go`) | **The namespace covers every ON-DISK FILE FORMAT this project defines, not only the WAL frame layout.** `1`/`2` are the WAL file/frame layout (`internal/wal/format.go`'s `FormatVersion`); version 2 replaced the unkeyed CRC32C of version 1 with a keyed HMAC-SHA256 (DUR-12). `3` is the per-name agent-id suffix floor file's own format (see "The durable applied-key store" and neighbouring sections below). `4` is the durable WAL record-index floor file's format (see the 2026-08-07 subsection below). `5` is the durable MESSAGE-SEQUENCE floor file's format — a DIFFERENT counter from `4`, and the distinction is load-bearing (see the `message-seq-floor` subsection below). `6` is the durable PEER WITHDRAWAL floor file's format (RELAY-34, reserved 2026-08-08 — see the `peer-withdrawal-floor` subsection below). `7` is the authenticated checkpoint-generation directory/manifest/snapshot format described below; its tail still uses WAL frame version 2. |
 | `cursor-format-version` | `1` (superseded), `2` (current, `internal/hub/cursor.go`) | The version prefix inside the OPAQUE read cursor. **Not an on-disk server format** — the cursor is a client-held token — but it is reserved from the same ledger because two agents bumping it independently would produce two incompatible `v2`s. `1` was the sequence-based cursor; `2` is the delivery-position cursor introduced by `SIGN-1-FU-REORDER-WATERMARK` (2026-08-14). A cursor carrying an unrecognised version is **accepted and remapped to position 0**, never rejected — see `CONTRACTS-HTTP.md`. Value `1` was allocated retrospectively to cover the already-shipped v1, exactly as `store-record-version` was seeded. |
-| `wal-entry-kind` | `1`=`"message"`, `2`=`"seqfloor"`, `3`=`"conversation"` (CONV-RECORD), `4`=`"convmember"` (CONV-MEMBER-CHANGE) | The STRING `wal.Entry.Kind` discriminator that rides INSIDE the `TypePrepare`/`TypeCommit` payload (`internal/wal/log.go`). **This namespace coordinates the string discriminator, not a numbered frame type — it consumes no `record-type` number.** It was introduced to this doc by CONV-RECORD and seeded RETROSPECTIVELY with `1`=`"message"` (`store.RecordKind`, already shipped) and `2`=`"seqfloor"` (`hub.SeqFloorRecordKind`, already shipped); the other in-use kinds (`"agent"`, `"invite"`, `"agent+invite"`, `"ack"`, the relay peer/bustrust/outbox kinds) predate the namespace and are documented in their own sections below. `3`=`"conversation"` was reserved 2026-08-15 (spec-keeper) and is spent by CONV-RECORD; `4`=`"convmember"` was reserved the same day and is spent by CONV-MEMBER-CHANGE (`store.ConversationMemberRecordKind`, `internal/store/conversationmember.go`). A NEW kind is added by reserving from this namespace, never by hand-picking a string. |
+| `wal-entry-kind` | `1`=`"message"`, `2`=`"seqfloor"`, `3`=`"conversation"` (CONV-RECORD), `4`=`"convmember"` (CONV-MEMBER-CHANGE), `5`=`"convevict"` (CONV-EXPIRY-SWEEP) | The STRING `wal.Entry.Kind` discriminator that rides INSIDE the `TypePrepare`/`TypeCommit` payload (`internal/wal/log.go`). **This namespace coordinates the string discriminator, not a numbered frame type — it consumes no `record-type` number.** It was introduced to this doc by CONV-RECORD and seeded RETROSPECTIVELY with `1`=`"message"` (`store.RecordKind`, already shipped) and `2`=`"seqfloor"` (`hub.SeqFloorRecordKind`, already shipped); the other in-use kinds (`"agent"`, `"invite"`, `"agent+invite"`, `"ack"`, the relay peer/bustrust/outbox kinds) predate the namespace and are documented in their own sections below. `3`=`"conversation"` was reserved 2026-08-15 (spec-keeper) and is spent by CONV-RECORD; `4`=`"convmember"` was reserved the same day and is spent by CONV-MEMBER-CHANGE (`store.ConversationMemberRecordKind`, `internal/store/conversationmember.go`); `5`=`"convevict"` was reserved 2026-09-16 (feature-runner) and is spent by CONV-EXPIRY-SWEEP (`store.ConversationEvictKind`, see the `convevict` section below). A NEW kind is added by reserving from this namespace, never by hand-picking a string. |
 
 Both tables are confirmed against the Spec Server reservations for this project (`GET
 /api/v1/projects/agent-bus/reservations?namespace=record-type` and `...=ondisk-format-version`) —
@@ -3100,3 +3100,72 @@ carried on the message/relay wire today, so populating the table from real relay
 follow-up (a `conversation_id` envelope field + peermount threading of the peer principal); the
 primitive and its bound are proven by `internal/store/conversationtracker_test.go`,
 `internal/relay/conversationtrack_relay_test.go` and `internal/hub/conversationtrack_hub_test.go`.
+
+## `wal.Entry.Kind = "convevict"` — the durable conversation EVICTION tombstone (`CONV-EXPIRY-SWEEP`, 2026-09-16)
+
+`wal-entry-kind` **5** = `"convevict"` (`store.ConversationEvictKind`), reserved 2026-09-16
+(feature-runner). It rides inside the existing `TypePrepare`/`TypeCommit` frames exactly as the
+`"conversation"` and `"convmember"` records do — no `record-type` number, no `format.go` change.
+
+### Why a durable record and not an in-place delete
+
+The log is append-only (invariants 5/6): no in-place edit, no truncation of committed history. A
+conversation is EVICTED by appending a tombstone naming its id. On recovery the create, its
+membership changes and then the eviction replay in commit order, so the serving copy ends with the id
+ABSENT — a prefix of accepted history. A crash between the create and the eviction commit yields the
+id still PRESENT (retained, not half-evicted); a crash after the eviction commit yields it absent.
+Neither is a torn state. The evicted id is a random UUIDv4 and is NEVER reissued (invariant 1); the
+WAL index the tombstone consumes advances the sequence and never rewinds it. Because membership is
+INLINE in the conversation record (`ConversationRecord.Recipients`, folded by `convmember` replay),
+removing the conversation record removes its `convmember` rows from the serving copy in one delete.
+
+### The record
+
+`store.ConversationEvictRecord`, encoded compact with HTML escaping OFF (`internal/store/conversationevict.go`):
+
+```
+{"record_version":1,"conversation_id":"<bus-id>.<uuid-v4>","evicted_at":"<RFC3339Nano UTC>","reason":"idle-ttl"}
+```
+
+`record_version` is written and CHECKED on decode (a future version is REFUSED). `conversation_id` is
+re-validated on the disk-decode path with the SAME validator the conversation record uses. `reason`
+is a bounded single-token string (≤32 bytes, single-line printable — `ConversationEvictReasonIdle =
+"idle-ttl"` is the only value today). Decode is STRICT: unknown fields refused, trailing data refused.
+
+### What evicts, and the last-activity model
+
+`store.MaxConversationIdle = 720h` (30 days) is the idle TTL — a NAMED constant, not a flag, so an
+operator cannot set it below the value the CONV-LIFECYCLE ruling was argued for. A conversation is
+collected when `now − lastActivity > MaxConversationIdle`. **`lastActivity` is the last DURABLE
+activity: the create's `CreatedAt`, RAISED to each membership change's `ChangedAt`** — so a membership
+change RESETS the idle clock, as the ruling requires. This is tracked in `lastActivityAt`, an
+in-memory projection rebuilt from the durable log on replay exactly like the recipient list itself, so
+the idle measurement is identical before and after a restart (there is no in-memory-only clock to
+lose). **SENDS deliberately do NOT reset the idle clock in this shipment** — a send rides the message
+path and does not durably touch the conversation record — so a send-active conversation with no
+membership change is still collected 720h after its last membership change (or its create). This is a
+documented limitation, carried by the follow-up `CONV-EXPIRY-SEND-TOUCH`. `MaxConversationIdle` (720h)
+is deliberately far larger than `idem.RetentionWindow` (~50h): by the time a conversation is
+idle-evicted, its create idempotency key has long expired, so a retry of the original create after an
+eviction mints a fresh conversation rather than resolving to the collected id — which is why eviction
+does NOT remove the create's applied-key record.
+
+### Durability, recovery, wiring
+
+Written through the existing two-phase `wal.Log.Write` (Begin→fsync PREPARE, Commit→fsync COMMIT):
+nothing is acknowledged before durable (invariant 4). `store.ConversationStore.Kinds()` lists
+`"conversation"`, `"convmember"` AND `"convevict"`, and `cmd/agent-bus/main.go` registers all three to
+the same store in the applier map — a replay that skipped the tombstone would RESURRECT a
+durably-collected conversation (the silent discard invariant 6 rates as the defect). `EvictIdle(now)`
+runs one bounded pass: it snapshots the idle candidates under the lock, releases it, and writes one
+tombstone per candidate (the lock is NEVER held across the durable write). A crash part-way through a
+multi-eviction pass leaves the committed evictions durable and the rest un-evicted — every recoverable
+state is a prefix, and the un-evicted are collected next pass (idempotent). Each eviction is logged at
+INFO, naming the id, `evicted_at`, `reason` and the TTL (invariant 6, "every discard logged"). The
+sweep is driven by a background goroutine (`store.ConversationSweeper`, interval from
+`-conv-sweep-interval`, default 1h; ≤0 disables it), stopped before the WAL closes on shutdown. Proven
+by `internal/store/conversationevict_test.go`, `internal/store/conversationsweep_test.go` and the
+SIGKILL crash-injection tests in `internal/store/conversationevict_crash_test.go` (crash before-write /
+at PREPARE / at COMMIT). **This is the FIRST production writer of a conversation-plane record on this
+build** — the eviction sweep writes `"convevict"` records to the live WAL even before `CONV-CREATE-CLI`
+adds the create route.

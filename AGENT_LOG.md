@@ -7850,3 +7850,41 @@ mint succeeds and the SEND returns 501, failing the status assertion; restored t
 
 Gates: reviewer (opus) AND security (opus) REQUIRED — send path + cross-bus delivery + durability of
 egress, no carve-out. [verdicts recorded on completion]
+
+## 2026-09-16 — CONV-EXPIRY-SWEEP: durable idle-conversation collector
+
+Task `0761fcee-94ae-41b7-a614-9fb1ea85eca7` (CONV, P2). Re-based onto main `3bd17d7` after a session
+reset (original work was on stale `619d4cd`; the CONV-XBUS chain + convmember records landed in
+between). Implements the CONV-LIFECYCLE ruling (`RULING_END: EXPIRING`, 720h idle TTL) and collects
+CONV-SUCCESSION frozen-creator conversations. Invariants read IN FULL: 1 (ids never reused, sequence
+never rewinds — an evicted id is not reissued), 4 (nothing acked before durable — eviction is a
+2-phase fsynced write), 5 (recover to a prefix — no half-evicted / no resurrected state), 6
+(metadata/routing only, every eviction logged loudly and specifically).
+
+Design (full rationale in DECISIONS.md 2026-09-16): (1) TTL = named constant `store.MaxConversationIdle
+= 720h`, NOT a flag. (2) last-activity = last DURABLE record timestamp = `max(CreatedAt, last
+convmember ChangedAt)`; a MEMBERSHIP CHANGE resets the idle clock (durable, rebuilt from the log on
+replay), a SEND does NOT (documented limitation → follow-up `CONV-EXPIRY-SEND-TOUCH`, public_id
+0e3774bf). (3) eviction = durable tombstone `wal.Entry.Kind = "convevict"` (wal-entry-kind **5**,
+reserved via the reservations API), removed on both live and replay paths; crash-consistent. (4)
+trigger = periodic goroutine `store.ConversationSweeper`, `-conv-sweep-interval` flag (default 1h, ≤0
+disables), injected clock in tests. Membership is INLINE in the conversation record, so deleting it
+removes the convmember rows in one delete.
+
+Files: `internal/store/conversationevict.go` (tombstone record + codec, NEW), `internal/store/
+conversationsweep.go` (sweeper goroutine, NEW), `internal/store/conversationstore.go` (const,
+lastActivityAt projection, touchActivityLocked, Kinds, Apply arm, applyEvict, EvictIdle, lastActivity,
+foldOut), `internal/store/conversationmember.go` (one line: raise last-activity on a membership
+change), `cmd/agent-bus/main.go` (register evict-kind applier, `-conv-sweep-interval` flag + field,
+start/stop sweeper), tests `conversationevict_test.go`, `conversationsweep_test.go`,
+`conversationevict_crash_test.go` (SIGKILL before-write/PREPARE/COMMIT), `cmd/agent-bus/main_test.go`
+(Config expectations + flag cases). Docs: CONTRACTS-ONDISK.md (kind 5 + `convevict` section),
+CONTRACTS-CLI.md (flag), DECISIONS.md.
+
+Proof: `bash scripts/proof-check.sh 'go test -race -run "TestConversationEvict|TestConversationSweeper|TestConversationMembership"
+./internal/store'` — PASS (see completion note for tests_run). RED-before confirmed for the
+crash-consistency and membership-reset assertions.
+
+GATES — reviewer (opus) AND security (opus) BOTH RUN (durability/recovery + eviction; NO carve-out).
+No gate skipped; no AGENT_LOG skip line needed. **No commit by this agent** — feature-runner writes
+source only; integrator commits the fileset after gates COMPLETED.

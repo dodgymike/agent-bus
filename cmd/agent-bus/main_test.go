@@ -48,6 +48,7 @@ func TestParseFlags(t *testing.T) {
 				AuthRateLimitBurst:            defaultAuthRateLimitBurst,
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
+				ConvSweepInterval:             defaultConvSweepInterval,
 			},
 		},
 		{
@@ -73,6 +74,7 @@ func TestParseFlags(t *testing.T) {
 				AuthRateLimitBurst:            40,
 				RelayOriginRateLimitPerSecond: 8.5,
 				RelayOriginRateLimitBurst:     128,
+				ConvSweepInterval:             defaultConvSweepInterval,
 			},
 		},
 		{
@@ -88,6 +90,7 @@ func TestParseFlags(t *testing.T) {
 				AuthRateLimitBurst:            0,
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
+				ConvSweepInterval:             defaultConvSweepInterval,
 			},
 		},
 		{
@@ -104,6 +107,7 @@ func TestParseFlags(t *testing.T) {
 				AuthRateLimitBurst:            defaultAuthRateLimitBurst,
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     0,
+				ConvSweepInterval:             defaultConvSweepInterval,
 			},
 		},
 		{
@@ -111,6 +115,38 @@ func TestParseFlags(t *testing.T) {
 			name:    "relay positive burst with non-positive rate",
 			args:    []string{"-relay-origin-rate-limit", "0", "-relay-origin-rate-burst", "30"},
 			errWant: "-relay-origin-rate-limit must be positive when -relay-origin-rate-burst is positive",
+		},
+		{
+			name: "conv sweep interval set",
+			args: []string{"-conv-sweep-interval", "15m"},
+			want: Config{
+				Listen:                        defaultListen,
+				DataDir:                       defaultDataDir,
+				PollTimeout:                   defaultPollTimeout,
+				LogLevel:                      logging.LevelInfo,
+				AuthRateLimitPerSecond:        defaultAuthRateLimitPerSecond,
+				AuthRateLimitBurst:            defaultAuthRateLimitBurst,
+				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
+				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
+				ConvSweepInterval:             15 * time.Minute,
+			},
+		},
+		{
+			// A non-positive interval is the documented off switch for the
+			// idle-conversation collector; it parses cleanly and disables the sweep.
+			name: "conv sweep disabled by zero",
+			args: []string{"-conv-sweep-interval", "0"},
+			want: Config{
+				Listen:                        defaultListen,
+				DataDir:                       defaultDataDir,
+				PollTimeout:                   defaultPollTimeout,
+				LogLevel:                      logging.LevelInfo,
+				AuthRateLimitPerSecond:        defaultAuthRateLimitPerSecond,
+				AuthRateLimitBurst:            defaultAuthRateLimitBurst,
+				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
+				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
+				ConvSweepInterval:             0,
+			},
 		},
 		{
 			// A bucket that can hold tokens but never refills would 429 forever

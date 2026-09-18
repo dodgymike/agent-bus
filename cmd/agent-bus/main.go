@@ -45,6 +45,14 @@ const (
 	defaultPollTimeout = 30 * time.Second
 	defaultLogLevel    = "info"
 
+	// defaultConvSweepInterval is how often the idle-conversation collector runs
+	// (CONV-EXPIRY-SWEEP). It is far shorter than store.MaxConversationIdle (720h):
+	// the interval bounds only how long past its TTL a conversation lingers before
+	// collection, not the TTL itself, and an hourly pass is negligible work
+	// (bounded by the live conversation count) against a 30-day idle threshold. A
+	// value <= 0 DISABLES the sweep — the documented off switch.
+	defaultConvSweepInterval = time.Hour
+
 	// defaultAuthRateLimitPerSecond and defaultAuthRateLimitBurst configure the
 	// per-source token bucket in front of the three unauthenticated credential
 	// routes (AUTH-1-FU-RATELIMIT). They cap what ONE source can do to
@@ -249,6 +257,13 @@ type Config struct {
 	// exist) that mounts no ingress surface (bindablePeerCount == 0). It is NOT a
 	// guard gated on a compile-time constant: it reads live peer-store state.
 	RequireFederation bool
+	// ConvSweepInterval is how often the idle-conversation collector runs
+	// (CONV-EXPIRY-SWEEP). A conversation idle (no send, no membership change)
+	// longer than store.MaxConversationIdle is durably evicted. A value <= 0
+	// DISABLES the collector; the TTL itself is the named store constant, not a
+	// flag, so an operator cannot set it below the value the lifecycle ruling was
+	// argued for.
+	ConvSweepInterval time.Duration
 }
 
 func main() {
@@ -403,6 +418,7 @@ func parseFlags(prog string, args []string, out io.Writer) (Config, error) {
 	fs.StringVar(&cfg.Listen, "listen", defaultListen, "TCP address to listen on, e.g. \"127.0.0.1:8080\" (default, loopback-only) or \":8080\" (all interfaces)")
 	fs.StringVar(&cfg.DataDir, "data-dir", defaultDataDir, "directory holding the durable store and the append-only log")
 	fs.DurationVar(&cfg.PollTimeout, "poll-timeout", defaultPollTimeout, "maximum time a long-poll waits before returning empty, e.g. 30s")
+	fs.DurationVar(&cfg.ConvSweepInterval, "conv-sweep-interval", defaultConvSweepInterval, "how often the idle-conversation collector runs; a conversation idle longer than the 720h idle TTL is durably evicted. Set to 0 to DISABLE the collector")
 	fs.Float64Var(&cfg.AuthRateLimitPerSecond, "auth-rate-limit", defaultAuthRateLimitPerSecond, "sustained per-source request rate for the unauthenticated credential routes (/v1/enroll, /v1/session/begin, /v1/session/complete); a throttled source gets 429 + Retry-After, never a dropped connection")
 	fs.IntVar(&cfg.AuthRateLimitBurst, "auth-rate-burst", defaultAuthRateLimitBurst, "per-source burst capacity for the unauthenticated credential routes; set to 0 to DISABLE per-source rate limiting entirely")
 	fs.Float64Var(&cfg.RelayOriginRateLimitPerSecond, "relay-origin-rate-limit", defaultRelayOriginRateLimitPerSecond, "sustained per-origin-agent message rate for relay ingest, keyed on the fully-qualified origin-agent id; an origin-agent over the limit gets 429 (retriable), while its bus-mates behind the same peer and the transport are untouched (RELAY-22)")
@@ -856,6 +872,11 @@ func run(cfg Config) error {
 		// applier and the recipient list ends where the last change left it
 		// (CONV-MEMBER-CHANGE, CONV-JOINPOINT).
 		store.ConversationMemberRecordKind: conversationStore,
+		// The EVICTION tombstone (CONV-EXPIRY-SWEEP) is owned by the SAME store: it
+		// removes on replay what the create+change records added, so a replay that
+		// skipped it would RESURRECT a conversation this bus durably collected —
+		// the silent discard invariant 6 rates as the defect.
+		store.ConversationEvictKind: conversationStore,
 	}
 	// The RELAY DELIVERY OUTBOX is the third applier of this shape, and it is
 	// registered here for the reason the other two are: it is an applier, so it
@@ -1114,6 +1135,24 @@ func run(cfg Config) error {
 	// this.
 	if err := conversationStore.Attach(walLog); err != nil {
 		return fmt.Errorf("attaching the durable conversation store to the write-ahead log: %w", err)
+	}
+	// THE IDLE-CONVERSATION COLLECTOR (CONV-EXPIRY-SWEEP). Started only after
+	// Attach, because EvictIdle is a durable write and refuses until the store has
+	// a log. NewConversationSweeper returns nil when -conv-sweep-interval <= 0, the
+	// documented off switch; the nil check keeps that path allocation-free.
+	//
+	// Its Stop is deferred AFTER walLog's Close defer (registered near wal.Open),
+	// so LIFO runs Stop FIRST: the sweep goroutine is quiesced — no eviction write
+	// can be in flight — before the log it writes to is closed.
+	if sweeper := store.NewConversationSweeper(conversationStore, store.ConversationSweeperOptions{
+		Interval: cfg.ConvSweepInterval,
+		Logger:   lg,
+	}); sweeper != nil {
+		sweeper.Start()
+		defer sweeper.Stop()
+		lg.Info("idle-conversation collector started", "interval", cfg.ConvSweepInterval.String(), "idle_ttl", store.MaxConversationIdle.String())
+	} else {
+		lg.Info("idle-conversation collector DISABLED (-conv-sweep-interval <= 0); conversations are not expired and their number is bounded only by MaxConversations")
 	}
 	// The same third step for the operator registry -- and NOT for the same
 	// reason as the four above, which is why this comment does not say "the same

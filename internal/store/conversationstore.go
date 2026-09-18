@@ -24,9 +24,29 @@ import (
 // idem.ErrCapacity take.
 const MaxConversations = 1 << 16
 
+// MaxConversationIdle is the idle TTL: a conversation with no activity for longer
+// than this is collected by the sweep (CONV-EXPIRY-SWEEP, ruling RULING_END:
+// EXPIRING in docs/conv/LIFECYCLE-DECISION.md). "Idle" is measured from the
+// conversation's last DURABLE activity — its create OR its last membership change
+// (see lastActivity). Only "EXPIRING" is load-bearing in the ruling; this exact
+// value is a named constant an operator can change, not a magic number. 720h = 30
+// days, the value the ruling proposes.
+//
+// It is DELIBERATELY far larger than idem.RetentionWindow (~50h): by the time a
+// conversation is idle-evicted here, its create idempotency key (retained for
+// idem.RetentionWindow) has long since expired, so a retry of the original create
+// after an eviction is treated as a fresh create and mints a new conversation
+// rather than resolving to the collected id. That ordering is why EvictIdle does
+// NOT need to remove the create's applied-key record — the two never overlap.
+const MaxConversationIdle = 720 * time.Hour
+
 // ErrConversationCapacity is the hard cap refusal. It is fail-closed and evicts
 // nothing: dropping a live conversation would be silent loss, not a bound.
 var ErrConversationCapacity = errors.New("store: the conversation table is at its hard entry cap")
+
+// ErrConversationEvictNotDurable is returned by EvictIdle before Attach: the
+// eviction is a durable write, and a table with no log cannot record one.
+var ErrConversationEvictNotDurable = errors.New("store: the conversation table has no durable log attached; cannot evict")
 
 // ErrConversationNotDurable is returned by Create before Attach. It is a REFUSAL,
 // not a degraded in-memory mode: a conversation table with no durable log would
@@ -83,6 +103,21 @@ type ConversationStore struct {
 	// — ids are server-minted and never reused — so an insert is unconditional.
 	records map[string]ConversationRecord
 
+	// lastActivityAt maps a conversation id to the instant of its last DURABLE
+	// activity — the create's CreatedAt, then raised to each membership change's
+	// ChangedAt (CONV-EXPIRY-SWEEP). The idle sweep measures idle time from it.
+	//
+	// It is an in-memory PROJECTION rebuilt from the durable log, exactly like the
+	// recipient list itself: replay re-applies every create and every membership
+	// change in commit order, so after a restart this map holds the same
+	// max(CreatedAt, lastChangedAt) it held before — it is derived from durable
+	// records, NOT a separate in-memory clock that a restart loses. It carries one
+	// entry per live conversation (bounded by MaxConversations) and is deleted with
+	// the conversation on eviction. SENDS do NOT update it: a send rides the message
+	// path and does not durably touch the conversation, so it cannot reset the idle
+	// clock in this shipment (follow-up CONV-EXPIRY-SEND-TOUCH).
+	lastActivityAt map[string]time.Time
+
 	// idem is this plane's OWN durable applied-key table (invariant 10). It is
 	// NOT the hub's: each plane owns its applied-key table (the auth plane owns
 	// enrol's, the hub owns send's), so a conversation create is metered and
@@ -119,10 +154,11 @@ func NewConversationStore(o ConversationStoreOptions) (*ConversationStore, error
 		return nil, fmt.Errorf("store: conversation table bus id: %w", err)
 	}
 	s := &ConversationStore{
-		log:     o.Logger,
-		now:     o.Now,
-		busID:   o.BusID,
-		records: make(map[string]ConversationRecord),
+		log:            o.Logger,
+		now:            o.Now,
+		busID:          o.BusID,
+		records:        make(map[string]ConversationRecord),
+		lastActivityAt: make(map[string]time.Time),
 	}
 	if s.log == nil {
 		// os.Stderr, NOT io.Discard — see ConversationStoreOptions.Logger. A
@@ -153,7 +189,11 @@ func NewConversationStore(o ConversationStoreOptions) (*ConversationStore, error
 // it (CONV-MEMBER-CHANGE, CONV-JOINPOINT).
 func (s *ConversationStore) Name() string { return "conversation" }
 func (s *ConversationStore) Kinds() []string {
-	return []string{ConversationRecordKind, ConversationMemberRecordKind}
+	// The EVICTION tombstone (CONV-EXPIRY-SWEEP) is owned by this same store: it
+	// removes on replay what the create+change records added, so a replay that
+	// skipped it would RESURRECT a conversation this bus durably collected — the
+	// silent discard invariant 6 rates as the defect.
+	return []string{ConversationRecordKind, ConversationMemberRecordKind, ConversationEvictKind}
 }
 
 // Attach binds the durable log, after wal.Open has replayed it.
@@ -251,6 +291,9 @@ func (s *ConversationStore) Create(creator, name string, recipients []string) (C
 // this kind here; Create folds the identical canonical record in again
 // afterwards, which is idempotent.
 func (s *ConversationStore) Apply(c wal.Committed) error {
+	if c.Entry.Kind == ConversationEvictKind {
+		return s.applyEvict(c)
+	}
 	if c.Entry.Kind == ConversationMemberRecordKind {
 		return s.applyMemberEntry(c)
 	}
@@ -279,6 +322,7 @@ func (s *ConversationStore) Apply(c wal.Committed) error {
 			"conversation_id", r.ID, "prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex)
 	}
 	s.records[r.ID] = r
+	s.touchActivityLocked(r.ID, r.CreatedAt)
 	s.mu.Unlock()
 
 	// RECOVER THE APPLIED-KEY RECORD, if this entry carried one. It rides in the
@@ -357,6 +401,161 @@ func (s *ConversationStore) foldIn(r ConversationRecord) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records[r.ID] = r
+	s.touchActivityLocked(r.ID, r.CreatedAt)
+}
+
+// touchActivityLocked raises the conversation's last-activity instant to t if t is
+// later (create sets the floor; each membership change raises it). The caller MUST
+// hold s.mu. It never lowers the value, so out-of-order or duplicate applies are
+// harmless.
+func (s *ConversationStore) touchActivityLocked(id string, t time.Time) {
+	if prev, ok := s.lastActivityAt[id]; !ok || t.After(prev) {
+		s.lastActivityAt[id] = t.UTC()
+	}
+}
+
+// applyEvict folds one committed EVICTION record out of the serving copy. It is
+// the replay-and-live path for a tombstone, the mirror of Apply/applyMemberEntry:
+// during recovery it removes a conversation the bus durably collected, so replay
+// reaches a PREFIX in which the eviction is reflected (invariant 5); during a live
+// EvictIdle write the multiplexer routes the tombstone here and the removal
+// happens inside durable.Write, before EvictIdle's own foldOut runs (which is then
+// idempotent, exactly as Create's foldIn is after Apply).
+//
+// It NEVER returns an error, for the same reason Apply does not: an error from an
+// applier whose COMMIT record is already durable poisons the whole log. A tombstone
+// that cannot be decoded is DISCARDED and logged loudly and specifically (invariant
+// 6) — discarding it leaves the named conversation in the serving copy, which is
+// the FAIL-SAFE direction (a conversation retained a while longer, not one lost).
+func (s *ConversationStore) applyEvict(c wal.Committed) error {
+	r, err := DecodeConversationEvictRecord(c.Entry.Body)
+	if err != nil {
+		s.log.Error("DISCARDING a conversation eviction record that could not be decoded off the log; the conversation it named is NOT removed from the serving copy and will be re-collected on the next sweep. A record that fails the bounds Encode enforced was written by another version or the log was tampered with — refused, not trusted (invariant 6)",
+			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", err)
+		return nil
+	}
+	s.mu.Lock()
+	_, present := s.records[r.ID]
+	delete(s.records, r.ID)
+	delete(s.lastActivityAt, r.ID)
+	s.mu.Unlock()
+	if !present {
+		// A tombstone for an id not in the serving copy. On an append-only log a
+		// create always precedes its eviction, so this means the create was itself
+		// discarded (a damaged record), or a second eviction of an
+		// already-collected id (a re-sweep after a crash between two evictions in
+		// one pass). Neither loses data; it is logged so a genuinely surprising
+		// case is visible rather than silent (invariant 6).
+		s.log.Info("applied a conversation eviction record for an id not in the serving copy; nothing to remove. Expected after a crash mid-sweep (the id was already collected) or if the create record was itself discarded",
+			"conversation_id", r.ID, "prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex)
+	}
+	return nil
+}
+
+// lastActivity reports the instant a conversation was last active, from which idle
+// time is measured — its last DURABLE activity: the create's CreatedAt, raised to
+// each membership change's ChangedAt (tracked in lastActivityAt, an in-memory
+// projection rebuilt from the durable log on replay). The caller MUST hold s.mu.
+//
+// SENDS deliberately do NOT reset the idle clock in this shipment: a send rides the
+// message path and does not durably touch the conversation record, so counting it
+// would require a new per-send durable record (CONV-EXPIRY-SEND-TOUCH, the
+// follow-up). A send-active conversation with no membership change is therefore
+// still collected 720h after its last membership change (or its create). Basing
+// idle purely on durable activity is what makes the measurement identical before
+// and after a restart — there is no in-memory-only activity clock to lose.
+//
+// The map entry is authoritative when present; the CreatedAt fallback covers only
+// the impossible case of a record in s.records with no activity entry (they are
+// written together under the lock).
+func (s *ConversationStore) lastActivity(rec ConversationRecord) time.Time {
+	if t, ok := s.lastActivityAt[rec.ID]; ok {
+		return t
+	}
+	return rec.CreatedAt
+}
+
+// foldOut removes a conversation from the serving copy after its eviction is
+// already durable. Like foldIn it is idempotent: if this Store is ALSO the wal
+// applier, durable.Write already routed the tombstone through applyEvict and the id
+// is gone, so this is a no-op; if it is not (a unit test with a bare durable log
+// that does not call Apply), this does the removal.
+func (s *ConversationStore) foldOut(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.records, id)
+	delete(s.lastActivityAt, id)
+}
+
+// EvictIdle runs ONE bounded sweep pass: it collects every conversation whose idle
+// time (now - lastActivity) exceeds MaxConversationIdle, recording each eviction
+// durably, and returns the ids it collected. now is injected so a test can drive
+// the TTL without waiting (never a real 30-day sleep); the server passes s.now().
+//
+// # DURABILITY AND CRASH-CONSISTENCY (invariants 4, 5)
+//
+// Each eviction is a two-phase prepare->commit fsync of a ConversationEvictKind
+// record, the same write path Create uses, and the lock is NEVER held across it
+// (wal.Log.Write calls this Store's Apply synchronously; holding mu would
+// self-deadlock). The candidate set is snapshotted under the lock, the lock is
+// released, and each tombstone is written independently. A crash part-way through a
+// multi-eviction pass leaves the already-committed evictions durable and the rest
+// un-evicted — every state recovery can reach is a PREFIX, never a half-evicted
+// conversation, and the un-evicted ones are simply collected on the next pass
+// (idempotent). An evicted id is a random UUID and is never reissued (invariant 1).
+//
+// # BOUNDED WORK
+//
+// One pass writes at most len(records) tombstones and evictions only SHRINK the
+// table, so the sweep introduces no unbounded state and cannot be made to do
+// unbounded work by any peer or client — it acts only on this bus's own durable
+// records on the server's own clock, and a client cannot force another agent's
+// conversation to be idle.
+func (s *ConversationStore) EvictIdle(now time.Time) ([]string, error) {
+	durable := s.durableLog()
+	if durable == nil {
+		return nil, ErrConversationEvictNotDurable
+	}
+	now = now.UTC()
+
+	// Snapshot the candidates under the lock, then release it before any write.
+	s.mu.Lock()
+	var candidates []string
+	for id, rec := range s.records {
+		if now.Sub(s.lastActivity(rec)) > MaxConversationIdle {
+			candidates = append(candidates, id)
+		}
+	}
+	s.mu.Unlock()
+
+	var evicted []string
+	for _, id := range candidates {
+		rec := ConversationEvictRecord{ID: id, EvictedAt: now, Reason: ConversationEvictReasonIdle}
+		canon, body, err := canonicalConversationEvict(rec)
+		if err != nil {
+			// A candidate id that cannot form a valid tombstone is a server bug or
+			// a corrupt id in the serving copy. Skip it, loudly (invariant 6), and
+			// continue the pass rather than aborting every other eviction.
+			s.log.Error("SKIPPING a conversation eviction: the tombstone for this id could not be encoded, so it is NOT collected this pass and remains in the serving copy",
+				"conversation_id", id, "err", err)
+			continue
+		}
+		if _, err := durable.Write(wal.Entry{Kind: ConversationEvictKind, Body: body}); err != nil {
+			// NOTHING was acknowledged for this id and it is still in memory. The
+			// pass stops: a write error is a durability fault, and continuing to
+			// hammer a failing log would only multiply it. Already-evicted ids stay
+			// evicted (their tombstones committed).
+			return evicted, fmt.Errorf("store: writing the eviction record for conversation %s: %w", id, err)
+		}
+		s.foldOut(canon.ID)
+		// Logged loudly and specifically: the deliberate collection is visible in
+		// the operator's log, naming the id, when it was collected and why
+		// (invariant 6, "every discard logged").
+		s.log.Info("EVICTED an idle conversation and its membership: no activity for longer than the idle TTL, so it was durably collected. A subsequent send to this id is an ordinary unknown-id 404",
+			"conversation_id", canon.ID, "evicted_at", canon.EvictedAt.Format(time.RFC3339Nano), "reason", canon.Reason, "idle_ttl", MaxConversationIdle.String())
+		evicted = append(evicted, canon.ID)
+	}
+	return evicted, nil
 }
 
 // Get returns the retained conversation record for id, and whether it exists.

@@ -409,6 +409,10 @@ func (s *ConversationStore) applyMemberChange(r conversationMemberRecord) {
 	}
 	rec.Recipients = append([]string(nil), r.Recipients...)
 	s.records[r.ConversationID] = rec
+	// A membership change is DURABLE activity: it RESETS the idle clock
+	// (CONV-EXPIRY-SWEEP). Re-applied in commit order on replay, so the
+	// last-activity projection is rebuilt to the same max after a restart.
+	s.touchActivityLocked(r.ConversationID, r.ChangedAt)
 }
 
 // conversationMembersOf is the membership set of a (creator, recipients) pair:

@@ -9141,3 +9141,57 @@ transient `relay.ErrConvQueryUnavailable` → `503` + `Retry-After` (retryable, 
 `501` only on a build with NO query seam wired (a non-federating build). A genuinely-unknown id and a
 non-member still get the byte-identical leak-less `404`. No new disconnect (invariant 10), no
 crypto/pinning change and no new `InsecureSkipVerify` (invariants 9, 11).
+
+## 2026-09-16 — CONV-EXPIRY-SWEEP: idle conversations are collected by a durable eviction tombstone, on the last-DURABLE-activity clock
+
+Implements the CONV-LIFECYCLE ruling (`RULING_END: EXPIRING`, 720h idle TTL) and collects the
+frozen-creator conversations from CONV-SUCCESSION (`CONVERSATION_EXPIRES`). Four load-bearing choices:
+
+**1. Idle TTL is a named constant, not a flag: `store.MaxConversationIdle = 720h` (30 days).** Only
+"EXPIRING" is load-bearing in the ruling; the value is a constant an operator changes at build time,
+NOT a CLI flag, so a deploy cannot set it below the value the lifecycle ruling was argued for. The
+sweep INTERVAL is a flag (`-conv-sweep-interval`, default 1h); the TTL is not.
+
+**2. Last-activity = the last DURABLE record timestamp: the create's `CreatedAt` RAISED to each
+membership change's `ChangedAt`.** A create and a membership change (CONV-MEMBER-CHANGE) are durable
+records; a SEND rides the message path (advisory `conversation_id`) and does NOT durably touch the
+conversation record. So a MEMBERSHIP CHANGE resets the idle clock (as the ruling requires) but a SEND
+does not, in this shipment. It is tracked in `lastActivityAt`, an in-memory projection rebuilt from
+the durable log on replay exactly like the recipient list itself — so the idle measurement is
+identical before and after a restart (there is no in-memory-only clock to lose), proven by
+`TestConversationMembershipResetSurvivesRestart`. Three options were weighed: (a) durable-timestamp
+only; (b) a new durable per-send activity-touch record; (c) a purely in-memory clock lost on restart.
+Chose (a) — deterministic, fully durable, restart-stable. The known limitation — a send-active
+conversation with no membership change is collected 720h after its last durable activity — is
+documented and carried by the follow-up **`CONV-EXPIRY-SEND-TOUCH`** (option b). Because membership is
+INLINE in the conversation record (`Recipients`, folded by `convmember` replay), deleting the
+conversation record removes its `convmember` rows from the serving copy in one delete — no separate
+membership eviction is needed.
+
+**3. Eviction is a durable tombstone record, `wal.Entry.Kind = "convevict"` (wal-entry-kind 5,
+reserved via the reservations API, never hand-picked).** The log is append-only, so a conversation is
+removed by APPENDING a tombstone naming its id, not by editing the log. On replay, create → changes →
+evict yields the id absent — a prefix of accepted history (invariant 5). A crash between the create
+and the eviction commit leaves the id PRESENT (retained, not half-evicted); a crash after the eviction
+commit leaves it absent (invariant 4). No torn state either way, proven by SIGKILL crash-injection
+tests at before-write / PREPARE / COMMIT. The evicted id is a random UUIDv4 and is never reissued; the
+WAL index advances and never rewinds (invariant 1). **The create's idempotency key is NOT removed on
+eviction**: `MaxConversationIdle` (720h) is far larger than `idem.RetentionWindow` (~50h), so an
+evicted conversation's create key has always already expired and a post-eviction retry mints a fresh
+conversation rather than resolving to the collected id — the two never overlap.
+
+**4. The sweep is a periodic background goroutine (`store.ConversationSweeper`) with an injected
+clock and a bounded pass.** `EvictIdle(now)` snapshots the idle candidates under the lock, releases
+it, and writes one tombstone per candidate (the lock is NEVER held across a durable write, the same
+discipline `Create` uses). One pass writes at most `len(records)` tombstones and evictions only shrink
+the table, so the sweep introduces no unbounded state and cannot be driven to unbounded work by any
+peer or client — it acts only on this bus's own durable records on the server's own clock, and a
+client cannot force another agent's conversation to be idle. Tests inject the clock via `EvictIdle`'s
+`now` parameter and never sleep 30 days. A send to an evicted id is an ordinary unknown-id 404,
+byte-identical to a non-member 404 (CONV-SEND-BY-ID) — the store returns the identical not-found
+signal for an evicted and a never-created id, asserted by
+`TestConversationEvictedIdIsIndistinguishableFromUnknown`.
+
+No new agent-facing capability and therefore no `cmd/agent-busctl` subcommand: eviction is automatic
+server housekeeping, not an agent action, so invariant 7's "every capability ships with a CLI
+subcommand" is not engaged. The only operator surface is the `-conv-sweep-interval` server flag.
