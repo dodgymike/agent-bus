@@ -88,7 +88,7 @@ Blocked by CONV-CREATE-CLI.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md) — CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE (todo)
+- [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md) — CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE (done)
 - [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING: cross-bus conversation-send routing: let a local client s… (done)
 
 ---

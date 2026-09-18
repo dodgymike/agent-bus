@@ -5,14 +5,20 @@
 | Public id | `0761fcee-94ae-41b7-a614-9fb1ea85eca7` |
 | Key | _(null in the export)_ |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-08T07:13:22.412869+00:00 |
-| Updated | 2026-09-08T07:13:22.412869+00:00 |
-| Completed | — |
+| Updated | 2026-09-18T17:44:44.602741+00:00 |
+| Completed | 2026-09-18T17:44:44.602726+00:00 |
+
+## Proof command
+
+```sh
+go test -race -run "TestConversationEvict|TestConversationSweeper|TestConversationMembership" ./internal/store
+```
 
 ## Description
 
@@ -39,6 +45,15 @@ Implement the CONV-LIFECYCLE ruling (RULING_END: EXPIRING). A server-side sweep 
 - [CONV-LIFECYCLE](../CONV-LIFECYCLE--fe5d14d5/task.md) — CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… (done)
 - [CONV-SEND-BY-ID](../CONV-SEND-BY-ID--ce8bff7b/task.md) — CONV-SEND-BY-ID: address a conversation by id instead of tracking participants -- route +… (done)
 - [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CONV-EXPIRY-SWEEP-FU-SEND-TOUCH](../CONV-EXPIRY-SWEEP-FU-SEND-TOUCH--0e3774bf/task.md) — CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send durably resets a conversation's idle clock (todo)
 
 ---
 

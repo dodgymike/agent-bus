@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**3 open / 28 total.** Full records live in `SPEC/CONV/<task>/task.md`.
+**3 open / 29 total.** Full records live in `SPEC/CONV/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -10,11 +10,11 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| CONV-EXPIRY-SWEEP | CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE | todo | P2 | [task.md](CONV-EXPIRY-SWEEP--0761fcee/task.md) | relates to [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-AUTHZ-ADMIN | CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… | blocked | P3 | [task.md](CONV-AUTHZ-ADMIN--70dd573a/task.md) | blocked by [AUTH-10](../AUTH/AUTH-10--37993b49/task.md)<br>blocked by [AUTH-10-WIRING](../AUTH/AUTH-10-WIRING--b11ef24c/task.md)<br>blocked by [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [INVMINT-1](../INVMINT/INVMINT-1--1bed65a8/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-DOCS | CONV-DOCS: conversations in PROTOCOL.md, CONTRACTS-* and AGENT_PROTOCOL.md -- the whole-e… | todo | P3 | [task.md](CONV-DOCS--0abb8f8d/task.md) | — | — |
+| CONV-EXPIRY-SWEEP-FU-SEND-TOUCH | CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send durably resets a conversation's idle clock | todo | P3 | [task.md](CONV-EXPIRY-SWEEP-FU-SEND-TOUCH--0e3774bf/task.md) | — | [CONV-EXPIRY-SWEEP](CONV-EXPIRY-SWEEP--0761fcee/task.md) [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md) |
 
-## Closed tasks (25) — done, cancelled, superseded
+## Closed tasks (26) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CONV-AUTHZ-CREATOR | CONV-AUTHZ-CREATOR: only the creator may change the recipient list -- the arm that can sh… | done | P2 | [task.md](CONV-AUTHZ-CREATOR--4abd8589/task.md) | blocks [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-AUTHZ-ADMIN](CONV-AUTHZ-ADMIN--70dd573a/task.md) [CONV-NAME-INV6](CONV-NAME-INV6--a11d59cd/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-CRASH | CONV-CRASH: crash-injection proof that conversation create + membership change recover to… | done | P2 | [task.md](CONV-CRASH--3078ad4e/task.md) | blocked by [CONV-RECORD](CONV-RECORD--cd3524c2/task.md)<br>relates to [CONV-JOINPOINT](CONV-JOINPOINT--b18c8710/task.md) | [CONV-IDEM](CONV-IDEM--aae5f71e/task.md) [CONV-JOINPOINT](CONV-JOINPOINT--b18c8710/task.md) |
 | CONV-CREATE-CLI | CONV-CREATE-CLI: mint a conversation -- HTTP route + agent-busctl subcommand + AGENT_PROT… | done | P2 | [task.md](CONV-CREATE-CLI--627d20e0/task.md) | blocked by [CONV-RECORD](CONV-RECORD--cd3524c2/task.md)<br>blocks [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) | [SIGN-6](../SIGN/SIGN-6--c9e4aea1/task.md) [CONV-RECORD](CONV-RECORD--cd3524c2/task.md) |
+| CONV-EXPIRY-SWEEP | CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE | done | P2 | [task.md](CONV-EXPIRY-SWEEP--0761fcee/task.md) | relates to [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-LIFECYCLE](CONV-LIFECYCLE--fe5d14d5/task.md) [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
 | CONV-ID-SHAPE | CONV-ID-SHAPE: decide the conversation id shape -- bare UUID vs &lt;bus-id&gt;.&lt;conv-id&gt; (ATTRI… | done | P2 | [task.md](CONV-ID-SHAPE--8914a5d8/task.md) | blocks [CONV-RECORD](CONV-RECORD--cd3524c2/task.md)<br>blocks [CONV-TRACK-ON-RECEIPT](CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md)<br>supersedes [COMMS-THREAD-FIELD](../COMMS/COMMS-THREAD-FIELD--35db4a7b/task.md) | [CONV-RECORD](CONV-RECORD--cd3524c2/task.md) |
 | CONV-IDEM | CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… | done | P2 | [task.md](CONV-IDEM--aae5f71e/task.md) | relates to [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md)<br>relates to [IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS](../IDEM/IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS--6a09349b/task.md) | [IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS](../IDEM/IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS--6a09349b/task.md) |
 | CONV-JOINPOINT | CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… | done | P2 | [task.md](CONV-JOINPOINT--b18c8710/task.md) | blocked by [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md)<br>relates to [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) | [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md) |
