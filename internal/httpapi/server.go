@@ -197,6 +197,17 @@ type Options struct {
 	// nothing, never a nil-valued *store.ConversationStore.
 	ConversationLookup ConversationLookup
 
+	// ConversationLister enumerates and resolves the conversations a principal
+	// participates in for the participant-scoped READ surface (CONV-LIST-CLI). When
+	// it is non-nil, GET /v1/conversations (list) and GET /v1/conversations/show are
+	// registered. It is satisfied by the same *store.ConversationStore as
+	// Conversations and ConversationLookup, wired from one store so a create and a
+	// list can never disagree about a conversation's membership.
+	//
+	// It carries the SAME typed-nil trap as the fields above: pass a store or pass
+	// nothing, never a nil-valued *store.ConversationStore.
+	ConversationLister ConversationLister
+
 	// ConversationMembers changes a conversation's recipient list durably and
 	// idempotently (CONV-MEMBER-CHANGE). When it, ConversationLookup and Hub are
 	// all non-nil, POST /v1/conversations/members/mint and POST
@@ -383,6 +394,11 @@ type Server struct {
 	// nil when this build does not serve it; see Options.ConversationLookup.
 	conversationLookup ConversationLookup
 
+	// conversationLister enumerates and resolves conversations for the
+	// participant-scoped read surface, or nil when this build does not serve it; see
+	// Options.ConversationLister.
+	conversationLister ConversationLister
+
 	// conversationMembers changes a conversation's recipient list, or nil when
 	// this build does not serve the membership surface; see
 	// Options.ConversationMembers.
@@ -477,6 +493,10 @@ func New(opts Options) *Server {
 		// surface exists.
 		conversations:       opts.Conversations,
 		conversationMembers: opts.ConversationMembers,
+		// Wired from the same store as conversations; the participant-scoped read
+		// routes (list, show) register only when this is present. Nil means the read
+		// surface is not served.
+		conversationLister: opts.ConversationLister,
 		// The read seam over the conversation tracking table (CONV-TRACK-WIRE). Nil
 		// on a non-federating build, in which case the tracked-lookup route is not
 		// registered.
@@ -662,8 +682,27 @@ func New(opts Options) *Server {
 	// than by anyone remembering to protect it. The creator is taken from the
 	// authenticated session, never a request field (invariant 1), so an
 	// unauthenticated caller could not create a conversation "as" anyone.
-	if s.conversations != nil {
-		s.route(mux, RouteConversations, s.handleConversationCreate)
+	// The collection path is METHOD-DISPATCHED (CONV-LIST-CLI): POST creates
+	// (CONV-CREATE-CLI), GET lists the caller's conversations. Go 1.19's
+	// http.ServeMux binds one handler per exact pattern, so the two verbs share this
+	// one registration through handleConversationsCollection, which routes by method
+	// and lets each arm check its own dependency. Registered when EITHER the creator
+	// or the lister is wired; in cmd/agent-bus both come from one store, so both are
+	// present together. It authenticates by being registered behind the default-deny
+	// middleware and is NOT on unauthenticatedRoutes; the list is participant-scoped
+	// inside the handler, so it never reveals another agent's conversations.
+	if s.conversations != nil || s.conversationLister != nil {
+		s.route(mux, RouteConversations, s.handleConversationsCollection)
+	}
+
+	// The participant-scoped SHOW route (CONV-LIST-CLI): GET
+	// /v1/conversations/show?conversation_id=<id> returns one conversation's record
+	// IF the caller is a participant, else the SAME leak-less 404 an unknown id
+	// returns. Registered only when the lister is wired. It authenticates by being
+	// registered behind the default-deny middleware and is NOT on
+	// unauthenticatedRoutes.
+	if s.conversationLister != nil {
+		s.route(mux, RouteConversationShow, s.handleConversationShow)
 	}
 
 	// The SEND-TO-A-CONVERSATION surface (CONV-SEND-BY-ID): mint a reservation

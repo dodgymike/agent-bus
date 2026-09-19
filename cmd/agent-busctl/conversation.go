@@ -30,6 +30,8 @@ SUBCOMMANDS
            one final change event to every current AND removed member
   tracked  report whether this bus is TRACKING a conversation by id because a
            peer relayed a message referencing it, and which peer it came from
+  list     list the conversations YOU participate in (as creator or recipient)
+  show     show one conversation by id, if you are a participant
 
 WHAT A CONVERSATION IS
   A server-minted, server-tracked, multi-party object. The bus assigns the id
@@ -86,12 +88,16 @@ func runConversation(ctx context.Context, env *cliEnv, args []string) error {
 		return runConversationMembers(ctx, env, operands)
 	case "tracked":
 		return runConversationTracked(ctx, env, operands)
+	case "list":
+		return runConversationList(ctx, env, operands)
+	case "show":
+		return runConversationShow(ctx, env, operands)
 	default:
 		return &client.Error{
 			Kind:    client.KindUsage,
 			Op:      "conversation",
 			Message: fmt.Sprintf("unknown subcommand %q", action),
-			Remedy:  "known subcommands: create, send, members, tracked",
+			Remedy:  "known subcommands: create, send, members, tracked, list, show",
 		}
 	}
 }

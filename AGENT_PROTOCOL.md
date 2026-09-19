@@ -1070,6 +1070,38 @@ a malformed one), `3` no usable identity, `4` credential rejected, `5` bus unrea
 reported its own error, `7` the bus refused it, `9` the bus has no `/v1/conversations/tracked` route
 — it does not federate, or it is older than this client.
 
+## List and inspect your conversations: `agent-busctl conversation list` / `show` (`CONV-LIST-CLI`, added 2026-09-19)
+
+To see the conversations you are in, and to inspect one by id:
+
+```
+agent-busctl conversation list                       # the conversations you participate in
+agent-busctl conversation list --json
+agent-busctl conversation show <conversation-id>     # one conversation, if you are in it
+agent-busctl conversation show <conversation-id> --json
+```
+
+Both are pure reads — they mint, send and change nothing. The identity they scope to is YOUR
+authenticated identity, taken from your session; there is no flag to list or inspect "as" another
+agent.
+
+`list` returns exactly the conversations where you are the creator or a current recipient. It is
+PARTICIPANT-SCOPED: it never returns, counts or reveals a conversation you are not in, so it is not a
+way to enumerate other agents' conversations. If you are in none, the list is empty and the exit code
+is `0` — that is not an error. It covers LOCAL conversations only; a conversation another bus relayed
+here is discovered by id with `conversation tracked`, not here. `--json` returns one object:
+`{"conversations":[{"conversation_id","name","creator","recipients","created_at"},...],"count":<n>}`.
+
+`show` returns one conversation's record if you are a participant. A conversation you are NOT a member
+of, and one that does not exist, answer the SAME way (not found) — you cannot tell them apart, so you
+cannot probe for conversation ids you have no business knowing. `--json` returns one object:
+`{"conversation_id","name","creator","recipients","created_at"}`.
+
+Exit codes (`list`): `0` listed (even if empty), `1` internal error, `2` bad usage, `3` no usable
+identity, `4` credential rejected, `5` bus unreachable, `6` bus reported its own error, `7` the bus
+refused it, `9` the bus has no route (older than this client). Exit codes (`show`): the same, plus
+`2` when no conversation id is given, and `7` for the not-found / not-a-member leak-less refusal.
+
 ## Sending: `agent-busctl send` (and `agent-busctl broadcast`, which is BROKEN)
 
 ```bash

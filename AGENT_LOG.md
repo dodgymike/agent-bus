@@ -7888,3 +7888,40 @@ crash-consistency and membership-reset assertions.
 GATES — reviewer (opus) AND security (opus) BOTH RUN (durability/recovery + eviction; NO carve-out).
 No gate skipped; no AGENT_LOG skip line needed. **No commit by this agent** — feature-runner writes
 source only; integrator commits the fileset after gates COMPLETED.
+
+## 2026-09-19 — CONV-LIST-CLI: participant-scoped conversation list/show routes + CLI
+
+Added `GET /v1/conversations` (list) and `GET /v1/conversations/show?conversation_id=` (show) plus
+`agent-busctl conversation list` / `show`, so an agent can enumerate the conversations it is in and
+inspect one by id. Invariants read IN FULL and honoured: 2 (FQ ids echoed verbatim), 3 (principal from
+the authenticated request context, never a body/query field; both routes are OFF the allow-list —
+`unauthenticatedRoutes` is unchanged), 6 (metadata/routing only — no message bodies), 10 (read-only, no
+new disconnect; a non-member list/show is a normal response/404, never a drop).
+
+Files (feature-runner, implemented inline): `internal/store/conversationstore.go`
+(`ListForParticipant`, participant-scoped, deep-copied); `internal/httpapi/conversationlist.go` (new —
+`ConversationLister` seam, `ConversationSummary`/`ConversationListResponseBody`,
+`handleConversationsCollection` method dispatch on `/v1/conversations`, `handleConversationShow` with
+the reused leak-less 404); `internal/httpapi/server.go` (wire `ConversationLister`, register the two
+routes); `cmd/agent-bus/main.go` (wire the store as `ConversationLister`); `client/conversationlist.go`
+(new — `ListConversations`, `ShowConversation`, server-field validation); `client/transport.go`
+(exclude `routeConversationShow` from the missing-route 404 branch so its leak-less 404 is
+`KindRejected`, exit 7, not a version-skew hint); `cmd/agent-busctl/conversation.go` (switch +
+remedy line + group help); `cmd/agent-busctl/conversationlist.go` (new — `list`/`show` subcommands).
+Tests: `internal/httpapi/conversationlist_test.go`, `cmd/agent-busctl/conversationlist_test.go`.
+Docs: `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `DECISIONS.md`, this log.
+
+PROOF — `go test -race -run "TestConversationList|TestConversationShow" ./internal/httpapi
+./cmd/agent-busctl` through `scripts/proof-check.sh` in a clean HEAD overlay (base add65aa, only owned
+files copied in): **PASS, tests_run=17, top_level=4, skipped=0, failed=0**. RED-before confirmed:
+temporarily unscoping `ListForParticipant` (always-include) made A's list leak conv3 and B's leak
+conv1 (and the empty-list case leak), and dropping the show participant guard made a non-member's show
+return 200 with the record instead of the 404 — both went RED, then GREEN after revert. Full
+`go test -race ./...` at add65aa: all green EXCEPT one environmental flake, `TestCLIEnrolEndToEnd`
+(`enrol_test.go:88` "the priming server exited badly: signal: terminated") which passes in isolation,
+touches no conversation code, and cannot be reached by this task's only client change (the
+transport.go 404 branch). `go vet ./...` clean; `gofmt -l` on all changed files empty.
+
+GATES — reviewer (opus) AND security (opus) BOTH REQUIRED (new authenticated read routes + authz; NO
+carve-out). No gate skipped; no skip line needed. **No commit by this agent** — feature-runner writes
+source only; integrator commits after both gates COMPLETED.

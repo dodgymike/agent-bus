@@ -2071,6 +2071,13 @@ func run(cfg Config) error {
 		// conversation's members. The send routes register only alongside the hub,
 		// which mints the sequence and publishes the message.
 		ConversationLookup: conversationStore,
+		// Registers GET /v1/conversations (list) and GET /v1/conversations/show
+		// (CONV-LIST-CLI): an agent enumerates the conversations it participates in and
+		// inspects one by id, participant-scoped. The SAME *store.ConversationStore, so
+		// a create and a list can never disagree about membership. The list is filtered
+		// to the authenticated principal in the store; a non-member's show is the same
+		// leak-less 404 an unknown id returns.
+		ConversationLister: conversationStore,
 		// Registers POST /v1/conversations/members/mint and POST
 		// /v1/conversations/members (CONV-MEMBER-CHANGE): the creator changes the
 		// recipient list and the bus delivers one final change event to the union of

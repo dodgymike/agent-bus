@@ -444,7 +444,7 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		}
 		e.Message = "the bus rejected this credential: " + detail
 		e.Remedy = "the session may have expired or the bus may have restarted; retry, and if it persists re-enrol with `agent-busctl enrol`"
-	case resp.StatusCode == http.StatusNotFound && path != routeSend:
+	case resp.StatusCode == http.StatusNotFound && path != routeSend && path != routeConversationShow:
 		// KindVersionSkew, not KindRejected, for every route EXCEPT
 		// routeSend: /v1/send answers a genuine PER-RESOURCE 404 —
 		// hub.ErrUnknownRecipient, "unknown recipient" — for a message
@@ -457,8 +457,9 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		// toward trust-anchor churn under invariant 11's pinning. Every OTHER
 		// route this client calls is a fixed path with no dynamic lookup
 		// behind it (checked against every 404 site in internal/httpapi:
-		// the session routes below, this recipient case, and the server's
-		// generic route-not-registered catch-all are the only three), so a
+		// the session routes below, this recipient case, the show route's
+		// leak-less per-resource 404 — also excluded above — and the server's
+		// generic route-not-registered catch-all are the only four), so a
 		// 404 on any of THOSE still means the bus does not know the route.
 		//
 		// session.go's annotateSessionError OVERRIDES this for the two
@@ -470,10 +471,15 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		e.Message = "the bus has no route for " + op + " (" + path + "): " + detail
 		e.Remedy = "this bus build predates that route; upgrade the bus, or point --bus at one built at/after the commit that added it — this is not a rejection of your request, the bus does not know the route exists"
 	case resp.StatusCode == http.StatusNotFound:
-		// routeSend's 404: a genuine per-resource refusal (unknown
-		// recipient), not a missing route. Falls through to the ordinary
-		// KindRejected wording below, same as any other 4xx the bus
-		// understood and refused on its merits.
+		// routeSend's 404 (unknown recipient) AND routeConversationShow's 404 (the
+		// leak-less "conversation not found, or you are not a member" — byte-identical
+		// for an unknown id and a non-member, invariant 3): both are genuine
+		// per-resource refusals, not a missing route. They fall through to the
+		// ordinary KindRejected wording below, same as any other 4xx the bus
+		// understood and refused on its merits. (On a bus too old to serve the show
+		// route this reads as "not found" rather than a version-skew hint; that is an
+		// acceptable, non-misleading degradation and it never leaks whether an id
+		// exists.)
 		e.Kind = KindRejected
 		e.Message = "the bus refused the request: " + detail
 		e.Remedy = "correct the request and try again"

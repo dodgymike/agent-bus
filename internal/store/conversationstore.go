@@ -571,6 +571,47 @@ func (s *ConversationStore) Get(id string) (ConversationRecord, bool) {
 	return copyConversation(r), true
 }
 
+// ListForParticipant returns the retained conversations the given principal
+// participates in — those where principal is the Creator OR one of the current
+// Recipients (CONV-LIST-CLI). It is PARTICIPANT-SCOPED: a conversation the
+// principal is not in is never returned, counted or otherwise revealed, so this
+// is not a roster or existence oracle over other agents' conversations
+// (invariant 3 — the caller only ever learns about its own membership).
+//
+// Each returned record is a deep copy of its recipient slice (copyConversation),
+// so a caller cannot reach into the serving copy. principal is compared verbatim
+// against the fully-qualified ids the records hold (invariant 2); an empty
+// principal matches nothing, because a valid conversation carries no empty member.
+//
+// The result order is UNSPECIFIED (Go map iteration order) and the caller must
+// not depend on it; the CLI sorts for a stable human table.
+func (s *ConversationStore) ListForParticipant(principal string) []ConversationRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []ConversationRecord
+	for _, rec := range s.records {
+		if principal == "" {
+			continue
+		}
+		if rec.Creator == principal || containsRecipient(rec.Recipients, principal) {
+			out = append(out, copyConversation(rec))
+		}
+	}
+	return out
+}
+
+// containsRecipient reports whether want is in the recipient slice. A tiny local
+// helper so ListForParticipant does not depend on a slices package the pinned Go
+// version may predate (invariant 8, stdlib-first).
+func containsRecipient(recipients []string, want string) bool {
+	for _, r := range recipients {
+		if r == want {
+			return true
+		}
+	}
+	return false
+}
+
 // Len reports the number of retained conversations.
 func (s *ConversationStore) Len() int {
 	s.mu.Lock()

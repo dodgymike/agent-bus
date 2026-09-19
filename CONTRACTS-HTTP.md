@@ -759,6 +759,43 @@ bus id, not sensitive.
 CLI (invariant 7): `agent-busctl conversation tracked <conversation-id>` — see `CONTRACTS-CLI.md`'s
 Subcommands table and `AGENT_PROTOCOL.md`'s conversations section.
 
+## Participant-scoped conversation read routes: `GET /v1/conversations` + `GET /v1/conversations/show` — list and inspect the caller's conversations (`CONV-LIST-CLI`, added 2026-09-19)
+
+Registered in `internal/httpapi/conversationlist.go`. `GET /v1/conversations` (list) is
+METHOD-DISPATCHED onto the SAME `/v1/conversations` pattern as `POST` (create) — Go 1.19's
+`http.ServeMux` binds one handler per exact pattern, so `handleConversationsCollection` routes by
+method (POST→create, GET→list); the collection registers when EITHER `Options.Conversations` or
+`Options.ConversationLister` is wired. `GET /v1/conversations/show` is a distinct exact path taking a
+`?conversation_id=` query (Go 1.19 has no path parameters, so the query form matches
+`/v1/conversations/tracked`), and registers when `Options.ConversationLister` is wired. In
+`cmd/agent-bus` the lister is the same `*store.ConversationStore` as `Conversations`/`ConversationLookup`,
+so a create and a list can never disagree about membership.
+
+**Both authenticate: NEITHER is on the allow-list** (`httpapi.UnauthenticatedRoutes()`), so both are
+reachable only after `authMiddleware`'s default-deny resolves a live session (invariant 3). The
+principal is taken from the request context (`AgentIDFromContext`), never a body or query field — a
+caller can never list or inspect "as" another agent.
+
+| Method | Path | Auth | Status | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/v1/conversations` | bearer | 200 | `{"conversations":[{"conversation_id":"<bus>.<uuid>","name":"...","creator":"<bus>.<agent>","recipients":["<bus>.<agent>",...],"created_at":"<RFC3339Nano UTC>"},...],"count":<n>}`. **PARTICIPANT-SCOPED**: exactly the conversations where the authenticated principal is the creator OR a current recipient — it never returns, counts or otherwise reveals a conversation the caller is not in (invariant 3, no roster/existence leak). `name` is omitted (`omitempty`) when empty; `recipients` is always an array. LOCAL records only — a peer-originated (tracked) conversation is out of scope (probe it with `GET /v1/conversations/tracked`). `HEAD` accepted. |
+| `GET` | `/v1/conversations` | bearer | 200 | A caller in ZERO conversations gets `{"conversations":[],"count":0}` — an empty list, NOT an error and NOT a leak. |
+| `GET` | `/v1/conversations` | bearer | 401 | No authenticated principal — `authMiddleware` default-deny; this path is not on the allow-list. |
+| `GET` | `/v1/conversations` | bearer | 405 | A method other than GET/HEAD/POST — `Allow: GET, HEAD, POST`. |
+| `GET` | `/v1/conversations/show?conversation_id=<bus>.<uuid>` | bearer | 200 | One conversation's record `{"conversation_id","name"(omitempty),"creator","recipients","created_at"}`, IF the caller is a participant. |
+| `GET` | `/v1/conversations/show` | bearer | 404 | `{"error":"conversation not found"}` — the SAME BYTE-IDENTICAL body for a conversation the caller is NOT a member of AND for an unknown id (the leak-less choice `resolveConversationMembers` makes: a non-member cannot tell "not found" from "not a member", so it cannot probe for ids). The distinction is logged server-side at Debug for an operator. |
+| `GET` | `/v1/conversations/show` | bearer | 400 | `conversation_id` missing or malformed — validated against `store.ValidateConversationID` (length-first, then `<bus>.<uuid-v4>`), so a bad query is told apart from a genuine miss, and neither reveals whether any id exists. |
+| `GET` | `/v1/conversations/show` | bearer | 401 | No authenticated principal — default-deny; not on the allow-list. |
+
+`ConversationSummary` / `ConversationListResponseBody` and the `ConversationLister` seam live in
+`internal/httpapi/conversationlist.go`; the participant filter is `store.ConversationStore.ListForParticipant`.
+The client maps the show 404 to `KindRejected` (a per-resource refusal, exit 7), NOT `KindVersionSkew` —
+`client/transport.go` excludes `routeConversationShow` from the missing-route 404 branch alongside
+`routeSend`.
+
+CLI (invariant 7): `agent-busctl conversation list` and `agent-busctl conversation show <id>` — see
+`CONTRACTS-CLI.md`'s Subcommands table and `AGENT_PROTOCOL.md`'s conversations section.
+
 ### The relay envelope gained an advisory `conversation_id` field
 
 `relay.RelayRequest` gains **`conversation_id`**, Go tag `json:"conversation_id,omitempty"`, carried

@@ -9195,3 +9195,42 @@ signal for an evicted and a never-created id, asserted by
 No new agent-facing capability and therefore no `cmd/agent-busctl` subcommand: eviction is automatic
 server housekeeping, not an agent action, so invariant 7's "every capability ships with a CLI
 subcommand" is not engaged. The only operator surface is the `-conv-sweep-interval` server flag.
+
+## 2026-09-19 — CONV-LIST-CLI: participant-scoped conversation read routes + CLI
+
+Added `GET /v1/conversations` (list) and `GET /v1/conversations/show?conversation_id=` (show) so an
+agent can enumerate the conversations it participates in and inspect one by id, with `agent-busctl
+conversation list` / `show`. Invariants read in full: 2 (FQ ids), 3 (principal from the authenticated
+context, allow-list is the boundary), 6 (metadata/routing only), 10 (read-only, no new disconnect).
+
+Decision 1 — PARTICIPANT SCOPE, enforced in the store. `list` returns exactly the conversations where
+the authenticated principal is the creator OR a current recipient, filtered in
+`store.ConversationStore.ListForParticipant` under the store lock. It never returns, counts or reveals
+a conversation the caller is not in — no roster or existence oracle over other agents' conversations
+(invariant 3). A caller in zero conversations gets an empty list, not an error. The principal comes
+from the request context (`AgentIDFromContext`), never a body/query field.
+
+Decision 2 — SHOW REUSES THE LEAK-LESS 404. `show` of a conversation the caller is not a member of,
+and of an unknown id, both return the SAME byte-identical `404 {"error":"conversation not found"}`
+that `resolveConversationMembers` emits, so a non-member cannot tell "not found" from "not a member"
+and cannot probe for ids. The member/absent distinction is logged server-side at Debug. A malformed
+id is a `400` (told apart from a genuine miss), matching the `tracked` route.
+
+Decision 3 — RESPONSE SHAPE. Both routes report a conversation as `ConversationSummary`
+`{conversation_id, name(omitempty), creator, recipients[], created_at}` — metadata and routing only
+(invariant 6), FQ ids (invariant 2). `list` wraps it as `{conversations:[...],count:<n>}`, mirroring
+`AgentsResponseBody`, so an empty list is an explicit array and count rather than an ambiguous null.
+Peer-originated (tracked) conversations are out of scope — probed by id via `/v1/conversations/tracked`.
+
+Decision 4 — LIST SHARES THE COLLECTION PATH BY METHOD DISPATCH. Go 1.19's `http.ServeMux` binds one
+handler per exact pattern, so `GET /v1/conversations` (list) and `POST /v1/conversations` (create)
+share the pattern through `handleConversationsCollection`, which routes by method and lets each arm
+check its own dependency. `show` is a distinct exact path with a `?conversation_id=` query because Go
+1.19 has no path parameters — the same query-parameter convention `/v1/conversations/tracked` uses.
+
+Decision 5 — SHOW'S 404 IS A REFUSAL, NOT A VERSION-SKEW HINT. `client/transport.go` maps a `404` on
+a fixed route to `KindVersionSkew` ("the bus has no route") by default, excepting `/v1/send`. The show
+route's leak-less `404` is a genuine per-resource refusal, so `routeConversationShow` is excluded from
+that branch alongside `routeSend` and falls through to `KindRejected` (exit 7). The cost: on a bus too
+old to serve show, its catch-all 404 reads as "not found" rather than a version hint — an acceptable,
+non-misleading degradation that never leaks whether an id exists.
