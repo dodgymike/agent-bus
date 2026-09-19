@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**3 open / 29 total.** Full records live in `SPEC/CONV/<task>/task.md`.
+**3 open / 30 total.** Full records live in `SPEC/CONV/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -14,7 +14,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CONV-DOCS | CONV-DOCS: conversations in PROTOCOL.md, CONTRACTS-* and AGENT_PROTOCOL.md -- the whole-e… | todo | P3 | [task.md](CONV-DOCS--0abb8f8d/task.md) | — | — |
 | CONV-EXPIRY-SWEEP-FU-SEND-TOUCH | CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send durably resets a conversation's idle clock | todo | P3 | [task.md](CONV-EXPIRY-SWEEP-FU-SEND-TOUCH--0e3774bf/task.md) | — | [CONV-EXPIRY-SWEEP](CONV-EXPIRY-SWEEP--0761fcee/task.md) [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md) |
 
-## Closed tasks (26) — done, cancelled, superseded
+## Closed tasks (27) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -34,6 +34,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CONV-IDEM | CONV-IDEM: conversation create + membership change idempotency -- three cases, NOT collap… | done | P2 | [task.md](CONV-IDEM--aae5f71e/task.md) | relates to [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md)<br>relates to [IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS](../IDEM/IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS--6a09349b/task.md) | [IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS](../IDEM/IDEM-FU-RESULTBYTES-VS-MAXRECIPIENTS--6a09349b/task.md) |
 | CONV-JOINPOINT | CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… | done | P2 | [task.md](CONV-JOINPOINT--b18c8710/task.md) | blocked by [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md)<br>relates to [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) | [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-MEMBER-CHANGE](CONV-MEMBER-CHANGE--03ebeed2/task.md) |
 | CONV-LIFECYCLE | CONV-LIFECYCLE: decide whether a conversation ENDS, whether a participant may LEAVE, and… | done | P2 | [task.md](CONV-LIFECYCLE--fe5d14d5/task.md) | relates to [CONV-EXPIRY-SWEEP](CONV-EXPIRY-SWEEP--0761fcee/task.md)<br>relates to [CONV-PEERQUOTA](CONV-PEERQUOTA--35cb7dc6/task.md)<br>relates to [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) | [CONV-AUTHZ-CREATOR](CONV-AUTHZ-CREATOR--4abd8589/task.md) [CONV-PEERQUOTA](CONV-PEERQUOTA--35cb7dc6/task.md) [CONV-SUCCESSION](CONV-SUCCESSION--422be55b/task.md) |
+| CONV-LIST-CLI | CONV-LIST-CLI: list and show the conversations the caller participates in (agent surface) | done | P2 | [task.md](CONV-LIST-CLI--aafefd8a/task.md) | — | [CONV-SEND-BY-ID](CONV-SEND-BY-ID--ce8bff7b/task.md) |
 | CONV-MEMBER-CHANGE | CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… | done | P2 | [task.md](CONV-MEMBER-CHANGE--03ebeed2/task.md) | blocked by [CONV-AUTHZ-CREATOR](CONV-AUTHZ-CREATOR--4abd8589/task.md)<br>blocked by [CONV-RECORD](CONV-RECORD--cd3524c2/task.md)<br>blocks [CONV-JOINPOINT](CONV-JOINPOINT--b18c8710/task.md)<br>relates to [CONV-IDEM](CONV-IDEM--aae5f71e/task.md) | [CONV-JOINPOINT](CONV-JOINPOINT--b18c8710/task.md) [CONV-IDEM](CONV-IDEM--aae5f71e/task.md) [CONV-CRASH](CONV-CRASH--3078ad4e/task.md) [CONV-RECORD](CONV-RECORD--cd3524c2/task.md) [CONV-AUTHZ-CREATOR](CONV-AUTHZ-CREATOR--4abd8589/task.md) |
 | CONV-MULTI-CLI | CONV-MULTI-CLI: expose multi-recipient send through the CLI -- COMMS-MULTI owns the handl… | done | P2 | [task.md](CONV-MULTI-CLI--16686141/task.md) | — | [COMMS-MULTI](../COMMS/COMMS-MULTI--e7210d98/task.md) [COMMS-MULTI-DESIGN](../COMMS/COMMS-MULTI-DESIGN--8e56075b/task.md) |
 | CONV-NAME-INV6 | CONV-NAME-INV6: is a user-supplied conversation NAME metadata, or a body wearing metadata… | done | P2 | [task.md](CONV-NAME-INV6--a11d59cd/task.md) | blocks [CONV-RECORD](CONV-RECORD--cd3524c2/task.md) | [CONV-RECORD](CONV-RECORD--cd3524c2/task.md) |
