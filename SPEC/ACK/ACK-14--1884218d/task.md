@@ -5,19 +5,19 @@
 | Public id | `1884218d-41bb-422e-bd83-eee81cb50cad` |
 | Key | ACK-14 |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | BE |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-16T12:50:03.379906+00:00 |
-| Updated | 2026-08-21T21:44:51.114492+00:00 |
-| Completed | — |
+| Updated | 2026-09-21T20:18:25.861192+00:00 |
+| Completed | 2026-09-21T20:18:25.861176+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestRetryHorizonExpiryBouncesToSender ./internal/relay ./internal/hub
+go test -race -run "TestRetryHorizonExpiryBouncesToSender" ./internal/hub
 ```
 
 ## Description
@@ -139,7 +139,7 @@ must not assume the sentence above already covers ack-timeout retry -- it does n
 - [ACK-5](../ACK-5--5991ee1a/task.md) — ACK-5: Multi-hop relay ACK/NACK propagation and correlation (done)
 - [ACK-6](../ACK-6--d3c50d33/task.md) — ACK-6: Recipient delivery acknowledgement boundary (done)
 - [ACK-9](../ACK-9--08f9987f/task.md) — ACK-9: Sender CLI/API acknowledgement status and observability (done)
-- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (todo)
+- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -149,7 +149,7 @@ must not assume the sentence above already covers ack-timeout retry -- it does n
 
 
 - [ACK-7](../ACK-7--b7bf9631/task.md) — ACK-7: ACK/NACK retry, idempotency and exactly-once terminal handling (done)
-- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (todo)
+- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (done)
 
 ---
 

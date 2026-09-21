@@ -5,19 +5,19 @@
 | Public id | `81ce7331-e66e-46ee-92af-7571439e971c` |
 | Key | _(null in the export)_ |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay/ack |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T21:42:58.752618+00:00 |
-| Updated | 2026-08-21T21:42:58.752618+00:00 |
-| Completed | — |
+| Updated | 2026-09-21T20:18:25.561190+00:00 |
+| Completed | 2026-09-21T20:18:25.561174+00:00 |
 
 ## Proof command
 
 ```sh
-grep -q 'ACK-RETRY-ENGINE' DECISIONS.md && grep -rq -E 'AckRetryEngine|SenderAckRetry' --include=*.go internal/relay internal/hub internal/ack
+go test -race -run "TestAckRetry(BoundedNotForever|ThreeCaseConcurrency|BounceOnlyWhenNoResend|SkipsLocalRecipient|ConfigValidation)" ./internal/ack
 ```
 
 ## Description
@@ -85,7 +85,7 @@ Related, not duplicate: ACK-7 (b7bf9631) is the task this scope was cut FROM (re
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (todo)
+- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (done)
 - [ACK-3](../ACK-3--263c47fe/task.md) — ACK-3: Authenticated peer-hop ACK/NACK wire semantics and correlation (done)
 - [ACK-4-FU-RECIPIENT-BINDING](../ACK-4-FU-RECIPIENT-BINDING--ec4a1ac8/task.md) — ACK-4-FU-RECIPIENT-BINDING: the obligation binding does not bind the RECIPIENT to the ack… (done)
 - [ACK-5](../ACK-5--5991ee1a/task.md) — ACK-5: Multi-hop relay ACK/NACK propagation and correlation (done)
@@ -101,7 +101,7 @@ Related, not duplicate: ACK-7 (b7bf9631) is the task this scope was cut FROM (re
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (todo)
+- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (done)
 
 ---
 

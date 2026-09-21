@@ -55,7 +55,7 @@ NOT in this task, each carrying its own follow-up: the HOP boundary (`internal/r
 - [ACK-8-FU-CHECKPOINTS](../ACK-8-FU-CHECKPOINTS--832da689/task.md) — ACK-8-FU-CHECKPOINTS: wire WAL checkpoints so ack replay time is bounded (todo)
 - [ACK-8-FU-D2-OBLIGATIONLOST](../ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) — ACK-8-FU-D2-OBLIGATIONLOST: detect and emit obligation_lost (todo)
 - [ACK-8-FU-HOPBOUNDARY](../ACK-8-FU-HOPBOUNDARY--6ca0c4f5/task.md) — ACK-8-FU-HOPBOUNDARY: crash-inject the HOP acknowledgement boundary (todo)
-- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (todo)
+- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (done)
 - [CLIENT-CREDSTORE-CONCURRENCY-FLAKE](../../UNASSIGNED/CLIENT-CREDSTORE-CONCURRENCY-FLAKE--c3095855/task.md) — client.TestStoreConcurrentMutationsLoseNothing is flaky and may be reporting a real lost… (todo)
 
 ---

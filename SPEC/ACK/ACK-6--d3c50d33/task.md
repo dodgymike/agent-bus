@@ -52,7 +52,7 @@ Add an explicit recipient acknowledgement boundary: delivery to an inbox/poll is
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (todo)
+- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (done)
 - [ACK-15](../ACK-15--a63b133d/task.md) — ACK-15: POST /v1/ack has no CLI subcommand -- until it does, no row can ever reach delive… (done)
 - [ACK-16](../ACK-16--f60cdd30/task.md) — ACK-16: the per-principal wait cap is untested -- a global bucket passes the whole package (done)
 - [ACK-6-FU-CLI](../ACK-6-FU-CLI--836c9ff8/task.md) — ACK-6-FU-CLI: agent-busctl ack, and the canonical ACK bytes it must sign (done)

@@ -73,7 +73,7 @@ Invariants read in full: 4 and 10 (1, 5, 6 consulted).
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (todo)
+- [ACK-14](../ACK-14--1884218d/task.md) — ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… (done)
 - [ACK-5](../ACK-5--5991ee1a/task.md) — ACK-5: Multi-hop relay ACK/NACK propagation and correlation (done)
 - [ACK-8](../ACK-8--bc12541b/task.md) — ACK-8: ACK/NACK restart, replay and crash-consistency recovery (done)
 
@@ -86,7 +86,7 @@ Invariants read in full: 4 and 10 (1, 5, 6 consulted).
 
 - [ACK-7-FU-MIRROR-REPOINT](../ACK-7-FU-MIRROR-REPOINT--ee253a27/task.md) — ACK-7-FU-MIRROR-REPOINT: a7AssertMirrorMatchesProduction must follow the settle path, not… (done)
 - [ACK-7-FU-SETTLEPATH-GUARD](../ACK-7-FU-SETTLEPATH-GUARD--e3218b15/task.md) — ACK-7-FU-SETTLEPATH-GUARD: a7SettlePath's default-arm assertion accepts the wrong switch,… (todo)
-- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (todo)
+- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (done)
 
 ---
 

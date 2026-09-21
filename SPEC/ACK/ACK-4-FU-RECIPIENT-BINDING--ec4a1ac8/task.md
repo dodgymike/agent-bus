@@ -53,7 +53,7 @@ Fix: make the second half of the binding recipient-aware, AND amend ACK-CONTRACT
 
 
 - [ACK-5-FU-ONDISK-STALEREF](../ACK-5-FU-ONDISK-STALEREF--a299d922/task.md) — ACK-5-FU-ONDISK-STALEREF: CONTRACTS-ONDISK.md still forward-references intermediate ACK r… (todo)
-- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (todo)
+- [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (done)
 
 ---
 
