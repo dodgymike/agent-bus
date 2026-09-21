@@ -613,6 +613,34 @@ func (s *Store) Len() int {
 	return len(s.records)
 }
 
+// NonTerminal returns a COPY of every retained row that has not reached a
+// terminal state, after a sweep. It is the read the AckRetryEngine drives from:
+// a non-terminal row on the ORIGIN bus is a message whose end-to-end terminal
+// ACK/NACK has not come back yet, and it is the only durable state the engine
+// needs — the row's AcceptedAt is the retention anchor AND the retry-horizon
+// anchor, both durable and both re-derivable after a restart.
+//
+// It returns Record VALUES, never pointers into the table, so a caller cannot
+// mutate the serving copy. It is O(retained) and holds the lock, so a caller
+// must not call it on a hot path; the engine calls it once per background tick.
+//
+// A swept row simply does not appear, which is what makes a bounce that races a
+// sweep degrade to "no row to bounce" rather than to a resurrected one: the
+// engine's later Settle then returns ErrNoRecord and the bounce is dropped and
+// logged, never looped (ACK-CONTRACT.md §12, invariant 6).
+func (s *Store) NonTerminal() []Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked(s.now())
+	out := make([]Record, 0, len(s.records))
+	for _, r := range s.records {
+		if !r.State.Terminal() {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // Stats is what makes the bound and the degradation OBSERVABLE rather than
 // assumed: an operator needs to see the table filling BEFORE it refuses, and
 // needs to see how many observations were dropped once it did.

@@ -264,6 +264,29 @@ type Config struct {
 	// flag, so an operator cannot set it below the value the lifecycle ruling was
 	// argued for.
 	ConvSweepInterval time.Duration
+
+	// AckRetryHorizon is the total wall-clock, measured from a message's durable
+	// local acceptance, after which a still-non-terminal REMOTE delivery is
+	// BOUNCED to the sender as undeliverable / horizon_expired (ACK-RETRY-ENGINE,
+	// ACK-14). A value <= 0 DISABLES the sender-side ack retry-and-bounce engine
+	// entirely — the default, because it is a new background behaviour (re-drives
+	// plus bounces) that an existing deployment did not have. It is a DIFFERENT
+	// question from the transport retry horizon (which bounds duplicate delivery);
+	// it must be strictly less than the ack retention window (24h) or the row
+	// would be swept to `unknown` before the bounce could be recorded, which
+	// NewAckRetryEngine refuses.
+	AckRetryHorizon time.Duration
+	// AckRetryInterval is the base spacing for exponential re-drive backoff: the
+	// k-th re-drive (0-indexed) is due at accepted_at + interval*2^k. Only
+	// consulted when AckRetryMaxAttempts > 0.
+	AckRetryInterval time.Duration
+	// AckRetryMaxAttempts bounds the number of best-effort delivery re-drives
+	// before the engine stops re-driving and waits for the horizon to bounce. 0
+	// means bounce-only (no re-drive), which is a legitimate configuration
+	// because the transport layer already retries the hop.
+	AckRetryMaxAttempts int
+	// AckRetryTick is the background loop period. <= 0 means the engine default.
+	AckRetryTick time.Duration
 }
 
 func main() {
@@ -431,6 +454,10 @@ func parseFlags(prog string, args []string, out io.Writer) (Config, error) {
 	// an agent-suffixes argument.
 	fs.BoolVar(&cfg.BackfillSuffixFloors, "backfill-suffix-floors", false, "one-time operator opt-in permitting the agent-id suffix floors to be BACKFILLED from the durable log on a data directory that has history but no agent-suffixes file; never needed in normal operation")
 	fs.BoolVar(&cfg.RequireFederation, "require-federation", false, "REFUSE to start when this bus has peer records but the peer ingress surface did not mount (RELAY-55): a mis-wired federation deploy that /healthz reports as healthy. Default off; the operator-facing counterpart is the authenticated GET /v1/readyz")
+	fs.DurationVar(&cfg.AckRetryHorizon, "ack-retry-horizon", 0, "SENDER-SIDE ack retry-and-bounce (ACK-RETRY-ENGINE/ACK-14): total time from a message's local acceptance after which a still-unacknowledged REMOTE delivery is BOUNCED to the sender as undeliverable/horizon_expired, observable via GET /v1/ack. 0 DISABLES the engine (default); the value must be < 24h (the ack retention window)")
+	fs.DurationVar(&cfg.AckRetryInterval, "ack-retry-interval", 0, "base spacing for exponential re-drive backoff before a bounce (the k-th re-drive is due at accepted_at + interval*2^k); only used when -ack-retry-attempts > 0")
+	fs.IntVar(&cfg.AckRetryMaxAttempts, "ack-retry-attempts", 0, "bounded best-effort delivery re-drives before the engine waits for -ack-retry-horizon to bounce; 0 means bounce-only (the transport layer already retries the hop)")
+	fs.DurationVar(&cfg.AckRetryTick, "ack-retry-tick", 0, "how often the ack retry-and-bounce engine scans non-terminal delivery rows; 0 uses the engine default (1m)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -489,6 +516,21 @@ func (c Config) validate() error {
 	if c.BusID != "" {
 		if err := ids.ValidateBusID(c.BusID); err != nil {
 			return fmt.Errorf("invalid -bus-id: %w", err)
+		}
+	}
+	// The sender-side ack retry engine (ACK-RETRY-ENGINE/ACK-14). A value <= 0
+	// disables it; a positive one must leave room to record the bounce before the
+	// 24h ack retention sweep would remove the row, and NewAckRetryEngine refuses
+	// otherwise. Checked here too so a bad flag fails at parse time.
+	if c.AckRetryHorizon > 0 {
+		if c.AckRetryHorizon >= ack.Retention {
+			return fmt.Errorf("-ack-retry-horizon %s must be strictly less than the ack retention window %s, or the delivery row would be swept to `unknown` before the bounce could be recorded", c.AckRetryHorizon, ack.Retention)
+		}
+		if c.AckRetryMaxAttempts < 0 {
+			return fmt.Errorf("-ack-retry-attempts must be >= 0, got %d", c.AckRetryMaxAttempts)
+		}
+		if c.AckRetryMaxAttempts > 0 && c.AckRetryInterval <= 0 {
+			return fmt.Errorf("-ack-retry-interval must be positive when -ack-retry-attempts is %d", c.AckRetryMaxAttempts)
 		}
 	}
 	return nil
@@ -2023,6 +2065,47 @@ func run(cfg Config) error {
 	// only has to select on r.Context().Done().
 	rootCtx, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
+
+	// THE SENDER-SIDE ACK RETRY-AND-BOUNCE ENGINE (ACK-RETRY-ENGINE, ACK-14).
+	//
+	// It runs ONLY when an operator has set -ack-retry-horizon AND this bus
+	// federates (egressAdapter != nil): a non-federating bus has no remote
+	// recipients, so every ack row is local and the engine — which is scoped to
+	// remote recipients — would do nothing. The re-drive hook needs the egress
+	// adapter (to mint the envelope) and the message store (to find the message
+	// by its correlation key, which on the ORIGIN bus IS the message's own id).
+	//
+	// A re-drive is best-effort and idempotency-safe; the operator-visible outcome
+	// is the BOUNCE, which ack.Store.Settle makes durable before it is visible
+	// (invariant 4). The engine is stopped on shutdown, before the forwarder and
+	// the WAL it writes bounces through are closed.
+	if cfg.AckRetryHorizon > 0 && egressAdapter != nil {
+		resend := func(correlationKey, recipient string) error {
+			m, ok := h.Store().ByID(correlationKey)
+			if !ok {
+				// The message has been pruned from the store, so there is nothing
+				// to re-drive. The horizon will still bounce the row; the engine
+				// logs this at warn and continues.
+				return fmt.Errorf("message %s is no longer in the store (pruned); cannot re-drive delivery to %s", correlationKey, recipient)
+			}
+			return egressAdapter.ResendTo(m, recipient)
+		}
+		eng, err := ack.NewAckRetryEngine(ackStore, resend, ack.RetryConfig{
+			BusID:       busID,
+			Horizon:     cfg.AckRetryHorizon,
+			Interval:    cfg.AckRetryInterval,
+			MaxAttempts: cfg.AckRetryMaxAttempts,
+			Tick:        cfg.AckRetryTick,
+			Logger:      lg,
+		})
+		if err != nil {
+			// FATAL: the flags were validated at parse time, so a failure here is a
+			// wiring fault in this binary, not operator data.
+			return fmt.Errorf("assembling the sender-side ack retry engine: %w", err)
+		}
+		go eng.Run(rootCtx)
+		defer eng.Close()
+	}
 
 	handler := httpapi.New(httpapi.Options{
 		Identity:    ids.BusIdentity(busID),

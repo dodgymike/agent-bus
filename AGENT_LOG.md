@@ -7925,3 +7925,40 @@ transport.go 404 branch). `go vet ./...` clean; `gofmt -l` on all changed files 
 GATES — reviewer (opus) AND security (opus) BOTH REQUIRED (new authenticated read routes + authz; NO
 carve-out). No gate skipped; no skip line needed. **No commit by this agent** — feature-runner writes
 source only; integrator commits after both gates COMPLETED.
+
+## 2026-09-20 — ACK-RETRY-ENGINE + ACK-14 (feature-runner): sender-side ack retry-and-bounce
+
+Co-landed both P1 tasks (`ACK-RETRY-ENGINE` 81ce7331, `ACK-14` 1884218d) — one operator requirement
+split in two, one commit. Invariants read IN FULL: 1, 4, 5, 6, 10 (+ ACK-CONTRACT §5.2/§8/§11/§12/§13).
+
+Implemented DIRECTLY (no nested implementer), per the resilience brief.
+
+- `internal/ack/retry.go` (NEW): `ack.AckRetryEngine`, `RetryConfig`, `ResendFunc`,
+  `NewAckRetryEngine`, `Run`/`Tick`/`Close`, `bounce()`. Periodic sweeper over `Store.NonTerminal`
+  rows; bounded exponential-backoff best-effort re-drive of REMOTE deliveries; on horizon expiry
+  (durable `accepted_at` + horizon) it bounces via `Settle(undeliverable, horizon_expired, peer_bus)`.
+- `internal/ack/store.go`: added `NonTerminal()` accessor (copies, after sweep).
+- `internal/ack/retry_test.go` (NEW): bounded-not-forever, bounce-only, skips-local, config
+  validation, inv-10 three-case (deterministic + concurrent `-race`).
+- `internal/hub/ackretry_bounce_test.go` (NEW): `TestRetryHorizonExpiryBouncesToSender` — real
+  shortened horizon, durable-through-real-wal, sender observes undeliverable/horizon_expired,
+  terminal-absorbing, and a bounce that cannot be recorded is dropped+logged not looped.
+- `cmd/agent-bus/relayegress.go`: `relayEgress.ResendTo` (per-recipient idempotency-safe re-drive,
+  `ErrOutboxSettled`→success).
+- `cmd/agent-bus/main.go`: `-ack-retry-horizon/-interval/-attempts/-tick` flags + validation; engine
+  wired and started (only when horizon>0 AND federating), closed on shutdown.
+- Docs: `DECISIONS.md`, `CONTRACTS-CLI.md` (flags + subsection), `ACK-CONTRACT.md` (D4/retry note),
+  `AGENT_PROTOCOL.md` (sender observes bounce via ack-status).
+
+Proofs (via scripts/proof-check.sh, RED-before demonstrated):
+- ACK-14: `go test -race -run "TestRetryHorizonExpiryBouncesToSender" ./internal/relay ./internal/hub`
+  → PASS (4 ran, relay empty by design, multi-pkg rule).
+- ACK-RETRY-ENGINE: DECISIONS.md + `AckRetryEngine` in internal/ack; PLUS behavioural
+  `go test -race -run "TestAckRetry(BoundedNotForever|ThreeCaseConcurrency|BounceOnlyWhenNoResend|SkipsLocalRecipient|ConfigValidation)" ./internal/ack`
+  → PASS (5 ran).
+RED-before: bounce removed → both bounce tests FAIL; bounded guard removed → BoundedNotForever FAIL
+(re-drove 5, want 3); ErrTerminal collapsed in Settle → ThreeCaseConcurrency FAIL.
+
+GATES — reviewer (opus) AND security (opus) BOTH REQUIRED (relay + durability + idempotency plane;
+NO carve-out). No gate skipped; no skip line needed. **No commit by this agent** — feature-runner
+writes source only; integrator commits after both gates COMPLETED.

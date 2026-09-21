@@ -928,7 +928,7 @@ below is part of the contract and is **deferred**, never "not needed".
 | D1 | Reconstructing ACK state after a crash at any transition boundary; proving restart yields the same terminal state with no resurrection and no index reuse. | **`ACK-8`** |
 | D2 | Detecting and emitting `obligation_lost` (§5.2). **Today, a pending onward hop is durably ABANDONED at restart** — `RELAY-48`: the intermediate does not retain the origin's attestation, so `Resume` cannot rebuild the envelope and settles the job abandoned (`internal/relay/forward.go:1496-1498`). | **`ACK-8`**, and `RELAY-48` must land first |
 | D3 | Durable forwarder queue. The per-peer queues are **in-memory and lossy**; `Dropped.Full`, `Dropped.Expired` and `Dropped.Yielded` are all silent loss paths (`RELAY-2-FU-DURABLE-OUTBOX`, `internal/relay/forward.go:118-135`). | `RELAY-2-FU-DURABLE-OUTBOX` |
-| D4 | Retry/backoff of ACK/NACK frames. `ACK-7` keeps **idempotency** and drops the retry machinery in this run. | `ACK-7` (post-golden-path) |
+| D4 | Retry/backoff of ACK/NACK FRAMES (the back-propagation seam). `ACK-7` keeps **idempotency** and drops the retry machinery in this run. **This is NOT the sender-side retry of the ORIGINAL message — that landed 2026-09-20, see the note below.** | `ACK-7` (post-golden-path) |
 | D5 | Version **negotiation** and downgrade safety. The version **field** is NOT deferred — it is `ACK-3`'s, §10. | **`ACK-10`** |
 | D6 | Broadcast aggregation. Blocked on `SIGN-3` defining a canonical audience. §5.5 fixes the two constraints so no schema change is needed later. | `SIGN-3`, then a new task |
 
@@ -947,6 +947,20 @@ than none:
 - **`ACK-11` MUST document that gap in exactly those terms.** "in_flight forever, then unknown" is
   the honest description, and it is the single strongest argument for prioritising `ACK-8` and
   `RELAY-48` immediately after this run.
+
+> **UPDATED 2026-09-20 (`ACK-RETRY-ENGINE` + `ACK-14`).** The "in_flight/accepted forever, then
+> unknown" gap above is now CLOSED for a REMOTE recipient when an operator runs the sender-side ack
+> retry-and-bounce engine (`-ack-retry-horizon > 0` on a federating bus; OFF by default). A
+> non-terminal row for a remote recipient is re-driven a bounded number of times and then, once it
+> has been awaiting its terminal ack for longer than the horizon (measured from the durable
+> `accepted_at`), settled terminal **`undeliverable` / `horizon_expired`** (attested `peer_bus`).
+> The sender then reads that outcome via §13's `GET /v1/ack`, instead of `unknown`. This is distinct
+> from D4's ACK/NACK-FRAME retry: it retries the ORIGINAL message (best-effort, idempotency-safe —
+> the outbox refuses resurrection once a hop took custody, and the recipient's idempotency swallows a
+> duplicate) and bounces on exhaustion. It reuses the existing `horizon_expired` class (§5.2) and the
+> existing sender-visible row — no new NACK class, no new state, no body returned (invariant 6), no
+> new disconnect (invariant 10). `internal/ack/retry.go` (`ack.AckRetryEngine`), wired in
+> `cmd/agent-bus`. Full rationale in `DECISIONS.md` (2026-09-20). LOCAL recipients are unchanged.
 
 ---
 

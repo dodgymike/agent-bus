@@ -1518,6 +1518,16 @@ route, the outcome is dropped and logged there — your row simply stays non-ter
 window sweeps it and this command starts reporting `unknown`. Treat a non-terminal row as "no news",
 never as "not delivered".
 
+**UNLESS your bus runs the sender-side ack retry-and-bounce engine (`ACK-RETRY-ENGINE`/`ACK-14`,
+2026-09-20).** When an operator has started it (`agent-bus -ack-retry-horizon <dur>` on a federating
+bus — OFF by default), a message you sent to a **remote** recipient that never gets a terminal ack is
+first re-driven a bounded number of times and then, after the horizon, **BOUNCED**: this command
+reports `undeliverable` with class `horizon_expired`, and `ack-status --wait` exits `7`. That turns
+"stays non-terminal, then `unknown`" into an explicit, terminal answer that your bus gave up. It never
+returns the message body, only the outcome. It applies to remote recipients only; a local recipient
+that never acknowledges is unchanged (`accepted`, then `unknown` after the window). Whether it is
+running is an operator/deployment choice, so do not assume a bounce will arrive.
+
 **`attested_by` is a label, not a proof.** The two values are `peer_bus` and
 `recipient_signature_unverified` — there is **no value meaning "verified"**, and this system cannot
 produce one: nothing distributes agents' messaging public keys, so a recipient's attestation is

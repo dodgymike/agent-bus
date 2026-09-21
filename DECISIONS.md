@@ -9234,3 +9234,72 @@ route's leak-less `404` is a genuine per-resource refusal, so `routeConversation
 that branch alongside `routeSend` and falls through to `KindRejected` (exit 7). The cost: on a bus too
 old to serve show, its catch-all 404 reads as "not found" rather than a version hint — an acceptable,
 non-misleading degradation that never leaks whether an id exists.
+
+## 2026-09-20 — ACK-RETRY-ENGINE + ACK-14: sender-side ack retry-and-bounce
+
+`ACK-RETRY-ENGINE` and `ACK-14` co-land the operator requirement (2026-08-16): "A sender bus that
+doesn't get an ack in a reasonable time should retry a few times, and in the end bounce the message
+to the sender." `ACK-RETRY-ENGINE` is the retry half, `ACK-14` the bounce half; one interface, one
+notion of "exhausted", since one task owns both. Invariants read in full: 1, 4, 5, 6, 10 (plus
+ACK-CONTRACT.md §5.2/§8/§11/§12/§13). `internal/ack/retry.go` (`ack.AckRetryEngine`),
+`internal/ack/store.go` (`NonTerminal` accessor), `cmd/agent-bus/main.go` + `relayegress.go` (flags,
+`ResendTo`, wiring). This lands the sender-side retry+bounce that ACK-CONTRACT §14 D4 deferred to
+`ACK-7` — that deferral covered retry/backoff of ACK/NACK FRAMES; this is retry of the ORIGINAL
+message when its terminal ack never returns, plus the bounce.
+
+**Where retry state lives.** The engine is a periodic sweeper over `internal/ack.Store`'s existing
+NON-terminal rows on the origin bus — the durable correlation-layer fact "still awaiting a terminal
+ack". NO new durable structure, NO new field. The outbox record was deliberately NOT extended: it is
+the transport plane and settles the moment a hop takes custody, which is the wrong fact. The attempt
+schedule (counter, next-fire) is IN-MEMORY, re-derived after a restart from the durable `accepted_at`.
+
+**What "retry" means, given two constraints.** (1) A second `Forwarder.Enqueue` for an
+already-delivered job is refused `ErrOutboxSettled` — the outbox prevents resurrection
+(at-least-once, not at-least-twice, `internal/relay/outbox.go`). (2) The relay idempotency key IS the
+origin message id, so a re-POST is a duplicate at every hop and at the recipient (invariant 10 case
+1) — no re-apply, no re-delivery, no re-prompted ack. So a literal re-send is refused once custody is
+taken and useless at the recipient. `relayEgress.ResendTo` is therefore a BEST-EFFORT re-drive
+through the existing egress path that maps `ErrOutboxSettled` to success; it is genuinely useful only
+when the durable outbox record is gone (a fresh idempotency-safe pending job) and a safe no-op
+otherwise. Not a peer-facing status-probe: no such route exists and §9.4.4 forbids taking the
+destination from anywhere but the stored path.
+
+**Invariant 4.** The bounce is `ack.Store.Settle`, committed+fsynced before it is visible. The
+EXHAUSTION decision is derived from the durable `accepted_at` + horizon, never from the in-memory
+counter, so no local write stands in for the end-to-end fact and a restart cannot forget it.
+
+**Invariant 10, no new disconnect.** The three cases are absorbed by the UNCHANGED relay ingest path
+and by `ack.Store.Settle` (byte-identical bounce = legit retry; a different terminal = `ErrTerminal`
+rejected+logged; a real terminal winning the race = `ErrTerminal` = the correct "do not bounce a
+delivered message"). Nothing in the engine disconnects. Proven by
+`TestAckRetryThreeCaseConcurrency` under `-race`.
+
+**Permanent vs transient (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`, ce287d71).** PROCEED, do not block.
+A permanent origin 409 currently surfaces as a retriable 503, but the engine is bounded (attempts AND
+horizon), so it retries a permanent failure at most N times then bounces `horizon_expired` —
+wastefully, never forever. When ce287d71 lands the engine may short-circuit on a permanent
+classification; not required for correctness here.
+
+**Saturation.** The engine honours its OWN exponential backoff, not the peer's `Retry-After`, which
+is a fine-grained transport signal the forwarder already consumes.
+
+**Horizon.** New concept `AckRetryHorizon` — total wall-clock from `accepted_at` before a
+non-terminal remote row is bounced. It is a DIFFERENT question from the transport retry horizon and
+must be `> 0` and `< ack.Retention` (24h), refused otherwise (else the row sweeps to `unknown` first).
+DISABLED by default (`-ack-retry-horizon 0`): a new background behaviour must be opt-in. Survives
+restart via the durable `accepted_at`.
+
+**Recipient field.** `ack.Record.Recipient` already exists (fully qualified, invariant 2) and is the
+single owner; `ACK-4-FU-RECIPIENT-BINDING` (a47c942) added the binding in the AUTHORIZATION path, not
+a new field. Reused, no second field.
+
+**ACK-14 (a) vs (b).** RULING (a): NOTIFY the sender via the existing sender-visible lifecycle row
+(`Settle` → undeliverable/horizon_expired/peer_bus), observed via the existing `GET /v1/ack` (ACK-9).
+NOT (b) returning the body — that is a new at-rest body copy (invariant 6). Reuse the existing
+`horizon_expired` class (closed 12-class enum, §5.2), never a synonym. The bounce is the
+sender-visible face of a terminal negative, not a new state; terminal stays absorbing (§8). A bounce
+that cannot be delivered is logged loudly and dropped, never looped; a duplicate bounce is absorbed.
+
+**Scope.** REMOTE recipients only (recipient home bus != this bus). Local recipients are unchanged
+(accepted→unknown), because there is no hop to re-drive and a delivered-but-unacked local message is
+not "undeliverable". A follow-up could extend to local if wanted.

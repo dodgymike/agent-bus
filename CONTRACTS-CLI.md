@@ -28,6 +28,10 @@ Two binaries live here:
 | `-bus-id` | *(empty → placeholder `bus-local`)* | **TEST-ONLY.** Validated against `^[A-Za-z0-9_-]{1,64}$`; `.` rejected (qualification separator, invariant 2). Using it logs a runtime `WARN`. See `DECISIONS.md`. |
 | `-require-federation` | `false` | **NEW (`RELAY-55`, 2026-08-28).** REFUSE to start when this bus has peer records but the peer ingress surface did not mount — the "silently deaf" federation deploy that `/healthz` reports as healthy. Off by default: an unset flag never changes startup. See the startup-refusal subsection below. |
 | `-conv-sweep-interval` | `1h` | **NEW (`CONV-EXPIRY-SWEEP`, 2026-09-16).** How often the idle-conversation collector runs. A conversation idle (no send, no membership change) longer than the `720h` idle TTL (`store.MaxConversationIdle`, a named constant, NOT a flag) is durably evicted; a send to an evicted id is then an ordinary unknown-id `404`. **`0` (or any non-positive value) DISABLES the collector** — conversations are then bounded only by `MaxConversations` (65536). The interval bounds only how long past its TTL a conversation lingers before collection, not the TTL itself. |
+| `-ack-retry-horizon` | `0` (disabled) | **NEW (`ACK-RETRY-ENGINE` / `ACK-14`, 2026-09-20).** Sender-side ack retry-and-bounce. Total time from a message's local acceptance after which a still-unacknowledged **REMOTE** delivery is BOUNCED to the sender as **`undeliverable` / `horizon_expired`**, observable via `GET /v1/ack/<correlation-key>` (`agent-busctl ack-status`). **`0` (or any non-positive value) DISABLES the engine** (the default — it is a new background behaviour an existing deploy did not have). Must be **strictly less than `24h`** (the ack retention window `ack.Retention`), refused at flag-parse time otherwise, so the bounce lands before the row is swept to `unknown`. The engine also runs only on a bus that federates (has a working egress path); a non-federating bus has only local recipients, which are out of scope. Distinct from the transport retry horizon. See the subsection below and `DECISIONS.md` (2026-09-20). |
+| `-ack-retry-interval` | `0` | **NEW (`ACK-RETRY-ENGINE`, 2026-09-20).** Base spacing for exponential re-drive backoff before a bounce: the k-th best-effort re-drive (0-indexed) is due at `accepted_at + interval*2^k`. Only consulted when `-ack-retry-attempts > 0`; must be `> 0` when it is. |
+| `-ack-retry-attempts` | `0` | **NEW (`ACK-RETRY-ENGINE`, 2026-09-20).** Bounded best-effort delivery re-drives before the engine stops re-driving and waits for `-ack-retry-horizon` to bounce. **`0` means bounce-only** (no re-drive) — a legitimate configuration because the transport layer already retries the hop until custody. A re-drive reuses the origin message id as the idempotency key, so it is a duplicate at every hop and at the recipient (invariant 10, no re-apply, no disconnect); an outbox that already took custody answers "settled", which the engine treats as success. |
+| `-ack-retry-tick` | `0` (engine default `1m`) | **NEW (`ACK-RETRY-ENGINE`, 2026-09-20).** How often the engine scans non-terminal delivery rows. |
 
 **Per-source rate limit (`AUTH-1-FU-RATELIMIT`).** The three routes above cannot authenticate
 (invariant 3 — they are how a credential is obtained) and every admission cap behind them is GLOBAL,
@@ -60,6 +64,29 @@ share) and operator de-peering. Configuring `-relay-origin-rate-burst > 0` with
 `-relay-origin-rate-limit <= 0` is refused at flag-parse time, for the same reason the auth limiter is.
 Buckets GC when fully refilled, so a peer asserting many transient sender labels cannot grow the map
 without bound. Set `-relay-origin-rate-burst 0` to disable. See `DECISIONS.md` (2026-09-05).
+
+**Sender-side ack retry-and-bounce (`ACK-RETRY-ENGINE` / `ACK-14`, 2026-09-20).** When
+`-ack-retry-horizon > 0` and this bus federates, a background engine (`ack.AckRetryEngine`) scans the
+durable sender-visible delivery lifecycle table (`internal/ack`) every `-ack-retry-tick` and acts on
+rows still awaiting an end-to-end terminal ACK/NACK for a **remote** recipient:
+
+- **RETRY** — up to `-ack-retry-attempts` best-effort re-drives of the delivery through the existing
+  egress/forwarder path, spaced by exponential backoff from `-ack-retry-interval`. A re-drive reuses
+  the origin message id as the relay idempotency key, so it is a duplicate at every hop and at the
+  recipient (invariant 10: return the original, re-apply nothing, no disconnect); an outbox that
+  already took custody answers "settled", which is treated as success (re-queueing would be the
+  resurrection the outbox refuses). `0` attempts = bounce-only.
+- **BOUNCE** — once the message has been awaiting its terminal ack for longer than
+  `-ack-retry-horizon` (measured from the durable `accepted_at`), the row is settled
+  **`undeliverable` / `horizon_expired`** (attested `peer_bus`). The sender observes it via
+  `GET /v1/ack/<correlation-key>` (`agent-busctl ack-status`, exit `7`). The message body is never
+  returned (invariant 6); a bounce that cannot be recorded is logged loudly and dropped, never looped;
+  a real `delivered`/`refused` outcome that arrives first stands (terminal is absorbing).
+
+The horizon is a DIFFERENT question from the transport retry horizon (which bounds duplicate delivery)
+and must be `< 24h` (the `ack.Retention` window) or the row would be swept to `unknown` before the
+bounce could land — refused at flag-parse time. LOCAL recipients are out of scope (no hop to re-drive;
+a delivered-but-unacked local message is not undeliverable). See `DECISIONS.md` (2026-09-20).
 
 Exit codes: `2` on invalid flags/config (`parseFlags`/`validate` failure), `1` on a startup failure
 (e.g. bind failure), `0` on a clean signal-driven shutdown.

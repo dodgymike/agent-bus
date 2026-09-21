@@ -332,6 +332,49 @@ func (e *relayEgress) Forward(m store.Message) {
 	}
 }
 
+// ResendTo best-effort RE-DRIVES delivery of an already-accepted, locally
+// originated message to ONE recipient, for the sender-side ack retry engine
+// (ACK-RETRY-ENGINE). It builds the SAME cross-bus envelope Forward builds — but
+// addressed to that one recipient — and offers it to the forwarder.
+//
+// # IT IS IDEMPOTENCY-SAFE, AND WHY A "SETTLED" OUTBOX IS SUCCESS, NOT FAILURE
+//
+// The relay idempotency key IS the origin message id (envelope, IdempotencyKey),
+// so a re-drive is a DUPLICATE at every hop and at the recipient: invariant 10's
+// first case returns the original result and re-applies nothing. A second
+// Forwarder.Enqueue for a job a hop already took custody of is refused with
+// relay.ErrOutboxSettled — the outbox deliberately preventing the resurrection
+// that would turn at-least-once into at-least-twice. That is NOT a re-drive
+// failure: it means the transport already did its job and the only missing piece
+// is the recipient's terminal ack, which a re-send cannot force. So it is mapped
+// to nil. A fresh Enqueue (no durable outbox record survives for the job)
+// creates a new pending job — the one case a re-drive genuinely moves anything —
+// and is likewise idempotency-safe at the far end.
+//
+// A BROADCAST cannot be re-driven to a single recipient and is refused: the ack
+// plane is directed-message only (ACK-CONTRACT.md §5.5).
+func (e *relayEgress) ResendTo(m store.Message, recipient string) error {
+	if m.Broadcast {
+		return fmt.Errorf("relay egress: message %s is a broadcast and cannot be re-driven to a single recipient; the ack plane is directed-message only", m.ID)
+	}
+	// Address the envelope to just this recipient. `single := m` shares slice
+	// headers with m, so Recipients is REPLACED with a fresh slice rather than
+	// mutated in place — the serving copy is never touched.
+	single := m
+	single.Recipients = []string{recipient}
+	env, err := e.envelope(single)
+	if err != nil {
+		return err
+	}
+	if _, err := e.forwarder.Enqueue(env); err != nil {
+		if errors.Is(err, relay.ErrOutboxSettled) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
 // routesToSomePeer is a CONSERVATIVE GATE, not a routing decision: it reports
 // whether this message could possibly have a peer target, and its only job is to
 // stop an ed25519 attestation being minted for a send that provably has none.
