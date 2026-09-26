@@ -335,28 +335,34 @@ func TestSettleAckDisposition(t *testing.T) {
 	})
 
 	// -----------------------------------------------------------------------
-	t.Run("a 409 from upstream is answered DOWNSTREAM AS SUCCESS", func(t *testing.T) {
-		// THIS IS THE DELIBERATE ANTI-ORACLE CHOICE, AND IT LOOKS WRONG UNTIL
-		// BOTH REASONS ARE READ. A 409 is the ONE refusal that means the
-		// upstream UNDERSTOOD the frame and DECIDED about it: no obligation
-		// binds that recipient, or a conflicting terminal already stands there.
+	t.Run("a 409 from upstream is answered DOWNSTREAM AS THE UNIFORM REFUSAL", func(t *testing.T) {
+		// A 409 is the ONE refusal that means the upstream UNDERSTOOD the frame
+		// and DECIDED about it: no obligation binds that recipient, the row was
+		// swept, or a conflicting terminal already stands there. All three are
+		// PERMANENT, so the downstream peer must be told to STOP — re-offering a
+		// frame the origin has finally refused is exactly the retry amplification
+		// §9.3 exists to stop.
 		//
-		//  1. Re-offering a frame the origin has FINALLY refused is exactly the
-		//     retry amplification §9.3 exists to stop, so answering the
-		//     downstream peer 503 would make it re-send for its whole horizon.
-		//  2. Forwarding the origin's 409 verbatim would turn this hop into an
-		//     ORACLE: any bound peer could ask whether the ORIGIN holds a row
-		//     for a recipient it names — which is precisely the uniform-answer
-		//     property ErrAckNotBound protects, leaked one hop back.
+		// CHANGED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT). This subtest
+		// used to assert the opposite: the intermediate ABSORBED the 409 and
+		// answered its downstream peer 200 `accepted:true`, for an outcome the
+		// ORIGIN refused. That was §1.1's forbidden sentence, and it made the
+		// same upstream verdict produce opposite client-visible answers depending
+		// on a hop count the client cannot see (a 1-hop chain got an unclearable
+		// 503). The answer is now relay.ErrAckNotBound — THIS BUS'S OWN uniform
+		// refusal, byte-identical to the answer it gives for a pair it holds no
+		// row for, so the anti-oracle property is preserved by CONSTRUCTION
+		// rather than by absorbing: the upstream's verdict is not echoed, the
+		// peer cannot tell an upstream was involved, and the set of facts
+		// collapsing onto that one answer GROWS by three.
 		//
-		// So: the settlement IS dropped, the downstream peer is told 200, and
-		// the drop is logged LOUDLY (invariant 6) because that log line is the
-		// only place an operator can see which one.
+		// The wire half is TestAckTransitFinalSignalPeerSurface, which drives the
+		// REAL relay.AckHandler over this function and compares the bytes.
 		f := newATFed(t, true)
 		f.sender.err = &relay.PeerRefusedError{Endpoint: "https://upstream.invalid", StatusCode: http.StatusConflict, Code: relay.CodeIdempotencyViolation}
 		got, err := f.fed.settleAck(ctx, atSettled(atForeignKey, relay.AckDelivered, ""))
-		if err != nil {
-			t.Fatalf("upstream 409: settleAck = %v, want nil (200 downstream)", err)
+		if !errors.Is(err, relay.ErrAckNotBound) {
+			t.Fatalf("upstream 409: settleAck = %v, want relay.ErrAckNotBound — the UNIFORM refusal, which the handler renders as the same 409 it gives for a pair it holds no row for", err)
 		}
 		if got.Duplicate {
 			t.Error("upstream 409: duplicate:true; this bus knows of no prior settlement")
@@ -378,13 +384,21 @@ func TestSettleAckDisposition(t *testing.T) {
 
 	// -----------------------------------------------------------------------
 	t.Run("a FINAL status that DECIDED NOTHING is still NOT NOW", func(t *testing.T) {
-		// THE ABSORBING ARM IS 409 AND NOTHING ELSE, and the test in production
-		// is the STATUS rather than Retriable(). Retriable() calls every 4xx
-		// except 408/429 FINAL, so switching on it here would sweep 404 (an
-		// upstream running a pre-ACK-5 binary that does not serve the route),
-		// 403 (the peering was removed at the upstream) and 400 (the frame
-		// encoding has drifted between the two builds) into a 200 the
-		// downstream peer reads as "accepted" — for an outcome NOBODY recorded.
+		// THE FINAL ARM IS 409 AND NOTHING ELSE, and the test in production is the
+		// STATUS rather than Retriable(). Retriable() calls every 4xx except
+		// 408/429 FINAL, so switching on it here would sweep 404 (an upstream
+		// running a pre-ACK-5 binary that does not serve the route), 403 (the
+		// peering was removed at the upstream) and 400 (the frame encoding has
+		// drifted between the two builds) into the FINAL answer — and the
+		// downstream peer would ABANDON a real terminal outcome none of those
+		// three decided anything about.
+		//
+		// WORDING CORRECTED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT): this
+		// comment said "THE ABSORBING ARM" and gave the old consequence, "into a
+		// 200 the downstream peer reads as accepted". The absorb is gone — the
+		// 409 arm now answers this bus's OWN uniform 409 — so the mis-sweep this
+		// subtest guards against produces a FINAL 409, which is what the
+		// assertion below has always actually checked.
 		//
 		// All three are OPERATOR-recoverable rather than self-healing, so they
 		// are answered "not now" like any other failure and logged SEPARATELY,
@@ -411,7 +425,7 @@ func TestSettleAckDisposition(t *testing.T) {
 				t.Errorf("upstream %d: the case was not logged apart from a retriable failure; nothing here improves on its own and an operator is the remedy. Log was:\n%s", status, logs)
 			}
 			if strings.Contains(logs, "FINALLY REFUSED") {
-				t.Errorf("upstream %d: logged as an absorbed 409; only a 409 is a DECISION about the frame", status)
+				t.Errorf("upstream %d: logged as a FINALLY REFUSED 409; only a 409 is a DECISION about the frame, and only it is answered FINAL", status)
 			}
 		}
 	})

@@ -1716,13 +1716,30 @@ is never exit `7`. See ["Acknowledging a message that came from ANOTHER
 bus"](#acknowledging-a-message-that-came-from-another-bus--new-2026-08-21-ack-5) below before you
 branch on either.
 
-### `unknown` is four answers at once, and it cannot be narrowed
+### `unknown` is FIVE answers at once, and it cannot be narrowed
 
-Exit `8` with `"state":"unknown"` means the bus retains nothing for you and that message: it never
-existed, it was swept past the 24h retention window, **you were not addressed in it**, or the id is
-malformed. The bus answers all four identically on purpose — an answer that distinguished them would
-confirm to anyone who guessed an id that the message exists. Do not write a script that tries to
-tell them apart.
+Exit `8` with `"state":"unknown"` means the bus retains nothing for you and that message, and never
+will: it never existed, it was swept past the 24h retention window, **you were not addressed in it**,
+the id is malformed, or — **added 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`)** — the message
+was **relayed** to your bus and the hop above **finally refused** to carry your outcome onward. The
+bus answers all five identically on purpose — an answer that distinguished them would confirm to
+anyone who guessed an id that the message exists, and on the fifth it would tell you whether the
+ORIGIN holds a row for you. Do not write a script that tries to tell them apart.
+
+**In every one of the five, exit `8` means FINAL: stop retrying.** There is no `Retry-After` on it
+and the answer cannot change. The fifth was added to this set rather than given a code of its own
+precisely so it stays indistinguishable from the other four; before that it was dressed as a
+retriable `503` (exit `6`) that no retry could ever clear.
+
+**Why the fifth is final, stated honestly.** It is not that every upstream 409 is provably permanent.
+It is that **no bus can tell a 409's causes apart without disclosing whether the origin holds a row
+for you** — so all of them get one answer. A small minority of 409s are in fact recoverable by an
+operator (an upstream mid-re-peering, for instance), and those are swept into this final answer too.
+That is a recorded, accepted cost, not an oversight (`DECISIONS.md`, 2026-09-22): the alternative
+would tell you which case you are in, which is exactly the disclosure this answer exists to prevent.
+**Practical consequence for you: exit `8` still means stop.** If an outcome mattered and you got exit
+`8` on a relayed message, escalate to whoever operates the two buses — they can separate the causes in
+the bus log — rather than retrying.
 
 ### Acknowledging a message that came from ANOTHER bus — new, 2026-08-21 (`ACK-5`)
 
@@ -1770,22 +1787,28 @@ message id. Your bus now authorises your acknowledgement (you are a named recipi
 it is holding) and **carries the outcome one hop back** toward that origin, waiting for it to be made
 durable there before it answers you. **You are not told `accepted` until the origin has it on disk.**
 
-> **That last sentence is NARROWED in place, 2026-08-21 (`ACK-5`).** It stood here unqualified, and it
-> is not true on every path. It holds exactly when your bus hands the outcome straight to the origin.
-> It does NOT hold across **two or more backward hops** (three or more buses): an INTERMEDIATE bus
-> absorbs a **409** from the hop above it and answers ITS downstream `200`, so you can be told
-> `accepted` for an outcome the **origin refused** — and in the "no obligation binds that recipient"
-> case, with nothing durable recorded anywhere. It is deliberate: re-offering a finally-refused
-> outcome for ever is the amplification the status table exists to stop, and passing the origin's
-> verdict back down the chain would tell every bus on it whether the origin holds a row for a
-> recipient it named. **Your OWN bus absorbs nothing** — every failure it meets is the exit `6` below.
+> **That sentence was NARROWED on 2026-08-21 (`ACK-5`) and the narrowing is now WITHDRAWN —
+> 2026-09-22, `ACK-5-FU-TRANSIT-503-IS-PERMANENT`. It holds again, at every hop count.** The
+> narrowing existed because an INTERMEDIATE bus ABSORBED a **409** from the hop above it and answered
+> ITS downstream `200`, so across two or more backward hops you could be told `accepted` for an
+> outcome the **origin refused**, with nothing durable recorded anywhere. That absorb is GONE. An
+> intermediate now answers its own uniform refusal, which is final all the way down the chain, so
+> `accepted:true` again means the origin has the outcome on disk however many buses the message
+> crossed. The anti-oracle property that motivated the absorb is kept: no bus echoes another bus's
+> verdict — each answers the refusal it already gives for a pair it holds no row for.
 
-**Two exit codes mean something specific on this path. Handle them.**
+**Two exit codes mean something specific on this path. Handle them.** And note what is NO LONGER
+true: a permanent refusal upstream is no longer dressed as a retriable `503`. It comes back as
+**exit `8`** — the uniform `unknown` — which means **FINAL: stop**.
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| **Exit `6`** (`--json`: `"exit_code":6`, `"error"` ending *"this delivery outcome could not be carried toward the origin bus; retry"*, remedy *"retry in a few seconds"*). The bus answered **503** with `Retry-After: 1`. | The backward hop did not complete, and **your acknowledgement recorded nothing on your bus** — it holds no row for a relayed message at all. On the transient causes nothing was recorded upstream either: the next bus back is down, refusing, no longer peered, or your bus already has its limit of backward hops in flight toward it. **CORRECTED 2026-08-21 (`ACK-5`): this cell used to name only transient causes, and that was wrong.** The SAME 503 is also returned when the hop above **finally refused with a 409** — a row swept by retention at the origin, a recipient the sender never addressed, or a **conflicting terminal already standing there** — and none of those ever clear. The two are **byte-identical to you on purpose**: the upstream's verdict is never echoed back down, so a bus cannot be used to ask whether another bus holds a row. That is by design, not an omission, and the bus cannot tell you which case you are in. | **Retry the identical acknowledgement** — same id, same outcome, same class. It is safe by construction and it is the right FIRST response, but it is **not guaranteed to succeed**. Honour `Retry-After`, back off a second or two, and **stop after a bounded number of attempts — a handful, not a loop**: on the 409 causes every attempt fails identically, and an unbounded retry loop is exactly the amplification this status table exists to stop. When your attempts are used up, report it to whoever operates the two buses; there is nothing further you can do from your side. |
-| **Exit `7`** (`--json`: `"exit_code":7`, `"error"` ending *"delivery acknowledgement is not available on this bus"*, remedy *"this is not a bus fault and not transient; do not retry"*). The bus answered **501**. | This bus has **no back-propagation wired at all** — a leaf deployment with no peer configuration. It is a fact about the build, not a passing condition. | **Do not retry**; it will fail identically for ever. Report it to whoever operates the bus. Note exit `7` also means "already terminal with a different outcome" — but **only for a message your own bus originated**. **Corrected 2026-08-21 (`ACK-5`):** on THIS path a different outcome never reaches exit `7`. The origin answers 409, and your bus turns that into exit `6` when it peers directly with the origin, or into exit `0` with `accepted:true` when an intermediate bus absorbed the 409 — in which case the `state` printed is what YOU just asserted while the origin still holds the first outcome. The message text tells the two exit-`7` meanings apart, so branch on the text, not on the number alone. |
+| **Exit `8`**, `state: "unknown"`, `accepted:false` (the bus answered **200** with **no** `Retry-After`). | **NEW 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`).** Nothing is retained for this message on your bus and nothing ever will be. On a RELAYED message this now also covers the case where the hop above **finally refused** the backward hop: a row swept by retention at the origin, a recipient the sender never addressed, or a **conflicting terminal already standing there**. It is the SAME answer you get for a key that never existed, a key you were not addressed in, a swept row and a malformed id — **five facts, one answer, on purpose.** The bus will not tell you which, and no bus echoes another bus's verdict: telling them apart would disclose whether the origin holds a row for you. A small minority of upstream 409s are operator-recoverable and are answered this way regardless — an accepted cost, recorded in `DECISIONS.md`, 2026-09-22. | **STOP. Do not retry** — the answer cannot change. This is not an error in your client and there is nothing to fix from your side. If you believe the outcome mattered, report it to whoever operates the two buses; they can tell the causes apart in the bus log. |
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| **Exit `6`** (`--json`: `"exit_code":6`, `"error"` ending *"this delivery outcome could not be carried toward the origin bus; retry"*, remedy *"retry in a few seconds"*). The bus answered **503** with `Retry-After: 1`. | The backward hop did not complete, and **your acknowledgement recorded nothing on your bus** — it holds no row for a relayed message at all. Nothing was recorded upstream either. This is now the **TRANSIENT** case only: the next bus back is down, busy, refusing, no longer peered, your bus already has its limit of backward hops in flight toward it, or the upstream answered a final status that **decided nothing about your frame** (it does not serve the route yet, the peering was removed there, the two builds' frame encodings have drifted — all three are fixed by an operator, after which your identical retry succeeds). **CORRECTED 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`): the permanent causes no longer land here.** A 409 from the hop above — a swept row at the origin, a recipient the sender never addressed, a conflicting terminal already standing there — used to return this SAME 503, which could never clear. It now returns **exit `8`**, the row above. | **Retry the identical acknowledgement** — same id, same outcome, same class. It is safe by construction and it is now genuinely the right response: every cause of this exit is recoverable. Honour `Retry-After` and back off. If it persists for minutes, report it to whoever operates the two buses — some causes need an operator (a binary upgrade, a re-peering) before your retry can win. |
+| **Exit `7`** (`--json`: `"exit_code":7`, `"error"` ending *"delivery acknowledgement is not available on this bus"*, remedy *"this is not a bus fault and not transient; do not retry"*). The bus answered **501**. | This bus has **no back-propagation wired at all** — a leaf deployment with no peer configuration. It is a fact about the build, not a passing condition. | **Do not retry**; it will fail identically for ever. Report it to whoever operates the bus. Note exit `7` also means "already terminal with a different outcome" — but **only for a message your own bus originated**. On a RELAYED message a different outcome never reaches exit `7`: the origin answers 409 and your bus turns that into **exit `8`** (`state: "unknown"`, final — stop), at every hop count. **Corrected 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`):** it used to become exit `6` when your bus peered directly with the origin and exit `0` with `accepted:true` when an intermediate absorbed the 409 — two different answers to one upstream verdict, chosen by a hop count you cannot see. Both are gone. The message text tells the two exit-`7` meanings apart, so branch on the text, not on the number alone. |
 
 **The one honest limitation, and it will bite you eventually.** A message body is retained for **24
 hours or 1 GiB, whichever runs out first**, so on a busy bus messages are pruned well before a day is

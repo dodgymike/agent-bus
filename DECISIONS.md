@@ -9303,3 +9303,193 @@ that cannot be delivered is logged loudly and dropped, never looped; a duplicate
 **Scope.** REMOTE recipients only (recipient home bus != this bus). Local recipients are unchanged
 (accepted→unknown), because there is no hop to re-drive and a delivered-but-unacked local message is
 not "undeliverable". A follow-up could extend to local if wanted.
+
+---
+
+## 2026-09-22 — ACK-5-FU-TRANSIT-503-IS-PERMANENT: the transit path gets a FINAL signal, and the two topologies are made to agree
+
+Task `ce287d71-1937-41de-9ac9-c163a237e2eb`. Two operator rulings, recorded here BEFORE the code
+landed, with the disclosure argument for each.
+
+### The defect
+
+On the ACK-5 transit path EVERY failure was answered the same way: `503` + `Retry-After: 1` on the
+agent surface, `503 CodeUnavailable` on the peer surface. That is correct for a transient failure.
+It was also what a **409** from the hop above produced — and a 409 is PERMANENT. It means the
+upstream UNDERSTOOD the frame, consulted its own state and refused: no obligation binds that
+recipient, the row was swept, or a conflicting terminal already stands at the origin. Every retry
+then failed identically, for ever, and the only mitigation shipped was documentation telling the
+recipient to give up after "a handful" of attempts.
+
+There was a second, worse half. An INTERMEDIATE bus ABSORBED the upstream 409 and answered its
+downstream peer `200 {"accepted":true}` — for an outcome the ORIGIN refused, which is exactly the
+sentence ACK-CONTRACT.md §1.1 says this contract must never let anyone write. So the SAME upstream
+verdict produced OPPOSITE client-visible answers, chosen by a hop count the client cannot see: an
+unclearable 503 at one hop, a false `accepted` at two.
+
+### RULING 1 — a NON-ORACULAR final signal. All three 409 causes collapse to ONE answer.
+
+A distinct client-visible signal meaning "FINAL — stop retrying" that does NOT reveal WHICH of the
+three causes applied. The client learns only "this will never succeed; stop", never why.
+
+**The signal is each surface's OWN EXISTING uniform final refusal. Nothing new was minted** — no
+wire field, no status that surface did not already emit, no exit code, no reservation, and the
+closed NACK class enum (§5.2) is untouched (no class is emitted here; this is the answer to a
+request, not a classification of a message).
+
+| Surface | Final signal | Transient signal (UNCHANGED) |
+| --- | --- | --- |
+| `POST /v1/peer/ack` | `409` `CodeIdempotencyViolation`, via `relay.ErrAckNotBound` | `503 CodeUnavailable`, retriable |
+| `POST /v1/ack` | `200 {"accepted":false,"state":"unknown"}`, no `Retry-After` | `503` + `Retry-After: 1`, retriable |
+
+Why those two and not one status on both: each surface already HAS a uniform answer for "this bus
+retains nothing for that pair", and this is another instance of that same fact. §9.3 governs the
+peer route and its rule is that a 4xx is FINAL — honoured exactly there. §13.3 governs what the
+agent route says when it retains nothing, and §13.4 already maps `unknown` onto the CLI's existing
+`ExitEmpty` (8). Reusing them means no client, library or script needs a new branch to stop.
+
+**The disclosure argument, which is the whole reason this is safe.** Uniformity is a property of
+HOW MANY DISTINCT FACTS map to ONE answer. This change ADDS facts to answers that already collapse
+several; it splits nothing out.
+
+- Peer surface, before: not-bound / reflection / cross-route / third-party / no-row -> one 409.
+  After: those PLUS the three 409-from-upstream causes -> the SAME 409, produced by the SAME single
+  function (`relay.AckHandler.refuse`), so it is byte-identical by CONSTRUCTION rather than by two
+  call sites agreeing. A bound peer cannot tell "this bus holds no row" from "an upstream finally
+  refused", and therefore still cannot probe whether the ORIGIN holds a row for a recipient it
+  names. That is the property `relay.ErrAckNotBound` exists to protect and it is STRENGTHENED.
+- Agent surface, before: key never existed / not addressed / swept / malformed -> one
+  `200 accepted:false state:unknown`. After: those PLUS the finally-refused transit case -> the
+  SAME answer. A recipient cannot even tell the message was relayed.
+
+A distinct status for the transit case would have done the opposite: it would have SPLIT the
+recipient's view of the other four apart and re-opened the message-existence oracle §13.3 closes.
+
+Verified by test, not by argument: `cmd/agent-bus` `TestAckTransitFinalSignalPeerSurface` and
+`internal/httpapi` `TestAckTransitFinalSignalAgentSurface` drive the three causes with DELIBERATELY
+DIFFERENT upstream endpoints and error codes and assert `bytes.Equal` on status, `Content-Type`,
+`Retry-After` and the raw body. The decorations are varied precisely so the assertion can fail: in
+production all three arrive as a 409 `CodeIdempotencyViolation`, so a test built from three
+identical errors would pass whatever the route did with them.
+
+### RULING 2 — the topology asymmetry is FIXED here. Both report the final signal.
+
+The absorbed-409 -> 200 arm is REMOVED. `federation.disposeUnrecordedAck` (cmd/agent-bus/relaywiring.go)
+now returns `relay.ErrAckNotBound` on an upstream 409, which the peer handler renders as its uniform
+409. That 409 is itself a 409 to the hop BELOW, which applies the same rule — so the final signal
+travels the whole chain and the recipient's own bus sees a 409 from its upstream at ONE hop and at
+five. `internal/httpapi/ack.go` then maps it to the uniform `accepted:false/unknown`.
+
+**Same upstream verdict -> same client-visible answer, independent of hop count.** The dishonest
+case is gone: nobody is told `accepted` for an outcome the origin refused.
+
+The absorb existed for a reason and that reason is preserved rather than traded away. It was there
+so a hop could not become an oracle by FORWARDING the origin's verdict. Nothing is forwarded: each
+hop answers the refusal IT ALREADY EMITS for its own no-row case. No bus learns another bus's
+verdict; what it learns is "final, stop".
+
+Proven by `TestAckTransitFinalSignalPeerSurface/TOPOLOGY_AGREEMENT`, which compares the REAL
+`relay.AckHandler` over the REAL `federation.settleAck` in both roles — as an ORIGIN holding no row
+(the 1-hop answer) and as an INTERMEDIATE whose upstream finally refused (the 2-hop answer) — and
+requires the two responses to be byte-identical. It is RED on `c02b141`: the intermediate answered
+`200 {"accepted":true,"duplicate":false}`.
+
+### ONE spelling of the "409 and ONLY 409" test
+
+`relay.AckUpstreamFinallyRefused(err)` = `errors.As(*PeerRefusedError) && StatusCode == 409`. Both
+call sites use it. Two call sites answering one question independently is how the asymmetry arose in
+the first place.
+
+The test is the STATUS and never `Retriable()`. `Retriable()` calls every 4xx except 408/429 final,
+so it also covers 404 (the upstream runs a pre-ACK-5 binary and does not serve the route), 403 (the
+peering was removed there) and 400 (the frame encoding drifted). In those three the upstream decided
+NOTHING about the frame and all three are OPERATOR-recoverable, so a later identical offer can
+genuinely succeed: they stay "not now" (503), unchanged.
+
+### Invariants
+
+- **6 — the drop is LOUD and SPECIFIC.** The hiding is client-facing ONLY. Both new arms log at
+  `Warn` naming the local bus, the peer bus, the correlation key, the recipient, the outcome and
+  `upstream_status`, so an operator can still separate the three causes in the log. A drop nobody
+  can diagnose is the actual defect.
+- **10 — NO new disconnect.** A client or peer that keeps retrying a final answer is BUGGY, not
+  hostile, and a relay link carries its entire roster's traffic. Refuse and log, every time, on the
+  same socket. Asserted on SOCKET COUNTS (`http.StateNew`) on both surfaces, because Go's transport
+  redials transparently and a status-only test would pass against a route that hung up.
+- **9 — no crypto change.** Attestations are forwarded verbatim as before.
+
+### The ACK retry engine (`internal/ack/retry.go`, b72b0c0) is deliberately NOT wired to this
+
+The interim note above anticipated short-circuiting the engine on a permanent classification. It is
+not needed and cannot be done without breaking ruling 1. The engine runs at the ORIGIN over
+`Store.NonTerminal()`, and in all three 409 causes the origin has NO non-terminal row for the pair:
+no obligation binds that recipient => no row; swept => no row; conflicting terminal already stands
+=> the row IS terminal and `NonTerminal()` excludes it. So the engine is already not retrying on
+their account. The final signal is raised and consumed at the RECIPIENT's bus, and carrying the
+verdict back to the origin is precisely what the anti-oracle rule forbids.
+
+### AMENDMENTS from the reviewer + security gates on this same task (2026-09-22)
+
+Both gates landed the same substantive correction, and it is a correction to the REASONING, not to
+the behaviour. The behaviour is unchanged and deliberately so.
+
+**1. "A 409 is permanent" rests on a set of causes that is NOT CLOSED. Stated, and accepted.**
+
+The entry above enumerates three causes (no obligation binds that recipient / row swept / conflicting
+terminal at the origin) and all three are genuinely permanent. But a 409 on this path is
+`relay.ErrAckNotBound` OR `relay.ErrAckOutcomeConflict`, and `ErrAckNotBound` has more producers than
+those three:
+
+- `relay.AuthorizePeerAckVia`'s INDIRECT arm resolves the destination and the peer through the
+  **live** peer registry (`Registry.PeerBaseURL`). A de-peering, a peer removal or a base-URL change
+  **at the upstream** therefore yields `ErrAckNotBound` -> 409. That is OPERATOR-RECOVERABLE — the
+  same class as the 403 "the peering was removed there" case this task deliberately keeps RETRIABLE.
+- `federation.disposeUnrecordedAck`'s no-back-propagation-seam arm returns the same
+  `ErrAckNotBound` -> 409 while deciding nothing about the frame. Latent rather than live:
+  `cmd/agent-bus/main.go` wires the adapter on the federating branch, so a bus reaching that line has
+  no peer configuration and is not carrying transit acknowledgements at all.
+
+So a real terminal outcome CAN be abandoned rather than delayed — during an upstream re-peering
+window, for instance. **The correct statement of the rule is therefore not "every 409 is permanent".
+It is: a 409 is answered FINAL because THIS BUS CANNOT SEPARATE A 409'S CAUSES WITHOUT BECOMING AN
+ORACLE, and the causes it is overwhelmingly about are permanent.** The recoverable minority is swept
+in as an ACCEPTED COST.
+
+Accepted because both alternatives are worse, in opposite directions:
+- Splitting the 409 on the wire to rescue the recoverable minority re-opens exactly the oracle ruling
+  1 forbids — it is the same disclosure, arrived at from the other end.
+- The behaviour this task REPLACED was strictly worse than the cost: the absorb lost the outcome
+  silently AND told the caller `accepted`, so the recoverable minority was not rescued either, it was
+  just hidden.
+Not remotely triggerable: peer base URLs are set out of band (`relay.Registry.SetPeerBaseURL`), so no
+client or peer can drive a bus into this case.
+
+**2. The disclosure claim, phrased as a PARTITION rather than as "nothing is split out".**
+
+The entry above says the collapse set grows and "nothing is split out". That is too strong as
+written, and security was right to push on it. The accurate statement is a partition of what the
+change discloses:
+
+- **ONE new bit IS disclosed, by design: FINALITY.** A client that previously could not distinguish
+  "retry later" from "this will never work" now learns which. That bit is the entire point of ruling
+  1 and it is what makes the retry loop terminable.
+- **The three CAUSES remain collapsed, and that is the property under test.** The client learns
+  nothing about WHICH cause applied, and on the peer surface nothing about whether an upstream was
+  involved at all.
+
+So: **we disclose finality and nothing more.** Not "we disclose nothing".
+
+**3. The timing channel, documented rather than denied.**
+
+Byte-identity here is a **CONTENT** property, not indistinguishability in every respect. On the peer
+surface the new FINAL 409 follows a **full upstream round trip**, while the local no-row / not-bound
+409 is answered immediately. A peer that measures latency can therefore separate "this bus holds no
+row" from "this bus asked upstream and was refused" even though the bytes are identical.
+
+This is documented rather than closed, following the precedent already set for this exact surface:
+`internal/relay/ack.go` declares a coarse timing residual on `AuthorizePeerAck` (latency scales with
+this bus's outbox backlog, not with the answer) and states that the refusal is indistinguishable in
+CONTENT, which is what closes the existence oracle. The same standard applies here. Closing it would
+need a constant-time answer on a path that makes a network call, which is not achievable and would
+trade a real availability cost for a coarse residual an adjacent bus can already observe several
+other ways.

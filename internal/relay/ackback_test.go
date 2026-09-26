@@ -284,7 +284,8 @@ type abpChain struct {
 
 	// forwarded and finalRefusals are B's own dispositions: how many terminal
 	// outcomes it carried one hop back, and how many the upstream FINALLY
-	// refused (which B answers downstream as success — see abpIntermediateSettle).
+	// refused (which B answers downstream as its own uniform 409 — FINAL, never
+	// 200; see abpIntermediateSettle).
 	forwarded     atomic.Int64
 	finalRefusals atomic.Int64
 }
@@ -449,22 +450,30 @@ func (c *abpChain) intermediateSettle(ctx context.Context, s SettledAck) (AckSet
 	// 3. THE EMISSION, with the frame rebuilt from the VALIDATED value and
 	//    forwarded VERBATIM.
 	if _, err := c.prop.Propagate(ctx, upstream, AckFrameFrom(s.Ack)); err != nil {
-		var refused *PeerRefusedError
-		// A 409 — AND NOTHING ELSE — is answered DOWNSTREAM AS SUCCESS. It is
-		// the one refusal that means the upstream UNDERSTOOD the frame and
-		// DECIDED about it, and absorbing it is the deliberate anti-oracle
-		// choice disposeUnrecordedAck documents: re-offering a frame the origin
-		// has finally refused is the retry amplification §9.3 exists to stop,
-		// and forwarding the origin's 409 verbatim would tell any bound peer
-		// whether the ORIGIN holds a row for a recipient it named.
+		// A 409 — AND NOTHING ELSE — is answered DOWNSTREAM AS THIS BUS'S OWN
+		// UNIFORM REFUSAL, which is FINAL. It is the one refusal that means the
+		// upstream UNDERSTOOD the frame and DECIDED about it, and the downstream
+		// peer must be told to STOP: re-offering a frame the origin has finally
+		// refused is the retry amplification §9.3 exists to stop.
+		//
+		// CHANGED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT). This arm used
+		// to ABSORB the 409 and return nil, so B answered C 200 `accepted:true`
+		// for an outcome the ORIGIN refused — §1.1's forbidden sentence — while
+		// a 1-hop chain turned the same verdict into an unclearable 503. It now
+		// returns ErrAckNotBound, THIS BUS'S OWN uniform refusal: the answer is
+		// byte-identical to the one B gives for a pair it holds no row for, so
+		// the origin's verdict is still never echoed and C cannot tell that an
+		// upstream was involved at all.
 		//
 		// The test is the STATUS, never Retriable(): Retriable() calls every
 		// 4xx except 408/429 final, so switching on it would sweep 404, 403 and
-		// 400 — each an upstream that decided NOTHING — into a 200 the
-		// recipient reads as "accepted" for an outcome nobody recorded.
-		if errors.As(err, &refused) && refused.StatusCode == http.StatusConflict {
+		// 400 — each an upstream that decided NOTHING — into a FINAL answer,
+		// when all three are operator-recoverable and must stay "not now".
+		// AckUpstreamFinallyRefused is production's one spelling of exactly this
+		// test; it is used here so the model cannot drift from it.
+		if AckUpstreamFinallyRefused(err) {
 			c.finalRefusals.Add(1)
-			return AckSettlement{Duplicate: false}, nil
+			return AckSettlement{}, ErrAckNotBound
 		}
 		return AckSettlement{}, err
 	}
@@ -650,7 +659,14 @@ func testABPEndToEnd(t *testing.T) {
 //
 // The shape is chosen so the two facts are simultaneously true and could not be
 // confused: the origin FINALLY refuses (409, no obligation binds B for this
-// key), B answers C 200 anyway, and A's row table is empty.
+// key), and A's row table is empty.
+//
+// AMENDED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT): B used to answer C
+// 200 here, which made §8.4's point in the worst possible way — C was told
+// `accepted` for an outcome that reached nobody. B now answers C its own uniform
+// 409, which is FINAL, so C stops rather than retrying a condition no retry can
+// clear. The §8.4 fact is unchanged and easier to see: a hop receipt is not a
+// delivery, and here there is not even a hop receipt.
 func testABPHopReceiptIsNotDelivery(t *testing.T) {
 	c := newABPChain(t, 21)
 
@@ -664,15 +680,21 @@ func testABPHopReceiptIsNotDelivery(t *testing.T) {
 	c.tableA.jobs = map[string]OutboxRecord{}
 	c.tableA.mu.Unlock()
 
-	resp, err := c.emit(context.Background(), abpFrame(c.key, c.recipient, AckDelivered, ackNoClass))
-	if err != nil {
-		t.Fatalf("C -> B: %v — a FINAL refusal upstream must not be reported downstream as a transport failure", err)
-	}
+	_, err := c.emit(context.Background(), abpFrame(c.key, c.recipient, AckDelivered, ackNoClass))
 
-	// B ANSWERED 200.
-	if !resp.Accepted {
-		t.Fatalf("C got %+v, want accepted:true. A frame the ORIGIN has FINALLY refused is answered 200 downstream on purpose: re-offering it is the retry amplification §9.3 exists to stop, and forwarding the origin's 409 verbatim would turn this hop into an oracle for whether the origin holds a row for a named recipient",
-			resp)
+	// B ANSWERED ITS OWN UNIFORM 409, WHICH IS FINAL. C learns "stop", and
+	// learns nothing else — the status and body are the ones B gives for a pair
+	// it simply holds no row for, so the origin's verdict is not echoed and C
+	// cannot tell an upstream was involved.
+	var refused *PeerRefusedError
+	if !errors.As(err, &refused) {
+		t.Fatalf("C -> B = %v, want a *PeerRefusedError. A frame the ORIGIN has FINALLY refused must be FINAL for C too: answering 200 would tell it `accepted` for an outcome nobody recorded, and answering 503 would have it retry a condition that can never clear", err)
+	}
+	if refused.StatusCode != http.StatusConflict {
+		t.Fatalf("C got status %d, want 409 — the uniform refusal", refused.StatusCode)
+	}
+	if refused.Retriable() {
+		t.Error("the answer C got is RETRIABLE; every retry fails identically, for ever")
 	}
 	if got := c.finalRefusals.Load(); got != 1 {
 		t.Fatalf("the intermediate recorded %d final refusals, want 1; the fixture did not reach the arm it claims to test", got)
@@ -733,11 +755,17 @@ func testABPIdempotency(t *testing.T) {
 	// Invariant 10's SECOND case: reject and log, do NOT disconnect, and
 	// terminal is ABSORBING — the FIRST one stands.
 	conflicting := abpFrame(c.key, c.recipient, AckRefused, AckRecipientRefusedPolicy)
-	if _, err := c.emit(ctx, conflicting); err != nil {
-		// The chain answers C 200 here by design (the upstream 409 is FINAL and
-		// is not echoed downstream); a transport error would mean something
-		// closed the socket.
-		t.Fatalf("the conflicting terminal produced a transport-level error: %v", err)
+	_, err = c.emit(ctx, conflicting)
+	// C is answered B's own uniform 409 — FINAL, so C stops (amended
+	// 2026-09-22, ACK-5-FU-TRANSIT-503-IS-PERMANENT; it used to be a 200). It
+	// must be a REFUSAL and not a transport error: a transport error would mean
+	// something closed the socket, which §12 forbids.
+	var conflictRefusal *PeerRefusedError
+	if !errors.As(err, &conflictRefusal) {
+		t.Fatalf("the conflicting terminal was answered %v, want a *PeerRefusedError carrying the uniform 409. A transport-level error would mean the socket was closed, and NO ACK-plane refusal may disconnect (§12, invariant 10)", err)
+	}
+	if conflictRefusal.StatusCode != http.StatusConflict {
+		t.Errorf("the conflicting terminal was answered status %d, want the uniform 409", conflictRefusal.StatusCode)
 	}
 	settles, applied, replays, conflicts = c.origin.snapshot()
 	if conflicts != 1 {
@@ -1313,9 +1341,13 @@ func abvNextHop(routes abvRoutes) (NextHopAddress, *int) {
 // keys the job on Registry.Route(recipient), the recipient's HOME bus — while the
 // acknowledgement arrives over A's authenticated link with B. DeriveJobID(P, K)
 // and DeriveJobID(D, K) coincide ONLY on a direct peer link, so the direct rule
-// alone refuses every transit acknowledgement, and B's 409-absorbing arm converts
-// that refusal into a 200 for the recipient: "accepted" for an outcome nothing
-// recorded anywhere (§1.1).
+// alone refuses every transit acknowledgement. Until 2026-09-22 B's 409-ABSORBING
+// arm then converted that refusal into a 200 for the recipient: "accepted" for an
+// outcome nothing recorded anywhere (§1.1). ACK-5-FU-TRANSIT-503-IS-PERMANENT
+// removed the absorb, so the refusal now reaches the recipient as a FINAL "stop"
+// — which makes the defect LOUD rather than silent, and makes the widening this
+// test pins the thing that keeps legitimate transit acknowledgements working at
+// all.
 //
 // # WHAT EACH ROW IS FOR
 //

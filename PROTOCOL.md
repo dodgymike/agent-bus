@@ -1353,14 +1353,18 @@ unambiguously mean "written before the field existed".
 for an outcome it did not originate — `hub.recordAcceptance` returns early for relayed ingest, so
 there is no row to settle and none is created. Invariant 4 is kept because **each hop is
 synchronous**: no hop answers "accepted" until the next hop has, and the last one does not answer
-until the origin has fsynced. **NARROWED IN PLACE 2026-08-21 (`ACK-5`) — that sentence stood here
-unqualified and is true on every arm but one.** An INTERMEDIATE bus absorbs a **409** from the hop
-above it and answers ITS downstream `200` (`cmd/agent-bus/relaywiring.go`, `disposeUnrecordedAck`),
-so across **two or more backward hops** a recipient can be told `accepted` for an outcome the origin
-**refused** — and in the "no obligation binds that recipient" case with nothing durable anywhere. No
-bus does this to its own immediate caller: on the agent surface every transit failure, 409 included,
-is the 503 below. The rationale — retry amplification, and not leaking the origin's verdict back down
-the chain — is in `DECISIONS.md`, 2026-08-21 (`ACK-5`), and the status mapping is `ACK-CONTRACT.md`
+until the origin has fsynced. **That sentence was NARROWED on 2026-08-21 (`ACK-5`) and the narrowing
+is WITHDRAWN — 2026-09-22, `ACK-5-FU-TRANSIT-503-IS-PERMANENT`. It holds again at every hop count.**
+The narrowing existed because an INTERMEDIATE bus ABSORBED a **409** from the hop above it and
+answered ITS downstream `200`, so across two or more backward hops a recipient could be told
+`accepted` for an outcome the origin **refused**, with nothing durable anywhere. That absorb is gone
+(`cmd/agent-bus/relaywiring.go`, `disposeUnrecordedAck`): an intermediate answers its OWN uniform
+409, which is FINAL all the way down the chain. A **409** from the hop above is now the one PERMANENT
+transit failure and is answered finally on both surfaces — the peer surface with that uniform 409,
+the agent surface with §13.3's uniform `200 {accepted:false, state:"unknown"}` and no `Retry-After`;
+every OTHER transit failure is still the retriable 503 below. No bus echoes another bus's verdict,
+which is how the anti-oracle property is kept rather than traded away. Rationale in `DECISIONS.md`,
+2026-08-21 (`ACK-5`) and 2026-09-22; the status mapping is `ACK-CONTRACT.md`
 §9.4.3. **There is therefore no retry queue on this path and there must not be
 one**: a failure at any hop is answered "not now", the party that raised the outcome re-offers the
 identical frame, and nothing is lost because nothing was acknowledged. Retry, backoff and bounce are

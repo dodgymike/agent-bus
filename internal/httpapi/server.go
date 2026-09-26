@@ -255,20 +255,30 @@ type Options struct {
 	// NOTHING WAS WRITTEN HERE — so it may not be sent until the ORIGIN bus has
 	// fsynced the outcome, which is exactly what waiting for this call to return
 	// means, hop by hop, all the way back. There is no queue behind it and there
-	// must not be one here: a failure at any hop is answered "not now" (503) and
-	// the recipient retries, so nothing is lost because nothing was acknowledged.
-	// Retry and bounce are ACK-7/ACK-14.
+	// must not be one here: a RECOVERABLE failure at any hop is answered "not now"
+	// (503) and the recipient retries, so nothing is lost because nothing was
+	// acknowledged. Retry and bounce are ACK-7/ACK-14.
 	//
-	// THE "UNTIL THE ORIGIN HAS FSYNCED" CLAIM HAS EXACTLY ONE EXCEPTION, and it
-	// is not this route's doing: an INTERMEDIATE bus absorbs a 409 from the hop
-	// above it and answers ITS downstream 200 (cmd/agent-bus/relaywiring.go,
-	// disposeUnrecordedAck). So over two or more backward hops this call can
-	// return nil while the ORIGIN refused with a 409 — nothing durable anywhere
-	// in the "no obligation binds that recipient" case — and this route then
-	// writes a 200. This route itself never absorbs anything: EVERY error from
-	// this seam, 409 included, becomes a 503. The narrowing is deliberate and
-	// recorded (DECISIONS.md, 2026-08-21, ACK-5); see the AckTransit interface
-	// doc in ack.go for the argument.
+	// THE "UNTIL THE ORIGIN HAS FSYNCED" CLAIM NO LONGER HAS AN EXCEPTION
+	// (2026-09-22, ACK-5-FU-TRANSIT-503-IS-PERMANENT). Until then an INTERMEDIATE
+	// bus ABSORBED a 409 from the hop above it and answered ITS downstream 200, so
+	// over two or more backward hops this call could return nil while the ORIGIN
+	// had refused — nothing durable anywhere in the "no obligation binds that
+	// recipient" case — and this route then wrote a 200. The absorb is gone
+	// (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck), so a nil return now
+	// means the chain reached the origin and the origin committed it.
+	//
+	// AND THIS ROUTE'S OWN ANSWER IS TWO ANSWERS, NOT ONE. It is NO LONGER true
+	// that "every error from this seam, 409 included, becomes a 503". A 409 from
+	// the hop above is answered FINAL — §13.3's uniform
+	// `accepted:false, state:"unknown"`, no Retry-After — because the causes it is
+	// about are permanent and every retry would fail identically; everything else
+	// stays the retriable 503. A SMALL RECOVERABLE MINORITY of 409s is swept into
+	// that final answer as an ACCEPTED COST (see DECISIONS.md, 2026-09-22): the
+	// bus does not separate a 409's causes, and must not: distinguishing them
+	// would disclose whether the origin holds a row for a named recipient. See the
+	// AckTransit interface doc in ack.go and DECISIONS.md, 2026-08-21 (ACK-5) and
+	// 2026-09-22.
 	//
 	// It is OPTIONAL and is nil on a non-federating build, which then answers 501
 	// to a transit acknowledgement rather than pretending to have carried it.

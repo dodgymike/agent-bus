@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"sync/atomic"
 
@@ -629,6 +630,42 @@ func (p *BackPropagator) Propagate(ctx context.Context, upstreamBusID string, re
 	return resp, nil
 }
 
+// AckUpstreamFinallyRefused reports whether err is an upstream hop's FINAL
+// refusal WITH A DECISION ABOUT THE FRAME — a 409, and nothing else.
+//
+// # THIS IS THE ONE SPELLING OF THAT TEST, AND IT HAS TWO CALL SITES
+//
+// The peer surface's wiring (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck)
+// and the agent surface's route (internal/httpapi/ack.go, the transit arm) both
+// have to answer the SAME question about the SAME error, and before
+// ACK-5-FU-TRANSIT-503-IS-PERMANENT they answered it differently — the peer
+// surface absorbed a 409 into a downstream 200 and the agent surface turned it
+// into a retriable 503. That is exactly the topology asymmetry that task fixed:
+// one upstream verdict produced opposite client-visible answers, decided by a
+// hop count the client cannot see. Two call sites asking one question is how
+// that happened, so there is now one function and both call it.
+//
+// # THE TEST IS THE STATUS, NEVER Retriable()
+//
+// PeerRefusedError.Retriable() calls EVERY 4xx except 408/429 final, so it also
+// covers 404 (the upstream runs a pre-ACK-5 binary and does not serve the
+// route), 403 (the peering was removed there) and 400 (the frame encoding has
+// drifted between the two builds). In those three the upstream decided NOTHING
+// ABOUT THE FRAME — it never got as far as the obligation table — and all three
+// are OPERATOR-recoverable, so a later identical offer can genuinely succeed and
+// they must stay "not now". A 409 is the only status that means the upstream
+// understood the frame, consulted its own state and refused: no obligation binds
+// that recipient, the row was swept, or a conflicting terminal already stands
+// there. Those three causes are INDISTINGUISHABLE here and must remain so — see
+// ErrAckNotBound.
+//
+// A non-refusal error (a dial failure, a context deadline, a wiring fault)
+// reports false, because no upstream answered at all.
+func AckUpstreamFinallyRefused(err error) bool {
+	var refused *PeerRefusedError
+	return errors.As(err, &refused) && refused.StatusCode == http.StatusConflict
+}
+
 // fail is the ONE place Failed is incremented, so a path that increments its own
 // specific counter and then fails cannot double-count. It is AckHandler.fail's
 // discipline, minus the wire response: nothing here answers a request.
@@ -788,7 +825,11 @@ type NextHopAddress func(busID string) (string, bool)
 // the whole multi-hop ACK path silently failed: A answered 409, B's 409-absorbing
 // arm turned that into a 200 for C, and the recipient read "accepted" for an
 // outcome nothing recorded anywhere — the one sentence ACK-CONTRACT.md §1.1
-// exists to stop, reached on the happy path.
+// exists to stop, reached on the happy path. (The ABSORB was removed on
+// 2026-09-22 by ACK-5-FU-TRANSIT-503-IS-PERMANENT, so the same defect would now
+// be LOUD — C would be told FINAL, stop — rather than silent. That makes this
+// widening the thing that keeps legitimate multi-hop acknowledgements working;
+// it does not make it optional.)
 //
 // The outbox's job id is NOT re-keyed to fix this. It is a DURABLE id: changing
 // its shape would orphan every pending job across an upgrade and move the split-

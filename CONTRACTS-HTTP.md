@@ -1676,8 +1676,8 @@ from" below. The decoder sets `DisallowUnknownFields`, so a peer that invents on
 | A DIFFERENT terminal outcome is already recorded | **409** `{"error":"idempotency_violation"}` |
 | **NEW (`ACK-5`, 2026-08-21).** No ACK row exists **and this bus is not the origin** of the key, and the outcome was carried one hop further back and accepted there | **200** `{"accepted":true,"duplicate":false}` — see [Back-propagation](#back-propagation-on-the-peer-surface-ack-5-2026-08-21) |
 | **NEW (`ACK-5`).** Same, but the upstream hop failed **retriably** (unreachable, 5xx, 408/429, or the upstream bus is not in this bus's peer registry) | **503** `{"error":"unavailable"}` — nothing was written anywhere; re-offer the identical frame |
-| **NEW (`ACK-5`).** Same, but the upstream hop answered **409** — the ONE final refusal that means it DECIDED something about the frame (no obligation binds that recipient there, or a conflicting terminal already stands) | **200** `{"accepted":true,"duplicate":false}` — deliberately NOT the upstream's verdict; the outcome is DROPPED and the drop is logged at WARN |
-| **NEW (`ACK-5`).** Same, but the upstream hop answered any OTHER final status — **404** (a peer that does not serve the route yet), **403** (a peer that will not talk to us) or **400** (a frame it could not parse) | **503** `{"error":"unavailable"}`. **CORRECTED IN PLACE 2026-08-21 AFTER REVIEW; this row previously read "refused finally (any other 4xx, including a 404 …) → 200" and swept all four statuses together, which was a defect.** None of these three decided anything about the frame, all are OPERATOR-recoverable, and a 200 would tell the recipient its outcome was accepted when nothing anywhere recorded it. The arm now tests `refused.StatusCode == http.StatusConflict` and nothing else (`cmd/agent-bus/relaywiring.go:2078`); the separate 404/403/400 log line is at `:2098` |
+| **NEW (`ACK-5`); CHANGED 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`).** Same, but the upstream hop answered **409** — the ONE final refusal that means it DECIDED something about the frame (no obligation binds that recipient there, the row was swept, or a conflicting terminal already stands) | **409** `{"error":"idempotency_violation"}` — **this bus's OWN uniform refusal**, byte-identical to the two 409 rows above, so the upstream's verdict is still never echoed and a bound peer cannot tell "no row here" from "an upstream finally refused". **FINAL: the peer must stop.** The outcome is DROPPED and the drop is logged at WARN with `upstream_status`. **This row read `200 {"accepted":true,"duplicate":false}` until 2026-09-22** — the intermediate ABSORBED the 409 and told its downstream peer `accepted` for an outcome the ORIGIN refused (ACK-CONTRACT.md §1.1), while a single-hop chain turned the same verdict into an unclearable 503. See `DECISIONS.md`, 2026-09-22 |
+| **NEW (`ACK-5`).** Same, but the upstream hop answered any OTHER final status — **404** (a peer that does not serve the route yet), **403** (a peer that will not talk to us) or **400** (a frame it could not parse) | **503** `{"error":"unavailable"}`. **CORRECTED IN PLACE 2026-08-21 AFTER REVIEW; this row previously read "refused finally (any other 4xx, including a 404 …) → 200" and swept all four statuses together, which was a defect.** None of these three decided anything about the frame, all are OPERATOR-recoverable, and a 200 would tell the recipient its outcome was accepted when nothing anywhere recorded it. The arm tests the STATUS and never `Retriable()` (which calls all three final): the one spelling of that test is `relay.AckUpstreamFinallyRefused`, shared with the agent surface since 2026-09-22 |
 | **NEW (`ACK-5`).** Same, but this build has **no back-propagation seam** (no peer store, so no registry and no propagator) | **409** `{"error":"idempotency_violation"}` — the uniform refusal, logged at WARN because from an operator's side the outcome stops here |
 | Malformed frame, unrecognised outcome or class, wrong class half, wrong attestation shape, missing `emitted_at`, malformed id | **400** `{"error":"invalid_request"}` |
 | Unrecognised `protocol_version` | **400** `{"error":"unsupported_ack_version"}` |
@@ -1699,7 +1699,7 @@ the bytes of.
 > phrase "there is no ACK row for that recipient" no longer implies 409 anywhere else.** A bus that
 > did not mint the correlation key never held a row for it, by design, so a missing row there is the
 > ordinary shape of a **transit acknowledgement** rather than a refusal, and the outcome is carried
-> one hop further back instead (`cmd/agent-bus/relaywiring.go:1995`, `disposeUnrecordedAck`). The
+> one hop further back instead (`cmd/agent-bus/relaywiring.go`, `disposeUnrecordedAck` — cited by NAME, because that function moved when ACK-5-FU-TRANSIT-503-IS-PERMANENT rewrote its 409 arm). The
 > origin test is `relay.DisposeAck(busID, key, nil)` — the one spelling of "are we the origin" — and
 > **at the origin `relay.ErrAckNotBound` is returned UNCHANGED**, so the uniform 409 is byte-identical
 > to what it was before this task. The three causes it collapses at the origin are unchanged too.
@@ -1814,20 +1814,42 @@ plane C, because `B` holds no lifecycle row for a message it merely relayed.
 | Is anything durable written here? | **No.** Not a row, not a queue entry, not a record type. |
 | Then how is invariant 4 kept? | **The hop is synchronous.** This bus does not answer its downstream peer until the upstream hop has answered, and that hop does not answer until *its* next hop has. The guarantee holds **end to end through the chain** rather than through a local write. |
 
-**Why an upstream 409 — and ONLY a 409 — is answered 200 downstream, and not forwarded.**
-**NARROWED IN PLACE 2026-08-21 AFTER REVIEW: this paragraph read "Why a FINAL upstream refusal is
-answered 200" and applied to every final status, which was a defect.** The dividing question is not
-"was it final" but **"did the upstream DECIDE anything about this frame"**, because
-`PeerRefusedError.Retriable()` treats every 4xx except 408/429 as final. A **409** is the one final
-refusal that means the upstream understood the frame and made a decision about it, and it is absorbed
-for two load-bearing reasons: re-offering a frame the upstream has *finally* refused is exactly the
-retry amplification `ACK-CONTRACT.md` §9.3 exists to stop, and forwarding the origin's 409 verbatim
-would make this hop an **oracle** — any bound peer could learn whether the ORIGIN holds a row for a
-recipient it named, the uniform-answer property leaked one hop back. The settlement really is dropped,
-so it is logged loudly and specifically (invariant 6) with the local bus, the peer bus, the elided
-correlation key and recipient, the outcome and the upstream status. A **404, 403 or 400 is answered
-503** instead: each decided nothing, each is OPERATOR-recoverable (upgrade the binary, re-peer the
-bus, fix the encoder), so "not now" is truthful and a later identical offer can succeed.
+**Why an upstream 409 — and ONLY a 409 — is answered FINAL downstream, and never forwarded.**
+**CHANGED 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`): this heading read "is answered 200
+downstream" and the paragraph described ABSORBING the refusal.** That absorb told a downstream peer
+`accepted` for an outcome the origin refused (`ACK-CONTRACT.md` §1.1), while a single-hop chain turned
+the same verdict into an unclearable 503 — one verdict, opposite answers, chosen by a hop count the
+client cannot see. (An earlier correction, 2026-08-21, had already narrowed the paragraph from "a
+FINAL upstream refusal" to "a 409", because it wrongly swept 404/403/400 in.)
+
+The dividing question is not "was it final" but **"did the upstream DECIDE anything about this
+frame"**, because `PeerRefusedError.Retriable()` treats every 4xx except 408/429 as final. A **409**
+is the one final refusal that means the upstream understood the frame and consulted its own state, and
+it is answered FINAL for two load-bearing reasons: re-offering a frame the upstream has *finally*
+refused is exactly the retry amplification `ACK-CONTRACT.md` §9.3 exists to stop, and **this bus
+cannot separate a 409's causes without becoming an oracle** — a bound peer could otherwise learn
+whether the ORIGIN holds a row for a recipient it named, the uniform-answer property leaked one hop
+back.
+
+The answer is therefore **this bus's OWN uniform 409**, not the upstream's: the same bytes it serves
+for a pair it holds no row for, built by the same single function (`relay.AckHandler.refuse`). No
+verdict is forwarded and the downstream peer cannot tell "no row here" from "an upstream finally
+refused" — it learns only that this will never succeed. The settlement really is dropped, so it is
+logged loudly and specifically (invariant 6) with the local bus, the peer bus, the elided correlation
+key and recipient, the outcome and the upstream status. A **404, 403 or 400 is answered 503** instead:
+each decided nothing, each is OPERATOR-recoverable (upgrade the binary, re-peer the bus, fix the
+encoder), so "not now" is truthful and a later identical offer can succeed.
+
+**ACCEPTED COST, stated rather than argued away.** "A 409 is permanent" is true of the causes this
+path is about, but the 409 is NOT a closed set of them: the obligation binding also answers
+`ErrAckNotBound` when the UPSTREAM's own peer registry has changed — a de-peering, a peer removal or a
+base-URL change (`relay.AuthorizePeerAckVia`'s indirect arm resolves the destination through the live
+registry) — and a build with no back-propagation seam returns it too. Those are OPERATOR-recoverable,
+the same class as the 403 kept retriable above, so a real terminal outcome can be abandoned rather
+than delayed during a re-peering window. It is accepted because the alternative is worse in both
+directions: splitting the 409 on the wire re-opens exactly the oracle above, and the old
+absorb-into-200 lost the outcome silently AND lied about it. Not remotely triggerable — peer base URLs
+are set out of band (`relay.Registry.SetPeerBaseURL`). See `DECISIONS.md`, 2026-09-22.
 
 **There is no retry queue behind this seam and there must not be one.** A retriable failure is a 503
 and the downstream peer re-offers the identical frame; nothing was written anywhere, so nothing is
@@ -1877,9 +1899,11 @@ so the first task needing a new field has a version to bump.
 > its downstream peer **200** while dropping the outcome (logged at WARN) — so the loss is diagnosable
 > in the operator log and nowhere on the wire."* **That is no longer true, and it was the defect the
 > narrowing above fixed:** a 404 now falls to the **503** arm, so the downstream peer is told "not
-> now" and its identical re-offer succeeds once the upstream is upgraded. Only a 409 is absorbed into
-> a 200. The 404 case is still logged at WARN, with the remedy named
-> (`cmd/agent-bus/relaywiring.go:2098`), because nothing about it resolves on its own.
+> now" and its identical re-offer succeeds once the upstream is upgraded. **A 409 is the only status
+> answered FINAL** — and since 2026-09-22 that FINAL answer is this bus's own uniform 409, not the
+> 200 this blockquote's original text described (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`). The 404 case is
+> still logged at WARN, with the remedy named (`cmd/agent-bus/relaywiring.go`, the non-409 final arm
+> of `disposeUnrecordedAck`), because nothing about it resolves on its own.
 
 ## The RECIPIENT ack route: `POST /v1/ack` — an explicit application acknowledgement (`ACK-6`, added 2026-08-16)
 
@@ -1986,8 +2010,9 @@ surfaces cannot drift into accepting different things.
 | Malformed frame, unknown class/outcome/version, bad attestation shape | **400** `{"error":"invalid acknowledgement"}` |
 | Already terminal with a **different** outcome | **409** — the FIRST terminal stands, nothing is written. **No `Retry-After`**: re-sending can never succeed. |
 | Another transition for the SAME pair is being fsynced right now | **503** + `Retry-After: 1`. A transient refusal: the retry lands on the row the in-flight transition wrote and is absorbed as a duplicate. It must never be a 5xx-with-no-remedy or a 500 — invariant 10's first case says a same-key/same-payload retry returns the original result and **does not error**, and an eager client retrying its own acknowledgement is the ordinary way to reach it. (**Amended 2026-08-21:** this row used to say "the ONE transient refusal here". The `ACK-5` row below is a second one. `internal/httpapi/ack.go:501` still calls it the one arm — true within `writeAckError`'s switch, which the transit arm does not go through. **Citation corrected 2026-08-21 (`ACK-5`): this line cited `:459`, which is `writeAckError`'s own doc comment, not the arm.**) |
-| **NEW (`ACK-5`, 2026-08-21).** The message was **RELAYED** here, so no row exists on this bus, and the outcome was carried one hop back toward the origin and **accepted by the hop above** | **200** — the SAME body as the recorded case: `{"accepted":true,"duplicate":false,"state":"delivered"\|"refused","class":"<enum>"}`. **Wording corrected 2026-08-21 (`ACK-5`): this row said "and accepted there", i.e. at the ORIGIN, which overclaims.** This bus learns only that its NEXT hop accepted; across two or more backward hops an intermediate may have absorbed a **409** from the origin and answered this bus 200 (see the invariant-4 narrowing below). |
-| **NEW (`ACK-5`).** Same, but the backward hop could not be completed (upstream unreachable or refusing, upstream not peered, this bus is already at `maxConcurrentAckTransitsPerUpstream` hops in flight toward that upstream, or the upstream refused **finally with a status other than 409** — 404/403/400) | **503** + `Retry-After: 1` `{"error":"this delivery outcome could not be carried toward the origin bus; retry"}`. **This acknowledgement recorded nothing anywhere**, so the identical retry is safe — but it is not guaranteed to succeed: a **409** from the hop above (swept row, recipient never addressed, conflicting terminal) reaches a local recipient as this same 503, and never clears. **Amended 2026-08-21 (`ACK-5`): this row also listed "this bus no longer retains the relayed message". That is the exit-`8` `unknown` row above in the steady state** — `hub.transitAck` returns false for a pruned message and the transit arm is never entered; the unresolved 503 needs the message to be pruned between that check and `TransitAck`'s own provenance lookup. |
+| **NEW (`ACK-5`, 2026-08-21).** The message was **RELAYED** here, so no row exists on this bus, and the outcome was carried one hop back toward the origin and **accepted by the hop above** | **200** — the SAME body as the recorded case: `{"accepted":true,"duplicate":false,"state":"delivered"\|"refused","class":"<enum>"}`. **Wording corrected 2026-08-21 (`ACK-5`): this row said "and accepted there", i.e. at the ORIGIN, which overclaims.** **And the overclaim is RESOLVED as of 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`): "accepted there" is true again.** The reason it overclaimed was that an intermediate could ABSORB a **409** from the origin and answer this bus 200; that absorb is gone, an intermediate answers its own FINAL 409 instead, and a 200 on this row therefore means the chain reached the ORIGIN and the origin committed it — at one hop and at five. |
+| **NEW (`ACK-5`).** Same, but the backward hop could not be completed (upstream unreachable or refusing, upstream not peered, this bus is already at `maxConcurrentAckTransitsPerUpstream` hops in flight toward that upstream, or the upstream refused **finally with a status other than 409** — 404/403/400) | **503** + `Retry-After: 1` `{"error":"this delivery outcome could not be carried toward the origin bus; retry"}`. **This acknowledgement recorded nothing anywhere**, so the identical retry is safe and — **since 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`)** — every cause of this row is genuinely recoverable. **CHANGED: a 409 from the hop above no longer lands here**; it is the FINAL row below. **Amended 2026-08-21 (`ACK-5`): this row also listed "this bus no longer retains the relayed message". That is the exit-`8` `unknown` row above in the steady state** — `hub.transitAck` returns false for a pruned message and the transit arm is never entered; the unresolved 503 needs the message to be pruned between that check and `TransitAck`'s own provenance lookup. |
+| **NEW 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`).** Same, but the upstream hop refused **FINALLY with a 409** — it understood the frame and decided: no obligation binds that recipient there, the row was swept, or a conflicting terminal already stands at the origin | **200** `{"accepted":false,"duplicate":false,"state":"unknown"}`, **no `Retry-After`** — §13.3's uniform answer, **BYTE-IDENTICAL** to the four other `unknown` causes (never existed / not addressed / swept / malformed), so a recipient cannot tell which applied, nor that the message was relayed, nor that an upstream was involved. **FINAL: stop retrying.** `ExitEmpty` (8) in the CLI; no exit code was minted. Nothing was recorded on any bus and the local destination row is untouched. Logged at WARN with `upstream_status` (invariant 6) — the hiding is client-facing only. **This case used to be the retriable 503 above, which no retry could ever clear.** |
 | **NEW (`ACK-5`).** Same, but this build has **no back-propagation seam** (non-federating build) | **501** `{"error":"delivery acknowledgement is not available on this bus"}` — the same wording as the no-lifecycle-table row below, and **no `Retry-After`**: it is a fact about this build, not a transient condition. |
 | This build has no delivery lifecycle table | **501** `{"error":"delivery acknowledgement is not available on this bus"}` |
 | Any method but `POST` | **405**, `Allow: POST` |
@@ -2128,16 +2153,18 @@ the defect `ACK-5` exists to fix, because it left plane C unreachable beyond one
   independent discriminator, and `internal/hub/ack.go:661-688` says so after a mutation proved the
   package stays green without it.
 - **Nothing durable is written on this bus, and the backward hop is synchronous**: this handler does
-  not answer 200 until its next hop has answered, and it absorbs nothing — every `TransitAck` error,
-  409 included, becomes the 503 above. **CORRECTED 2026-08-21 (`ACK-5`): this bullet read "the 200 is
-  not an exception to invariant 4 … the recipient is not told 'accepted' until the origin has
-  fsynced", and that is exactly the claim the 409-absorbing arm makes false.** There is exactly one
-  exception and it is not this handler's: an INTERMEDIATE bus absorbs a **409** from the hop above it
-  and answers ITS downstream 200 (`cmd/agent-bus/relaywiring.go`, `disposeUnrecordedAck`), so on a
-  chain of **two or more backward hops** a recipient can be told `accepted` for an outcome the origin
-  **refused** — and in the "no obligation binds that recipient" case with nothing durable anywhere.
-  The 200 this handler writes therefore cannot promise more than the chain gave it. Recorded in
-  `DECISIONS.md`, 2026-08-21 (`ACK-5`); the peer-surface half of this file states the same narrowing.
+  not answer `accepted:true` until its next hop has answered, and **no bus on the chain absorbs a
+  refusal any more**. A `TransitAck` error is answered on TWO arms, by status: a **409** is FINAL and
+  becomes the uniform `200 accepted:false/unknown` row above; everything else becomes the retriable
+  503. **HISTORY, because this bullet has been corrected twice and the second correction WITHDRAWS
+  the first.** It originally read "the 200 is not an exception to invariant 4 … the recipient is not
+  told 'accepted' until the origin has fsynced". On 2026-08-21 (`ACK-5`) that was narrowed, because an
+  INTERMEDIATE bus absorbed a 409 from the hop above and answered ITS downstream 200 — so over two or
+  more backward hops a recipient could be told `accepted` for an outcome the origin **refused**. On
+  **2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`) the absorb was removed**, so the ORIGINAL claim
+  holds again at every hop count: `accepted:true` means the origin has the outcome on disk. Recorded
+  in `DECISIONS.md`, 2026-08-21 (`ACK-5`) and 2026-09-22; the peer-surface half of this file carries
+  the matching row.
   See [Back-propagation on the peer
   surface](#back-propagation-on-the-peer-surface-ack-5-2026-08-21) for the traversal and address
   rules — in particular that the destination comes from this bus's own stored `bus_path` and its

@@ -619,8 +619,47 @@ the traffic the mechanism exists to stop.
 | Accepted, or an idempotent replay | **200**, `{accepted:true, duplicate:<bool>}` |
 | Terminal already recorded, absorbing (§8.2 note 6) | **200**, `{accepted:true, duplicate:true}` |
 | No obligation binds this peer to this key (§6.2) | **409**, existing `CodeIdempotencyViolation` family — reject and log, **no disconnect** |
+| Transit: the hop above **FINALLY REFUSED with a 409** (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`, 2026-09-22) | **409**, the SAME `CodeIdempotencyViolation` — this bus's OWN uniform refusal, byte-identical to the row above. **FINAL: stop.** |
+| Transit: the hop above failed any OTHER way (down, busy, 404, 403, 400) | **503** `CodeUnavailable` — "not now", retriable, re-offer the identical frame later |
 | Malformed / unknown class / unknown `wire_version` | **400**, existing `CodeInvalidRequest` |
 | Peer not authenticated | **403**, via `RequirePeerPrincipal` |
+
+**THE FINAL-vs-TRANSIENT SPLIT ON THE TRANSIT ROWS, AND WHY IT IS THE STATUS AND NEVER
+`Retriable()`.** A **409** is the one refusal that means the upstream UNDERSTOOD the frame, consulted
+its own state and refused — typically because no obligation binds that recipient, the row was swept,
+or a conflicting terminal already stands at the origin. Those are PERMANENT: every retry fails
+identically, for ever, so the answer must be FINAL.
+
+**The rule is NOT "every 409 is permanent", and it must not be written that way.** The 409 is not a
+closed set of those three: the obligation binding also answers `ErrAckNotBound` when the UPSTREAM's
+own peer registry has changed (a de-peering, a peer removal, a base-URL change — `AuthorizePeerAckVia`'s
+indirect arm resolves the destination through the live registry), and a build with no back-propagation
+seam returns it too. The rule is: **a 409 is answered FINAL because a bus cannot SEPARATE a 409's
+causes without becoming an oracle for whether the origin holds a row for a named recipient.** The
+recoverable minority is swept into the final answer as an accepted cost — see §9.4.3 and
+`DECISIONS.md`, 2026-09-22. A 404/403/400 is also a 4xx, and `PeerRefusedError.Retriable()`
+calls all of them final, but with those the upstream decided NOTHING about the frame (it does not
+serve the route, will not talk to us, could not parse us); all three are OPERATOR-recoverable, so a
+later identical offer can genuinely succeed and they stay "not now". `relay.AckUpstreamFinallyRefused`
+is the ONE spelling of that test and both surfaces use it.
+
+**THE THREE 409 CAUSES ARE INDISTINGUISHABLE, AND THE FINAL ANSWER IS THIS BUS'S OWN.** The upstream's
+verdict is never echoed. An intermediate answers the refusal it ALREADY emits for a pair it holds no
+row for, produced by the same single function, so a bound peer cannot tell "this bus holds no row"
+from "an upstream finally refused" — and therefore still cannot probe whether the ORIGIN holds a row
+for a recipient it names. The set of facts collapsing onto that one 409 GROWS by three; nothing is
+split out, so the uniform-answer property `relay.ErrAckNotBound` protects is strengthened rather than
+weakened, **with one bit deliberately added: FINALITY.** State the disclosure as a partition rather
+than as "nothing is disclosed" — a client that could not previously tell "retry later" from "this will
+never work" now learns which, and that bit is the whole point; the three CAUSES stay collapsed. And
+byte-identity here is a **CONTENT** property only: on this surface the FINAL 409 follows a full
+upstream round trip while the local no-row 409 is immediate, so a peer measuring latency can separate
+them. That residual is DOCUMENTED rather than claimed away, on the same footing as the timing residual
+§6.2 already declares for `AuthorizePeerAck`. **SUPERSEDED BEHAVIOUR:** until 2026-09-22 an
+intermediate ABSORBED the upstream 409 and
+answered its downstream peer **200 `accepted:true`** — for an outcome the origin refused, which is
+§1.1's forbidden sentence — while a single-hop chain turned the same verdict into an unclearable 503.
+See DECISIONS.md, 2026-09-22.
 
 ### 9.4 Multi-hop back-propagation (`ACK-5`)
 
@@ -673,19 +712,22 @@ has committed and fsynced. **Invariant 4 therefore holds END TO END through the 
 through a local write**, which is precisely what makes it correct for this path to add no durable
 state of its own.
 
-> **NARROWED IN PLACE 2026-08-21 (`ACK-5`), and the superseded sentence is left above.** "The last one
-> does not answer until the ORIGIN has committed and fsynced" holds on every arm **but one**: §9.4.3's
-> 409 row. An INTERMEDIATE bus absorbs a **409** from the hop above it and answers ITS downstream
-> **200** (`cmd/agent-bus/relaywiring.go`, `disposeUnrecordedAck`), so across **two or more backward
-> hops** a recipient can be told `accepted` for an outcome the origin **refused** — and in the "no
-> obligation binds that recipient" case, with nothing durable anywhere. No bus does this to its own
-> immediate caller: on the agent surface every transit failure, 409 included, is a 503. The trade —
-> retry amplification and the row-existence oracle on one side, a truthful answer on the other — is
-> recorded in `DECISIONS.md`, 2026-08-21 (`ACK-5`).
+> **The 2026-08-21 (`ACK-5`) narrowing of this paragraph is WITHDRAWN — 2026-09-22,
+> `ACK-5-FU-TRANSIT-503-IS-PERMANENT`. The sentence above holds again, at every hop count.** The
+> narrowing existed because an INTERMEDIATE bus ABSORBED a **409** from the hop above it and answered
+> ITS downstream **200**, so across two or more backward hops a recipient could be told `accepted` for
+> an outcome the origin **refused**, with nothing durable anywhere. That absorb is gone: an
+> intermediate now answers its OWN uniform 409, which is FINAL all the way down the chain, so
+> `accepted` again means the origin committed and fsynced it. The anti-oracle reason for the absorb is
+> kept rather than traded away — no bus echoes another bus's verdict; each answers the refusal it
+> already gives for a pair it holds no row for. Recorded in `DECISIONS.md`, 2026-08-21 (`ACK-5`) and
+> 2026-09-22.
 
-It follows that **there is no retry queue behind this seam and there must not be one.** Every failure
-is answered "not now", the party that raised the outcome re-offers the identical frame, and nothing is
-lost because nothing was acknowledged. A queue here would be a second retry policy with no durable
+It follows that **there is no retry queue behind this seam and there must not be one.** Every
+RECOVERABLE failure is answered "not now", the party that raised the outcome re-offers the identical
+frame, and nothing is lost because nothing was acknowledged; a PERMANENT one (the 409 row in §9.4.3)
+is answered FINAL, so there is nothing to queue for it either. A queue here would be a second retry
+policy with no durable
 record behind it: it would survive neither a restart nor a crash, and it would race the real one the
 moment `ACK-7`/`ACK-14` land beside the durable outbox.
 
@@ -719,7 +761,8 @@ string onward under its own TLS identity.
 | Situation | Answer |
 | --- | --- |
 | The hop succeeded | **200**, the **same body** as the locally-recorded case. `duplicate` is always `false` — this bus holds no record for a relayed message, so the duplicate is absorbed at the origin under §8.2 note 2. |
-| The hop failed, for any reason | **503** + `Retry-After: 1`. **Never a 4xx**: a 4xx is FINAL, so it would make the recipient ABANDON an outcome that nothing recorded. The upstream's verdict is not echoed (§13.3). |
+| The hop failed **retriably** — the upstream is down, busy, not peered, this bus is at its in-flight limit, or the upstream answered a final status that **decided nothing about the frame** (404/403/400) | **503** + `Retry-After: 1`. **Never a 4xx for these**: a 4xx is FINAL, so it would make the recipient ABANDON an outcome that nothing recorded, when every one of these causes is recoverable. The upstream's verdict is not echoed (§13.3). |
+| **NEW 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`).** The hop above refused **FINALLY with a 409** — it understood the frame and decided: no obligation binds that recipient there, the row was swept, or a conflicting terminal already stands at the origin | **200** `{accepted:false, duplicate:false, state:"unknown"}`, **no `Retry-After`** — §13.3's uniform answer, **byte-identical** to the four other `unknown` causes, so the recipient learns "FINAL, stop" and not which cause, nor that the message was relayed, nor that an upstream was involved. `ExitEmpty` (8) in the CLI; no exit code minted. **This case used to fall into the 503 row above, which no retry could ever clear.** |
 | No back-propagation seam is wired in this build | **501**, the same wording as the missing-lifecycle-table refusal, and no `Retry-After`. |
 
 `POST /v1/peer/ack` (peer surface, an intermediate carrying an outcome further back):
@@ -728,13 +771,25 @@ string onward under its own TLS identity.
 | --- | --- |
 | The hop succeeded | **200** `{accepted:true,duplicate:false}` |
 | The upstream failed **retriably** (`PeerRefusedError.Retriable()`) | **503** `unavailable` — nothing was written anywhere; the downstream peer re-offers |
-| The upstream answered **409** — the one final refusal that means it DECIDED something (no obligation binds that recipient, or a conflicting terminal already stands there) | **200**, deliberately. Re-offering a frame the origin has finally refused is the retry amplification §9.3 exists to stop, and forwarding the 409 verbatim would tell any bound peer whether the ORIGIN holds a row for a recipient it named — the uniform-answer property, leaked one hop back. The drop is logged loudly and specifically (invariant 6). |
+| The upstream answered **409** — the one final refusal that means it DECIDED something (no obligation binds that recipient there, the row was swept, or a conflicting terminal already stands) | **409**, the SAME uniform refusal this bus gives for a pair it holds no row for (two rows below), produced by the same single function so it is byte-identical by construction. **FINAL: the downstream peer stops.** The 409 is NOT forwarded verbatim — no bus echoes another bus's verdict, and a bound peer cannot tell "no row here" from "an upstream finally refused", so it still cannot ask whether the ORIGIN holds a row for a recipient it named. The drop is logged loudly and specifically with `upstream_status` (invariant 6). **CHANGED 2026-09-22 (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`): this row read "200, deliberately" and ABSORBED the refusal**, telling a downstream peer `accepted` for an outcome the origin refused (§1.1) while a 1-hop chain got an unclearable 503. |
 | The upstream answered any OTHER final status — **404** (a peer that does not serve the route yet), **403** (a peer that will not talk to us), **400** (a frame it could not parse) | **503** `unavailable`. **AMENDED 2026-08-21 AFTER REVIEW; this row previously read "refused finally -> 200" and swept all four statuses together, which was a defect.** `PeerRefusedError.Retriable()` treats every 4xx except 408/429 as final, so the dividing question is not "was it final" but **"did the upstream DECIDE anything about this frame"**. A 404/403/400 decided nothing — it is OPERATOR-recoverable (upgrade the binary, re-peer the bus, fix the encoder), so "not now" is truthful and a later retry can succeed. Answering 200 would have told a recipient, through the chain, that its acknowledgement was accepted when nothing anywhere recorded it — the one sentence §1.1 exists to stop. `Client.PeerAck`'s rollout-ordering note is the concrete case. |
-| No seam wired | **409**, the uniform refusal — a peer must not learn from the wire whether this bus federates onward — logged at WARN, because from an operator's side the outcome stops here. |
+| No seam wired | **409**, the uniform refusal — a peer must not learn from the wire whether this bus federates onward — logged at WARN, because from an operator's side the outcome stops here. **NOTE, since 2026-09-22:** this 409 is now read as **FINAL** one hop down, and this arm decided nothing about the frame — so it is one of the recoverable cases swept into the final answer as an accepted cost (see below). Latent rather than live: the adapter is wired on the federating branch, so a bus reaching this row has no peer configuration and carries no transit acknowledgements. |
 | **At the ORIGIN**, no row for the pair | **409**, the uniform refusal, **unchanged**. |
 
 **Nobody is disconnected on any arm** (§12, invariant 10): a de-peered neighbour, an upstream bus that
 is down, a message swept by retention and a merely buggy client all reach these lines.
+
+**ACCEPTED COST OF ANSWERING EVERY 409 FINAL (2026-09-22).** The two 409 rows above are FINAL because
+no bus can separate a 409's causes without disclosing whether the origin holds a row for a named
+recipient — NOT because every 409 is permanent. Two producers of `ErrAckNotBound` are in fact
+OPERATOR-RECOVERABLE and are swept in regardless: a change to the UPSTREAM's peer registry (a
+de-peering, a peer removal, a base-URL change — the binding rule's indirect arm resolves the
+destination through the live registry), and the no-seam row above. So a real terminal outcome can be
+ABANDONED rather than delayed during an upstream re-peering window. Accepted because both
+alternatives are worse: splitting the 409 on the wire re-opens the oracle §9.3's uniform answer
+closes, and the behaviour this replaced (absorb into a downstream 200) lost the outcome silently AND
+reported `accepted`, so it did not rescue the recoverable minority either. Not remotely triggerable —
+peer base URLs are set out of band. `DECISIONS.md`, 2026-09-22.
 
 #### 9.4.4 AS BUILT: the accepted cost
 
@@ -892,6 +947,31 @@ restated as `idem.ParkedPollMax`, `internal/idem/retention.go:47`).
 
 > **Only the ORIGINAL SENDER may read a row. Every other case — key never existed, key swept, key
 > belongs to someone else — returns the SAME answer: `200` with `state: "unknown"`.**
+
+**`POST /v1/ack` USES THE SAME UNIFORM ANSWER, AND SINCE 2026-09-22 IT COLLAPSES FIVE FACTS, NOT
+FOUR.** `200 {accepted:false, state:"unknown"}`, with **no `Retry-After`**, is returned identically
+for: the key was never accepted here; the key names a message this agent was not addressed in; the
+row was swept by retention; the key is malformed; and — added by
+`ACK-5-FU-TRANSIT-503-IS-PERMANENT` — **the message was RELAYED here and the backward hop was FINALLY
+REFUSED upstream with a 409** (§9.3). It means "nothing is retained for this pair and nothing ever
+will be": **FINAL, stop retrying.** (On the fifth: the answer is FINAL because this bus cannot
+separate a 409's causes without disclosing whether the origin holds a row for this recipient, not
+because every 409 is provably permanent — §9.4.3 records the recoverable minority that is swept in as
+an accepted cost.) §13.4 already maps `unknown` to `ExitEmpty` (8), so no exit code
+is minted and no client needs a new branch.
+
+The fifth fact was ADDED to this set rather than given an answer of its own deliberately, and the
+disclosure is best stated as a **PARTITION** rather than as "nothing is split out":
+
+- **ONE new bit IS disclosed, by design — FINALITY.** A recipient that previously could not tell
+  "retry later" from "this will never work" now learns which. That bit is the whole point: it is what
+  makes the retry loop terminable.
+- **The CAUSES stay collapsed.** The recipient learns nothing about WHICH of the five facts applied —
+  it cannot even tell that the message was relayed.
+
+So: **we disclose finality and nothing more.** A distinct status for the transit case would have split
+the recipient's view of the other four apart and re-opened the message-existence oracle this section
+closes. A TRANSIENT transit failure is unchanged and still `503` + `Retry-After: 1`, still retriable.
 
 A `403` would confirm the message exists, which is the oracle `ACK-4` is required to close. This is
 the same reasoning `handleBroadcast` already applies when it authenticates before answering 501 — "a

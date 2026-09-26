@@ -52,24 +52,29 @@ import (
 // ACK-7 and ACK-14, and they belong THERE, once, beside the durable outbox that
 // already survives a restart.
 //
-// # THE ABSOLUTE ABOVE HAS EXACTLY ONE EXCEPTION, AND HERE IT IS
+// # THE ABSOLUTE ABOVE HAD EXACTLY ONE EXCEPTION, AND IT IS GONE (2026-09-22)
 //
 // "Nothing upstream of us is acknowledged until the ORIGIN has fsynced" holds on
-// every arm EXCEPT ONE: a 409 from the next hop back. A 409 is the one refusal
-// that means the upstream UNDERSTOOD the frame and DECIDED about it — no
-// obligation binds that recipient, or a conflicting terminal already stands
-// there — and disposeUnrecordedAck (relaywiring.go) absorbs it and answers the
-// downstream peer 200. In the "no obligation binds that recipient" case nothing
-// durable exists anywhere, so a party one hop back is told `accepted` for an
-// outcome the origin refused.
+// EVERY arm again. Between 2026-08-21 and 2026-09-22 it did not: a 409 from the
+// next hop back was ABSORBED by disposeUnrecordedAck (relaywiring.go), which
+// answered the downstream peer 200, so a party one hop back could be told
+// `accepted` for an outcome the origin refused — and in the "no obligation binds
+// that recipient" case with nothing durable anywhere.
 //
-// That is a deliberate, RECORDED narrowing rather than an oversight
-// (DECISIONS.md, 2026-08-21, ACK-5): re-offering a finally-refused frame is the
-// retry amplification §9.3 exists to stop, and forwarding the origin's verdict
-// verbatim would tell any bound peer whether the ORIGIN holds a row for a
-// recipient it named. EVERY OTHER final status — 404, 403, 400 — means the
-// upstream decided NOTHING, is answered "not now", and the sentence above is
-// intact there.
+// ACK-5-FU-TRANSIT-503-IS-PERMANENT removed the absorb. A 409 — the one refusal
+// that means the upstream UNDERSTOOD the frame and DECIDED about it (no
+// obligation binds that recipient, the row was swept, or a conflicting terminal
+// already stands there) — is now answered with THIS BUS'S OWN uniform refusal,
+// which is FINAL, so the party one hop back stops instead of retrying a
+// condition that can never clear.
+//
+// THE ANTI-ORACLE REASON FOR THE ABSORB IS PRESERVED, NOT TRADED AWAY. Nothing
+// is forwarded verbatim: each hop answers the refusal IT ALREADY EMITS for a
+// pair it holds no row for, so no bus learns another bus's verdict and a bound
+// peer still cannot ask whether the ORIGIN holds a row for a recipient it names.
+// EVERY OTHER final status — 404, 403, 400 — means the upstream decided NOTHING,
+// is still answered "not now", and is unchanged. Recorded in DECISIONS.md,
+// 2026-08-21 (ACK-5) and 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT).
 //
 // # NOTHING HERE DISCONNECTS ANYBODY (§12, invariant 10)
 //

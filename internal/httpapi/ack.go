@@ -115,12 +115,20 @@ type AckRequestBody = relay.PeerAckRequest
 // draft of this comment ran them together and got the second one wrong.
 //
 // FIRST, §13.3: `accepted:false, state:"unknown"` is the UNIFORM ANSWER and is
-// returned identically for four different facts — the key was never accepted
+// returned identically for FIVE different facts — the key was never accepted
 // here, the key names a message this agent was not addressed in, the row was
-// swept by retention, or the key is malformed. They MUST stay
+// swept by retention, the key is malformed, or (2026-09-22,
+// ACK-5-FU-TRANSIT-503-IS-PERMANENT) the message was RELAYED here and the
+// backward hop was FINALLY REFUSED upstream with a 409. They MUST stay
 // INDISTINGUISHABLE FROM EACH OTHER, because a 403 for "not yours" beside a 404
-// for "no such key" is a message-existence oracle. That rule constrains the four
-// negatives to ONE answer; it says nothing about WHICH answer.
+// for "no such key" is a message-existence oracle. That rule constrains the
+// negatives to ONE answer; it says nothing about WHICH answer. The fifth fact
+// was ADDED to this set rather than given an answer of its own, and the
+// disclosure is best stated as a PARTITION: ONE new bit — FINALITY — is
+// disclosed by design, because a client that could not tell "retry later" from
+// "this will never work" now can, and that is the whole point; the CAUSES stay
+// collapsed. We disclose finality and nothing more. A distinct answer for the
+// fifth fact would have split the recipient's view of the other four apart.
 //
 // SECOND, and this is what actually chooses 200 over a uniform 404:
 //
@@ -174,20 +182,24 @@ type AckResponseBody struct {
 // therefore holds END TO END through the chain rather than through a local
 // write.
 //
-// # WITH ONE NAMED EXCEPTION, WHICH IS A NARROWING AND NOT A BUG
+// # AND THE EXCEPTION THAT USED TO QUALIFY IT IS GONE (2026-09-22)
 //
-// An INTERMEDIATE bus absorbs a 409 from the hop above it and answers its own
-// downstream 200 (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck), so a nil
-// return from this method over two or more backward hops does NOT prove the
-// origin recorded anything: it may have refused with a 409, and in the "no
-// obligation binds that recipient" case nothing durable exists anywhere. A 409
-// is absorbed because it is the one refusal where the upstream UNDERSTOOD the
-// frame and decided about it — re-offering it is the retry amplification §9.3
-// exists to stop, and forwarding the verdict verbatim would make the hop an
-// ORACLE for whether the origin holds a row for a named recipient. Every OTHER
-// final status (404, 403, 400) means the upstream decided nothing, is answered
-// "not now", and the paragraph above holds unchanged. Recorded in DECISIONS.md,
-// 2026-08-21 (ACK-5). It follows that there is NO retry queue behind this seam and there must
+// An INTERMEDIATE bus used to ABSORB a 409 from the hop above it and answer its
+// own downstream 200, so a nil return from this method over two or more backward
+// hops did NOT prove the origin recorded anything. It does now:
+// ACK-5-FU-TRANSIT-503-IS-PERMANENT removed the absorb, and an intermediate
+// answers its own uniform 409 instead (cmd/agent-bus/relaywiring.go,
+// disposeUnrecordedAck). A nil return therefore means the chain reached the
+// origin and the origin recorded the outcome, at ONE hop and at five.
+//
+// The 409 is still never echoed downstream: each hop answers the refusal IT
+// already emits for its own no-row case, which is byte-identical, so no bus
+// learns another bus's verdict. Every OTHER final status (404, 403, 400) means
+// the upstream decided nothing and is still answered "not now". Recorded in
+// DECISIONS.md, 2026-08-21 (ACK-5) and amended 2026-09-22
+// (ACK-5-FU-TRANSIT-503-IS-PERMANENT).
+//
+// It follows that there is NO retry queue behind this seam and there must
 // not be one: a failure at any hop is answered "not now" (503), the party that
 // raised the outcome retries, and nothing is lost because nothing was
 // acknowledged. Retry, backoff and bounce are ACK-7/ACK-14, once, beside the
@@ -242,19 +254,22 @@ type AckTransit interface {
 //     return" buys. Nothing durable happened on THIS bus either way, so a
 //     failure is a retriable "not now" rather than a settled fact.
 //
-//     EXCEPT ON ONE ARM, AND IT IS NOT THIS HANDLER'S: an INTERMEDIATE bus
-//     absorbs a 409 from the hop above it and answers its downstream 200, so
-//     over two or more backward hops TransitAck can return nil while the ORIGIN
-//     refused. THIS handler absorbs nothing — every TransitAck error, 409
-//     included, becomes the 503 below — but the 200 it writes on success cannot
-//     promise more than the chain gave it. See the AckTransit doc above for the
-//     argument and DECISIONS.md, 2026-08-21 (ACK-5) for the record.
+//     AND A TransitAck FAILURE IS TWO ANSWERS, NOT ONE (2026-09-22,
+//     ACK-5-FU-TRANSIT-503-IS-PERMANENT). A 409 from the hop above DECIDED about
+//     the frame and refused, so it is answered §13.3's uniform
+//     `accepted:false, state:"unknown"`, 200, no Retry-After, FINAL — with a
+//     small recoverable minority swept in as an accepted cost (DECISIONS.md,
+//     2026-09-22).
+//     Everything else is answered the retriable 503 + Retry-After below. Before
+//     that task both became the 503, so a permanent refusal wore a transient
+//     answer and the recipient retried for ever.
 //
 // A RECIPIENT CANNOT TELL THE TWO PATHS APART, AND THAT IS DELIBERATE. Step 6's
-// success writes the SAME body as the recorded path. Which bus holds the durable
-// row is a fact about the federation's topology, and §13.3's posture is that a
-// recipient learns the outcome of the message it was handed and nothing else
-// about the federation.
+// success writes the SAME body as the recorded path, and its FINAL refusal
+// writes the SAME body as a swept row. Which bus holds the durable row is a fact
+// about the federation's topology, and §13.3's posture is that a recipient
+// learns the outcome of the message it was handed and nothing else about the
+// federation — including nothing about how many buses it crossed.
 func (s *Server) handleAck(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePOST(w, r) {
 		return
@@ -373,6 +388,77 @@ func (s *Server) handleAck(w http.ResponseWriter, r *http.Request) {
 		// signature are reproduced exactly and this bus re-signs, re-classifies
 		// and re-times nothing (§9.4, invariant 2).
 		if err := s.ackTransit.TransitAck(r.Context(), relay.AckFrameFrom(v)); err != nil {
+			// THE FINAL ARM (ACK-5-FU-TRANSIT-503-IS-PERMANENT, 2026-09-22).
+			//
+			// The hop above answered 409: it UNDERSTOOD the frame, consulted its
+			// own state and refused. Typically: no obligation binds that
+			// recipient, the row was swept, or a conflicting terminal already
+			// stands at the origin. Those are PERMANENT — every retry fails
+			// identically, for ever — so the 503 below would be a lie that costs
+			// the recipient an unbounded retry loop. It is answered with §13.3's
+			// UNIFORM answer instead: 200, `accepted:false`, `state:"unknown"`,
+			// NO Retry-After.
+			//
+			// THE RULE IS NOT "EVERY 409 IS PERMANENT". A 409 is answered FINAL
+			// because no bus can SEPARATE a 409's causes without disclosing
+			// whether the origin holds a row for this recipient, and a small
+			// OPERATOR-RECOVERABLE minority is swept in as an accepted cost —
+			// an upstream mid-re-peering, or an upstream build with no
+			// back-propagation seam. Recorded in DECISIONS.md, 2026-09-22, and
+			// in ACK-CONTRACT.md §9.4.3.
+			//
+			// WHY THAT SHAPE AND NOT A 4xx. §13.3 already fixes what this route
+			// says when it is retaining nothing for a pair, and this is another
+			// instance of exactly that fact: nothing was written here, nothing
+			// ever will be. Reusing it mints no vocabulary, needs no new exit
+			// code (§13.4 maps `unknown` to the CLI's existing ExitEmpty), and
+			// makes the answer BYTE-IDENTICAL to "the key never existed", "the
+			// row was swept", "you were not addressed in it" and "the id is
+			// malformed". A distinct status would have split the recipient's view
+			// of those facts apart, which is the oracle §13.3 exists to close.
+			//
+			// NON-ORACULAR BY CONSTRUCTION: the three 409 causes are not
+			// distinguished here — they are not even visible here. TransitAck
+			// reports ONE status and this arm reports ONE answer, so the recipient
+			// learns "this will never succeed, stop" and never why.
+			//
+			// IT IS FINAL WITHOUT BEING AN ERROR. 200 carries no retry semantics,
+			// client.Ack's transport-level retry covers 5xx and network faults
+			// only, and the CLI already renders `accepted:false` as "the bus has
+			// nothing to record for that message" and exits 8.
+			//
+			// AND IT IS THE SAME ANSWER AT EVERY HOP COUNT. An intermediate no
+			// longer absorbs an upstream 409 into a downstream 200 — it answers
+			// its own uniform 409, which arrives here as a 409 exactly as the
+			// origin's would (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck).
+			// So one upstream verdict produces one client-visible answer whatever
+			// the topology, which is what this task fixed.
+			if relay.AckUpstreamFinallyRefused(err) {
+				// LOUD AND SPECIFIC (invariant 6). The drop is invisible to the
+				// recipient by design, so this line is the ONLY place an operator
+				// can see that a terminal outcome stopped and where. The upstream
+				// status is named; the three causes are told apart upstream, in
+				// the logs of the bus that decided them.
+				s.log.Warn("acknowledgement NOT recorded and the outcome STOPS HERE: this message was RELAYED to this bus and the hop above FINALLY REFUSED the backward hop with a 409 — typically no obligation binds that recipient there, the row was swept, or a conflicting terminal already stands at the origin. Nothing was recorded on any bus. The recipient is answered the UNIFORM `accepted:false, state:unknown` (§13.3) rather than a retriable 503, because this bus cannot separate a 409's causes without disclosing whether the origin holds a row for that recipient, and the causes it is about are permanent. THIS IS THE ONE ARM WHERE A TERMINAL OUTCOME IS PERMANENTLY DROPPED AND THE CLIENT IS TOLD NOTHING, so this line is the only place an operator can see it",
+					"request_id", RequestIDFromContext(r.Context()),
+					"op", "ack",
+					"agent_id", recipient,
+					"correlation_key", elideAckLog(v.CorrelationKey),
+					"outcome", v.Outcome.String(),
+					"upstream_status", http.StatusConflict,
+					"err", err,
+				)
+				s.writeJSON(w, r, http.StatusOK, AckResponseBody{Accepted: false, State: AckStateUnknown})
+				return
+			}
+			// EVERYTHING THAT IS NOT A 409: a transient failure (the upstream is
+			// down, busy, de-peered, or this bus is at its limit of backward hops
+			// in flight) or a final status that DECIDED NOTHING about the frame —
+			// 404 (the upstream runs a pre-ACK-5 binary), 403 (the peering was
+			// removed there), 400 (the frame encoding has drifted). All of those
+			// are genuinely RETRIABLE: the first clears itself, the other three
+			// are operator-recoverable and a later identical offer can succeed.
+			//
 			// 503 AND NOT A 4xx, for the reason §9.3 gives at length: a 4xx is
 			// FINAL, so a 4xx here would make the recipient ABANDON an
 			// acknowledgement that nothing recorded — the outcome would be lost

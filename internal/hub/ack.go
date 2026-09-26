@@ -130,18 +130,26 @@ package hub
 // local spool — and why adding one here would be building ACK-7/ACK-14 inside
 // ACK-5.
 //
-// THAT SENTENCE IS NOT AN ABSOLUTE, AND HERE IS THE ONE ARM THAT FALSIFIES
-// IT: an INTERMEDIATE bus absorbs a 409 from
-// the hop above it and answers its downstream 200 (cmd/agent-bus/relaywiring.go,
-// disposeUnrecordedAck). So on a chain of two or more backward hops a
-// recipient can be told `accepted` for an outcome the ORIGIN refused with a
-// 409 — in the "no obligation binds that recipient" case, with nothing durable
-// anywhere. THIS BUS never does that itself: every TransitAck error, 409
-// included, is answered 503 here. A 409 is absorbed because re-offering a
-// finally-refused frame is the retry amplification §9.3 exists to stop and
-// forwarding the verdict verbatim would make the hop an oracle; every OTHER
-// final status (404, 403, 400) means the upstream decided nothing and is
-// answered "not now". Recorded in DECISIONS.md, 2026-08-21 (ACK-5).
+// THE ARM THAT USED TO FALSIFY THAT SENTENCE IS GONE (2026-09-22,
+// ACK-5-FU-TRANSIT-503-IS-PERMANENT). Between 2026-08-21 and 2026-09-22 an
+// INTERMEDIATE bus ABSORBED a 409 from the hop above it and answered its
+// downstream 200 (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck), so on a
+// chain of two or more backward hops a recipient could be told `accepted` for an
+// outcome the ORIGIN refused — in the "no obligation binds that recipient" case
+// with nothing durable anywhere. The absorb was removed, so the sentence above
+// holds again at every hop count.
+//
+// WHAT CHANGED ON THIS BUS'S OWN ANSWER, because the old text's second claim is
+// also now false: it is NOT true that "every TransitAck error, 409 included, is
+// answered 503 here". A 409 from the hop above is answered FINAL — §13.3's
+// uniform `accepted:false, state:"unknown"`, no Retry-After — and everything
+// else is still the retriable 503. A 409 is FINAL rather than absorbed because
+// re-offering a frame the upstream has finally refused is the retry
+// amplification §9.3 exists to stop, and because this bus CANNOT SEPARATE a
+// 409's causes without becoming an oracle for whether the origin holds a row for
+// a named recipient; every OTHER final status (404, 403, 400) means the upstream
+// decided nothing about the frame and is still answered "not now". Recorded in
+// DECISIONS.md, 2026-08-21 (ACK-5) and 2026-09-22.
 //
 // WHY THE ORIGINAL REASONS DO NOT APPLY TO THIS ARM:
 //
@@ -415,25 +423,31 @@ type RecipientAckResult struct {
 	// forwards afterwards has silently converted the acknowledgement plane to
 	// best-effort, and no test on this bus would notice.
 	//
-	// # "UNTIL THE ORIGIN HAS FSYNCED" HAS EXACTLY ONE EXCEPTION
+	// # "UNTIL THE ORIGIN HAS FSYNCED" NO LONGER HAS AN EXCEPTION
 	//
 	// The obligation above is unconditional for THIS caller, and it is kept: a
-	// successful forward is the only thing that lets it answer 200. What the
-	// sentence cannot promise is what happened FURTHER back. An INTERMEDIATE
-	// bus absorbs a 409 from the hop above it and answers its downstream 200
-	// (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck), so on a chain of two
-	// or more backward hops a "successful forward" can end at an intermediate
-	// whose own upstream refused — and the recipient is then told `accepted`
-	// for an outcome the ORIGIN refused, with nothing durable anywhere in the
-	// "no obligation binds that recipient" case.
+	// successful forward is the only thing that lets it answer 200. Until
+	// 2026-09-22 the sentence could not promise what happened FURTHER back,
+	// because an INTERMEDIATE bus ABSORBED a 409 from the hop above it and
+	// answered its downstream 200 — so a "successful forward" could end at an
+	// intermediate whose own upstream had refused, and the recipient was then told
+	// `accepted` for an outcome the ORIGIN refused, with nothing durable anywhere
+	// in the "no obligation binds that recipient" case.
 	//
-	// That is deliberate and recorded (DECISIONS.md, 2026-08-21, ACK-5): a 409
-	// is the one refusal where the upstream UNDERSTOOD the frame and decided
-	// about it, re-offering it is the retry amplification §9.3 exists to stop,
-	// and forwarding the verdict verbatim would make the hop an oracle for
-	// whether the origin holds a row for a named recipient. Every OTHER final
-	// status (404, 403, 400) means the upstream decided nothing, is answered
-	// "not now", and the sentence above holds.
+	// ACK-5-FU-TRANSIT-503-IS-PERMANENT removed the absorb
+	// (cmd/agent-bus/relaywiring.go, disposeUnrecordedAck): an intermediate
+	// answers its OWN uniform 409, which is FINAL, and that 409 is in turn a 409
+	// to the hop below it. So a nil error from the forward now means the chain
+	// reached the origin and the origin committed it, at one hop and at five.
+	//
+	// A 409 is answered FINAL rather than absorbed for two reasons (DECISIONS.md,
+	// 2026-08-21 ACK-5 and 2026-09-22): re-offering a frame the upstream has
+	// finally refused is the retry amplification §9.3 exists to stop, and no bus
+	// can separate a 409's causes without becoming an oracle for whether the
+	// origin holds a row for a named recipient — so each hop answers the refusal
+	// IT already gives for a pair it holds no row for, and forwards no verdict.
+	// Every OTHER final status (404, 403, 400) means the upstream decided nothing
+	// about the frame and is still answered "not now".
 	//
 	// # State AND Class ARE STILL SET; Duplicate IS ALWAYS FALSE
 	//

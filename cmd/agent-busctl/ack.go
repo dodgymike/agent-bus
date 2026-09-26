@@ -100,20 +100,28 @@ WHAT IT DOES
   unknown. That half is tracked separately as ACK-BROADCAST-NO-LIFECYCLE-ROW.
 
   TWO EXIT CODES CARRY MORE ON THE RELAYED PATH than the table below says on
-  its own. Exit 6 is the backward hop failing: the bus answers 503 with
-  Retry-After, this acknowledgement recorded nothing, and the identical retry
-  is the right FIRST response — but it is NOT guaranteed to succeed, so back
-  off and give up after a bounded number of attempts rather than looping.
-  CORRECTED 2026-08-21 (ACK-5): this paragraph called the retry "the correct
-  remedy" and set no bound. The same 503 is returned when the hop above
-  FINALLY refused with a 409 — a swept row, a recipient the sender never
-  addressed, or a conflicting terminal already standing at the origin — and
-  none of those ever clear. Transient and permanent are byte-identical here
-  BY DESIGN: no bus echoes another bus's verdict back down the chain, so the
-  bus cannot tell you which one you are in. Exit 7 ALSO means this bus has no
-  back-propagation wired at all (501: permanent, do not retry), as well as
-  "already terminal with a different outcome". The message text tells those
-  apart, so do not branch on the number alone.
+  its own. Exit 6 is the backward hop failing TRANSIENTLY: the bus answers 503
+  with Retry-After, this acknowledgement recorded nothing anywhere, and the
+  identical retry is the correct remedy. Every cause of it is recoverable —
+  the next bus back is down or busy, your bus is at its limit of backward hops
+  in flight, or the upstream answered a final status that decided NOTHING
+  about your frame (it does not serve the route yet, the peering was removed,
+  the two builds' frame encodings have drifted; those three need an operator
+  first, then your retry wins).
+  CORRECTED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT): this paragraph
+  used to say the same 503 was ALSO returned when the hop above finally
+  refused with a 409 — a swept row, a recipient the sender never addressed, a
+  conflicting terminal already standing at the origin — none of which ever
+  clear, and advised giving up "after a bounded number of attempts". That was
+  a documentation patch over a protocol gap. Those causes now return EXIT 8,
+  state unknown, which means FINAL: stop. They remain byte-identical to each
+  other and to the other four exit-8 causes: no bus echoes another bus's
+  verdict, so the bus still cannot tell you which one you are in — only that
+  retrying is pointless.
+  Exit 7 ALSO means this bus has no back-propagation wired at all (501:
+  permanent, do not retry), as well as "already terminal with a different
+  outcome". The message text tells those apart, so do not branch on the
+  number alone.
 
   Delete this notice only once the broadcast gap has landed too. (f423959c was
   struck from this trigger on 2026-08-22, having landed. 7d564118's BEHAVIOUR
@@ -184,25 +192,42 @@ RE-ACKNOWLEDGING IS SAFE; CHANGING YOUR MIND IS NOT
     and the duplicate is absorbed at the origin, where the record is. Never
     read ` + "`duplicate:false`" + ` as proof this is your first acknowledgement.
 
-    A DIFFERENT OUTCOME IS NOT exit 7 here. The origin answers 409 and no bus
-    turns that into a 4xx for you, so what you get depends on how many buses
-    the message crossed — and you cannot tell which case you are in:
-      - your bus peers DIRECTLY with the origin: exit 6 (503), every time and
-        for ever. It is NOT transient and no amount of retrying clears it.
-      - an INTERMEDIATE bus sits in between: exit 0, accepted true, and the
-        state printed is the outcome YOU just asserted — while the origin
-        still holds the FIRST one. The intermediate absorbs the origin's 409
-        deliberately (DECISIONS.md, 2026-08-21, ACK-5).
-    So exit 0 on a relayed message means "the next hop back took it", not
-    "the origin recorded exactly this".
+    A DIFFERENT OUTCOME IS NOT exit 7 here. The origin answers 409 and your
+    bus turns that into EXIT 8, state unknown — final, stop — however many
+    buses the message crossed. Your bus does not tell you the origin's verdict
+    and cannot: separating a 409's causes would disclose whether the origin
+    holds a row for you.
+    CORRECTED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT). It used to
+    depend on the topology, which you cannot see: exit 6 (an unclearable 503)
+    when your bus peered directly with the origin, and exit 0 with accepted
+    true when an INTERMEDIATE absorbed the origin's 409 — in which case the
+    state printed was the outcome YOU asserted while the origin still held
+    the FIRST one. Both are gone. No bus absorbs a 409 any more, so exit 0 on
+    a relayed message again means the ORIGIN recorded it.
 
-"unknown" IS FOUR ANSWERS AT ONCE, AND CANNOT BE NARROWED
+"unknown" IS FIVE ANSWERS AT ONCE, AND CANNOT BE NARROWED
   Exit 8 with state ` + "`unknown`" + ` means the bus retains nothing for you and that
-  message: it never existed, it was swept past the 24h retention window, you
-  were not addressed in it, or the id is malformed. The bus answers all four
-  identically on purpose — an answer that distinguished them would confirm to
-  anyone who guessed an id that the message exists. Do not write a script
-  that tries to tell them apart.
+  message, and never will: it never existed, it was swept past the 24h
+  retention window, you were not addressed in it, the id is malformed, or —
+  added 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT) — the message was
+  RELAYED to your bus and the hop above FINALLY REFUSED to carry your outcome
+  onward. The bus answers all five identically on purpose: an answer that
+  distinguished them would confirm to anyone who guessed an id that the
+  message exists, and on the fifth it would tell you whether the ORIGIN holds
+  a row for you. Do not write a script that tries to tell them apart.
+
+  IN EVERY ONE OF THE FIVE, EXIT 8 MEANS FINAL: STOP. There is no Retry-After
+  and the answer cannot change. Before 2026-09-22 the fifth came back as a
+  retriable 503 (exit 6) that no retry could ever clear.
+
+  WHY THE FIFTH IS FINAL, HONESTLY. Not because every upstream 409 is provably
+  permanent — because no bus can tell a 409's causes apart without disclosing
+  whether the origin holds a row for you, so they all get ONE answer. A small
+  minority of 409s are recoverable by an operator (an upstream part-way through
+  a re-peering) and are answered this way too: an accepted cost, recorded in
+  DECISIONS.md 2026-09-22, not an oversight. For you the consequence is the
+  same — exit 8 means stop. If the outcome mattered, escalate to whoever runs
+  the two buses; they can separate the causes in the bus log.
 
 OUTPUT
   Human: the message, what you asserted, and the state that now stands.
@@ -403,7 +428,9 @@ func ackExit(out ackOutput) error {
 		return ackStatusExitCode{code: client.ExitEmpty}
 	default:
 		// UNREACHABLE against a correct bus: the route answers accepted:false
-		// for exactly one condition, and it names that condition "unknown".
+		// with exactly one STATE, and it names that state "unknown". (Five
+		// distinct FACTS collapse onto it as of 2026-09-22 — see the help text —
+		// but they are one wire answer, which is the point.)
 		// It is checked rather than assumed because the alternative is worse
 		// than an error — silently exiting 0 on `accepted:false` would report a
 		// settled message to a script that would never look again.
@@ -433,9 +460,11 @@ func writeAckResult(w io.Writer, out ackOutput) {
 	switch {
 	case !out.Accepted:
 		fmt.Fprintln(w)
-		fmt.Fprintln(w, "The bus has nothing to record for that message. It never existed, it was swept")
-		fmt.Fprintln(w, "past the 24h retention window, you were not addressed in it, or the id is")
-		fmt.Fprintln(w, "malformed — the bus answers all four the same way on purpose.")
+		fmt.Fprintln(w, "The bus has nothing to record for that message, and never will. It never existed,")
+		fmt.Fprintln(w, "it was swept past the 24h retention window, you were not addressed in it, the id")
+		fmt.Fprintln(w, "is malformed, or it was relayed here and the hop above finally refused to carry")
+		fmt.Fprintln(w, "your outcome onward — the bus answers all five the same way on purpose.")
+		fmt.Fprintln(w, "This is FINAL: retrying cannot change it.")
 	case out.Duplicate:
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "Already acknowledged with this same outcome; the original stands and nothing")

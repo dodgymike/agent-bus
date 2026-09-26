@@ -66,7 +66,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2241,16 +2240,40 @@ func (f *federation) settleAck(ctx context.Context, s relay.SettledAck) (relay.A
 //     anywhere, the downstream peer re-offers the identical terminal outcome
 //     later, and nothing is lost.
 //
-//   - a 409 FROM UPSTREAM, AND ONLY A 409 → answer the downstream peer 200. A
-//     409 is the ONE final refusal that means the upstream UNDERSTOOD the frame
-//     and MADE A DECISION about it: no obligation binds that recipient, or a
-//     conflicting terminal already stands there. Two reasons to absorb it, and
-//     both are load-bearing. Re-offering a frame the origin has FINALLY refused
-//     is exactly the retry amplification §9.3 exists to stop. And forwarding the
-//     origin's 409 verbatim would turn this hop into an ORACLE: any bound peer
-//     could ask whether the ORIGIN holds a row for a recipient it names, which
-//     is the uniform-answer property ErrAckNotBound protects, leaked one hop
-//     back.
+//   - a 409 FROM UPSTREAM, AND ONLY A 409 → answer the downstream peer THIS
+//     BUS'S OWN UNIFORM REFUSAL, relay.ErrAckNotBound → 409
+//     CodeIdempotencyViolation. A 409 is the ONE final refusal that means the
+//     upstream UNDERSTOOD the frame and MADE A DECISION about it: no obligation
+//     binds that recipient, the row was swept, or a conflicting terminal already
+//     stands there. It is FINAL, so re-offering it is exactly the retry
+//     amplification §9.3 exists to stop, and the downstream peer must be told to
+//     STOP rather than to retry for its whole horizon.
+//
+//     **AMENDED 2026-09-22 (ACK-5-FU-TRANSIT-503-IS-PERMANENT). This arm used to
+//     answer the downstream peer 200.** That was the dishonest half of a
+//     topology asymmetry: an intermediate absorbed the origin's 409 and said
+//     `accepted` for an outcome the origin refused (§1.1's forbidden sentence),
+//     while a single-hop chain turned the same verdict into an unclearable 503.
+//     One upstream verdict, opposite client-visible answers, decided by a hop
+//     count the client cannot see.
+//
+//     THE ANTI-ORACLE ARGUMENT IS PRESERVED, NOT TRADED AWAY, and it is worth
+//     being precise about why. The old absorb existed because forwarding the
+//     origin's verdict verbatim would let any bound peer ask whether the ORIGIN
+//     holds a row for a recipient it names. Nothing is forwarded verbatim here:
+//     the answer is the refusal THIS BUS ALREADY EMITS for its own no-row case,
+//     produced by the same single function (relay.AckHandler.refuse), so it is
+//     byte-identical to "this bus is not bound to that pair". State the
+//     disclosure as a PARTITION rather than as "nothing is split out": ONE new
+//     bit — FINALITY — is disclosed by design, because the downstream peer must
+//     be able to stop; the CAUSES stay collapsed, which is the property the test
+//     asserts. We disclose finality and nothing more. What the peer learns is
+//     exactly "final, stop" — never which bus decided it, and never which cause
+//     applied. Byte-identity is a CONTENT property: the FINAL 409 follows a full
+//     upstream round trip while the local no-row 409 is immediate, so a peer
+//     measuring latency can separate them. That residual is DOCUMENTED, on the
+//     same footing as the timing residual internal/relay/ack.go already declares
+//     for AuthorizePeerAck, rather than claimed away.
 //
 //   - ANY OTHER final status — 404, 403, 400 → "not now" (503), through the
 //     same arm as a retriable failure. The upstream decided NOTHING about the
@@ -2268,14 +2291,27 @@ func (f *federation) settleAck(ctx context.Context, s relay.SettledAck) (relay.A
 //     §1.1 says this contract must never let anyone write.
 //
 // THE ANTI-ORACLE PROPERTY SURVIVES THE SPLIT. The downstream peer still never
-// learns the upstream's verdict: the 503 on the third arm is BYTE-IDENTICAL to
+// learns the upstream's verdict. The 503 on the third arm is BYTE-IDENTICAL to
 // every other "not now" this route emits, so it discloses only that this hop
 // could not complete right now — which a merely busy origin already discloses.
+// The 409 on the second arm is BYTE-IDENTICAL to this bus's own not-bound
+// refusal, so it discloses only that nothing here will ever settle that pair —
+// which a bus that never held the row already discloses.
 //
-// Both refusal arms ARE a settlement failing to reach the origin, so BOTH are
-// logged loudly and specifically (invariant 6) — an operator must be able to
-// see WHICH settlement, and on the third arm which status and what to do about
-// it. NOBODY IS DISCONNECTED on any arm (§12, invariant 10).
+// THE SIGNAL TRAVELS THE WHOLE CHAIN, WHICH IS WHAT MAKES THE TOPOLOGIES AGREE.
+// This function's 409 is itself a 409 to the hop BELOW it, which applies this
+// same rule, and so on down to the recipient's own bus — where
+// internal/httpapi/ack.go's transit arm turns it into §13.3's uniform
+// `accepted:false, state:"unknown"`. So the recipient gets the SAME answer for
+// the same upstream verdict whether its bus peers directly with the origin or
+// sits five hops from it.
+//
+// All three refusal arms ARE a settlement failing to reach the origin, so ALL
+// are logged loudly and specifically (invariant 6) — an operator must be able to
+// see WHICH settlement, which status, and what to do about it; the hiding is
+// client-facing only. NOBODY IS DISCONNECTED on any arm (§12, invariant 10): a
+// downstream peer that keeps re-offering a finally-refused frame is buggy, not
+// hostile, and that link carries its entire roster's traffic.
 func (f *federation) disposeUnrecordedAck(ctx context.Context, s relay.SettledAck) (relay.AckSettlement, error) {
 	if disp, _, err := relay.DisposeAck(f.busID, s.Ack.CorrelationKey, nil); err == nil && disp == relay.AckStopAtOrigin {
 		// WE ARE THE ORIGIN: §8.2's "(none)" row. The uniform refusal, unchanged.
@@ -2290,6 +2326,15 @@ func (f *federation) disposeUnrecordedAck(ctx context.Context, s relay.SettledAc
 		// — but the case is made AUDIBLE here, because from an operator's side
 		// it is not a refusal at all: a terminal outcome reached this bus and
 		// stops, and the origin never learns it.
+		//
+		// SINCE 2026-09-22 THIS 409 IS READ AS *FINAL* ONE HOP DOWN, and this arm
+		// decided nothing about the frame — so it is one of the recoverable cases
+		// swept into the final answer as an ACCEPTED COST
+		// (ACK-5-FU-TRANSIT-503-IS-PERMANENT; DECISIONS.md, 2026-09-22). It cannot
+		// be split out on the wire without re-opening the oracle the uniform answer
+		// closes. It is LATENT rather than live: main.go wires the adapter on the
+		// federating branch, so a bus that reaches this line has no peer
+		// configuration at all and is not carrying transit acknowledgements.
 		f.log.Warn("peer acknowledgement REFUSED and the terminal outcome STOPS HERE: this bus holds no durable row for the key because it did not originate it, and this build has NO back-propagation seam wired, so the outcome cannot be carried one hop further back toward the origin",
 			"local_bus", f.busID,
 			"peer_bus", s.PeerBusID,
@@ -2307,14 +2352,15 @@ func (f *federation) disposeUnrecordedAck(ctx context.Context, s relay.SettledAc
 		var refused *relay.PeerRefusedError
 		isRefusal := errors.As(err, &refused)
 
-		// THE ONE ABSORBING ARM, AND IT IS 409 AND NOTHING ELSE. The test is the
-		// STATUS, never Retriable(): Retriable() calls every 4xx except 408/429
-		// final, so testing it here would sweep 404, 403 and 400 — each of them
-		// an upstream that decided NOTHING — into a 200 the recipient reads as
-		// "accepted". See the doc above for why the two are not the same
-		// question.
-		if isRefusal && refused.StatusCode == http.StatusConflict {
-			f.log.Warn("peer acknowledgement forwarded one hop back and FINALLY REFUSED there WITH A DECISION about the frame (409): the terminal outcome is DROPPED and the origin's row is unchanged. The downstream peer is answered 200 rather than 503 deliberately — re-offering a frame the upstream has finally refused is the retry amplification the status table exists to stop, and forwarding its verdict verbatim would tell any bound peer whether the ORIGIN holds a row for a recipient it named",
+		// THE ONE FINAL ARM, AND IT IS 409 AND NOTHING ELSE. The test is
+		// relay.AckUpstreamFinallyRefused, which is the STATUS and never
+		// Retriable(): Retriable() calls every 4xx except 408/429 final, so
+		// testing it here would sweep 404, 403 and 400 — each of them an upstream
+		// that decided NOTHING — into this arm. See the doc above for why the two
+		// are not the same question, and relay.AckUpstreamFinallyRefused for why
+		// the test has one spelling shared with the agent surface.
+		if relay.AckUpstreamFinallyRefused(err) {
+			f.log.Warn("peer acknowledgement forwarded one hop back and FINALLY REFUSED there WITH A DECISION about the frame (409): the terminal outcome is DROPPED and the origin's row is unchanged. The downstream peer is answered THIS BUS'S OWN UNIFORM REFUSAL (409), which is byte-identical to the answer it would get if this bus simply held no row for the pair — so it learns 'final, stop', never that an upstream decided it, and never WHICH of the three causes applied. It is NOT answered 200: telling a party 'accepted' for an outcome the origin refused is the one sentence this contract exists to prevent",
 				"local_bus", f.busID,
 				"peer_bus", s.PeerBusID,
 				"correlation_key", elideAckTransit(s.Ack.CorrelationKey, ids.MaxMessageIDLen),
@@ -2322,7 +2368,15 @@ func (f *federation) disposeUnrecordedAck(ctx context.Context, s relay.SettledAc
 				"outcome", s.Ack.Outcome.String(),
 				"upstream_status", refused.StatusCode,
 			)
-			return relay.AckSettlement{Duplicate: false}, nil
+			// THE UNIFORM REFUSAL, BY SENTINEL AND NOT BY STATUS. Returning
+			// ErrAckNotBound sends this through AckHandler.refuse — the SINGLE
+			// function that builds every uniform refusal on this route — so the
+			// answer is byte-identical to the not-bound / no-row / swept cases by
+			// CONSTRUCTION rather than by two call sites agreeing. The upstream's
+			// verdict is never echoed: the downstream peer cannot tell this from
+			// "this bus holds no row for that pair", so the collapse set that
+			// ErrAckNotBound protects GROWS by one fact rather than splitting.
+			return relay.AckSettlement{}, relay.ErrAckNotBound
 		}
 
 		if isRefusal && !refused.Retriable() {

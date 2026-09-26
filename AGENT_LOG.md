@@ -7962,3 +7962,175 @@ RED-before: bounce removed → both bounce tests FAIL; bounded guard removed →
 GATES — reviewer (opus) AND security (opus) BOTH REQUIRED (relay + durability + idempotency plane;
 NO carve-out). No gate skipped; no skip line needed. **No commit by this agent** — feature-runner
 writes source only; integrator commits after both gates COMPLETED.
+
+---
+
+## 2026-09-22 — ACK-5-FU-TRANSIT-503-IS-PERMANENT (`ce287d71-1937-41de-9ac9-c163a237e2eb`)
+
+The ACK-5 transit path answered EVERY failure 503 + `Retry-After` (agent surface) / 503
+`CodeUnavailable` (peer surface), including a PERMANENT 409 from the hop above, which no retry can
+ever clear. And an INTERMEDIATE bus ABSORBED that 409 into a downstream `200 accepted:true` while a
+single-hop chain turned the same verdict into an unclearable 503 — one upstream verdict, opposite
+client-visible answers, chosen by a hop count the client cannot see. Both are fixed here, per the
+operator rulings of 2026-09-22 recorded in `DECISIONS.md`.
+
+Invariants read IN FULL before writing code: **3** (the allow-list is the security boundary; uniform
+answers), **6** (every drop logged loudly and specifically), **10** (the three idempotency cases;
+refuse-and-log, never disconnect; a relay link is multi-principal).
+
+Code:
+- `internal/relay/ackback.go`: NEW `AckUpstreamFinallyRefused(err) bool` — `errors.As(*PeerRefusedError)
+  && StatusCode == 409`. The ONE spelling of "409 and only 409", shared by both call sites; two call
+  sites answering that question independently is how the asymmetry arose.
+- `cmd/agent-bus/relaywiring.go`: `disposeUnrecordedAck` no longer absorbs an upstream 409 into a
+  downstream 200. It returns `relay.ErrAckNotBound`, which `relay.AckHandler.refuse` renders as this
+  bus's OWN uniform 409 — byte-identical to its no-row refusal, so the upstream verdict is still
+  never echoed. `net/http` import dropped (the status test moved into relay).
+- `internal/httpapi/ack.go`: the transit arm splits in two. A 409 from the hop above is answered
+  §13.3's uniform `200 {accepted:false, state:"unknown"}`, no `Retry-After`, FINAL, logged at WARN
+  with `upstream_status`. Everything else is the unchanged retriable 503 + `Retry-After: 1`.
+- `cmd/agent-busctl/ack.go`: help text + the human `accepted:false` render. The stale "retry a
+  handful of times, then give up" advice is withdrawn and replaced with the real semantics
+  (invariant 7). `unknown` is now FIVE answers, not four.
+
+Tests:
+- NEW `cmd/agent-bus/acktransitfinal_ack5fu_test.go` — `TestAckTransitFinalSignalPeerSurface`, the
+  REAL `relay.AckHandler` over the REAL `federation.settleAck`: topology agreement (the
+  intermediate's answer is byte-identical to the origin's), non-oracularity across the three 409
+  causes, the transient path unchanged, and no disconnect over repeated retries (socket counts).
+- NEW `internal/httpapi/acktransitfinal_ack5fu_test.go` — `TestAckTransitFinalSignalAgentSurface`:
+  the FINAL signal, byte-identity across the three causes AND with §13.3's existing `unknown`
+  answer, the transient path unchanged, and no disconnect (socket counts over a real server).
+- `cmd/agent-bus/acktransit_test.go` and `internal/relay/ackback_test.go` carried the SUPERSEDED
+  ruling (a subtest literally named "answered DOWNSTREAM AS SUCCESS", and the `abpChain` model of
+  production). Both rewritten to the new behaviour, with the change recorded in place.
+
+Docs: `DECISIONS.md` (both rulings + the disclosure argument, written BEFORE the code landed),
+`ACK-CONTRACT.md` (§9.3 status table + §13.3), `CONTRACTS-HTTP.md` (both surfaces' status rows),
+`CONTRACTS-CLI.md` (exit `8` is five facts; exit `6` is transient-only), `AGENT_PROTOCOL.md` (the
+exit table, the withdrawn ACK-5 narrowing, the five-answers section).
+
+Retry engine (`internal/ack/retry.go`, b72b0c0): DELIBERATELY NOT WIRED to the final signal, and
+the reason is structural rather than a deferral. The engine runs at the ORIGIN over
+`Store.NonTerminal()`, and in all three 409 causes the origin holds NO non-terminal row for the pair
+(no obligation binds that recipient => no row; swept => no row; conflicting terminal => the row IS
+terminal and is excluded). It is therefore already not retrying on their account. Carrying the
+verdict back to the origin so it could stop early is exactly what the anti-oracle rule forbids. The
+interim `DECISIONS.md` note of 2026-09-20 that anticipated short-circuiting it is superseded.
+
+No reservation was made and none was needed: no record type, wire version, status code, exit code or
+NACK class was minted. The closed 12-class enum (§5.2) is untouched — no class is emitted on this
+path. Both surfaces reuse the uniform refusal they already served.
+
+AGENT CHAIN — every tier accounted for, including the ones performed INLINE:
+- **spec-keeper — NOT RUN by this agent.** Task state was not mutated; the orchestrator's brief
+  reserved completion ("Do NOT complete the task"). Paths covered by the skip: NONE in the repo —
+  the skipped work is the Spec Server `complete` call for `ce287d71-1937-41de-9ac9-c163a237e2eb`
+  plus the `SPEC.md`/`SPEC/` mirror regeneration, both the orchestrator's to run.
+- **implementer — SKIPPED as a sub-agent tier; performed INLINE by feature-runner** on the
+  orchestrator's explicit instruction (resilience pattern: "Implement DIRECTLY, inline. No nested
+  implementer."). Exact paths covered: `internal/relay/ackback.go`, `cmd/agent-bus/relaywiring.go`,
+  `internal/httpapi/ack.go`, `cmd/agent-busctl/ack.go`.
+- **test-engineer — SKIPPED as a sub-agent tier; performed INLINE by feature-runner**, same
+  instruction. Exact paths covered: `cmd/agent-bus/acktransitfinal_ack5fu_test.go`,
+  `internal/httpapi/acktransitfinal_ack5fu_test.go`, `cmd/agent-bus/acktransit_test.go`,
+  `internal/relay/ackback_test.go`. The full `-race` suite was run ONCE by feature-runner against
+  the exact tree the review panel saw, and pasted into both briefs.
+- **documentation — SKIPPED as a sub-agent tier; performed INLINE by feature-runner.** Exact paths
+  covered: `DECISIONS.md`, `AGENT_LOG.md`, `ACK-CONTRACT.md`, `CONTRACTS-HTTP.md`,
+  `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, and the help text in `cmd/agent-busctl/ack.go`.
+- **reviewer (opus) — RUN. NOT skipped.**
+- **security (opus) — RUN. NOT skipped, and no carve-out was available or claimed:** this change
+  touches product code on the ACK disclosure boundary, not docs-and-tests only.
+
+No commit by this agent — feature-runner writes source only; the integrator commits after both
+gates report COMPLETED.
+
+Post-brief doc sweep (same task, 2026-09-22): three further files carried the SUPERSEDED absorb as
+current behaviour and were corrected in place — `cmd/agent-bus/ackback.go` (file header),
+`internal/relay/ackback.go:825` (the `AuthorizePeerAckViaIndirectHop` note), `ACK-CONTRACT.md` §9.4
+and §9.4.3 (both status tables), and `PROTOCOL.md` (the end-to-end durability paragraph). The
+2026-08-21 entries in `DECISIONS.md` that describe the absorb are HISTORY and were deliberately left
+alone — that file is append-only and the new dated section supersedes them.
+
+### Gate round 2 (2026-09-22, same task) — reviewer CHANGES-REQUESTED cleared, security PASS
+
+Security returned PASS with three non-blocking findings; reviewer returned CHANGES-REQUESTED, all of
+it STALENESS — it stated explicitly that nothing in the shipped code path needed changing. Fixed:
+
+Stale text still asserting the REMOVED absorb as current fact (reviewer blockers):
+- `internal/hub/ack.go` — two blocks: the "THAT SENTENCE IS NOT AN ABSOLUTE" paragraph and
+  "UNTIL THE ORIGIN HAS FSYNCED HAS EXACTLY ONE EXCEPTION". BOTH halves of the first were false: the
+  absorb is gone, and it is no longer true that "every TransitAck error, 409 included, is answered
+  503 here".
+- `internal/httpapi/server.go` — the `AckTransit` FIELD doc carried the same claim, ending "EVERY
+  error from this seam, 409 included, becomes a 503".
+- `CONTRACTS-HTTP.md` — three contradictory spots: the narrative heading "Why an upstream 409 … is
+  answered 200 downstream", the "Only a 409 is absorbed into a 200" blockquote tail, and the success
+  row's "an intermediate may have absorbed a 409 and answered this bus 200" overclaim (now RESOLVED —
+  "accepted there" is true again).
+- `internal/relay/ackback_test.go` — the `finalRefusals` field comment ("which B answers downstream as
+  success") and the `abpIntermediateSettle` arm's opening line, both contradicting the paragraph
+  directly below them; plus DELETED the now-dead `var refused *PeerRefusedError` and the `_ = refused`
+  that was keeping it compiling.
+- `ACK-CONTRACT.md` §9.4.2/§9.4.3 and `PROTOCOL.md` were already corrected late in the previous
+  session, before the reviewer's snapshot; re-verified rather than re-edited.
+- Stale line-number citations replaced with function NAMES (the repo's own rule): `CONTRACTS-HTTP.md`
+  cited `relaywiring.go:1995` and `:2098` for `disposeUnrecordedAck` arms that this task moved.
+- `cmd/agent-bus/ackback.go:55-72` was confirmed CORRECT by the reviewer; left as-is.
+
+The substantive correction BOTH gates demanded — to the REASONING, not the behaviour:
+- "A 409 is permanent" rests on a set of causes that is NOT CLOSED. `relay.ErrAckNotBound` also fires
+  when the UPSTREAM's own peer registry changes (`AuthorizePeerAckVia`'s indirect arm resolves the
+  destination through the live registry, so a de-peering / peer removal / base-URL change yields a
+  409), and from the no-back-propagation-seam arm, which decides nothing about the frame. Those are
+  OPERATOR-RECOVERABLE — the same class as the 403 kept retriable — so a real terminal outcome can be
+  abandoned rather than delayed during a re-peering window.
+- BEHAVIOUR DELIBERATELY UNCHANGED and the 409 is NOT split on the wire: splitting it re-opens exactly
+  the oracle ruling 1 forbids, and the absorb-into-200 it replaced was strictly worse (it lost the
+  outcome silently AND reported `accepted`). Reframed instead, everywhere the closed set was asserted
+  — `DECISIONS.md`, `ACK-CONTRACT.md` §9.3/§9.4.3/§13.3, `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`,
+  `AGENT_PROTOCOL.md`, the `agent-busctl ack` help — to: a 409 is answered FINAL because a bus cannot
+  SEPARATE a 409's causes without becoming an oracle, and the recoverable minority is swept in as an
+  ACCEPTED COST. Recorded as such in `DECISIONS.md` and `ACK-CONTRACT.md` §9.4.3, with a comment at
+  the `relaywiring.go` no-seam arm and a note on §9.4.3's "No seam wired" row.
+
+Security's other asks, all done:
+- The disclosure claim is now a PARTITION — "we disclose finality and nothing more" — rather than
+  "nothing is split out". One new bit (finality) is disclosed by design; the three causes stay
+  collapsed, which is the part under test.
+- TIMING CHANNEL DOCUMENTED rather than denied: on the peer surface the FINAL 409 follows a full
+  upstream round trip while the local no-row 409 is immediate, so byte-identity is a CONTENT property
+  only. Follows the existing precedent in `internal/relay/ack.go`, which declares a coarse timing
+  residual on `AuthorizePeerAck` instead of claiming indistinguishability in every respect.
+- [LOW] `internal/httpapi/ack.go`'s FINAL arm WARN now names `correlation_key` (elided), `outcome` and
+  `upstream_status` alongside request_id/op/agent_id/err, matching its peer-surface twin. This is the
+  one arm where a terminal outcome is permanently dropped and the client is told nothing, so that line
+  is the only place an operator can see it (invariant 6).
+
+Unrelated pre-existing FLAKE observed, NOT caused by this change and NOT hand-waved:
+`TestCLIEnrolEndToEnd` (`cmd/agent-busctl/enrol_test.go:88`) failed once with "the priming server
+exited badly: signal: terminated" during a 4-package concurrent `-race` run. It spawns a real server
+subprocess and was killed under CPU load. Evidence it is pre-existing and load-induced: the test
+passes alone; the whole `cmd/agent-busctl` package passes alone (5.8s); the identical 4-package
+concurrent run passes at PRISTINE HEAD; the identical run passes on repeat in this worktree; and this
+task's only change to that package is 103 lines of HELP TEXT in `ack.go`, which the enrol path does
+not read. Filed as a follow-up for the orchestrator rather than fixed here (out of scope).
+
+Reviewer re-verify (round 2): **PASS**. All five blockers confirmed cleared; the reviewer also
+confirmed that `ACK-CONTRACT.md` §9.4.2/§9.4.3 and `PROTOCOL.md` had already been correct and that its
+first-round read of those two was a stale snapshot. It traced the restored guarantee rather than
+trusting the prose — `disposeUnrecordedAck` returns nil only after `Propagate` got 2xx, and every
+refusal arm returns 409 or 503 — so `accepted:true` does imply the chain reached the origin. It raised
+three NON-BLOCKING residuals and said no further review round was needed; all three were fixed in this
+same commit anyway, because they are the same staleness class this round existed to clear:
+- `cmd/agent-bus/acktransit_test.go` — "THE ABSORBING ARM IS 409 AND NOTHING ELSE" and the old
+  consequence ("into a 200 the downstream peer reads as accepted"); the mis-sweep this subtest guards
+  against now produces a FINAL 409, which is what its assertion always actually checked.
+- `internal/httpapi/server.go`, `internal/httpapi/ack.go` (two places) — unqualified "a 409 is
+  PERMANENT / every retry fails identically, for ever" now carry the accepted-cost caveat and point at
+  `DECISIONS.md`, 2026-09-22.
+- `internal/httpapi/ack.go`, `cmd/agent-bus/relaywiring.go`, `ACK-CONTRACT.md` §13.3 — the surviving
+  "uniformity is a property of how many facts map to one answer, so a larger collapse set cannot weaken
+  it" phrasing replaced with the PARTITION framing security asked for ("we disclose finality and
+  nothing more"), and the timing residual noted at the relaywiring site.

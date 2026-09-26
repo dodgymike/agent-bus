@@ -1972,10 +1972,25 @@ No code changes meaning; some commands give one a more specific sense:
   already terminal with a DIFFERENT outcome, the first terminal stands and NOTHING was written —
   the client replaces the transport's generic 409 remedy, which talks about idempotency keys this
   frame does not carry. `8` (`ExitEmpty`) is the uniform `accepted:false, state:"unknown"` answer,
-  byte-identical for a message that never existed, one swept past retention, one this agent was not
-  addressed in, and a malformed id (§13.3) — it is NOT an error and NOT a permission failure. A
-  duplicate of the SAME outcome is exit `0` (invariant 10's legitimate retry). The result object is
-  printed BEFORE the exit code is decided, including under `--json`.
+  byte-identical for **five** facts (§13.3): a message that never existed, one swept past retention,
+  one this agent was not addressed in, a malformed id, and — **NEW 2026-09-22
+  (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`)** — a **RELAYED** message whose backward hop was **FINALLY
+  REFUSED upstream with a 409** (no obligation binds that recipient there, the row was swept, or a
+  conflicting terminal already stands at the origin). It is NOT an error and NOT a permission
+  failure, and in every one of the five it means **FINAL: stop retrying** — the bus sends no
+  `Retry-After` and the answer cannot change. A duplicate of the SAME outcome is exit `0` (invariant
+  10's legitimate retry). The result object is printed BEFORE the exit code is decided, including
+  under `--json`.
+
+  **The fifth fact used to be exit `6`, and that was the bug.** A permanent 409 from the hop above
+  came back as a retriable `503` + `Retry-After: 1`, so the documented advice was to retry "a handful
+  of times, then give up" — a documentation patch over a protocol gap. **That advice is withdrawn.**
+  Exit `6` on `ack` now means only a genuinely TRANSIENT backward-hop failure (upstream down, busy,
+  not peered, this bus at its in-flight limit, or an upstream that decided nothing about the frame —
+  404/403/400, each fixed by an operator), and retrying it is correct. The fifth fact was folded into
+  exit `8` rather than given a code of its own so it stays indistinguishable from the other four:
+  telling them apart would tell a recipient whether the ORIGIN holds a row for it. **No exit code was
+  minted** (`ACK-CONTRACT.md` §13.4 still holds).
 
 - `7` — **`conversation create` (`CONV-CREATE-CLI`, added 2026-08-30) mints NO new code.** A `409`
   (the idempotency key was already used for a DIFFERENT recipient list or name) is `ExitRejected`;
@@ -2680,3 +2695,10 @@ The contract, which is deliberately dull:
 (`scripts/bus-serve.sh` has its own `AGENT_BUS_RUN_DIR` / `AGENT_BUS_DATA_DIR` / `AGENT_BUS_LISTEN`
 / `AGENT_BUS_LOG_LEVEL` / `AGENT_BUS_POLL_TIMEOUT` — those are the wrapper's, not the binary's, and
 are documented in `CONTRACTS-AGENT.md`.)
+
+**Amendment 2026-09-22, same task — why exit `8` on the fifth fact is FINAL.** Not because every
+upstream 409 is provably permanent, but because no bus can separate a 409's causes without disclosing
+whether the origin holds a row for that recipient. A small operator-recoverable minority (an upstream
+mid-re-peering; a build with no back-propagation seam) is swept into the same final answer as an
+accepted cost — recorded in `DECISIONS.md`, 2026-09-22. The client-visible contract is unaffected:
+exit `8` means stop, and escalation to the bus operators is the remedy when the outcome mattered.
