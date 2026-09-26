@@ -2100,6 +2100,19 @@ One NDJSON record per message, field by field:
 a signature against `sent_at` fails every time. The signed bytes are reconstructed from
 `message_id`, `seq`, `from`, `to`, `timestamp_ms` and `body`; `bus_path` is deliberately not covered.
 
+**On a RELAYED message the id pair in those bytes is the ORIGIN's: `correlation_key` and the sequence
+half parsed out of it, NOT the `message_id`/`seq` on the same record.** The sender signed on the origin
+bus before any hop existed, and every bus mints its own ids (invariant 1), so the local pair appears in
+nobody's signature. The two ids are equal on the origin bus, so a verifier built on `message_id`/`seq`
+passes every same-bus test and then refuses every relayed message — earlier than a signature mismatch,
+because canonicalization requires `from`'s bus half and the message id's bus half to agree and on a
+relayed record they do not. `client.Message.signingMessage` branches on exactly this as of 2026-09-26
+(`ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY`), mirroring
+`internal/relay/signed.go`'s `RelayedMessage.CanonicalBytes` field for field; a malformed
+`correlation_key` is refused rather than defaulted to any sequence. **Nothing on the read path — the
+CLI's included — verifies a signature today**, so `watch` and `read` hand you the body either way: if
+you verify yourself, take the pair from `correlation_key` when it differs from `message_id`.
+
 `correlation_key` is **always present and never `omitempty`**, so `jq -r .correlation_key` can never
 print `null` against a current bus. That is the point of it: were it omitted on a same-bus message
 every consumer would write `.correlation_key // .message_id`, re-spelling the bus's own origin/local

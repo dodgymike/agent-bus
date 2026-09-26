@@ -212,15 +212,71 @@ type signedMessage struct {
 // a roster snapshot), so it cannot be signed and cannot be verified. SIGN-3
 // settles what a broadcast's audience is; until then a broadcast that somehow
 // reaches a recipient is rejected rather than trusted.
-func (m Message) signingMessage() signedMessage {
+//
+// # THE ID PAIR IS THE ORIGIN'S ON A RELAYED MESSAGE, AND THIS BRANCH IS WHY
+//
+// The signature was made by the sender ON THE ORIGIN BUS, before any hop
+// existed, so the pair inside the signed bytes can only be the ORIGIN bus's
+// assignment. Every bus mints its own ids (invariant 1), so on a message that
+// arrived here over a relay hop m.MessageID and m.Seq are THIS bus's local mint
+// and appear in nobody's signature. Feeding them would reconstruct a preimage
+// that never existed, and every relayed message would be refused — which is
+// exactly what happened before
+// ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY (2026-09-26) fixed it. It
+// failed EARLIER than a signature mismatch: validateSignedMessage requires the
+// sender's bus half and the message id's bus half to agree, and on a relayed
+// message `from` names the origin bus while the local id names this one, so
+// canonicalization was refused before any signature was compared.
+//
+// So the RELAYED arm feeds CorrelationKey — the ORIGIN bus's own minted id, which
+// the bus computes from store.Message.OriginID() and sends verbatim — and the
+// sequence PARSED OUT OF IT. That mirrors internal/relay/signed.go's
+// RelayedMessage.CanonicalBytes field for field, which passes
+// `MessageID: m.OriginMessageID, Sequence: m.OriginSeq`, and it derives the
+// sequence the same way relay does (ValidateRelayRequest parses it out of the
+// origin id via ids.ParseMessageID, the function parseSignedMessageID below
+// mirrors) rather than reading a second number that could disagree with the id.
+// The local pair is not consulted at all on this arm, exactly as relay ignores it.
+//
+// A LOCAL message keeps m.MessageID and m.Seq. That is not merely equivalent to
+// re-parsing the key: it preserves the cross-check in validateSignedMessage,
+// where the integer and the id's own sequence half must agree. Parsing both
+// halves out of one string would make that check vacuous.
+//
+// RELAYED is decided by the correlation key's OWN documented definition — set,
+// and different from MessageID (see Message.CorrelationKey: "For a message the
+// local bus originated the two are the same string"). The origin/local branch in
+// store.Message.OriginID() is deliberately NOT re-spelled here; this reads the
+// answer the bus already computed. An EMPTY CorrelationKey (a bus older than the
+// field) takes the local arm, and a relayed message from such a bus is then
+// REFUSED by the origin-binding check rather than verified against a guessed
+// origin id — the fail-closed direction.
+//
+// A MALFORMED CorrelationKey is REFUSED, never defaulted: the error from
+// parseSignedMessageID is returned and no bytes are produced. Substituting a
+// zero sequence, or the local Seq, would be a wrong-but-plausible preimage — the
+// silent-failure class invariant 9 exists for. Because the sequence is DERIVED
+// from the key rather than read beside it, there is no way for a parseable key
+// to yield a sequence that disagrees with the id it came from.
+func (m Message) signingMessage() (signedMessage, error) {
+	// The ORIGIN bus's assignment. For a locally-originated message it IS the
+	// local one.
+	messageID, sequence := m.MessageID, m.Seq
+	if m.CorrelationKey != "" && m.CorrelationKey != m.MessageID {
+		_, originSeq, err := parseSignedMessageID(m.CorrelationKey)
+		if err != nil {
+			return signedMessage{}, fmt.Errorf("%w: correlation key: %v", errNotCanonical, err)
+		}
+		messageID, sequence = m.CorrelationKey, originSeq
+	}
 	return signedMessage{
-		MessageID:          m.MessageID,
-		Sequence:           m.Seq,
+		MessageID:          messageID,
+		Sequence:           sequence,
 		Sender:             m.From,
 		Recipients:         m.To,
 		TimestampUnixMilli: m.TimestampMS,
 		Body:               m.Body,
-	}
+	}, nil
 }
 
 // canonicalize returns the exact bytes to be signed and verified for m.

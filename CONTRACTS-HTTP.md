@@ -254,11 +254,26 @@ passes every same-bus test and then fails on the first relayed message — and i
 mismatched signature: `signing.Canonicalize` requires the sender's bus half and the message id's bus
 half to agree (`internal/signing/canonical.go`), and on a relayed message `from` names the origin bus
 while the local `message_id` names this one, so canonicalization is refused before any signature is
-compared. `sent_at` and `bus_path` are unaffected and remain uncovered. **Nothing verifies signatures
-on the read path today** (see the enforcement note in `INVARIANTS.md`), so this is a trap for whoever
-wires verification on, not a live break — and `client.Message.signingMessage`
-(`client/canonical.go:215-218`) currently feeds the LOCAL pair, which must be settled before that
-happens. **Reported, not fixed, by this task.**
+compared. `sent_at` and `bus_path` are unaffected and remain uncovered.
+
+`client.Message.signingMessage` (`client/canonical.go`) — the ONE place the client writes down the
+mapping from a received wire message to its signed fields — **implements that branch as of
+2026-09-26 (`ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY`)**. It fed the LOCAL pair
+unconditionally until then, which would have refused every relayed message; the note that used to
+stand here recorded the gap as reported-not-fixed and is superseded. The branch is: relayed when
+`correlation_key` is set and differs from `message_id` (the field's own definition — the two are the
+same string on the origin bus), and then `MessageID` is `correlation_key` and `Sequence` is the
+sequence half parsed out of it by the client's mirror of `ids.ParseMessageID`, which is how
+`internal/relay`'s `ValidateRelayRequest` derives `OriginSeq` too, so there is ONE claim about the
+sequence rather than two that could disagree. A LOCAL message keeps `message_id`/`seq`, which is what
+preserves `Canonicalize`'s cross-check that the integer and the id's own sequence half agree. A
+MALFORMED `correlation_key` is refused — no bytes, no substituted sequence — and an ABSENT one (a bus
+predating the field) stays on the local arm, where the origin binding refuses a relayed message rather
+than verifying it against a guessed origin id.
+
+**Nothing verifies signatures on the read path today** (see the enforcement note in `INVARIANTS.md`)
+— `signingMessage` has no production caller yet. The field selection above is now correct for the
+verifier that turns it on; it is not itself that verifier.
 
 `HealthResponse` / `InfoResponse` / `ErrorResponse` types live in `internal/httpapi/server.go`. `EnrolRequestBody` / `EnrolResponseBody` / `SessionBeginRequestBody` / `SessionBeginResponseBody` / `SessionCompleteRequestBody` / `SessionCompleteResponseBody` live in `internal/httpapi/auth.go`. `AgentsResponseBody` / `MintRequestBody` / `MintResponseBody` / `BroadcastRequestBody` / `SendRequestBody` / `SendResponseBody` / `WireMessage` / `BatchResponseBody` live in `internal/httpapi/messages.go`. (`BroadcastRequestBody` is still declared but is **never decoded** — the route refuses before reading the body.)
 

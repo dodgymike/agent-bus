@@ -9493,3 +9493,60 @@ CONTENT, which is what closes the existence oracle. The same standard applies he
 need a constant-time answer on a path that makes a network call, which is not achievable and would
 trade a real availability cost for a coarse residual an adjacent bus can already observe several
 other ways.
+
+## 2026-09-26 — The client's relayed-message preimage: read the correlation key, derive the sequence from it, refuse a malformed one (`ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY`)
+
+`client.Message.signingMessage` now BRANCHES on whether the message arrived over a relay hop. Three
+decisions are worth recording, because each had a plausible alternative that is quietly wrong.
+
+**1. RELAYED is decided by the correlation key, not re-derived.**
+
+The test is `CorrelationKey != "" && CorrelationKey != MessageID`. That is the field's own documented
+definition (`Message.CorrelationKey`: "For a message the local bus originated the two are the same
+string"), so the client READS the answer the bus already computed from `store.Message.OriginID()`.
+
+The alternatives were to compare the sender's bus half against the message id's bus half, or to inspect
+`bus_path`. Both re-derive a rule that lives in exactly one place server-side, and `OriginID()`'s own doc
+forbids re-spelling that branch at a call site: the wrong branch still yields a well-formed message id,
+just for the wrong bus. Invariant 1 also points the same way — the origin id is the ORIGIN server's
+assignment, carried; a client that computes one is minting.
+
+**2. The relayed SEQUENCE is parsed out of the correlation key, and the local arm keeps `m.Seq`.**
+
+`signedMessage.Sequence` exists as a fixed-width integer ALONGSIDE the sequence embedded in
+`MessageID` specifically so a verifier can cross-check the two halves of one server assignment rather
+than assume they agree (`validateSignedMessage`). Parsing both halves out of one string makes that
+check vacuous — it can only ever compare a number with itself.
+
+For the RELAYED arm there is no choice: the wire carries no second origin-sequence field, so the key is
+the only claim. That is the same shape `internal/relay` chose — `ValidateRelayRequest` parses `OriginSeq`
+out of `OriginMessageID` via `ids.ParseMessageID` so "the envelope makes ONE claim about the sequence and
+not two that could disagree" — and this mirrors it with the client's pinned copy of that parser.
+
+For the LOCAL arm the second claim EXISTS (`m.Seq` on the wire, beside `m.MessageID`), so it is kept and
+the cross-check stays live. Collapsing both arms onto "always parse the id" would have been shorter and
+would have silently discarded a check on the path that carries most traffic.
+
+**3. A malformed correlation key is REFUSED, never defaulted — so `signingMessage` returns an error.**
+
+The signature changed from `signedMessage` to `(signedMessage, error)`. The alternative — keep one return
+and emit a sentinel the existing validator rejects (sequence 0, or the malformed key as the id) — also
+fails closed today, purely because `validateSignedMessage` happens to reject a zero sequence. That makes
+fail-closed an accident of a downstream check rather than a property of this function, and it is one
+edit away from becoming a wrong-but-parseable preimage: substituting the LOCAL `Seq` when the key will
+not parse would produce bytes that canonicalize cleanly and verify against nothing. Invariant 9's failure
+mode is exactly that — it still verifies, and protects nothing — so the refusal is explicit and carries
+the parse error.
+
+An ABSENT correlation key is deliberately NOT treated as malformed. A bus predating the field sends none,
+and such a message takes the local arm; if it was in fact relayed, the origin binding in
+`validateSignedMessage` refuses it (the sender's bus and the local id's bus disagree). Refusing there is
+the fail-closed direction and needs no extra rule; guessing an origin id from `bus_path[0]` would be the
+unsafe one.
+
+**What this change is NOT (invariant 9).** No cipher, hash, MAC, KDF, signature scheme or composition of
+primitives was written, adapted or altered, and no canonical-format field, order, width or context string
+moved. `MessageSigningContext` and `MessageSigningFormatVersion` are unchanged, so this is not a signing
+format change and no existing signature is affected. Only WHICH existing fields feed the existing
+`canonicalize` changed. Nothing verifies signatures on the client read path yet; this makes the field
+selection correct for the verifier that will.

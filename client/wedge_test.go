@@ -78,12 +78,29 @@ func signedWireMessage(t *testing.T, priv ed25519.PrivateKey, seq uint64, from, 
 		ContentSHA256: hex.EncodeToString(sum[:]),
 		Body:          []byte(body),
 	}
-	raw, err := signSignedMessage(priv, m.signingMessage())
+	raw, err := signSignedMessage(priv, mustSigningMessage(t, m))
 	if err != nil {
 		t.Fatalf("signing the fixture for seq %d: %v", seq, err)
 	}
 	m.Signature = base64.StdEncoding.EncodeToString(raw)
 	return m
+}
+
+// mustSigningMessage is signingMessage's two returns collapsed for a fixture
+// this file KNOWS is well-formed.
+//
+// Every fixture here is locally-originated (correlation_key equal to message_id,
+// or absent), so the error arm is unreachable — a t.Fatal rather than a rejection
+// is therefore correct HERE and would be wrong on the read path, where the
+// correlation key is bus-supplied. drainVerified below takes the other branch,
+// and relayverify_test.go covers the relayed and malformed-key arms.
+func mustSigningMessage(t *testing.T, m Message) signedMessage {
+	t.Helper()
+	sm, err := m.signingMessage()
+	if err != nil {
+		t.Fatalf("a locally-originated fixture would not map to its signed fields: %v", err)
+	}
+	return sm
 }
 
 // drainVerified is the read-side policy, written once: verify each message in
@@ -137,7 +154,17 @@ func drainVerified(ring KeyRing, batch []Message) (delivered []Message, rejected
 			reject(RejectedSignatureEncoded, "the signature is not valid standard base64")
 			continue
 		}
-		reason, verr := verifySignedMessage(pub, m.signingMessage(), sig)
+		// The signed FIELDS come first, and a message whose signed fields cannot
+		// be reconstructed is REJECTED rather than fataled: the correlation key
+		// this reads is bus-supplied, so a malformed one is hostile input on the
+		// read path and must land in the wedge policy like any other failure —
+		// body discarded, reason recorded, cursor already advanced.
+		sm, smerr := m.signingMessage()
+		if smerr != nil {
+			reject(RejectedNotCanonical, smerr.Error())
+			continue
+		}
+		reason, verr := verifySignedMessage(pub, sm, sig)
 		if reason != "" {
 			reject(reason, verr.Error())
 			continue
@@ -451,7 +478,7 @@ func TestVerifySignedMessageDoesNotPanicOnMalformedPublicKey(t *testing.T) {
 						"the key must be length-checked BEFORE it reaches crypto/ed25519", len(tc.pub), r)
 				}
 			}()
-			reason, err := verifySignedMessage(tc.pub, m.signingMessage(), sig)
+			reason, err := verifySignedMessage(tc.pub, mustSigningMessage(t, m), sig)
 			if reason != RejectedMalformedKey {
 				t.Fatalf("reason = %q, want %q: a damaged trust store is an OPERATOR fault and must not be reported as an attack", reason, RejectedMalformedKey)
 			}
@@ -465,7 +492,7 @@ func TestVerifySignedMessageDoesNotPanicOnMalformedPublicKey(t *testing.T) {
 	// table above would pass against a verifier that rejected everything.
 	t.Run("control: the correct key verifies", func(t *testing.T) {
 		pub := priv.Public().(ed25519.PublicKey)
-		reason, err := verifySignedMessage(pub, m.signingMessage(), sig)
+		reason, err := verifySignedMessage(pub, mustSigningMessage(t, m), sig)
 		if reason != "" || err != nil {
 			t.Fatalf("the fixture does not verify under its own key: reason %q, err %v", reason, err)
 		}

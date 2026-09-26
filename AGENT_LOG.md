@@ -8134,3 +8134,89 @@ same commit anyway, because they are the same staleness class this round existed
   "uniformity is a property of how many facts map to one answer, so a larger collapse set cannot weaken
   it" phrasing replaced with the PARTITION framing security asked for ("we disclose finality and
   nothing more"), and the timing residual noted at the relaywiring site.
+
+## 2026-09-26 — ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY: the client's signed-field mapping now takes the ORIGIN id pair on a relayed message
+
+`client.Message.signingMessage` fed `m.MessageID` / `m.Seq` unconditionally. On a message that arrived
+over a relay hop those are the DESTINATION bus's local mint, while the signature was made by the sender
+on the ORIGIN bus before any hop existed — `internal/relay/signed.go`'s `RelayedMessage.CanonicalBytes`
+passes `MessageID: m.OriginMessageID, Sequence: m.OriginSeq`. So a recipient-side verifier built on
+`signingMessage` reconstructed a preimage nobody signed.
+
+Nothing verifies signatures on the client read path today (`signingMessage` still has no production
+caller), so nothing was broken at HEAD. This closes the trap before any verifier switches on.
+
+**The change is FIELD SELECTION only (invariant 9).** No canonical format, hash, MAC, signature scheme
+or composition of primitives was written, adapted or altered. `MessageSigningContext`,
+`MessageSigningFormatVersion`, the byte layout in `canonicalize`, `validateSignedMessage` and
+`parseSignedMessageID` are untouched; existing signatures are unaffected. Invariants read in full: 1
+(server-authoritative ids — the correlation key is the origin's minted id, carried, never adopted
+locally), 2 (fully-qualified ids — the origin binding compares the sender's bus half with the message
+id's), 9, and 10 (no disconnect exists on this path and none was added).
+
+The branch:
+
+- RELAYED iff `CorrelationKey != "" && CorrelationKey != MessageID` — the correlation key's own
+  documented definition, so `store.Message.OriginID()`'s origin/local branch is READ, not re-spelled
+  client-side. Then `MessageID = CorrelationKey` and `Sequence` = the sequence half parsed out of it by
+  the existing `parseSignedMessageID` (the pinned mirror of `ids.ParseMessageID`, the same function
+  `internal/relay/message.go:742` uses to derive `OriginSeq`). The local pair is not consulted, exactly
+  as relay ignores it, and the sequence is DERIVED from the key so there is one claim about it, not two.
+- LOCAL keeps `m.MessageID` / `m.Seq`. Not merely equivalent to re-parsing: it preserves
+  `validateSignedMessage`'s cross-check that the integer and the id's own sequence half agree, which
+  parsing both halves out of one string would make vacuous.
+- MALFORMED `CorrelationKey`: `signingMessage` now returns `(signedMessage, error)` and returns the
+  parse error wrapped in `errNotCanonical`, with a zero `signedMessage`. Nothing is defaulted — not 0,
+  not the local `Seq` — because a wrong-but-parseable sequence is the silent failure this task exists to
+  prevent.
+- ABSENT `CorrelationKey` (a bus older than the field) takes the local arm, where a relayed message is
+  then REFUSED by the origin binding rather than verified against a guessed origin id.
+
+`client/wedge_test.go` follows the new signature. `drainVerified` — the read-side policy fixture — maps
+a `signingMessage` error to `RejectedNotCanonical` rather than fataling, because the correlation key it
+reads is bus-supplied and a malformed one is hostile input that belongs in the wedge policy (body
+discarded, reason recorded, cursor already advanced). `TestReadDoesNotYetVerifyReceivedMessages` still
+pins the gap: verification is still not wired into `Client.Read`.
+
+**RED before the fix**, against the unmodified field feed
+(`go test -race -count=1 -run "^TestRelayedMessageSignatureVerifies$" ./client`):
+
+```
+--- FAIL: TestRelayedMessageSignatureVerifies/relayed
+    relayverify_test.go:79: signingMessage().MessageID = "bus-dest-99", want the ORIGIN id "bus-origin-7"
+    relayverify_test.go:82: signingMessage().Sequence = 99, want the ORIGIN sequence 7
+    relayverify_test.go:86: a relayed message's signature did not verify: reason="not_canonicalizable"
+      err=message cannot be canonicalized: message id "bus-dest-99" was minted by bus "bus-dest" but the
+      sender "bus-origin.alice-1" belongs to bus "bus-origin"
+```
+
+The `local` subtest PASSED in that same RED run, which is the evidence that the local arm was already
+correct and that the fix had to branch rather than replace.
+
+Docs: the two notes that DOCUMENTED this gap are gone. `CONTRACTS-HTTP.md`'s "**Reported, not fixed, by
+this task**" paragraph (which cited `client/canonical.go:215-218` as feeding the local pair) is replaced
+by the implemented branch; `CONTRACTS-CLI.md`'s unconditional "the signed bytes are reconstructed from
+`message_id`, `seq`, …" now carries the relayed exception. Both still state plainly that nothing on the
+read path verifies a signature today.
+
+No agent tier was skipped: reviewer and security both ran (signing-adjacent — no carve-out is available
+for this change, and none was taken).
+
+I checked the server side and it needs NO follow-up. `internal/store.Message.SigningMessage`
+(`internal/store/message.go:1022`) deliberately stays on the local pair `m.ID`/`m.Seq`. The server
+substitutes the origin pair at its one relayed call site: `internal/hub/hub.go:2009-2011` builds
+`signedAs{messageID: req.originMessageID, seq: req.originSeq}`, gated on `req.relayed`, and
+`internal/hub/audit.go:169-172` applies it. The comment there records why the substitution is gated on
+that bit rather than on the field being set. No change to `SigningMessage` is needed.
+(Corrected before commit after the reviewer gate. The first draft of this paragraph called it a
+follow-up and said the audit caller runs only on the local path. Both statements were wrong.)
+
+Open for the future verifier task (from the security gate, not fixed here): on a relayed message the
+local `message_id`/`seq` are not covered by the signature. Once verification is wired in,
+recipient-side dedup of a relayed message must key on `correlation_key`. `client/messages.go:117`
+currently says to deduplicate on `MessageID`.
+
+Stale line citations outside this task's boundary: the enforcement-status bullet in `INVARIANTS.md`
+cites `client/canonical.go:515` (`verifySignedMessage`), `:479` (its doc) and
+`client/wedge_test.go:495` (`TestReadDoesNotYetVerifyReceivedMessages`). After this change those are
+at lines 571, 535 and 522. `INVARIANTS.md` is control plane and was not edited here.
