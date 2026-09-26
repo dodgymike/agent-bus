@@ -66,7 +66,7 @@ Propagate terminal recipient outcomes backward over multiple relays without conf
 - [ACK-5-FU-PROVENANCE-BODYCOPY](../ACK-5-FU-PROVENANCE-BODYCOPY--eea4f722/task.md) — ACK-5-FU-PROVENANCE-BODYCOPY: the transit authorization deep-copies a message body per PO… (todo)
 - [ACK-5-FU-REGISTRY-BASEURL-GUARD](../ACK-5-FU-REGISTRY-BASEURL-GUARD--699c108f/task.md) — ACK-5-FU-REGISTRY-BASEURL-GUARD: guard test: a peer must never be able to write its own R… (todo)
 - [ACK-5-FU-STALEWATCHCOMMENT](../ACK-5-FU-STALEWATCHCOMMENT--b5ffc730/task.md) — ACK-5-FU-STALEWATCHCOMMENT: internal/hub/ack.go still says agent-busctl watch does not ex… (todo)
-- [ACK-5-FU-TRANSIT-503-IS-PERMANENT](../ACK-5-FU-TRANSIT-503-IS-PERMANENT--ce287d71/task.md) — ACK-5-FU-TRANSIT-503-IS-PERMANENT: a permanent origin 409 reaches the recipient as a retr… (todo)
+- [ACK-5-FU-TRANSIT-503-IS-PERMANENT](../ACK-5-FU-TRANSIT-503-IS-PERMANENT--ce287d71/task.md) — ACK-5-FU-TRANSIT-503-IS-PERMANENT: a permanent origin 409 reaches the recipient as a retr… (done)
 - [ACK-5-FU-TRANSIT-DUPLICATE](../ACK-5-FU-TRANSIT-DUPLICATE--cb10d713/task.md) — ACK-5-FU-TRANSIT-DUPLICATE: an intermediate discards the origins duplicate flag and alway… (todo)
 - [ACK-7](../ACK-7--b7bf9631/task.md) — ACK-7: ACK/NACK retry, idempotency and exactly-once terminal handling (done)
 - [ACK-7-FU-MIRROR-REPOINT](../ACK-7-FU-MIRROR-REPOINT--ee253a27/task.md) — ACK-7-FU-MIRROR-REPOINT: a7AssertMirrorMatchesProduction must follow the settle path, not… (done)

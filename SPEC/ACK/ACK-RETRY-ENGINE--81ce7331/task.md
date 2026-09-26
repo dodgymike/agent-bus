@@ -89,7 +89,7 @@ Related, not duplicate: ACK-7 (b7bf9631) is the task this scope was cut FROM (re
 - [ACK-3](../ACK-3--263c47fe/task.md) — ACK-3: Authenticated peer-hop ACK/NACK wire semantics and correlation (done)
 - [ACK-4-FU-RECIPIENT-BINDING](../ACK-4-FU-RECIPIENT-BINDING--ec4a1ac8/task.md) — ACK-4-FU-RECIPIENT-BINDING: the obligation binding does not bind the RECIPIENT to the ack… (done)
 - [ACK-5](../ACK-5--5991ee1a/task.md) — ACK-5: Multi-hop relay ACK/NACK propagation and correlation (done)
-- [ACK-5-FU-TRANSIT-503-IS-PERMANENT](../ACK-5-FU-TRANSIT-503-IS-PERMANENT--ce287d71/task.md) — ACK-5-FU-TRANSIT-503-IS-PERMANENT: a permanent origin 409 reaches the recipient as a retr… (todo)
+- [ACK-5-FU-TRANSIT-503-IS-PERMANENT](../ACK-5-FU-TRANSIT-503-IS-PERMANENT--ce287d71/task.md) — ACK-5-FU-TRANSIT-503-IS-PERMANENT: a permanent origin 409 reaches the recipient as a retr… (done)
 - [ACK-7](../ACK-7--b7bf9631/task.md) — ACK-7: ACK/NACK retry, idempotency and exactly-once terminal handling (done)
 - [ACK-8](../ACK-8--bc12541b/task.md) — ACK-8: ACK/NACK restart, replay and crash-consistency recovery (done)
 - [RELAY-54](../../RELAY/RELAY-54--911841af/task.md) — RELAY-54: an abandoned outbox job is invisible to every subcommand -- the drain a rollout… (done)

@@ -5,14 +5,20 @@
 | Public id | `ce287d71-1937-41de-9ac9-c163a237e2eb` |
 | Key | ACK-5-FU-TRANSIT-503-IS-PERMANENT |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | ack |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T20:44:19.132428+00:00 |
-| Updated | 2026-08-21T20:45:18.047649+00:00 |
-| Completed | — |
+| Updated | 2026-09-26T07:14:55.219295+00:00 |
+| Completed | 2026-09-26T07:14:55.219279+00:00 |
+
+## Proof command
+
+```sh
+go test -race -run "TestAckTransitFinalSignalAgentSurface|TestAckTransitFinalSignalPeerSurface" ./internal/httpapi ./cmd/agent-bus
+```
 
 ## Description
 
