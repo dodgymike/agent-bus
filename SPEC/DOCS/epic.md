@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**43 open / 50 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
+**44 open / 51 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (43)
+## Open tasks (44)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -53,6 +53,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DOCS-26 | DOCS-26: \`docs/THREE-BUS-DOCKER.md\` tells the operator to ignore \`fed-smoke.sh\`, mint an… | todo | P3 | [task.md](DOCS-26--fb39c79d/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | DOCS-27 | DOCS-27: \`AGENT_PROTOCOL.md\`: \`client-cert\` undocumented (invariant-7 gap), TOC lists 10… | todo | P3 | [task.md](DOCS-27--ec19df4e/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | DOCS-28 | DOCS-28: \`docs/comms\` self-audit numbers disagree with the CSVs, and \`LABELLING-KEY.md\`'s… | todo | P3 | [task.md](DOCS-28--7f1030b7/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
+| INVARIANTS-CITE-CANONICAL-LINES | INVARIANTS-CITE-CANONICAL-LINES: INVARIANTS.md:49-50 line citations went stale after 0af4… | todo | P3 | [task.md](INVARIANTS-CITE-CANONICAL-LINES--1c31c711/task.md) | relates to [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) | [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) |
 
 ## Closed tasks (7) — done, cancelled, superseded
 

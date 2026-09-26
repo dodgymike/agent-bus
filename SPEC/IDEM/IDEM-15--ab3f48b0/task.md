@@ -61,6 +61,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY](../../ACK/ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY--7b58fa91/task.md) — ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY: relayed-message dedup must key on correlation_key, not… (todo)
 - [IDEM-10](../IDEM-10--b28e5153/task.md) — IDEM-10: Idempotency key -- format, client-supplied untrusted validation, scoped per-agent (done)
 - [IDEM-11](../IDEM-11--8e2c4de3/task.md) — IDEM-11: Durable applied-key store, recovered via WAL replay, with a bounded retention wi… (blocked)
 - [IDEM-7](../IDEM-7--1c490a08/task.md) — IDEM-7: Exactly-once application on the relay path -- dedupe on the ORIGIN's identity, co… (superseded)

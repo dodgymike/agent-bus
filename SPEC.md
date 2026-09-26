@@ -9,11 +9,11 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**863 tasks in 32 epics — 506 open, 357 closed.**
+**865 tasks in 32 epics — 507 open, 358 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
-| ACK | 35 | 57 | Planning epic for end-to-end message acknowledgement. Assumption: the user’s “ack/ack” means ACK/NACK (positi… | [SPEC/ACK/epic.md](SPEC/ACK/epic.md) |
+| ACK | 35 | 58 | Planning epic for end-to-end message acknowledgement. Assumption: the user’s “ack/ack” means ACK/NACK (positi… | [SPEC/ACK/epic.md](SPEC/ACK/epic.md) |
 | ADMIN | 14 | 14 | The local operator console for a set of agent-bus nodes. Ships as a NEW BINARY \`agent-busadm\` | [SPEC/ADMIN/epic.md](SPEC/ADMIN/epic.md) |
 | AGENTIF | 4 | 13 | scripts/bus-*.sh wrappers (serve, enrol, agents, send, broadcast, wait, leave, peer) plus AGENT_PROTOCOL.md,… | [SPEC/AGENTIF/epic.md](SPEC/AGENTIF/epic.md) |
 | ART | 18 | 18 | Planning epic for secure small inline and resumable chunked artifact transfer, including federated buses. Git… | [SPEC/ART/epic.md](SPEC/ART/epic.md) |
@@ -25,7 +25,7 @@
 | CORE | 3 | 22 | go.mod, cmd/agent-bus main, config/flags, and the two unauthenticated liveness/info routes. Foundation every… | [SPEC/CORE/epic.md](SPEC/CORE/epic.md) |
 | CRYPTO | 10 | 12 | User ask (2026-08-02, verbatim): "Add to the backlog to add a mechanism to validate messages in the agent scr… | [SPEC/CRYPTO/epic.md](SPEC/CRYPTO/epic.md) |
 | DEPLOY | 5 | 9 | agent-bus ships as a container and runs under Docker Compose (user instruction, 2026-08-02). Covers the Docke… | [SPEC/DEPLOY/epic.md](SPEC/DEPLOY/epic.md) |
-| DOCS | 43 | 50 | README, DECISIONS.md seed, PROTOCOL.md (wire protocol + on-disk format), CONTRACTS.md. | [SPEC/DOCS/epic.md](SPEC/DOCS/epic.md) |
+| DOCS | 44 | 51 | README, DECISIONS.md seed, PROTOCOL.md (wire protocol + on-disk format), CONTRACTS.md. | [SPEC/DOCS/epic.md](SPEC/DOCS/epic.md) |
 | DUR | 35 | 53 | Append-only WAL with length+checksum framing, the two-phase prepare-&gt;commit write path with fsync, recovery/r… | [SPEC/DUR/epic.md](SPEC/DUR/epic.md) |
 | HANDOVER | 14 | 14 | A human -- first a maintainer, then an operator -- can read this repo, believe what it says, run it, and know… | [SPEC/HANDOVER/epic.md](SPEC/HANDOVER/epic.md) |
 | ID | 13 | 19 | Bus id (persisted, stable across restarts), monotonic sequence allocator, agent id \`&lt;bus-id&gt;.&lt;name&gt;-&lt;n&gt;\`, mes… | [SPEC/ID/epic.md](SPEC/ID/epic.md) |

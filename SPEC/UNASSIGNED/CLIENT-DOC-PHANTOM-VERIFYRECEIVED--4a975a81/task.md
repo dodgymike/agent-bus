@@ -35,7 +35,7 @@ _None recorded._
 
 
 - [ACK-12-FU-WATCH-CORRELATION-KEY](../../ACK/ACK-12-FU-WATCH-CORRELATION-KEY--f423959c/task.md) — ACK-12-FU-WATCH-CORRELATION-KEY: \`watch\` never exposes the origin message id, so a recipi… (done)
-- [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) — ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY: client.Message.signingMessage feeds the L… (todo)
+- [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) — ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY: client.Message.signingMessage feeds the L… (done)
 
 ---
 

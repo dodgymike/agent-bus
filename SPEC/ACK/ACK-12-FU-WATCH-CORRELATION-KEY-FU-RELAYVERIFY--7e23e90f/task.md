@@ -5,14 +5,14 @@
 | Public id | `7e23e90f-2caf-4e41-92be-aa439790e90a` |
 | Key | _(null in the export)_ |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | ack |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T22:23:48.909801+00:00 |
-| Updated | 2026-08-21T22:23:48.909801+00:00 |
-| Completed | — |
+| Updated | 2026-09-26T09:34:32.871340+00:00 |
+| Completed | 2026-09-26T09:34:32.871323+00:00 |
 
 ## Proof command
 
@@ -31,7 +31,8 @@ Found by the security gate on ACK-12-FU-WATCH-CORRELATION-KEY, 2026-08-21. `sign
 > task's own field.
 
 
-_None recorded._
+- **relates to** [INVARIANTS-CITE-CANONICAL-LINES](../../DOCS/INVARIANTS-CITE-CANONICAL-LINES--1c31c711/task.md)
+- **relates to** [ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY](../ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY--7b58fa91/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -49,7 +50,9 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY](../ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY--7b58fa91/task.md) — ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY: relayed-message dedup must key on correlation_key, not… (todo)
 - [CLIENT-DOC-PHANTOM-VERIFYRECEIVED](../../UNASSIGNED/CLIENT-DOC-PHANTOM-VERIFYRECEIVED--4a975a81/task.md) — CLIENT-DOC-PHANTOM-VERIFYRECEIVED: two comments name verifyReceivedMessage as the only ca… (todo)
+- [INVARIANTS-CITE-CANONICAL-LINES](../../DOCS/INVARIANTS-CITE-CANONICAL-LINES--1c31c711/task.md) — INVARIANTS-CITE-CANONICAL-LINES: INVARIANTS.md:49-50 line citations went stale after 0af4… (todo)
 
 ---
 
