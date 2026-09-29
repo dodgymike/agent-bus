@@ -2123,6 +2123,15 @@ for another bus's agent (invariant 2), so that particular message's onward hop c
 is settled abandoned with the reason logged. It affects only messages already on disk at the upgrade;
 everything ingested by the new binary resumes.
 
+**You ARE told when this happens (`ACK-8-FU-D2-OBLIGATIONLOST`, 2026-09-26).** When a bus's restart
+abandons an onward hop it owed — this residual, or a message that could not be read back, no longer
+matched, or would now loop — `agent-busctl ack-status <correlation-key>` for each recipient that hop
+served reports `undeliverable` with class `obligation_lost` (attested `peer_bus`; exit `7` under
+`--wait`). Before this it stayed `in_flight` until the 24h retention sweep and then read `unknown`.
+The report is best-effort: if the intermediate crashes again before sending it, or cannot reach the
+bus upstream of it, you are not told this way, and you see `horizon_expired` instead if your bus runs
+the ack retry engine (`-ack-retry-horizon`). Whichever terminal arrives first stands.
+
 **None of this makes a 2xx a delivery receipt.** An onward hop can still fail for ordinary reasons —
 no route, a peer down past its retry horizon, the traversed-path limit — and **nothing tells you**:
 your `send` was acknowledged on your own bus long before, and the intermediate already returned a 200

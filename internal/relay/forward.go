@@ -310,8 +310,42 @@ type ForwarderOptions struct {
 	// It is called once per pending job during Resume, on Resume's goroutine.
 	RecoverMessage func(originMessageID string) (RelayedMessage, bool, error)
 
+	// OnObligationLost is told about every recovered job that Resume SETTLES
+	// ABANDONED (ACK-8-FU-D2-OBLIGATIONLOST, ACK-CONTRACT.md §14 D2). Optional;
+	// nil means nobody is told, which is the pre-D2 behaviour.
+	//
+	// It fires ONLY after the abandoned tombstone is durably written, so the
+	// fact it reports is on disk before anyone learns it (invariant 4), and a
+	// later restart never reports the same job again: Outbox.Pending does not
+	// return a settled record. If the durable settle FAILS it does not fire —
+	// the record is still pending and the next start re-detects it.
+	//
+	// It is NOT called for the arms that leave a job OWED (no route, full queue,
+	// closed mid-Resume): nothing was lost there. Nor for a job abandoned on the
+	// LIVE path (horizon, permanent refusal, yield, de-peered): those are not
+	// "abandoned at restart", and each has its own class in §5.2.
+	//
+	// It is called synchronously on Resume's goroutine and MUST NOT block or do
+	// network I/O: Resume runs before the bus serves. The wiring records the
+	// event and emits the NACK afterwards.
+	OnObligationLost func(ObligationLost)
+
 	// Logger is optional; nil discards.
 	Logger *logging.Logger
+}
+
+// ObligationLost names one onward obligation that Resume durably abandoned.
+//
+// It carries routing facts from the durable outbox record only — no body, no
+// reason string (invariant 6, ACK-CONTRACT.md §5.1: OutboxRecord.Reason never
+// reaches a sender). OriginMessageID IS the ACK correlation key (§3), and
+// PeerBusID is the bus the job was keyed on, which is the home bus of every
+// recipient that job served (Forwarder.targets keys a directed job on
+// Registry.Route, which answers the recipient's bus half).
+type ObligationLost struct {
+	PeerBusID       string
+	OriginMessageID string
+	JobID           string
 }
 
 // relayJob is one outbound attempt: an already-built envelope, where it goes,
@@ -431,7 +465,9 @@ type relayJob struct {
 //	                   unloaded peer roster looks like.
 //	(Resume)           a recovered job whose message cannot be read back,
 //	                   whose content no longer matches the record, or whose
-//	                   envelope cannot be rebuilt.
+//	                   envelope cannot be rebuilt. The one arm whose loss is
+//	                   also REPORTED to the sender: OnObligationLost, class
+//	                   obligation_lost (ACK-8-FU-D2-OBLIGATIONLOST).
 //	Dropped.NotDurable the outbox refused the enqueue or the durable write
 //	                   failed, so the delivery was never recorded and never
 //	                   offered. The only arm with no durable trail — there was
@@ -456,6 +492,9 @@ type Forwarder struct {
 	// forwarder. recoverMessage rebuilds an envelope for Resume.
 	outbox         *Outbox
 	recoverMessage func(string) (RelayedMessage, bool, error)
+
+	// onObligationLost is ForwarderOptions.OnObligationLost, or nil.
+	onObligationLost func(ObligationLost)
 
 	// rand is THIS forwarder's own jitter source, seeded from crypto/rand. It
 	// is not the global math/rand: under go.mod's go 1.19 that source is seeded
@@ -645,7 +684,7 @@ func NewForwarder(opts ForwarderOptions) (*Forwarder, error) {
 			"local_bus", opts.BusID)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Forwarder{
+	f := &Forwarder{
 		busID:          opts.BusID,
 		reg:            opts.Registry,
 		client:         opts.Client,
@@ -663,7 +702,9 @@ func NewForwarder(opts ForwarderOptions) (*Forwarder, error) {
 		stopping:       make(chan struct{}),
 		queues:         make(map[string]chan relayJob),
 		rand:           rand.New(rand.NewSource(cryptoSeed())),
-	}, nil
+	}
+	f.onObligationLost = opts.OnObligationLost
+	return f, nil
 }
 
 // cryptoSeed draws a seed from crypto/rand so two processes do not share a
@@ -1011,9 +1052,13 @@ func (f *Forwarder) Enqueue(m RelayedMessage) (int, error) {
 // Both are worth an ERROR and neither may be described as the other, so the
 // line names the state it tried to write and quotes the error rather than
 // predicting the consequence.
-func (f *Forwarder) settle(job relayJob, state OutboxState, reason string) {
+//
+// It reports whether the outcome is now durably recorded. Only Resume's abandon
+// arm reads the answer (ForwarderOptions.OnObligationLost fires only on true);
+// every other caller ignores it.
+func (f *Forwarder) settle(job relayJob, state OutboxState, reason string) bool {
 	if f.outbox == nil || job.jobID == "" {
-		return
+		return false
 	}
 	if _, err := f.outbox.Settle(job.jobID, state, reason); err != nil {
 		f.log.Error("could not record the OUTCOME of a relay delivery durably; the durable trail for this job is now incomplete — if its record is still pending the next start re-sends it (a duplicate the peer absorbs), and if it is settled or gone this outcome is simply unrecorded",
@@ -1024,7 +1069,9 @@ func (f *Forwarder) settle(job relayJob, state OutboxState, reason string) {
 			"state", state.String(),
 			"err", err.Error(),
 		)
+		return false
 	}
+	return true
 }
 
 // targets resolves which peers should receive m, applying the egress split
@@ -1482,10 +1529,18 @@ func (f *Forwarder) Resume() (int, error) {
 // onto a queue and whether the forwarder was closed underneath it.
 func (f *Forwarder) resumeJob(rec OutboxRecord) (bool, error) {
 	abandon := func(reason string) (bool, error) {
-		f.settle(relayJob{peerBusID: rec.PeerBusID, jobID: rec.JobID, req: RelayRequest{MessageID: rec.OriginMessageID}}, OutboxAbandoned, reason)
+		durable := f.settle(relayJob{peerBusID: rec.PeerBusID, jobID: rec.JobID, req: RelayRequest{MessageID: rec.OriginMessageID}}, OutboxAbandoned, reason)
 		f.log.Warn("a recovered relay job could NOT be resumed and is ABANDONED; this message will never reach the peer",
 			"local_bus", f.busID, "peer_bus", rec.PeerBusID,
 			"origin_message_id", rec.OriginMessageID, "job_id", rec.JobID, "reason", reason)
+		// ACK-8-FU-D2-OBLIGATIONLOST: tell the wiring, so the SENDER learns
+		// undeliverable/obligation_lost instead of in_flight-then-unknown. Only
+		// once the tombstone is durable: if it is not, the record is still
+		// pending and the next start re-detects it, so reporting now as well
+		// would report one loss twice.
+		if durable && f.onObligationLost != nil {
+			f.onObligationLost(ObligationLost{PeerBusID: rec.PeerBusID, OriginMessageID: rec.OriginMessageID, JobID: rec.JobID})
+		}
 		return false, nil
 	}
 

@@ -8363,3 +8363,32 @@ All fixed: new DAMAGED-record subtest, conditional retry-engine wording, Debug l
 Re-verify: reviewer (opus) PASS on all four fixes. Final gate status: reviewer COMPLETED PASS (after
 CHANGES-REQUESTED, fixed, re-verified); security COMPLETED PASS (findings fixed/documented). No skipped
 tier.
+
+## 2026-09-26 — ACK-8-FU-D2-OBLIGATIONLOST (feature-runner, worktree base `b0c2a1b`, rebased from `9b3d1a1`) — NOT committed
+
+Task: when `relay.Forwarder.Resume` abandons a recovered onward job, tell the sender `undeliverable` /
+`obligation_lost` instead of leaving the row `in_flight` until the 24h sweep. Invariants read in full:
+1, 4, 5, 6, 10.
+
+- `internal/relay/forward.go`: `ForwarderOptions.OnObligationLost` + `relay.ObligationLost`; fired from
+  `resumeJob`'s abandon arm only after the abandoned tombstone is durable (`settle` now reports
+  whether it recorded the outcome).
+- `cmd/agent-bus/obligationlost.go` (new): the emitter. Own key → `ack.Store.Settle`; foreign key →
+  the existing `ackTransit` back-propagation. Serial, background, bounded retry, 409 final.
+- `cmd/agent-bus/main.go`: wiring; emitter started after `Resume`, stopped before the forwarder/WAL close.
+- Tests (`ObligationLost` matches in all three packages): relay hook timing/once-only/arms, a SIGKILL
+  at the tombstone PREPARE and COMMIT (`internal/relay/obligationlost_crash_test.go`); ack-plane
+  engine interaction and a SIGKILL inside the obligation_lost settle at all three points
+  (`internal/ack/obligationlost_crash_test.go`). Both crash files use the shared
+  `internal/crashinject` harness (`KillOnNth`, `RunChild`) that ACK-8-FU-HOPBOUNDARY moved there; no
+  harness copy, and `crash_ack8_test.go` is not modified. Child test names avoid the proof pattern so
+  a skipped child is never a proof leaf. Three-bus-shaped end-to-end over the real peer ACK handler
+  in `cmd/agent-bus`.
+- RED before: with the hook call removed from `resumeJob`,
+  `TestObligationLostAtAnIntermediateSettlesTheOriginRow` fails with origin row `in_flight`.
+- Docs: `ACK-CONTRACT.md` §5.2 row, §14 D2 row, new §14.2; `AGENT_PROTOCOL.md` (relay restart
+  paragraph); `CONTRACTS-HTTP.md` (class list note). No CLI surface change: `ack-status` already
+  renders `obligation_lost`; no flag, route, record type or wire version added.
+- Premise correction recorded in `DECISIONS.md` 2026-09-26: `RELAY-48` already made the golden-path
+  onward hop survive restart; the remaining abandon arms are what this reports, except the
+  no-longer-retained arm, which is only logged (reviewer finding, fixed in docs).

@@ -1394,6 +1394,12 @@ func run(cfg Config) error {
 		// registry could only get an address from the frame -- which is the SSRF
 		// the peer surface exists to refuse (ACK-CONTRACT.md §9.4).
 		ackBackPropagator *relay.BackPropagator
+
+		// obligationLost turns each onward obligation Resume abandons into the
+		// sender-visible undeliverable/obligation_lost terminal
+		// (ACK-8-FU-D2-OBLIGATIONLOST). Built with the forwarder, told where to
+		// send after the transit adapter exists, started after Resume.
+		obligationLost *obligationLostEmitter
 	)
 	// Gated on the peer store, exactly as the ingress and the outbox are: with no
 	// peer store this bus can authenticate no peer, verify no relayed message and
@@ -1472,6 +1478,18 @@ func run(cfg Config) error {
 			return fmt.Errorf("creating the intermediate-chain conversation-membership forwarder seam: %w", err)
 		}
 
+		obligationLost = newObligationLostEmitter(busID, func(correlationKey string) ([]string, bool) {
+			// LATE-BOUND over h, like RecoverMessage below, and called only
+			// after Resume. The BODY-FREE accessor: a routing question gets a
+			// routing-only answer (invariant 6).
+			if h == nil || h.Store() == nil {
+				return nil, false
+			}
+			p, ok := h.Store().RelayProvenanceByOriginMessageID(correlationKey)
+			return p.Recipients, ok
+		}, lg)
+		obligationLost.settleLocal = ackStore.Settle
+
 		relayForwarder, err = relay.NewForwarder(relay.ForwarderOptions{
 			BusID:    busID,
 			Registry: relayRegistry,
@@ -1512,7 +1530,10 @@ func run(cfg Config) error {
 				// fixes, reintroduced by a plausible-looking identifier.
 				return recoverRelayEnvelope(busID, h.Store(), egressAdapter.envelope, originMessageID)
 			},
-			Logger: lg,
+			// ACK-8-FU-D2-OBLIGATIONLOST: record each job Resume durably
+			// abandons; the NACKs are emitted after Resume (see below).
+			OnObligationLost: obligationLost.record,
+			Logger:           lg,
 		})
 		if err != nil {
 			return fmt.Errorf("creating the cross-bus relay forwarder: %w", err)
@@ -1728,6 +1749,9 @@ func run(cfg Config) error {
 			return fmt.Errorf("assembling the acknowledgement back-propagation adapter: %w", err)
 		}
 		httpAckTransit = ackTransitAdapter
+		if obligationLost != nil {
+			obligationLost.transit = ackTransitAdapter.TransitAck
+		}
 	}
 
 	// STAGE 2 OF THE THREE-STAGE STARTUP ORDERING: peer-store replay (done, by
@@ -2065,6 +2089,15 @@ func run(cfg Config) error {
 	// only has to select on r.Context().Done().
 	rootCtx, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
+
+	// ACK-8-FU-D2-OBLIGATIONLOST: emit the obligation_lost outcomes for the jobs
+	// Resume abandoned above. In the background, because each may dial a peer;
+	// stopped (and waited for) before the forwarder and the WAL close, because
+	// a local settle writes through the WAL.
+	if obligationLost != nil {
+		obligationLost.start(rootCtx)
+		defer obligationLost.stop()
+	}
 
 	// THE SENDER-SIDE ACK RETRY-AND-BOUNCE ENGINE (ACK-RETRY-ENGINE, ACK-14).
 	//

@@ -9687,3 +9687,75 @@ and blocks a mixed fleet from federating until upgraded; (B) a distinct "ack uns
 a new bus class (changes the closed set of 12, ACK-CONTRACT.md §5.2) or rows exempted from the
 bounce, which spends the vocabulary on a deployment state. The documented rollout order (upgrade
 receivers before senders) remains the mitigation.
+
+## 2026-09-26 — ACK-8-FU-D2-OBLIGATIONLOST: an onward obligation abandoned at restart is reported to the sender as `undeliverable` / `obligation_lost`
+
+**Premise correction.** The task (and `ACK-CONTRACT.md` §14 D2 until this change) said a pending onward
+hop is ALWAYS abandoned at restart because the intermediate keeps no origin attestation. `RELAY-48`
+(`7c8bec9`, 2026-08-16) fixed that: the attestation is on `store.Record` and the envelope is rebuilt.
+What remains are `Resume`'s other abandon arms — message not retained or unreadable, content mismatch,
+destination peer now on the traversed path, envelope unbuildable (in practice a message relay-ingested
+by a pre-`RELAY-48` binary). This change reports every one of them whose message is still retained, with the one class §5.2 defines for
+exactly this ("a durably-accepted onward obligation was abandoned at restart"). The loop arm could be
+argued as `loop_dropped`; it is `obligation_lost` because the obligation was accepted before the
+restart and lost at it, which is the definition, and one class per detection point is simpler.
+
+**1. How the outcome reaches the origin.** The intermediate cannot rebuild the origin's envelope, but it
+does not need to: the NACK is the intermediate's OWN statement about its OWN hop. It is a bus-emitted
+frame with no attestation (a bus-sourced outcome may not carry one), sent through the existing
+back-propagation adapter (`ackTransit`: `relay.DisposeAck` over this bus's own stored path, then
+`relay.BackPropagator.Propagate`). The state available at restart is enough: the correlation key is
+the outbox record's `OriginMessageID`; the upstream hop comes from the retained message's stored bus
+path; the recipients are the retained message's recipients whose bus half equals the job's
+`PeerBusID` — the set that job served, since `Forwarder.targets` keys a directed job on
+`Registry.Route` (the recipient's home bus). If this bus minted the key (the loss is on the first
+hop), its own row is settled directly with `ack.Store.Settle`. The origin binds and settles the frame
+through the unchanged `AuthorizePeerAckVia` + `federation.settleAck`. Nothing of the origin's or the
+recipient's is restated or signed.
+
+**2. Interaction with the sender-side retry engine.** Terminal is absorbing and `ack.Store.Settle`
+decides under its lock, so the first terminal stands. An intermediate normally reports within seconds
+of its restart, which is inside the engine's horizon (1h on the live bus), so `obligation_lost` wins
+and the engine never sees the row again (`NonTerminal` excludes terminal rows). If the intermediate was
+down longer than the horizon, `horizon_expired` is recorded first; the later `obligation_lost` is an
+E8 conflict, the origin answers the uniform 409, the intermediate treats a 409 as FINAL and stops.
+Both results are true statements; `obligation_lost` is the more specific one and wins whenever it is
+in time. No loop: the engine never reacts to a settle, and the emitter never retries a 409.
+
+**3. Idempotency.** The forwarder reports a loss only after the abandoned tombstone is durable, and the
+tombstone removes the job from `Outbox.Pending`, so a restart never re-detects it. `Resume` is
+once-only per process. A re-sent identical frame is invariant 10's first case (200, `duplicate:true`,
+nothing re-applied). No disconnect is added.
+
+**4. Durability.** Detection reads the WAL-replayed outbox. The hook fires only after the tombstone's
+fsync; if that write fails nothing is reported and the next start re-detects the still-pending job.
+The origin fsyncs the settle before it answers 200.
+
+**The "no longer retained" arm is detected but emits nothing** (reviewer finding, fixed in docs before
+commit). `recoverRelayEnvelope` abandons because `ByOriginMessageID` misses, and the emitter resolves
+recipients through `RelayProvenanceByOriginMessageID`, which calls the same lookup, so it misses too.
+With no recipients and no stored path there is nothing to address and nowhere to send; the emitter
+logs a WARN. That arm stays on the lost-NACK fallback below.
+
+**A false `obligation_lost` is possible** (security gate note). A job still pending at a crash may
+already have reached the peer (crash between send and the `delivered` settle). If `Resume` then cannot
+rebuild it, `obligation_lost` is reported for a message that may have been delivered, and a later
+real `delivered` gets the uniform 409. It needs that crash window AND an unrebuildable job. Accepted:
+the class states that this hop's obligation was abandoned, which is true; it does not claim
+non-receipt.
+
+**Why emission is after `Resume`, in-process, and not durable.** Emitting inside `Resume` would put
+network I/O (up to a 30 s transit timeout per recipient) in the startup path before the bus serves.
+Making emission durable would need a new record type (a reserved number) or an outbox state, to close a
+window that is a crash inside a crash-recovery. Chosen instead: the tombstone is written first, the
+events are queued in memory, and one background goroutine emits them serially after `Resume`, with a
+bounded retry (5 retries over about 31 s) on "not now". **Accepted cost:** a message no longer retained at `Resume`, a crash between tombstone
+and emission, a message pruned before emission, or an upstream unreachable through the retry each lose
+the NACK; each is logged at WARN, and the sender falls back to `horizon_expired` (engine enabled) or to
+`in_flight` then `unknown` (engine disabled). The emitter is stopped and waited for before the
+forwarder and the WAL close, because its local settle writes through the WAL.
+
+**Not done here (noted for a follow-up, not a defect of this change):** since
+`ACK-12-FU-DESTINATION-ROW` an intermediate also holds a destination row for each relayed recipient,
+and the intermediate's own retry engine will bounce those rows `horizon_expired` locally. Nobody can
+read those rows (only the origin sender may), so this change does not settle them `obligation_lost`.

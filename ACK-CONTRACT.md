@@ -226,7 +226,7 @@ durable, append-only, un-rewritable trail. So:
 | `fanout_exceeded` | Over `maxOnwardBusesPerMessage` (8). | `cmd/agent-bus/relaywiring.go`. |
 | `horizon_expired` | The retry horizon ran out; the outbox settled `abandoned`. | `OutboxAbandoned` (`outbox.go:286-291`). |
 | `local_capacity` | A local durable resource refused the work, fail-closed. | Outbox capacity / `idem.ErrCapacity` / `ErrAgentQuota`. |
-| `obligation_lost` | A durably-accepted onward obligation was abandoned at restart. | **RELAY-48.** Cannot occur on the golden path; detection **deferred to ACK-8** (§14). |
+| `obligation_lost` | A durably-accepted onward obligation was abandoned at restart. | **SHIPPED 2026-09-26 (`ACK-8-FU-D2-OBLIGATIONLOST`, §14 D2).** Emitted when `relay.Forwarder.Resume` durably settles a recovered onward job `abandoned` and the message is still retained (unreadable, content mismatch, peer now on the traversed path, envelope unbuildable). A job abandoned because the message is no longer retained is logged but NOT reported: its recipients and upstream hop cannot be resolved (§14.2). Settled on the sender's own row if this bus minted the key; otherwise sent one hop back through §9.4's path. *Was:* "RELAY-48. Cannot occur on the golden path; detection deferred to ACK-8." |
 
 **Recipient-emitted** — exactly three, chosen by the recipient application from this enum:
 
@@ -1006,7 +1006,7 @@ below is part of the contract and is **deferred**, never "not needed".
 | # | Clause | Deferred to |
 | --- | --- | --- |
 | D1 | Reconstructing ACK state after a crash at any transition boundary; proving restart yields the same terminal state with no resurrection and no index reuse. | **`ACK-8`** |
-| D2 | Detecting and emitting `obligation_lost` (§5.2). **Today, a pending onward hop is durably ABANDONED at restart** — `RELAY-48`: the intermediate does not retain the origin's attestation, so `Resume` cannot rebuild the envelope and settles the job abandoned (`internal/relay/forward.go:1496-1498`). | **`ACK-8`**, and `RELAY-48` must land first |
+| D2 | Detecting and emitting `obligation_lost` (§5.2). **SHIPPED 2026-09-26 (`ACK-8-FU-D2-OBLIGATIONLOST`) — see §14.2.** *Was:* "Today, a pending onward hop is durably ABANDONED at restart — `RELAY-48`: the intermediate does not retain the origin's attestation, so `Resume` cannot rebuild the envelope and settles the job abandoned." `RELAY-48` (2026-08-16) has since made that hop rebuildable for anything ingested by a current binary; the remaining `Resume` abandon arms are listed in §14.2. | ~~`ACK-8`~~ → `ACK-8-FU-D2-OBLIGATIONLOST` (done) |
 | D3 | Durable forwarder queue. The per-peer queues are **in-memory and lossy**; `Dropped.Full`, `Dropped.Expired` and `Dropped.Yielded` are all silent loss paths (`RELAY-2-FU-DURABLE-OUTBOX`, `internal/relay/forward.go:118-135`). | `RELAY-2-FU-DURABLE-OUTBOX` |
 | D4 | Retry/backoff of ACK/NACK FRAMES (the back-propagation seam). `ACK-7` keeps **idempotency** and drops the retry machinery in this run. **This is NOT the sender-side retry of the ORIGINAL message — that landed 2026-09-20, see the note below.** | `ACK-7` (post-golden-path) |
 | D5 | Version **negotiation** and downgrade safety. The version **field** is NOT deferred — it is `ACK-3`'s, §10. | **`ACK-10`** |
@@ -1041,6 +1041,63 @@ than none:
 > existing sender-visible row — no new NACK class, no new state, no body returned (invariant 6), no
 > new disconnect (invariant 10). `internal/ack/retry.go` (`ack.AckRetryEngine`), wired in
 > `cmd/agent-bus`. Full rationale in `DECISIONS.md` (2026-09-20). LOCAL recipients are unchanged.
+
+### 14.2 D2 as built (`ACK-8-FU-D2-OBLIGATIONLOST`, 2026-09-26)
+
+The "in_flight forever, then unknown" answer in §14.1 **no longer describes a loss at restart**. When
+`relay.Forwarder.Resume` settles a recovered onward job `abandoned`, the sender's row becomes
+terminal **`undeliverable` / `obligation_lost`**, attested `peer_bus`, and `GET /v1/ack` (`agent-busctl
+ack-status`, exit `7` under `--wait`) reports it.
+
+- **Detection.** The `Resume` abandon arms, and only those: the message cannot be read back, its
+  content no longer matches the job, the destination peer is now on its traversed path, or the
+  envelope cannot be rebuilt (in practice: a message relay-ingested by a pre-`RELAY-48` binary, which
+  kept no origin attestation). The remaining arm — the message is **no longer retained** — is
+  detected and logged but **emits nothing**: the recipients and the upstream hop come from the
+  retained message, so neither can be resolved (see "Accepted cost"). The arms that leave a job OWED (no route,
+  full queue, closed mid-`Resume`) report nothing — nothing was lost. Live-path abandons (horizon,
+  permanent refusal, yield, de-peered) are not "at restart" and are not reported under this class.
+- **Durable before visible (invariant 4).** `ForwarderOptions.OnObligationLost` fires only after the
+  abandoned tombstone is fsynced. If that write fails, nothing is reported and the next start
+  re-detects the still-pending job. The origin fsyncs the settle before it answers 200.
+- **Addressing.** Correlation key = the outbox record's origin message id (§3). Recipients = the
+  retained message's recipients whose bus half equals the job's peer, which is the set the job served
+  (`Forwarder.targets` keys a directed job on the recipient's home bus). If this bus minted the key,
+  its own row is settled with `ack.Store.Settle`. Otherwise the frame goes one hop back through the
+  unchanged §9.4 path (`relay.DisposeAck` over this bus's own stored path, then
+  `relay.BackPropagator.Propagate`), and each upstream hop carries it on like any other bus-emitted
+  terminal. The origin binds it through the unchanged §6.2 check (`AuthorizePeerAckVia`) and settles
+  it through the unchanged `federation.settleAck`. A broadcast has no per-recipient row and emits
+  nothing.
+- **What is asserted.** The intermediate's own outcome about its own hop: a bus-emitted class, no
+  attestation (a bus-sourced outcome may not carry one), recorded `peer_bus` at the origin. Nothing
+  the origin or the recipient said is restated or re-signed. No new class, state, route, frame field,
+  record type, wire version, flag or exit code.
+- **Idempotency (invariant 10).** The tombstone retires the job from `Outbox.Pending`, so a later
+  restart does not report the same loss again. A re-sent identical frame is a replay (200,
+  `duplicate:true`). Nothing disconnects.
+- **Against the retry engine (§14.1's 2026-09-20 note).** Terminal is absorbing, so whichever settles
+  first stands. In practice the intermediate reports soon after its restart, which is normally inside
+  the engine's horizon, and `obligation_lost` wins; the engine never sees the row again
+  (`Store.NonTerminal` excludes terminal rows). If the intermediate was down for longer than the
+  horizon, `horizon_expired` is already recorded; the later `obligation_lost` is §8.2's E8 conflict,
+  the origin answers its uniform 409, and the intermediate treats that as FINAL and stops. No loop, no
+  double settle.
+- **Accepted cost (lost NACK).** Emission runs in-process after `Resume` and is not itself durable:
+  a job abandoned because the message was no longer retained, a crash between the tombstone and the
+  emission, a message pruned before emission, or an upstream still unreachable after the bounded
+  retry (5 retries over about 31 s) each produce no NACK, and each is logged at WARN. For those
+  cases only, the sender falls back to the retry engine's `horizon_expired` when
+  `-ack-retry-horizon` is set, and otherwise to §14.1's "in_flight, then unknown".
+- **Accepted cost (false NACK).** A job still `pending` at a crash may already have reached the peer
+  (the crash fell between the send and the `delivered` settle — the at-least-once window described at `Forwarder.Resume` in `internal/relay/forward.go`). If
+  `Resume` then cannot rebuild it, `obligation_lost` is reported for a message that may in fact be
+  delivered, and a later real `delivered` is refused as a conflicting terminal (409). This needs a
+  crash inside that window AND an unrebuildable job; `obligation_lost` means "this hop's obligation
+  was abandoned", not "the recipient did not get it".
+
+Code: `internal/relay/forward.go` (`ForwarderOptions.OnObligationLost`, `relay.ObligationLost`),
+`cmd/agent-bus/obligationlost.go`. Rationale: `DECISIONS.md`, 2026-09-26.
 
 ---
 

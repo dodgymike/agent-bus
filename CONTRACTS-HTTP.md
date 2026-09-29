@@ -2334,6 +2334,15 @@ claim that every observable (timing included) is identical.
 `local_capacity`, `obligation_lost`; recipient-emitted `recipient_refused_policy`,
 `recipient_refused_undecodable`, `recipient_refused_not_addressed`.
 
+**`obligation_lost` is reachable since 2026-09-26 (`ACK-8-FU-D2-OBLIGATIONLOST`).** A bus whose
+restart (`relay.Forwarder.Resume`) durably abandons an onward job settles `undeliverable` /
+`obligation_lost` on the sender's row if it minted the key, and otherwise sends that frame one hop
+back on `POST /v1/peer/ack` (no attestation; the origin records `peer_bus`) — unless the message is no
+longer retained on that bus, in which case the abandon is logged and nothing is sent. No route, header, field,
+status or exit code changed; the peer route answers it exactly as any other bus-emitted terminal
+(replay 200 `duplicate:true`; a different terminal already standing is the uniform 409). See
+`ACK-CONTRACT.md` §14.2.
+
 ### CLI (invariant 7)
 
 `agent-busctl ack-status <correlation-key> [--wait <dur>] [--json]` — see `AGENT_PROTOCOL.md`,
