@@ -662,6 +662,19 @@ func (h *Hub) AcknowledgeDelivery(req RecipientAckRequest) (RecipientAckResult, 
 		)
 		return RecipientAckResult{}, ErrAckInFlight
 
+	case errors.Is(err, ack.ErrHeldByNewerRecord):
+		// ACK-10: the log holds a record for this pair from a NEWER binary (a
+		// rollback), so nothing was written. Answered as the same retriable 503
+		// as the arm above rather than the catch-all's 500: the outcome is not
+		// lost, it is deferred until the bus is rolled forward. DEBUG, like the
+		// arm above: a client honouring Retry-After: 1 re-offers every second,
+		// and ack.Store already logged the hold itself at ERROR during replay.
+		h.log.Debug("recipient acknowledgement deferred: this pair is held by a delivery lifecycle record from a newer binary; roll the bus forward",
+			"correlation_key", elideAckField(req.CorrelationKey),
+			"recipient", req.Recipient,
+		)
+		return RecipientAckResult{}, ErrAckInFlight
+
 	case errors.Is(err, ack.ErrNotDurable):
 		// Invariant 4 has no best-effort setting: a bus that cannot write cannot
 		// acknowledge. Mapped to the hub's own sentinel so the HTTP layer's

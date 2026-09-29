@@ -8316,3 +8316,50 @@ iterations hit the priming SIGTERM); HEAD + this file `verdict=PASS` (10/10).
   removal disables no invariant check (the exit-code AST guards are in `cli_test.go`, not touched).
   Neither is CONTROL PLANE. No non-test Go file changed.
 - reviewer — run (opus); verdict recorded in the task journal.
+
+## 2026-09-29 — ACK-10 (`cf417e18-8315-4df3-9a22-05f06265da3b`): ACK/NACK version compatibility, mixed versions and rollback
+
+feature-runner, worktree base `9b3d1a1`. Invariants read in full: 1, 4, 5, 6, 7, 10, 11.
+
+Already built (ACK-3 / ACK-2), not re-spelled: frame `protocol_version` (relay-wire-version 1,
+absent -> literal 1, unknown -> 400 `unsupported_ack_version`); record `record_version` 1 checked on
+decode.
+
+Added:
+- Reservation: Spec Server namespace `ack-record-version`, value **1** (SEED for the shipped
+  recordVersion), reserved via the API by `ack10`.
+- `internal/relay/ackhttp.go`: version peeked before the strict decode, so a newer frame with new
+  fields answers `unsupported_ack_version`, not `invalid_request`.
+- `internal/ack/record.go`: `peekRecordVersion`, `ErrUnsupportedRecordVersion`,
+  `ErrHeldByNewerRecord`, identity-envelope contract; absent/0 record_version is damage.
+- `internal/ack/store.go`: rollback HOLD (row withdrawn, writes refused 503, later records for the
+  pair discarded, `ROLLBACK DETECTED` log, retention-bounded, capped). Fixes a terminal written by a
+  newer binary regressing to `accepted` after rollback (then re-bounceable by the retry engine and
+  re-settleable by a late ack).
+- `internal/hub/ack.go`: held pair -> `ErrAckInFlight` (503) instead of a 500.
+- Tests: `internal/relay/ackversion_ack10_test.go` (`TestAckVersionCompatibility`, 15 leaves);
+  `internal/ack/restart_ack8_test.go` expected log line updated.
+- Docs: DECISIONS.md, CONTRACTS-ONDISK.md, CONTRACTS-HTTP.md (two rows amended), PROTOCOL.md §14.
+  AGENT_PROTOCOL.md / CLI unchanged: no new capability; the agent-visible answer is the existing 503.
+
+Policy fork (peer without ACK support): ruled by the operator 2026-09-29 — peer and degrade, status
+quo, no code. Recorded as DECIDED in DECISIONS.md with the accepted false-negative cost.
+
+Proof: `bash scripts/proof-check.sh 'go test -race -run ^TestAckVersionCompatibility$ ./internal/relay'`
+-> verdict=PASS tests_run=15 (the unquoted stored form is not UNVERIFIABLE; the double-quoted form
+also PASSes). RED-before in overlays: HEAD ackhttp.go fails the "future version that ADDS a field"
+leaf (`invalid_request`); HEAD store.go fails the rollback leaf (pair served `accepted`, offered to
+the retry engine, re-settled by a late Settle) and the malformed-envelope leaf; removing the damage
+log line fails all three "DAMAGED record" cases.
+
+Full suite: `go test -race -count=1 ./...` first run: cmd/agent-bus hit the default 10m timeout under
+load and cmd/agent-busctl `TestCLIEnrolEndToEnd` failed "priming server exited badly: signal:
+terminated" (known flake, ACK-17-FU-ENROL-FLAKE); rerun `-timeout 40m ./cmd/agent-bus ./cmd/agent-busctl`
+ok (434s / 7s); `./internal/... ./client ./tests/...` ok.
+
+Gates: security (opus) PASS with M1 (lost damage-log test), L1 (WARN volume), L2 (past-cap gap);
+reviewer (opus) CHANGES-REQUESTED (same test gap; docs described the retry engine as always on).
+All fixed: new DAMAGED-record subtest, conditional retry-engine wording, Debug log, L2 documented.
+Re-verify: reviewer (opus) PASS on all four fixes. Final gate status: reviewer COMPLETED PASS (after
+CHANGES-REQUESTED, fixed, re-verified); security COMPLETED PASS (findings fixed/documented). No skipped
+tier.

@@ -58,6 +58,14 @@ type Store struct {
 
 	records map[key]Record
 
+	// held is the set of pairs the log holds a NEWER-VERSION record for
+	// (ACK-10, a rollback), each mapped to the time this process may stop
+	// holding it. A held pair has NO row in records, is refused by every
+	// mutating method with ErrHeldByNewerRecord, and reads as not retained.
+	// See holdNewerLocked for why this is the fail-closed answer and for the
+	// bound.
+	held map[key]heldPair
+
 	// expiry is the retention queue: one entry per (row, anchor), ordered by
 	// deadline, popped from the front. It is what makes sweepLocked O(expired)
 	// rather than O(retained) — see sweepLocked for why that distinction is a
@@ -170,6 +178,7 @@ func NewStore(o Options) *Store {
 		maxEntries:     o.MaxEntries,
 		retention:      o.Retention,
 		records:        make(map[key]Record),
+		held:           make(map[key]heldPair),
 		bySender:       make(map[string]int),
 		byCorrelation:  make(map[string]map[string]struct{}),
 		writesBySender: make(map[string]int),
@@ -242,12 +251,28 @@ func (s *Store) Apply(c wal.Committed) error {
 	}
 	r, err := DecodeRecord(c.Entry.Body)
 	if err != nil {
+		if errors.Is(err, ErrUnsupportedRecordVersion) {
+			s.mu.Lock()
+			s.holdNewerLocked(c, err)
+			s.mu.Unlock()
+			return nil
+		}
 		s.log.Error("DISCARDING a delivery lifecycle record that could not be decoded; the sender-visible state for that message will read as `unknown` rather than as its real outcome",
 			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", err)
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if hp, ok := s.heldLocked(r.key(), s.now()); ok {
+		// A version-1 record for a pair an EARLIER record in this log already
+		// holds. Applying it would put a transition this binary understands on
+		// top of one it does not, so it is discarded as well — loudly.
+		s.log.Error("DISCARDING a delivery lifecycle record for a pair that is HELD by an earlier record from a newer binary; this binary does not know the state that record set, so it applies nothing after it. Roll the bus forward to the newer binary to restore this pair",
+			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
+			"correlation_key", r.CorrelationKey, "recipient", r.Recipient,
+			"state", r.State.String(), "held_record_version", hp.version)
+		return nil
+	}
 	if err := s.upsertLocked(r, s.now(), "replay", true); err != nil {
 		s.log.Error("DISCARDING a delivery lifecycle record that could not be applied; the pair keeps the state already in memory",
 			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
@@ -311,6 +336,13 @@ func (s *Store) Accept(correlationKey, sender, recipient string) error {
 
 	s.mu.Lock()
 	s.sweepLocked(now)
+	if err := s.refuseHeldLocked(k, now); err != nil {
+		// Unreachable for a fresh message (ids are never reused, invariant 1),
+		// and refused anyway: a version-1 `accepted` row here would sit on top
+		// of a record this binary cannot read.
+		s.mu.Unlock()
+		return err
+	}
 	if _, ok := s.records[k]; ok {
 		s.mu.Unlock()
 		// The legitimate retry. Nothing is written and the ORIGINAL AcceptedAt
@@ -422,6 +454,13 @@ func (s *Store) Settle(correlationKey, recipient string, state State, class Clas
 
 	s.mu.Lock()
 	s.sweepLocked(now)
+	// BEFORE the row lookup: a held pair has no row, and answering ErrNoRecord
+	// for it would give a peer the FINAL uniform refusal for an outcome that a
+	// roll-forward could still record.
+	if err := s.refuseHeldLocked(k, now); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	existing, ok := s.records[k]
 	if !ok {
 		s.mu.Unlock()
@@ -513,6 +552,13 @@ func (s *Store) MarkInFlight(correlationKey, recipient string) error {
 
 	s.mu.Lock()
 	s.sweepLocked(now)
+	// BEFORE the row lookup: a held pair has no row, and answering ErrNoRecord
+	// for it would give a peer the FINAL uniform refusal for an outcome that a
+	// roll-forward could still record.
+	if err := s.refuseHeldLocked(k, now); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	existing, ok := s.records[k]
 	if !ok {
 		s.mu.Unlock()
@@ -1114,6 +1160,113 @@ func (s *Store) pushExpiryLocked(r Record) {
 		anchor = s.now()
 	}
 	s.expiry = append(s.expiry, expiryEntry{k: r.key(), deadline: anchor.Add(s.retention)})
+}
+
+// heldPair is one entry of Store.held: the record_version the newer record
+// declared, and the time this process may stop holding the pair.
+type heldPair struct {
+	version int
+	until   time.Time
+}
+
+// holdNewerLocked handles a record written by a NEWER binary: the rollback case
+// (ACK-10). The caller holds mu and has established that the record's
+// record_version is above recordVersion.
+//
+// # WHY IT HOLDS THE PAIR RATHER THAN DISCARDING THE RECORD
+//
+// Discarding it alone is what this code did before ACK-10, and it is not safe
+// for this record kind. The pair keeps whatever OLDER row is already in memory
+// — typically `accepted` or `in_flight` — while the newer binary may have
+// recorded a TERMINAL outcome in the record being skipped. The older row is then
+// served as current: the status route reports it, the retry engine can bounce it
+// `horizon_expired`, and a late acknowledgement can settle it DIFFERENTLY. That
+// is a terminal record reinterpreted as an open one, which ACK-10 forbids.
+//
+// So the pair is withdrawn from the table and held:
+//
+//   - its row is deleted, so the status route reports `unknown` (the honest
+//     answer: this binary does not know the state) and the retry engine never
+//     sees it;
+//   - every mutating method refuses it with ErrHeldByNewerRecord, a retriable
+//     "not now", so nothing this binary writes can sit on top of the newer
+//     record, and a peer re-offers its outcome after the roll-forward;
+//   - later records for the pair in the same replay are discarded (Apply).
+//
+// Nothing is written to the log. The newer record stays on disk untouched and
+// a roll-forward reads it with its own meaning.
+//
+// Only the IDENTITY ENVELOPE is read from the newer record (recordEnvelope),
+// and only after validatePair has bounded and parsed it. A future version that
+// breaks the envelope is treated as damage: discarded and logged as such.
+//
+// # THE BOUND
+//
+// The hold lasts one retention window from when this process saw the record.
+// That is never shorter than the pair's real remaining retention, because the
+// record's anchor is at or before now. The set is capped at maxEntries, the
+// same bound as the table; past the cap the row is still withdrawn but the pair
+// is not held, which is logged. Its effects: a late peer outcome is refused as
+// "no row" instead of "not now", and a LATER version-1 record for that pair in
+// the same replay is applied (Apply finds it not held), so an older row can
+// return. Reaching that needs more than maxEntries newer-version records in one
+// log; it is documented rather than tracked (CONTRACTS-ONDISK.md, ACK-10).
+func (s *Store) holdNewerLocked(c wal.Committed, cause error) {
+	env, _ := peekRecordVersion(c.Entry.Body)
+	k, err := validatePair(env.CorrelationKey, env.Recipient)
+	if err != nil || env.Version == nil {
+		s.log.Error("DISCARDING a delivery lifecycle record from a NEWER binary whose identity envelope (correlation_key, recipient) is malformed; the pair cannot be identified, so it cannot be held. This breaks the envelope contract every record_version must keep (internal/ack/record.go, recordVersion)",
+			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
+			"cause", cause, "envelope_err", err)
+		return
+	}
+	version := *env.Version
+	now := s.now()
+	prior, hadRow := s.records[k]
+	s.delLocked(k)
+	priorState := "none"
+	if hadRow {
+		priorState = prior.State.String()
+	}
+	if _, already := s.held[k]; !already && len(s.held) >= s.maxEntries {
+		s.log.Error("a delivery lifecycle record from a NEWER binary was found and the held-pair set is at its cap; the pair's row is WITHDRAWN (it reads `unknown` and is never bounced) but it is NOT held, so a late outcome for it is refused as not retained rather than deferred. Roll the bus forward to the binary that wrote the log",
+			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
+			"correlation_key", k.correlationKey, "recipient", k.recipient,
+			"record_version", version, "this_binary_reads", recordVersion,
+			"withdrawn_state", priorState, "held_cap", s.maxEntries)
+		return
+	}
+	s.held[k] = heldPair{version: version, until: now.Add(s.retention)}
+	s.log.Error("ROLLBACK DETECTED: a delivery lifecycle record was written by a NEWER binary (record_version above what this binary reads). It is NOT read with this version's meanings and NOT discarded: the pair is HELD — its row is withdrawn and reads `unknown`, it is never bounced, and every write for it is refused as retriable until the bus is rolled forward. Roll forward to the binary that wrote this log",
+		"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
+		"correlation_key", k.correlationKey, "recipient", k.recipient,
+		"record_version", version, "this_binary_reads", recordVersion,
+		"withdrawn_state", priorState, "held_until", s.held[k].until.UTC().Format(time.RFC3339))
+}
+
+// heldLocked reports whether k is held, retiring an entry whose hold has
+// lapsed. The caller holds mu.
+func (s *Store) heldLocked(k key, now time.Time) (heldPair, bool) {
+	hp, ok := s.held[k]
+	if !ok {
+		return heldPair{}, false
+	}
+	if !now.Before(hp.until) {
+		delete(s.held, k)
+		return heldPair{}, false
+	}
+	return hp, true
+}
+
+// refuseHeldLocked returns ErrHeldByNewerRecord for a held pair. The caller
+// holds mu. The pair has been validated, so naming it in the error is bounded.
+func (s *Store) refuseHeldLocked(k key, now time.Time) error {
+	hp, ok := s.heldLocked(k, now)
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("%w: %s -> %s (the log holds record_version %d; this binary reads %d)",
+		ErrHeldByNewerRecord, k.correlationKey, k.recipient, hp.version, recordVersion)
 }
 
 // ValidateCorrelationKey is the check a future status API must apply to a

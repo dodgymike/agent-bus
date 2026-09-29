@@ -661,7 +661,7 @@ func TestAckAcknowledgedRowLostToMediaDamageStartsAnywayAndSaysSo(t *testing.T) 
 // meanings.
 //
 // That is reachable in production by a downgrade, and Apply's contract for it is
-// exact: DISCARD it, log at ERROR naming the pair, and NEVER return an error —
+// exact: do not read it, log at ERROR naming the pair, and NEVER return an error —
 // because an error from an applier whose COMMIT is already durable poisons the
 // whole log with wal.ErrDiverged. This test asserts all three, including the
 // third, which is the one whose absence would take the bus down rather than
@@ -704,8 +704,12 @@ func TestAckUndecodableRecordIsDiscardedLoudlyAndTheTableSurvives(t *testing.T) 
 		t.Fatalf("Accept after the undecodable record: %v", err)
 	}
 
-	// The live discard is logged at ERROR, naming the indices.
-	if !hasErrorContaining(cap, "DISCARDING a delivery lifecycle record that could not be decoded") {
+	// The live refusal is logged at ERROR, naming the indices. Since ACK-10 a
+	// NEWER-version record is not discarded but HOLDS its pair (store.go,
+	// holdNewerLocked), and the line says so. The DAMAGE line ("DISCARDING a
+	// delivery lifecycle record that could not be decoded") is asserted by
+	// TestAckVersionCompatibility's "damaged record" subtest (internal/relay).
+	if !hasErrorContaining(cap, "ROLLBACK DETECTED") {
 		t.Errorf("no level=error line reported discarding the undecodable record on the LIVE path.\nInvariant 6: silent discard is the defect.\nfull log:\n%s", cap.String())
 	}
 
@@ -718,7 +722,7 @@ func TestAckUndecodableRecordIsDiscardedLoudlyAndTheTableSurvives(t *testing.T) 
 	st2, l2, _, cap2 := openAck8(t, dir)
 	defer l2.Close()
 
-	if !hasErrorContaining(cap2, "DISCARDING a delivery lifecycle record that could not be decoded") {
+	if !hasErrorContaining(cap2, "ROLLBACK DETECTED") {
 		t.Errorf("recovery replayed the undecodable record and logged NO level=error line about discarding it.\nfull log:\n%s", cap2.String())
 	}
 	if _, ok := st2.Lookup(ack8Key(2), ack8Recipient); ok {

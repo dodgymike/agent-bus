@@ -1468,3 +1468,35 @@ Three things make that boundary honest rather than merely accepted:
 
 `idem.Stats.Expired` (cumulative evictions) and `Stats.OldestAge` make the margin observable rather
 than assumed.
+
+## 14. ACK/NACK version compatibility and rollback (`ACK-10`, 2026-09-26)
+
+Full contract: `CONTRACTS-ONDISK.md`, "ACK/NACK versioning, mixed versions and rollback". Summary for
+maintainers:
+
+- **Two versions, two reservations.** The peer ACK frame's `protocol_version` spends
+  `relay-wire-version` = 1. The durable `"ack"` record's `record_version` is `ack-record-version` = 1
+  (seeded 2026-09-26 for the value `ACK-2` shipped). A bump of either is reserved, never picked.
+- **Version first.** Both decoders read the version field leniently and resolve it before the strict
+  (unknown-fields-refused) decode, so a newer frame or record that adds a field is reported as a
+  version mismatch, not as damage. Frame: 400 `unsupported_ack_version`. Record:
+  `ack.ErrUnsupportedRecordVersion`.
+- **Unknown versions fail closed.** A frame of an unknown version is refused before any field or
+  obligation is read. A record of a newer version is never read with this binary's field meanings.
+- **Rollback holds, it does not discard.** An older binary replaying a newer-version `"ack"` record
+  withdraws that pair's in-memory row (status `unknown`, never bounced), refuses every write for it
+  with a retriable 503 until the bus is rolled forward, and logs `ROLLBACK DETECTED` naming the pair
+  and version. Discarding it alone would leave an older open row in place of a possibly terminal
+  outcome. This needs the identity envelope (`record_version`, `correlation_key`, `recipient`) to
+  keep its version-1 meaning in every future record version.
+- **Rollback floor.** Binaries before `ACK-10` discard a newer record and keep the old row; binaries
+  before `ACK-2` ignore the `"ack"` kind entirely. Do not bump `record_version` while any bus could
+  be rolled back to such a binary.
+- **Mixed-version chains defer rather than finalise.** An upstream `400 unsupported_ack_version` is
+  not a FINAL refusal (`relay.AckUpstreamFinallyRefused` is 409-only), so an intermediate answers its
+  downstream 503.
+- **Peers with no ACK support** (404 on `/v1/peer/ack`): DECIDED by the operator 2026-09-29 —
+  peer and degrade, no change. If the origin's retry engine is enabled (`-ack-retry-horizon` > 0,
+  default off) it bounces the row `horizon_expired` at the horizon, which on such a route means "no
+  acknowledgement came back", not "not delivered"; with it off the row reads `unknown` after the 24h
+  retention sweep.

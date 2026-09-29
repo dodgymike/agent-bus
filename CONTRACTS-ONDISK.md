@@ -20,6 +20,7 @@ the on-disk format has been bumped once (`ondisk-format-version` namespace):
 | `ondisk-format-version` | `1` (legacy, read-only), `2` (current WAL frames), `3` (`agent-suffixes`, `internal/ids/suffixstore.go`), `4` (`wal-index-floor`, `internal/wal/indexfloor.go`), `5` (`message-seq-floor`, `internal/hub/seqfloorfile.go`), `6` (`peer-withdrawal-floor`, `internal/relay/peerstore.go`), `7` (authenticated WAL checkpoint generations, `internal/wal/checkpoint.go`) | **The namespace covers every ON-DISK FILE FORMAT this project defines, not only the WAL frame layout.** `1`/`2` are the WAL file/frame layout (`internal/wal/format.go`'s `FormatVersion`); version 2 replaced the unkeyed CRC32C of version 1 with a keyed HMAC-SHA256 (DUR-12). `3` is the per-name agent-id suffix floor file's own format (see "The durable applied-key store" and neighbouring sections below). `4` is the durable WAL record-index floor file's format (see the 2026-08-07 subsection below). `5` is the durable MESSAGE-SEQUENCE floor file's format — a DIFFERENT counter from `4`, and the distinction is load-bearing (see the `message-seq-floor` subsection below). `6` is the durable PEER WITHDRAWAL floor file's format (RELAY-34, reserved 2026-08-08 — see the `peer-withdrawal-floor` subsection below). `7` is the authenticated checkpoint-generation directory/manifest/snapshot format described below; its tail still uses WAL frame version 2. |
 | `cursor-format-version` | `1` (superseded), `2` (current, `internal/hub/cursor.go`) | The version prefix inside the OPAQUE read cursor. **Not an on-disk server format** — the cursor is a client-held token — but it is reserved from the same ledger because two agents bumping it independently would produce two incompatible `v2`s. `1` was the sequence-based cursor; `2` is the delivery-position cursor introduced by `SIGN-1-FU-REORDER-WATERMARK` (2026-08-14). A cursor carrying an unrecognised version is **accepted and remapped to position 0**, never rejected — see `CONTRACTS-HTTP.md`. Value `1` was allocated retrospectively to cover the already-shipped v1, exactly as `store-record-version` was seeded. |
 | `wal-entry-kind` | `1`=`"message"`, `2`=`"seqfloor"`, `3`=`"conversation"` (CONV-RECORD), `4`=`"convmember"` (CONV-MEMBER-CHANGE), `5`=`"convevict"` (CONV-EXPIRY-SWEEP) | The STRING `wal.Entry.Kind` discriminator that rides INSIDE the `TypePrepare`/`TypeCommit` payload (`internal/wal/log.go`). **This namespace coordinates the string discriminator, not a numbered frame type — it consumes no `record-type` number.** It was introduced to this doc by CONV-RECORD and seeded RETROSPECTIVELY with `1`=`"message"` (`store.RecordKind`, already shipped) and `2`=`"seqfloor"` (`hub.SeqFloorRecordKind`, already shipped); the other in-use kinds (`"agent"`, `"invite"`, `"agent+invite"`, `"ack"`, the relay peer/bustrust/outbox kinds) predate the namespace and are documented in their own sections below. `3`=`"conversation"` was reserved 2026-08-15 (spec-keeper) and is spent by CONV-RECORD; `4`=`"convmember"` was reserved the same day and is spent by CONV-MEMBER-CHANGE (`store.ConversationMemberRecordKind`, `internal/store/conversationmember.go`); `5`=`"convevict"` was reserved 2026-09-16 (feature-runner) and is spent by CONV-EXPIRY-SWEEP (`store.ConversationEvictKind`, see the `convevict` section below). A NEW kind is added by reserving from this namespace, never by hand-picking a string. |
+| `ack-record-version` | `1` (SEED, reserved 2026-09-26 by ACK-10 for the value `ACK-2` already shipped) | The `record_version` inside the JSON body of a `wal.Entry.Kind = "ack"` record (`internal/ack/record.go`, `recordVersion`). A body version, not a frame type and not the peer wire version (`relay-wire-version`). The next value is reserved from this namespace. See the ACK-10 section at the end of this file for the rollback rules. |
 
 Both tables are confirmed against the Spec Server reservations for this project (`GET
 /api/v1/projects/agent-bus/reservations?namespace=record-type` and `...=ondisk-format-version`) —
@@ -3169,3 +3170,104 @@ SIGKILL crash-injection tests in `internal/store/conversationevict_crash_test.go
 at PREPARE / at COMMIT). **This is the FIRST production writer of a conversation-plane record on this
 build** — the eviction sweep writes `"convevict"` records to the live WAL even before `CONV-CREATE-CLI`
 adds the create route.
+
+---
+
+## ACK/NACK versioning, mixed versions and rollback (`ACK-10`, 2026-09-26)
+
+Two version numbers govern the ACK/NACK plane. They are separate reservations and must not be
+conflated:
+
+| number | where it lives | reserved as | what reads it |
+| --- | --- | --- | --- |
+| `relay-wire-version` = 1 | `protocol_version` on the peer ACK frame (`POST /v1/peer/ack`) | spent by `ACK-3` (see the section above) | `relay.resolveAckWireVersion` |
+| `ack-record-version` = 1 | `record_version` inside a `wal.Entry.Kind = "ack"` body | SEED reserved 2026-09-26 by `ACK-10` | `ack.peekRecordVersion` |
+
+### The version is read BEFORE the strict decode, on both
+
+Both decoders refuse unknown fields. Before `ACK-10` that refusal ran first, so a newer frame or
+record that ADDED a field failed as a generic decode error and its version was never read. Now each
+decoder reads only its version field, leniently, and resolves it first:
+
+- ACK frame: a declared version this bus does not implement answers **400
+  `{"error":"unsupported_ack_version"}`** even when the frame also carries fields this bus does not
+  know. Before `ACK-10` that case answered `invalid_request`. An unknown field on a frame that
+  declares the CURRENT version is still `invalid_request`.
+- Durable record: a `record_version` above 1 is `ack.ErrUnsupportedRecordVersion` (which wraps
+  `ack.ErrInvalidRecord`). An ABSENT `record_version`, or one of 0 or below, is damage
+  (`ErrInvalidRecord` only) — every ack record ever written carries 1. This differs from the frame's
+  absent-reads-as-1 rule because a frame existed before its version field and a record did not.
+
+The JSON TYPE of both version fields (a number) is therefore frozen for every future version, as is
+the key.
+
+### The identity envelope — what every future `record_version` MUST keep
+
+`record_version`, `correlation_key` and `recipient` must keep their version-1 keys, types and
+meanings in every future record version. They are the only part of a newer record an older binary
+reads. A change that cannot keep them must use a new `wal.Entry.Kind` (reserved through
+`wal-entry-kind`), not a `record_version` bump.
+
+### Rollback: a newer binary's record is HELD, never discarded or reinterpreted
+
+When a binary replays an `"ack"` record whose `record_version` is newer than it reads (the log was
+written by a newer binary and the bus was rolled back), `ack.Store.Apply`:
+
+1. does NOT read the record with this version's field meanings;
+2. withdraws the pair's in-memory row, so `GET /v1/ack` reports `unknown` and the retry engine
+   (`Store.NonTerminal`) never bounces it;
+3. HOLDS the pair: `Accept`, `Settle` and `MarkInFlight` refuse it with
+   `ack.ErrHeldByNewerRecord`, which answers **503 not-now** on both surfaces (peer route: the
+   existing catch-all arm of `federation.settleAck`; agent route: `hub.ErrAckInFlight`) and writes
+   nothing;
+4. discards later records for the same pair in the same replay, logged;
+5. logs `ROLLBACK DETECTED` at ERROR naming the prepare/commit index, the pair, the declared
+   `record_version`, the version this binary reads, and the withdrawn in-memory state.
+
+The newer record stays on disk untouched; a roll-forward reads it with its own meaning. The hold lasts
+one retention window (`ack.Retention`) from when the record was replayed, and the held set is capped
+at `MaxEntries`; past the cap the row is still withdrawn but the pair is not held (logged), so a late
+outcome for it gets the uniform "no row" refusal instead of 503. Known gap past the cap: a
+LATER version-1 record for a withdrawn-but-not-held pair in the same replay is applied, so an older
+row can return; it needs more than `MaxEntries` newer-version records in one log. A newer record whose identity
+envelope is malformed cannot be held and is discarded with an ERROR line naming the envelope.
+
+**Why not discard (the pre-`ACK-10` behaviour):** the pair kept its older row (`accepted` or
+`in_flight`) while the skipped record could be a TERMINAL. The older row was then served as current,
+could be bounced `horizon_expired`, and could be settled DIFFERENTLY by a late acknowledgement — a
+terminal record reinterpreted as an open one.
+
+### Rollback floor — the rule for the task that bumps either version
+
+- A binary from before `ACK-10` discards a newer-version record and keeps the older row (the defect
+  above). A binary from before `ACK-2` has no `"ack"` applier and skips every ack record without a
+  word (`auth.MultiplexApplier` is silent about unknown kinds). **Do not ship a
+  `record_version` bump until every bus that could be rolled back runs a binary at or after
+  `ACK-10`.**
+- On the wire, a frame version bump needs the readers-first rollout `RELAY-51` recorded: every bus
+  that can receive the new version must be upgraded before any bus emits it.
+
+### Mixed-version topology on the wire
+
+- `Client.PeerAck` stamps the SENDING bus's `AckWireVersion` on every frame it emits, including a
+  frame an intermediate forwards (`BackPropagator.Propagate`), so each hop's frame declares the
+  version of the bus that encoded it. The frame an intermediate forwards is built from its own
+  validated copy, so it is in that bus's format.
+- A frame whose version the intermediate does not implement is refused there (400
+  `unsupported_ack_version`) before any field is read, so it is never forwarded or re-labelled.
+- When the hop ABOVE refuses a forwarded frame with 400 `unsupported_ack_version`, the intermediate
+  answers its downstream **503** (not the FINAL 409): `relay.AckUpstreamFinallyRefused` is true only
+  for 409, because upgrading a bus makes a later identical offer succeed.
+
+### Peers with no ACK support — DECIDED: peer and degrade (operator, 2026-09-29)
+
+A peer running a binary from before `ACK-3` does not serve `/v1/peer/ack` and answers 404. It keeps
+being relayed to. A 404 from the hop above is transient (`relay.AckUpstreamFinallyRefused` is
+409-only), so the bus carrying the outcome back answers 503 and records nothing; the origin receives
+no terminal. If the origin's retry engine is enabled (`-ack-retry-horizon` > 0; the default 0 leaves
+it off) it bounces the row `undeliverable`/`horizon_expired` at the horizon; if it is off the row
+stays non-terminal until the 24h retention sweep and then reads `unknown`.
+**On such a route `horizon_expired` means "no acknowledgement came back", not "not delivered" — it
+can be a false negative.** Decision and rejected alternatives: `DECISIONS.md` (2026-09-26, ACK-10).
+
+Evidence: `TestAckVersionCompatibility` (`internal/relay/ackversion_ack10_test.go`).

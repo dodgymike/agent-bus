@@ -32,10 +32,82 @@ const RecordKind = "ack"
 // It is written and it is CHECKED: a record from a future version is refused
 // rather than read with today's field meanings, which is the same
 // reject-never-default posture ParseState takes. It is NOT the relay wire
-// version (`relay-wire-version` = 1, reserved and unspent — ACK-3 spends it) and
+// version (`relay-wire-version` = 1, spent by ACK-3 on the peer ACK frame) and
 // the two must not be conflated: this number describes bytes on OUR disk, that
 // one describes bytes on a peer's wire.
+//
+// # IT IS A RESERVED VALUE (ACK-10)
+//
+// Value 1 is backed by the Spec Server namespace `ack-record-version`, value 1,
+// reserved 2026-09-26 as a SEED for the version ACK-2 already shipped (the
+// `store-record-version` precedent). The next value is ALLOCATED from that
+// namespace, never picked by reading this line.
+//
+// # WHAT A BUMP MUST KEEP: THE IDENTITY ENVELOPE
+//
+// Every future record_version MUST keep the three keys of recordEnvelope —
+// `record_version`, `correlation_key`, `recipient` — with exactly their version
+// 1 types and meanings. They are the only part of a newer record an OLDER binary
+// reads, and it reads them for one purpose: to HOLD that pair after a rollback
+// instead of discarding the record (Store.Apply, holdNewerLocked). A version
+// that cannot keep them must use a new wal Entry.Kind (reserved through
+// `wal-entry-kind`), not a record_version bump — and must accept that an older
+// binary ignores an unknown kind entirely.
 const recordVersion = 1
+
+// ErrUnsupportedRecordVersion is a record whose record_version is NEWER than
+// this binary reads: the shape a rollback produces when a newer binary wrote the
+// log. It wraps ErrInvalidRecord, so every caller that already refuses an
+// invalid record still refuses it; Store.Apply tells it apart so it can HOLD the
+// pair rather than discard it (ACK-10).
+var ErrUnsupportedRecordVersion = fmt.Errorf("%w: record_version is newer than this binary reads", ErrInvalidRecord)
+
+// recordEnvelope is the version-independent IDENTITY ENVELOPE of a durable
+// record: the only fields read BEFORE the version is resolved.
+//
+// It is decoded LENIENTLY — unknown fields allowed — because its job is to read
+// a record whose other fields this binary may not know. Nothing but the version
+// and the pair's identity is taken from it, and the identity is used only after
+// validatePair has bounded and parsed it. See recordVersion for the contract a
+// future version must keep.
+type recordEnvelope struct {
+	Version        *int   `json:"record_version"`
+	CorrelationKey string `json:"correlation_key"`
+	Recipient      string `json:"recipient"`
+}
+
+// peekRecordVersion resolves a record's version BEFORE any field it governs is
+// strictly decoded.
+//
+// The order is the point. The strict decode refuses unknown fields, so a newer
+// record that ADDED a field would otherwise fail as a generic "unknown field"
+// decode error and never reach the version check — the operator would be told
+// the record is damaged when the cause is a rollback. The wire frame resolves its
+// version first for the same reason (relay.AckHandler.decodeRequest).
+//
+// An ABSENT version is damage, not "version 1": ACK-2 wrote record_version on
+// the first ack record ever produced, so no legitimate record lacks it. That
+// differs from the wire frame's absent-reads-as-1 rule on purpose: a peer frame
+// DID exist before its version field, and a durable ack record did not.
+func peekRecordVersion(b []byte) (recordEnvelope, error) {
+	// ONE value, leniently. Trailing data is left for the strict decode, which
+	// owns that refusal and its message.
+	var env recordEnvelope
+	if err := json.NewDecoder(bytes.NewReader(b)).Decode(&env); err != nil {
+		return recordEnvelope{}, fmt.Errorf("%w: %s", ErrInvalidRecord, elide(err.Error()))
+	}
+	if env.Version == nil {
+		return recordEnvelope{}, fmt.Errorf("%w: record_version is absent; every delivery lifecycle record this code has written carries one, so its absence is damage rather than an older format", ErrInvalidRecord)
+	}
+	switch v := *env.Version; {
+	case v == recordVersion:
+		return env, nil
+	case v > recordVersion:
+		return env, fmt.Errorf("%w: record_version %d is not %d, and is NEWER than this binary reads. A NEWER binary wrote this record, so this is a ROLLBACK; the record is NOT read with this version's field meanings", ErrUnsupportedRecordVersion, v, recordVersion)
+	default:
+		return recordEnvelope{}, fmt.Errorf("%w: record_version %d is not a version any binary writes (versions start at 1)", ErrInvalidRecord, v)
+	}
+}
 
 var (
 	// ErrInvalidRecord is a record this bus refuses to write or to read back.
@@ -76,6 +148,21 @@ var (
 	// It carries NO information about the row, so it does not open the oracle
 	// §13.3 closes: a caller cannot tell from it whether the key exists.
 	ErrConcurrentTransition = errors.New("ack: another transition for this correlation key and recipient is being made durable")
+
+	// ErrHeldByNewerRecord means the log holds a record for this pair written
+	// by a NEWER binary (record_version above this one), so this binary does
+	// not know the pair's state and refuses to write anything for it (ACK-10).
+	//
+	// It is a REFUSAL of the "not now" family, like ErrConcurrentTransition:
+	// nothing was recorded and the caller answers retriable. Once the operator
+	// rolls forward, the newer binary reads its own record and the retry lands
+	// on the real state. Writing instead would put a version-1 transition after
+	// a record whose meaning is unknown, which could overwrite a terminal
+	// outcome the newer binary already recorded.
+	//
+	// It carries NO information about the row's state, so it does not open the
+	// oracle §13.3 closes.
+	ErrHeldByNewerRecord = errors.New("ack: this pair is held by a delivery lifecycle record from a newer binary; nothing is written for it until the bus is rolled forward")
 )
 
 // Record is ONE (correlation key, recipient) pair's durable lifecycle state
@@ -356,6 +443,11 @@ func (r Record) Encode() (json.RawMessage, error) {
 // mangled state — and the worst of those failures reinstates a TERMINAL row as a
 // non-terminal one, which resurrects a settled outcome.
 func DecodeRecord(b []byte) (Record, error) {
+	// THE VERSION FIRST, before the strict decode refuses a field a newer
+	// version added. See peekRecordVersion.
+	if _, err := peekRecordVersion(b); err != nil {
+		return Record{}, err
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var j recordJSON

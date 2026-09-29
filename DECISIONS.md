@@ -9589,3 +9589,101 @@ NOT be caught by these tests; it would need a forwarder-level test.
 Proof regex: `-run "HopAck"` also matches the pre-existing `TestRelayHopAckNack*` tests and would still
 pass with `hopack_crash_test.go` deleted. The narrower `-run "TestHopAckCrash"` is the proof that pins
 this task's tests.
+
+## 2026-09-26 — ACK-10: ACK/NACK version compatibility, mixed versions and rollback (`cf417e18`)
+
+**What already existed (ACK-3, ACK-2) and was NOT re-spelled.** The peer ACK frame carries
+`protocol_version`, spending `relay-wire-version` = 1 (`relay.AckWireVersion`); an absent value
+reads as the literal 1 (`resolveAckWireVersion`, `internal/relay/ackframe.go` — the literal stays a
+literal, see its comment); an unknown value is refused 400 `unsupported_ack_version`, FINAL, before
+any field or obligation is read. The durable `"ack"` record already wrote and checked
+`record_version` = 1 (`internal/ack/record.go`).
+
+**1. `ack-record-version` is now a reservation namespace, seeded with 1.** Value 1 was chosen by
+ACK-2 without a namespace. Reserved 2026-09-26 by `ack10` (fresh namespace, returned 1), following
+the `store-record-version` SEED precedent. The next record version is allocated there.
+
+**2. The version is resolved BEFORE the strict decode, for the frame and the record.** Both
+decoders use `DisallowUnknownFields`, which ran first, so a newer frame or record that added a field
+was reported as `invalid_request` / a generic decode error and its version was never read. That is
+the misdiagnosis `ErrUnsupportedAckVersion`'s comment was written to prevent. Each decoder now reads
+only its version field leniently first. The strict decode is unchanged for the current version. The
+version fields' key and JSON type are frozen for all future versions as a result.
+
+**3. An absent `record_version` is damage, not version 1.** Unlike the frame, no ack record was ever
+written without the field, so there is no legacy format for "absent" to mean.
+
+**4. Identity envelope contract.** Every future `record_version` must keep `record_version`,
+`correlation_key` and `recipient` with their version-1 meaning. A change that cannot must use a new
+`wal.Entry.Kind` (reserved via `wal-entry-kind`).
+
+**5. Rollback HOLDS the pair; it does not discard the record.** Before ACK-10 an older binary
+discarded a newer record and kept the pair's older row. If the newer record was terminal, the pair
+was served as `accepted`/`in_flight`, could be bounced `horizon_expired` by the retry engine, and
+could be settled differently by a late acknowledgement — a terminal record reinterpreted, which
+ACK-10 forbids. Now the row is withdrawn (status `unknown`, never bounced), every write for the
+pair is refused with `ack.ErrHeldByNewerRecord`, later records for the pair in the same replay are
+discarded, and `ROLLBACK DETECTED` is logged at ERROR naming the pair and versions. Nothing is
+written to the log; the newer record stays readable after a roll-forward. Recovery still always
+reaches a running server (invariant 6); `Apply` still never returns an error.
+
+Alternatives rejected: refusing to start (violates invariant 6); disabling the whole ack table on
+the first newer record (turns one rollback into a bus-wide observability outage, and the per-pair
+hold is exact because the envelope is readable); reading the newer record's state field anyway (the
+reinterpretation this task forbids).
+
+**6. A held pair answers 503 not-now, not the uniform 409.** `ErrNoRecord` would reach a peer as
+the FINAL uniform refusal and drop an outcome that a roll-forward could record. The peer route needs
+no wiring change (`federation.settleAck`'s default arm is already 503). On the agent route the hub
+maps it to the existing `ErrAckInFlight` (503, `Retry-After: 1`); its client-facing text says
+another outcome is being recorded, which is imprecise for this cause and accepted to avoid a new
+HTTP arm. The operator log line is specific. The error carries no row state, so §13.3's oracle rule
+is unaffected.
+
+**7. Bound.** A hold lasts one `ack.Retention` from when the record was replayed (never shorter
+than the pair's real remaining retention) and the held set is capped at `MaxEntries`. Past the cap
+the row is still withdrawn but not held; logged.
+
+**8. Wire downgrade is not an attack surface today.** The only reinterpretation a sender can trigger
+is omitting `protocol_version`, which reads as 1 — the only version that exists. The frame's author
+is the mTLS-authenticated peer (invariant 11), so it can only choose how its own frame is read, and
+an on-path party cannot alter it. Requirement for the task that introduces version 2: if v2 adds a
+security property, the receiver needs a per-peer minimum version, or a v2-capable peer could be read
+under v1 rules by omitting the field. Not built here because there is no v2.
+
+**9. Rollback floor.** Binaries before ACK-10 discard newer records (the defect in 5); binaries
+before ACK-2 skip the `"ack"` kind silently. A `record_version` bump must not ship while any bus
+could be rolled back to either.
+
+**10. Disconnects.** None added. Every new refusal is a 400 or 503 on a multi-principal peer link,
+reachable by an older or buggy peer, so invariant 10's two questions both rule a disconnect out.
+
+**DECIDED (operator, 2026-09-29) — peers with no ACK support: PEER AND DEGRADE, status quo. No
+code changes for it in ACK-10.** A peer on a pre-ACK-3 binary does not serve `/v1/peer/ack` and
+answers 404. It keeps being relayed to.
+
+Behaviour, confirmed against the code after `c5d311a` (`ACK-5-FU-TRANSIT-503-IS-PERMANENT`): a 404
+from the hop above is still in the TRANSIENT class — `relay.AckUpstreamFinallyRefused` is true only
+for 409 — so the bus that tried to carry the outcome back answers its own caller **503 not-now** and
+records nothing (peer route: `federation.settleAck`'s transit arm; agent route: 503 +
+`Retry-After: 1`, which `client.Ack` retries within its bounded attempts because the request is
+marked `retryable`). No bus holds a durable retry for the outcome; the retrying is done by whoever
+offered it (the recipient's CLI, or the downstream peer re-offering). The origin receives no
+terminal. What happens next depends on the origin's `AckRetryEngine`, which is OFF by default
+(`-ack-retry-horizon` defaults to 0, `cmd/agent-bus/main.go:457`; no config in the repo sets it).
+With the engine enabled — the coordinator reports the live bus runs it with a 1h horizon and 3
+attempts, set by operator flags — the row is bounced `undeliverable`/`horizon_expired` at the
+horizon. With it off, the row stays non-terminal until the 24h retention sweep and then reads
+`unknown`.
+
+**Accepted cost.** On a route through an ACK-unsupported peer, a sender's `horizon_expired` bounce (engine on)
+means "no acknowledgement came back", NOT "not delivered". It can be a false negative: the
+message may have been delivered. A sender that resends on that bounce can cause a duplicate
+delivery at the application.
+
+Rejected alternatives: (A) refuse to relay to a peer that does not declare ACK support — needs a
+capability or minimum-version exchange at handshake/peer-add (a wire change needing a reservation)
+and blocks a mixed fleet from federating until upgraded; (B) a distinct "ack unsupported" outcome —
+a new bus class (changes the closed set of 12, ACK-CONTRACT.md §5.2) or rows exempted from the
+bounce, which spends the vocabulary on a deployment state. The documented rollout order (upgrade
+receivers before senders) remains the mitigation.

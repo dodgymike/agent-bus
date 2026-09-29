@@ -509,6 +509,22 @@ func (h *AckHandler) decodeRequest(body io.Reader) (PeerAckRequest, error) {
 	if int64(len(buf)) > h.maxBytes {
 		return PeerAckRequest{}, fmt.Errorf("%w: body exceeds %d bytes", ErrPayloadTooLarge, h.maxBytes)
 	}
+	// THE VERSION FIRST, BEFORE THE STRICT DECODE (ACK-10). decodeStrict refuses
+	// unknown fields, so a NEWER frame that added a field would otherwise be
+	// answered `invalid_request` and the far-end operator would look for a
+	// malformed field instead of upgrading a bus. Reading protocol_version alone,
+	// leniently, lets an unsupported version reach its own code. Only the version
+	// is read here; a body this peek cannot parse falls through to the strict
+	// decode, which owns that refusal. So protocol_version's JSON type (a number)
+	// is frozen for every future version, like its key.
+	var peek struct {
+		ProtocolVersion int `json:"protocol_version"`
+	}
+	if json.NewDecoder(bytes.NewReader(buf)).Decode(&peek) == nil {
+		if _, err := resolveAckWireVersion(peek.ProtocolVersion); err != nil {
+			return PeerAckRequest{}, err
+		}
+	}
 	var req PeerAckRequest
 	if err := decodeStrict(buf, &req); err != nil {
 		// THE DECODER'S MESSAGE IS ELIDED, and this is the one place on this
