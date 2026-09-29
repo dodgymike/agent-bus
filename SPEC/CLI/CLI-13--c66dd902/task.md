@@ -5,13 +5,13 @@
 | Public id | `c66dd902-9a9f-431c-896a-9724534755af` |
 | Key | CLI-13 |
 | Epic | [CLI](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P2 |
 | Component | BE |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-16T13:22:56.653402+00:00 |
-| Updated | 2026-08-16T13:22:56.653402+00:00 |
+| Updated | 2026-09-29T21:08:44.515636+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -96,7 +96,7 @@ will be in that file.
 > task's own field.
 
 
-_None recorded._
+- **superseded by** [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

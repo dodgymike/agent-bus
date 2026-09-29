@@ -31,7 +31,9 @@ internal/cmd/agent-busctl E2E test TestCLIEnrolEndToEnd fails non-deterministica
 > task's own field.
 
 
-_None recorded._
+- **supersedes** [CLI-13](../../CLI/CLI-13--c66dd902/task.md)
+- **supersedes** [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md)
+- **supersedes** [IDEM-12-FU-FLAKY-ENROL-E2E](../../IDEM/IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

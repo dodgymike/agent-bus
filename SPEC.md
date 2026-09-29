@@ -9,7 +9,7 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**867 tasks in 32 epics — 505 open, 362 closed.**
+**867 tasks in 32 epics — 502 open, 365 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
@@ -18,7 +18,7 @@
 | AGENTIF | 4 | 13 | scripts/bus-*.sh wrappers (serve, enrol, agents, send, broadcast, wait, leave, peer) plus AGENT_PROTOCOL.md,… | [SPEC/AGENTIF/epic.md](SPEC/AGENTIF/epic.md) |
 | ART | 18 | 18 | Planning epic for secure small inline and resumable chunked artifact transfer, including federated buses. Git… | [SPEC/ART/epic.md](SPEC/ART/epic.md) |
 | AUTH | 17 | 39 | Agent submits a key, server signs it and returns a bearer token; token verification middleware; revocation/le… | [SPEC/AUTH/epic.md](SPEC/AUTH/epic.md) |
-| CLI | 15 | 36 | A first-class command-line client for PEOPLE, distinct from the scripts/bus-*.sh agent wrappers. The wrappers… | [SPEC/CLI/epic.md](SPEC/CLI/epic.md) |
+| CLI | 14 | 36 | A first-class command-line client for PEOPLE, distinct from the scripts/bus-*.sh agent wrappers. The wrappers… | [SPEC/CLI/epic.md](SPEC/CLI/epic.md) |
 | COMMS | 0 | 13 | Inter-agent communication over the bus: establish by measurement, not assertion, what a well-formed message b… | [SPEC/COMMS/epic.md](SPEC/COMMS/epic.md) |
 | CONTEXT | 30 | 36 | Cut the token cost of this repo's documentation without losing the rationale that stops agents breaking thing… | [SPEC/CONTEXT/epic.md](SPEC/CONTEXT/epic.md) |
 | CONV | 3 | 30 | Server-minted, server-tracked, multi-party CONVERSATIONS: a durable first-class object a client | [SPEC/CONV/epic.md](SPEC/CONV/epic.md) |
@@ -29,7 +29,7 @@
 | DUR | 35 | 53 | Append-only WAL with length+checksum framing, the two-phase prepare-&gt;commit write path with fsync, recovery/r… | [SPEC/DUR/epic.md](SPEC/DUR/epic.md) |
 | HANDOVER | 14 | 14 | A human -- first a maintainer, then an operator -- can read this repo, believe what it says, run it, and know… | [SPEC/HANDOVER/epic.md](SPEC/HANDOVER/epic.md) |
 | ID | 13 | 19 | Bus id (persisted, stable across restarts), monotonic sequence allocator, agent id \`&lt;bus-id&gt;.&lt;name&gt;-&lt;n&gt;\`, mes… | [SPEC/ID/epic.md](SPEC/ID/epic.md) |
-| IDEM | 22 | 37 | Every mutating operation carries a client-supplied idempotency key and is safe to retry, per invariant 10 (CL… | [SPEC/IDEM/epic.md](SPEC/IDEM/epic.md) |
+| IDEM | 21 | 37 | Every mutating operation carries a client-supplied idempotency key and is safe to retry, per invariant 10 (CL… | [SPEC/IDEM/epic.md](SPEC/IDEM/epic.md) |
 | INVITE | 25 | 37 | Invites are single-use, expiring and revocable, minted by an operator; redeeming one is the ONLY route onto t… | [SPEC/INVITE/epic.md](SPEC/INVITE/epic.md) |
 | INVMINT | 6 | 7 | Minting an invite currently requires STOPPING THE BUS. This epic is the follow-up that | [SPEC/INVMINT/epic.md](SPEC/INVMINT/epic.md) |
 | LIVE | 15 | 15 | Planning epic for authenticated agent liveness detection and authorized status subscriptions. Assumption: use… | [SPEC/LIVE/epic.md](SPEC/LIVE/epic.md) |
@@ -43,7 +43,7 @@
 | SIGN | 7 | 13 | RESCOPE, user instruction verbatim (2026-08-02): "ok, let's keep it simple and just use standard message auth… | [SPEC/SIGN/epic.md](SPEC/SIGN/epic.md) |
 | TOOLING | 12 | 17 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 2). The tooling an agent in THIS repo can… | [SPEC/TOOLING/epic.md](SPEC/TOOLING/epic.md) |
 | TUI | 6 | 6 | A user-facing TERMINAL interface to administrate, monitor, and instruct/communicate with agents AND OTHER | [SPEC/TUI/epic.md](SPEC/TUI/epic.md) |
-| UNASSIGNED | 14 | 22 | — | [SPEC/UNASSIGNED/epic.md](SPEC/UNASSIGNED/epic.md) |
+| UNASSIGNED | 13 | 22 | — | [SPEC/UNASSIGNED/epic.md](SPEC/UNASSIGNED/epic.md) |
 | ZZ-SCRATCH | 0 | 2 | — | [SPEC/ZZ-SCRATCH/epic.md](SPEC/ZZ-SCRATCH/epic.md) |
 
 Directory names are `<key-or-title-slug>--<public-id-prefix>`; the public-id fragment is

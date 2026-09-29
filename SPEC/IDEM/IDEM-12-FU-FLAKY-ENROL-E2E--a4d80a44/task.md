@@ -5,13 +5,13 @@
 | Public id | `a4d80a44-9568-4b4c-b858-a14e80dd6dac` |
 | Key | IDEM-12-FU-FLAKY-ENROL-E2E |
 | Epic | [IDEM](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P2 |
 | Component | core |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T22:34:29.152694+00:00 |
-| Updated | 2026-08-21T22:34:29.152694+00:00 |
+| Updated | 2026-09-29T21:08:44.838226+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -36,7 +36,7 @@ This matters because it makes go test -race ./... -- the broadest gate anyone ru
 > task's own field.
 
 
-_None recorded._
+- **superseded by** [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

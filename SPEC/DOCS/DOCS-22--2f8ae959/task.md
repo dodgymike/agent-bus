@@ -77,7 +77,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CLI-13](../../CLI/CLI-13--c66dd902/task.md) — CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… (todo)
+- [CLI-13](../../CLI/CLI-13--c66dd902/task.md) — CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… (superseded)
 - [DOCS-30](../DOCS-30--a311a067/task.md) — DOCS-30: clientcert help says the bus ignores the client certificate; the bus refuses 409… (todo)
 
 ---

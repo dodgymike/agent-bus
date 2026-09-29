@@ -74,7 +74,7 @@ Propagate terminal recipient outcomes backward over multiple relays without conf
 - [ACK-BROADCAST-NO-LIFECYCLE-ROW](../ACK-BROADCAST-NO-LIFECYCLE-ROW--e8510bb3/task.md) — ACK-BROADCAST-NO-LIFECYCLE-ROW: a same-bus BROADCAST opens no lifecycle row, so agent-bus… (todo)
 - [ACK-RETRY-ENGINE](../ACK-RETRY-ENGINE--81ce7331/task.md) — ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… (done)
 - [ACK-TRANSIT-CAP-BOUNDS-CONCURRENCY-NOT-RATE](../ACK-TRANSIT-CAP-BOUNDS-CONCURRENCY-NOT-RATE--2b63d938/task.md) — the outbound ACK transit cap bounds CONCURRENCY, not RATE (todo)
-- [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) — TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists (todo)
+- [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) — TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists (superseded)
 - [RELAY-47](../../RELAY/RELAY-47--dd69c4d3/task.md) — RELAY-47: ONWARD RELAY -- WIRE an intermediate bus to forward a relayed message to a THIR… (done)
 - [RELAY-54](../../RELAY/RELAY-54--911841af/task.md) — RELAY-54: an abandoned outbox job is invisible to every subcommand -- the drain a rollout… (done)
 - [cf8feb8e-b845-43d7-bd5f-7b5e9074e4d2](../cmd-agent-busctl-ackstatus.go-correct-the-stale-P0-7d564--cf8feb8e/task.md) — cmd/agent-busctl/ackstatus.go: correct the stale "P0 7d564118 is CLOSED" comment (todo)

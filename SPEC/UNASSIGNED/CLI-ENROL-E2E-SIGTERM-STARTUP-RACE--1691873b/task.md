@@ -5,13 +5,13 @@
 | Public id | `1691873b-5c15-4a66-9ef1-d1f5b75917f5` |
 | Key | CLI-ENROL-E2E-SIGTERM-STARTUP-RACE |
 | Epic | [UNASSIGNED](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P2 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T20:01:05.224560+00:00 |
-| Updated | 2026-08-21T20:01:05.224560+00:00 |
+| Updated | 2026-09-29T21:08:45.088105+00:00 |
 | Completed | — |
 
 ## Description
@@ -31,7 +31,7 @@ Found while determining whether an ACK-5 test failure was caused by ACK-5. It wa
 > task's own field.
 
 
-_None recorded._
+- **superseded by** [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

@@ -49,9 +49,9 @@ Non-goals: this is not about the TestCLIEnrolEndToEnd flakiness under parallel l
 - [ACK-10](../../ACK/ACK-10--cf417e18/task.md) — ACK-10: ACK/NACK compatibility, version negotiation and downgrade safety (done)
 - [ACK-8-FU-D2-OBLIGATIONLOST](../../ACK/ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) — ACK-8-FU-D2-OBLIGATIONLOST: detect and emit obligation_lost (done)
 - [ACK-8-FU-HOPBOUNDARY](../../ACK/ACK-8-FU-HOPBOUNDARY--6ca0c4f5/task.md) — ACK-8-FU-HOPBOUNDARY: crash-inject the HOP acknowledgement boundary (done)
-- [CLI-13](../../CLI/CLI-13--c66dd902/task.md) — CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… (todo)
-- [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) — TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists (todo)
-- [IDEM-12-FU-FLAKY-ENROL-E2E](../../IDEM/IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) — IDEM-12-FU-FLAKY-ENROL-E2E: TestCLIEnrolEndToEnd fails only under whole-repo parallel load (todo)
+- [CLI-13](../../CLI/CLI-13--c66dd902/task.md) — CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… (superseded)
+- [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) — TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists (superseded)
+- [IDEM-12-FU-FLAKY-ENROL-E2E](../../IDEM/IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) — IDEM-12-FU-FLAKY-ENROL-E2E: TestCLIEnrolEndToEnd fails only under whole-repo parallel load (superseded)
 
 ---
 

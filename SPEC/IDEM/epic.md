@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**22 open / 37 total.** Full records live in `SPEC/IDEM/<task>/task.md`.
+**21 open / 37 total.** Full records live in `SPEC/IDEM/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (22)
+## Open tasks (21)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -24,7 +24,6 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | IDEM-11-FU-HUBAPPLY | IDEM-11-FU-HUBAPPLY: hub.Apply returns early for non-message Entry.Kind, so IDEM-13/14/15… | todo | P2 | [task.md](IDEM-11-FU-HUBAPPLY--a9f827b9/task.md) | — | [IDEM-11](IDEM-11--8e2c4de3/task.md) [IDEM-13](IDEM-13--a869264d/task.md) [IDEM-14](IDEM-14--b0facce9/task.md) |
 | IDEM-11-FU-THROUGHPUT | IDEM-11-FU-THROUGHPUT: sustained ceiling roughly halves to ~0.36 ops/s and nothing surfac… | todo | P2 | [task.md](IDEM-11-FU-THROUGHPUT--4b67701c/task.md) | — | [IDEM-11](IDEM-11--8e2c4de3/task.md) [CORE-5](../CORE/CORE-5--06c5b1f5/task.md) [IDEM-11-FU-FAIRSHARE](IDEM-11-FU-FAIRSHARE--5abec835/task.md) |
 | IDEM-12-FU-BROADCAST | IDEM-12-FU-BROADCAST: broadcast idempotency is untestable until SIGN-3 defines a canonica… | todo | P2 | [task.md](IDEM-12-FU-BROADCAST--facdd241/task.md) | blocked by [SIGN-3](../SIGN/SIGN-3--f2daa6bc/task.md)<br>follow-up [IDEM-12](IDEM-12--26dd5625/task.md) | [IDEM-12](IDEM-12--26dd5625/task.md) [SIGN-6](../SIGN/SIGN-6--c9e4aea1/task.md) [SIGN-3](../SIGN/SIGN-3--f2daa6bc/task.md) |
-| IDEM-12-FU-FLAKY-ENROL-E2E | IDEM-12-FU-FLAKY-ENROL-E2E: TestCLIEnrolEndToEnd fails only under whole-repo parallel load | todo | P2 | [task.md](IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) | — | [IDEM-12](IDEM-12--26dd5625/task.md) |
 | IDEM-15 | IDEM-15: Relay duplicate suppression via idempotency keys | todo | P2 | [task.md](IDEM-15--ab3f48b0/task.md) | — | [IDEM-10](IDEM-10--b28e5153/task.md) [IDEM-11](IDEM-11--8e2c4de3/task.md) [RELAY-2](../RELAY/RELAY-2--654140d7/task.md) [RELAY-3](../RELAY/RELAY-3--e944edda/task.md) [IDEM-12](IDEM-12--26dd5625/task.md) [RELAY-5](../RELAY/RELAY-5--f3a31e10/task.md) +5 more |
 | IDEM-17-FU-CHILDNONCE | Per-run nonce to gate crash-injection self-SIGKILL children (repo-wide) | todo | P2 | [task.md](IDEM-17-FU-CHILDNONCE--8b392400/task.md) | — | [IDEM-17](IDEM-17--8b1e85fd/task.md) |
 | IDEM-17-FU-CROSSAGENT | Crash-injection coverage for cross-agent applied-key isolation across recovery | todo | P2 | [task.md](IDEM-17-FU-CROSSAGENT--0cd0ce79/task.md) | relates to [ff38f871-988a-4f2c-aa9a-febee4f3b15a](../DOCS/AGENT_LOG-entry-skipped-doc-gate-justification-for-the-2--ff38f871/task.md) | [IDEM-17](IDEM-17--8b1e85fd/task.md) [RELAY-FU-IDEM-METER-BY-PEER](../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) |
@@ -33,7 +32,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | IDEM-20 | IDEM-20: the amortised sweep overshoots the 64 MiB budget by ~4 MiB, and CONTRACTS-HTTP.m… | todo | P2 | [task.md](IDEM-20--5f914b18/task.md) | — | [IDEM-19](IDEM-19--82b79094/task.md) |
 | RELAY-2-FU-IDEM-ROSTEROP | RELAY-2-FU-IDEM-ROSTEROP: internal/idem has no OpRosterSync, so roster pushes borrow OpPe… | todo | P2 | [task.md](RELAY-2-FU-IDEM-ROSTEROP--083eddd6/task.md) | — | [RELAY-2](../RELAY/RELAY-2--654140d7/task.md) |
 
-## Closed tasks (15) — done, cancelled, superseded
+## Closed tasks (16) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -50,6 +49,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | IDEM-5 | IDEM-5: Same key + DIFFERENT payload is a protocol violation -- reject, log, and disconne… | superseded | P1 | [task.md](IDEM-5--9631dfcb/task.md) | blocked by [IDEM-1](IDEM-1--3cac3349/task.md)<br>blocks [IDEM-8](IDEM-8--d1ecfc75/task.md)<br>relates to [SIGN-4](../SIGN/SIGN-4--33fa35d8/task.md) | [IDEM-1](IDEM-1--3cac3349/task.md) [IDEM-2](IDEM-2--1c6a5ef1/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) [IDEM-4](IDEM-4--d9c00d0d/task.md) [POLL-1](../POLL/POLL-1--1b0635b9/task.md) [SIGN-4](../SIGN/SIGN-4--33fa35d8/task.md) +8 more |
 | IDEM-8 | IDEM-8: Proof suite -- a retried send produces exactly one message, including across a cr… | superseded | P1 | [task.md](IDEM-8--d1ecfc75/task.md) | blocked by [IDEM-2](IDEM-2--1c6a5ef1/task.md)<br>blocked by [IDEM-4](IDEM-4--d9c00d0d/task.md)<br>blocked by [IDEM-5](IDEM-5--9631dfcb/task.md) | [IDEM-2](IDEM-2--1c6a5ef1/task.md) [IDEM-4](IDEM-4--d9c00d0d/task.md) [IDEM-5](IDEM-5--9631dfcb/task.md) [IDEM-3](IDEM-3--e34f9c31/task.md) [IDEM-1](IDEM-1--3cac3349/task.md) [IDEM-10](IDEM-10--b28e5153/task.md) +8 more |
 | IDEM-9 | IDEM-9: Wrappers generate the key ONCE and reuse it on retry, + AGENT_PROTOCOL.md / PROTO… | superseded | P1 | [task.md](IDEM-9--b0dc4a12/task.md) | blocked by [IDEM-1](IDEM-1--3cac3349/task.md) | [IDEM-1](IDEM-1--3cac3349/task.md) [IDEM-4](IDEM-4--d9c00d0d/task.md) [IDEM-3](IDEM-3--e34f9c31/task.md) [IDEM-2](IDEM-2--1c6a5ef1/task.md) [IDEM-10](IDEM-10--b28e5153/task.md) [DUR-1](../DUR/DUR-1--c51e1959/task.md) +6 more |
+| IDEM-12-FU-FLAKY-ENROL-E2E | IDEM-12-FU-FLAKY-ENROL-E2E: TestCLIEnrolEndToEnd fails only under whole-repo parallel load | superseded | P2 | [task.md](IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) | superseded by [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) | [IDEM-12](IDEM-12--26dd5625/task.md) |
 | IDEM-6 | IDEM-6: Idempotent enrol, leave, and peer-enrol | superseded | P2 | [task.md](IDEM-6--208c4fb5/task.md) | blocked by [IDEM-1](IDEM-1--3cac3349/task.md) | [IDEM-1](IDEM-1--3cac3349/task.md) [IDEM-2](IDEM-2--1c6a5ef1/task.md) [IDEM-5](IDEM-5--9631dfcb/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) [CRYPTO-4](../CRYPTO/CRYPTO-4--13f3947e/task.md) [RELAY-1](../RELAY/RELAY-1--9bc9d6c4/task.md) +8 more |
 | IDEM-7 | IDEM-7: Exactly-once application on the relay path -- dedupe on the ORIGIN's identity, co… | superseded | P2 | [task.md](IDEM-7--1c490a08/task.md) | blocked by [IDEM-2](IDEM-2--1c6a5ef1/task.md)<br>relates to [RELAY-3](../RELAY/RELAY-3--e944edda/task.md)<br>relates to [SIGN-7](../SIGN/SIGN-7--aeb90793/task.md) | [IDEM-2](IDEM-2--1c6a5ef1/task.md) [RELAY-2](../RELAY/RELAY-2--654140d7/task.md) [RELAY-3](../RELAY/RELAY-3--e944edda/task.md) [SIGN-7](../SIGN/SIGN-7--aeb90793/task.md) [SIGN-1](../SIGN/SIGN-1--43fd21ae/task.md) [RELAY-4](../RELAY/RELAY-4--5ac738b4/task.md) +9 more |
 

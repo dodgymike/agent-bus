@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**14 open / 22 total.** Full records live in `SPEC/UNASSIGNED/<task>/task.md`.
+**13 open / 22 total.** Full records live in `SPEC/UNASSIGNED/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (14)
+## Open tasks (13)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -18,20 +18,20 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CLI-11-FU-BUSIDBOUND | CLI-11-FU-BUSIDBOUND: internal/ids reads the bus-id file with an unbounded os.ReadFile | todo | P2 | [task.md](CLI-11-FU-BUSIDBOUND--82f9e452/task.md) | — | [CLI-11](CLI-11--bf966c07/task.md) |
 | CLI-11-FU-LOADONLY | CLI-11-FU-LOADONLY: load-only accessors for bus key material and the bus id, so a READ ca… | todo | P2 | [task.md](CLI-11-FU-LOADONLY--b140724b/task.md) | — | [CLI-11](CLI-11--bf966c07/task.md) |
 | CLI-11-FU-STATERR | CLI-11-FU-STATERR: invite mint tells an operator to restore a file that is present but un… | todo | P2 | [task.md](CLI-11-FU-STATERR--555967a6/task.md) | — | [CLI-11](CLI-11--bf966c07/task.md) |
-| CLI-ENROL-E2E-SIGTERM-STARTUP-RACE | TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists | todo | P2 | [task.md](CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) | — | [ACK-5](../ACK/ACK-5--5991ee1a/task.md) |
 | CLIENT-CREDSTORE-CONCURRENCY-FLAKE | client.TestStoreConcurrentMutationsLoseNothing is flaky and may be reporting a real lost… | todo | P2 | [task.md](CLIENT-CREDSTORE-CONCURRENCY-FLAKE--c3095855/task.md) | relates to [ACK-8](../ACK/ACK-8--bc12541b/task.md) | [ACK-8](../ACK/ACK-8--bc12541b/task.md) |
 | CLIENT-DOC-PHANTOM-VERIFYRECEIVED | CLIENT-DOC-PHANTOM-VERIFYRECEIVED: two comments name verifyReceivedMessage as the only ca… | todo | P2 | [task.md](CLIENT-DOC-PHANTOM-VERIFYRECEIVED--4a975a81/task.md) | — | [ACK-12-FU-WATCH-CORRELATION-KEY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY--f423959c/task.md) [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) |
 | RELAY-13-FU-KEYGEN | RELAY-13-FU-KEYGEN: 3 error-message remedy strings name the nonexistent agent-busctl keyg… | todo | P2 | [task.md](RELAY-13-FU-KEYGEN--518b18c0/task.md) | — | [RELAY-13](../RELAY/RELAY-13--97f3f1b4/task.md) [SIGN-8](../SIGN/SIGN-8--71ef73d5/task.md) |
 | 19595b60-16c8-4ce2-a67a-dcb8a1804ce1 | store.Message.WithOriginMessageID's doc undercounts what the returned copy shares: it say… | todo | — | [task.md](store.Message.WithOriginMessageID-s-doc-undercounts-what--19595b60/task.md) | — | [RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY](../RELAY/RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY--6e13a7d9/task.md) [88255314-6658-4bba-b1cd-76ebeec9806a](store.Append-retains-the-CALLER-s-slice-headers-and-hub--88255314/task.md) |
 | 88255314-6658-4bba-b1cd-76ebeec9806a | store.Append retains the CALLER's slice headers, and hub.publish keeps using the same Mes… | todo | — | [task.md](store.Append-retains-the-CALLER-s-slice-headers-and-hub--88255314/task.md) | — | [RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY](../RELAY/RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY--6e13a7d9/task.md) [RELAY-24-FU-STOREMSGLOOKUP](../RELAY/RELAY-24-FU-STOREMSGLOOKUP--c6530638/task.md) |
 
-## Closed tasks (8) — done, cancelled, superseded
+## Closed tasks (9) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | CLI-11 | CLI-11: export the bus signing public key from the operator CLI | done | P1 | [task.md](CLI-11--bf966c07/task.md) | blocks [RELAY-25](../RELAY/RELAY-25--10491a01/task.md) | [RELAY-25](../RELAY/RELAY-25--10491a01/task.md) |
 | a1cbef29-400a-4a1e-9638-cc14d38a7ebf | WAL foundation: authenticated multi-applier checkpoints over shared bus.wal | done | P1 | [task.md](WAL-foundation-authenticated-multi-applier-checkpoints-o--a1cbef29/task.md) | blocks [617ffe5a-db42-4aeb-89bb-d9b0889f6c19](../RELAY/Bound-retained-outbox-tombstone-resources-without-reopen--617ffe5a/task.md)<br>blocks [ACK-2](../ACK/ACK-2--9564f953/task.md)<br>follow-up [8fb219ca-1236-4058-9020-afd52a7e93f3](WAL-checkpoint-follow-up-exhaustive-in-operation-crash-p--8fb219ca/task.md) | [RELAY-19](../RELAY/RELAY-19--24e0bd11/task.md) [617ffe5a-db42-4aeb-89bb-d9b0889f6c19](../RELAY/Bound-retained-outbox-tombstone-resources-without-reopen--617ffe5a/task.md) [8fb219ca-1236-4058-9020-afd52a7e93f3](WAL-checkpoint-follow-up-exhaustive-in-operation-crash-p--8fb219ca/task.md) |
 | 017304e6-a088-40c9-b6c2-5cac4bc0fb66 | proof-check.sh head_token word-splits the LITERAL text of a VAR=$(...) proof_cmd, mis-ref… | done | P2 | [task.md](proof-check.sh-head_token-word-splits-the-LITERAL-text-o--017304e6/task.md) | — | [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) |
+| CLI-ENROL-E2E-SIGTERM-STARTUP-RACE | TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists | superseded | P2 | [task.md](CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) | superseded by [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) | [ACK-5](../ACK/ACK-5--5991ee1a/task.md) |
 | CONV-TRACK-WIRE-FU-SENDROUTING-XBUS | CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… | superseded | P2 | [task.md](CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) | superseded by [CONV-XBUS-POLICY](../CONV/CONV-XBUS-POLICY--f4963afd/task.md) | [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV/CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) [SIGN-6](../SIGN/SIGN-6--c9e4aea1/task.md) |
 | ZZ-LOCKTEST | ZZ-LOCKTEST: verify If-Match CAS | cancelled | P3 | [task.md](ZZ-LOCKTEST--e091e451/task.md) | — | — |
 | ZZB-firsthal | probe | cancelled | — | [task.md](ZZB-firsthal--74cb9c06/task.md) | — | [ORCH-1](../ORCH/ORCH-1--e22449ec/task.md) [DEPLOY-1](../DEPLOY/DEPLOY-1--fa0c5a4e/task.md) [DEPLOY-2](../DEPLOY/DEPLOY-2--14f8ec3b/task.md) [DEPLOY-2-FU-CONTAINERNAME](../DEPLOY/DEPLOY-2-FU-CONTAINERNAME--e9dd20b4/task.md) [DEPLOY-REDEPLOY](../DEPLOY/DEPLOY-REDEPLOY--f801d128/task.md) |

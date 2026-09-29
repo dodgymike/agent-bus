@@ -47,9 +47,9 @@ AMENDED 2026-08-22 (tiered chain): this becomes MORE necessary, not less. Under 
 
 
 - [ACK-17-FU-ENROL-FLAKE](../../ACK/ACK-17-FU-ENROL-FLAKE--c20c15c8/task.md) — ACK-17-FU-ENROL-FLAKE: TestCLIEnrolEndToEnd is flaky at HEAD (SIGTERM race before handler… (todo)
-- [CLI-13](../../CLI/CLI-13--c66dd902/task.md) — CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… (todo)
-- [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) — TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists (todo)
-- [IDEM-12-FU-FLAKY-ENROL-E2E](../../IDEM/IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) — IDEM-12-FU-FLAKY-ENROL-E2E: TestCLIEnrolEndToEnd fails only under whole-repo parallel load (todo)
+- [CLI-13](../../CLI/CLI-13--c66dd902/task.md) — CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… (superseded)
+- [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) — TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists (superseded)
+- [IDEM-12-FU-FLAKY-ENROL-E2E](../../IDEM/IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) — IDEM-12-FU-FLAKY-ENROL-E2E: TestCLIEnrolEndToEnd fails only under whole-repo parallel load (superseded)
 
 ## Referenced by other tasks (derived, not authoritative)
 

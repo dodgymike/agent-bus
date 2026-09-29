@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**15 open / 36 total.** Full records live in `SPEC/CLI/<task>/task.md`.
+**14 open / 36 total.** Full records live in `SPEC/CLI/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (15)
+## Open tasks (14)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -15,7 +15,6 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CLI-10 | CLI-10: Rewrite AGENT_PROTOCOL.md against CLI subcommands (it currently documents shell w… | todo | P1 | [task.md](CLI-10--aba6e399/task.md) | — | [CLI-2](CLI-2--39318208/task.md) [CLI-8](CLI-8--ae4caacc/task.md) |
 | CLI-2-FU-LEAVE | CLI-2-FU-LEAVE: Add /v1/leave and make busctl logout actually revoke | todo | P1 | [task.md](CLI-2-FU-LEAVE--df79f84f/task.md) | — | [CLI-2](CLI-2--39318208/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) |
 | DISCOVERY-DOC-FU-CLI | DISCOVERY-DOC-FU-CLI: \`agent-busctl\` subcommand that fetches and renders the bus discover… | todo | P1 | [task.md](DISCOVERY-DOC-FU-CLI--b123c098/task.md) | blocked by [DISCOVERY-DOC](../CORE/DISCOVERY-DOC--2d7ce37b/task.md)<br>blocks [DISCOVERY-DOC](../CORE/DISCOVERY-DOC--2d7ce37b/task.md) | [DISCOVERY-DOC](../CORE/DISCOVERY-DOC--2d7ce37b/task.md) |
-| CLI-13 | CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… | todo | P2 | [task.md](CLI-13--c66dd902/task.md) | — | [DOCS-22](../DOCS/DOCS-22--2f8ae959/task.md) |
 | CLI-2-FU-TLSSEAM | CLI-2-FU-TLSSEAM: The client transport is built before the identity is resolved | todo | P2 | [task.md](CLI-2-FU-TLSSEAM--e4d60d97/task.md) | — | [CLI-1](CLI-1--0495d133/task.md) [CLI-2](CLI-2--39318208/task.md) |
 | CLI-6 | CLI-6: log -- read the append-only audit log (metadata only; also absorbs the WAL-dumper… | in_progress | P2 | [task.md](CLI-6--47001cb4/task.md) | blocks [RELAY-25](../RELAY/RELAY-25--10491a01/task.md) | [DUR-4-FU-TOOLING](../DUR/DUR-4-FU-TOOLING--26c2ce16/task.md) [CLI-8](CLI-8--ae4caacc/task.md) [DUR-5](../DUR/DUR-5--a7123e88/task.md) [CLI-1](CLI-1--0495d133/task.md) [RELAY-25](../RELAY/RELAY-25--10491a01/task.md) |
 | CLI-7 | CLI-7: peers -- relay topology and health (replaces bus-peer.sh) | todo | P2 | [task.md](CLI-7--e600bde6/task.md) | supersedes [AGENTIF-8](../AGENTIF/AGENTIF-8--3837e7fd/task.md) | [AGENTIF-8](../AGENTIF/AGENTIF-8--3837e7fd/task.md) [CLI-1](CLI-1--0495d133/task.md) [CLI-2](CLI-2--39318208/task.md) |
@@ -26,7 +25,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CLI-6-FU-NITS | CLI-6-FU-NITS: three non-blocking nits in \`agent-bus log\` raised by the reviewer and secu… | todo | P3 | [task.md](CLI-6-FU-NITS--643749b3/task.md) | — | [CLI-6](CLI-6--47001cb4/task.md) |
 | CLI-9 | CLI-9: shell completion + man/usage polish | todo | P3 | [task.md](CLI-9--93973755/task.md) | — | [CLI-1](CLI-1--0495d133/task.md) [CLI-8](CLI-8--ae4caacc/task.md) |
 
-## Closed tasks (21) — done, cancelled, superseded
+## Closed tasks (22) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -43,6 +42,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | 2cf20abf-b209-4829-bac1-bda07ddd9ed5 | client.canonicalHost drops IPv6 brackets when removing a default port | done | P2 | [task.md](client.canonicalHost-drops-IPv6-brackets-when-removing-a--2cf20abf/task.md) | — | [INVITE-MINT](../INVITE/INVITE-MINT--1d0d0e60/task.md) [MTLS-ROTATE](../MTLS/MTLS-ROTATE--c2e8df5b/task.md) |
 | 45b2e17a-7b88-4b71-b6a0-a18bd9e4f70e | enrolFailed replaces the remedy and never sets Error.IdempotencyKey | done | P2 | [task.md](enrolFailed-replaces-the-remedy-and-never-sets-Error.Ide--45b2e17a/task.md) | supersedes [799aea40-c05e-4351-bdb9-e408a6ecd4f3](client-enrol.go-enrolFailed-does-not-compose-the-remedy--799aea40/task.md) | — |
 | 799aea40-c05e-4351-bdb9-e408a6ecd4f3 | client/enrol.go enrolFailed does not compose the remedy or carry IdempotencyKey, unlike w… | superseded | P2 | [task.md](client-enrol.go-enrolFailed-does-not-compose-the-remedy--799aea40/task.md) | superseded by [45b2e17a-7b88-4b71-b6a0-a18bd9e4f70e](enrolFailed-replaces-the-remedy-and-never-sets-Error.Ide--45b2e17a/task.md) | [797fb15f-27d8-4671-8d27-c8bd38bfb1f6](busctl-watch-help-documents-a-fatal-503-under-exit-5-but--797fb15f/task.md) |
+| CLI-13 | CLI-13: TestCLIEnrolEndToEnd SIGTERMs the priming server before it installs a handler --… | superseded | P2 | [task.md](CLI-13--c66dd902/task.md) | superseded by [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) | [DOCS-22](../DOCS/DOCS-22--2f8ae959/task.md) |
 | CLI-3-FU-HASHVERIFY | CLI-3-FU-HASHVERIFY: verify content_sha256 against the decoded body on the read path | done | P2 | [task.md](CLI-3-FU-HASHVERIFY--4c48cbe1/task.md) | — | [CLI-3](CLI-3--6e70abe5/task.md) |
 | CLI-3-FU-SAFETEXT | CLI-3-FU-SAFETEXT: export the terminal-safe renderer from client/ and delete busctl's copy | done | P2 | [task.md](CLI-3-FU-SAFETEXT--e4baf8c5/task.md) | relates to [TUI-5](../TUI/TUI-5--b2a44ce9/task.md) | [CLI-3](CLI-3--6e70abe5/task.md) |
 | CLI-3-FU-STOREDEDUP | CLI-3-FU-STOREDEDUP: collapse cursorstore.go's duplicated atomic-save and lock discipline… | done | P2 | [task.md](CLI-3-FU-STOREDEDUP--be8c763c/task.md) | — | [CLI-3](CLI-3--6e70abe5/task.md) |
