@@ -5,19 +5,19 @@
 | Public id | `da1ba9b7-ab59-476b-831e-4202b1b09ccc` |
 | Key | _(null in the export)_ |
 | Epic | [RELAY](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T21:34:43.979576+00:00 |
-| Updated | 2026-08-08T21:34:43.979576+00:00 |
-| Completed | — |
+| Updated | 2026-09-29T21:52:59.189804+00:00 |
+| Completed | 2026-09-29T21:52:59.189788+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestOutboxAgeHorizonIsEnforcedOnTheReplayPath ./internal/relay
+go test -race -count=1 -run "TestOutboxAgeHorizonIsEnforcedOnTheReplayPath|TestOutboxHorizonTombstone" ./internal/relay
 ```
 
 ## Description
@@ -33,7 +33,7 @@ Fix: write the abandonment from a caller OUTSIDE the lock (Settle already does e
 > task's own field.
 
 
-_None recorded._
+- **follow-up** [RELAY-15-FU-SWEEP-TOMBSTONE-FU-BACKOFF](../RELAY-15-FU-SWEEP-TOMBSTONE-FU-BACKOFF--3b281c3f/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -43,6 +43,15 @@ _None recorded._
 
 
 - [RELAY-19](../RELAY-19--24e0bd11/task.md) — RELAY-19: Forwarder writes and settles outbox records (part 2 of 2) (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [RELAY-15-FU-SWEEP-TOMBSTONE-FU-BACKOFF](../RELAY-15-FU-SWEEP-TOMBSTONE-FU-BACKOFF--3b281c3f/task.md) — RELAY-15-FU-SWEEP-TOMBSTONE-FU-BACKOFF: Retry back-off (or rate-limited logging) for a pe… (todo)
 
 ---
 
