@@ -11,7 +11,7 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:25:39.452911+00:00 |
-| Updated | 2026-08-09T08:25:39.452911+00:00 |
+| Updated | 2026-09-29T19:57:45.775559+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -23,6 +23,8 @@ bash scripts/proof-check.sh 'test -f PROTOCOL.md && grep -q ACK/NACK PROTOCOL.md
 ## Description
 
 Document finalized local/hop/delivery acknowledgement meanings, terminal state graph, retention/timeouts, NACK taxonomy, broadcast aggregation, status privacy, CLI/API use and version compatibility. Do not publish semantics before ACK-1 decisions are accepted. Invariants: 6,7,10,11. Prospective files: AGENT_PROTOCOL.md, PROTOCOL.md, CONTRACTS-CLI.md, CONTRACTS-HTTP.md, CONTRACTS-ONDISK.md, DECISIONS.md.
+
+UPDATED 2026-09-29: ACK-8-FU-D2-OBLIGATIONLOST (9685c2f) closes the "in_flight forever, then unknown" gap for the restart-abandon case this task originally had to document as open. ACK-CONTRACT.md §14.2 "D2 as built" now records what the sender sees: a durably-abandoned onward hop settles terminal undeliverable/obligation_lost (or is back-propagated one hop) for the remaining Resume abandon arms (message unreadable, content mismatch, destination already on the traversed path, envelope unrebuildable). The one remaining no-longer-retained case is only logged, not reported -- the sender still sees in_flight until the 24h retention sweep, after which GET /v1/ack/... answers unknown; this is the accepted cost documented at ACK-CONTRACT.md §14.2 (lost NACK) and DECISIONS.md 2026-09-26. Document that surviving gap here as the narrowed scope, not the general restart-abandon case this task previously described as fully open.
 
 ## Relations (authoritative)
 
@@ -42,6 +44,7 @@ Document finalized local/hop/delivery acknowledgement meanings, terminal state g
 
 
 - [ACK-1](../ACK-1--e0ac42e1/task.md) — ACK-1: Define end-to-end ACK/NACK delivery contract and terminal state machine (done)
+- [ACK-8-FU-D2-OBLIGATIONLOST](../ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) — ACK-8-FU-D2-OBLIGATIONLOST: detect and emit obligation_lost (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -50,7 +53,7 @@ Document finalized local/hop/delivery acknowledgement meanings, terminal state g
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ACK-8-FU-D2-OBLIGATIONLOST](../ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) — ACK-8-FU-D2-OBLIGATIONLOST: detect and emit obligation_lost (todo)
+- [ACK-8-FU-D2-OBLIGATIONLOST](../ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) — ACK-8-FU-D2-OBLIGATIONLOST: detect and emit obligation_lost (done)
 
 ---
 

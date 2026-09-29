@@ -54,6 +54,7 @@ DO NOT reopen the "can a relayed message be acked at all" question -- that is cl
 > task's own field.
 
 
+- **follow-up** [ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE](../ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE--0979e26d/task.md)
 - **follow-up of** [cf8feb8e-b845-43d7-bd5f-7b5e9074e4d2](../cmd-agent-busctl-ackstatus.go-correct-the-stale-P0-7d564--cf8feb8e/task.md)
 - **relates to** [ACK-12-FU-WATCH-CORRELATION-KEY](../ACK-12-FU-WATCH-CORRELATION-KEY--f423959c/task.md)
 
@@ -74,6 +75,7 @@ DO NOT reopen the "can a relayed message be acked at all" question -- that is cl
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE](../ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE--0979e26d/task.md) — ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE: intermediate destination rows are bounced locall… (todo)
 - [ACK-12-FU-WATCH-CORRELATION-KEY](../ACK-12-FU-WATCH-CORRELATION-KEY--f423959c/task.md) — ACK-12-FU-WATCH-CORRELATION-KEY: \`watch\` never exposes the origin message id, so a recipi… (done)
 - [cf8feb8e-b845-43d7-bd5f-7b5e9074e4d2](../cmd-agent-busctl-ackstatus.go-correct-the-stale-P0-7d564--cf8feb8e/task.md) — cmd/agent-busctl/ackstatus.go: correct the stale "P0 7d564118 is CLOSED" comment (todo)
 

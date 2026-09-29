@@ -5,19 +5,19 @@
 | Public id | `6926fb51-cd8d-458e-a7cf-65076a442c96` |
 | Key | ACK-8-FU-D2-OBLIGATIONLOST |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T15:05:30.440866+00:00 |
-| Updated | 2026-08-21T15:05:30.440866+00:00 |
-| Completed | — |
+| Updated | 2026-09-29T19:57:12.215492+00:00 |
+| Completed | 2026-09-29T19:57:12.215472+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -count=1 -run "ObligationLost" ./internal/relay ./internal/ack'
+bash scripts/proof-check.sh 'go test -race -count=1 -timeout 30m -run "ObligationLost" ./internal/relay ./internal/ack ./cmd/agent-bus'
 ```
 
 ## Description
@@ -32,6 +32,8 @@ ACK-CONTRACT.md §14 D2, originally assigned to ACK-8 and descoped from it on 20
 
 
 - **follow-up of** [ACK-8](../ACK-8--bc12541b/task.md)
+- **relates to** [ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE](../ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE--0979e26d/task.md)
+- **relates to** [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -43,6 +45,17 @@ ACK-CONTRACT.md §14 D2, originally assigned to ACK-8 and descoped from it on 20
 - [ACK-11](../ACK-11--5567f490/task.md) — ACK-11: Document ACK/NACK semantics, operations and privacy limits (todo)
 - [ACK-8](../ACK-8--bc12541b/task.md) — ACK-8: ACK/NACK restart, replay and crash-consistency recovery (done)
 - [RELAY-48](../../RELAY/RELAY-48--9887b0eb/task.md) — RELAY-48: onward relay is NOT crash-safe -- a pending onward hop is durably ABANDONED at… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ACK-11](../ACK-11--5567f490/task.md) — ACK-11: Document ACK/NACK semantics, operations and privacy limits (todo)
+- [ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE](../ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE--0979e26d/task.md) — ACK-12-FU-DESTINATION-ROW-FU-RETRYWASTE: intermediate destination rows are bounced locall… (todo)
+- [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md) — cmd/agent-bus test package is too slow for the Go default -race timeout, so go test -race… (todo)
 
 ---
 

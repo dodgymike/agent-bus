@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**11 open / 16 total.** Full records live in `SPEC/TOOLING/<task>/task.md`.
+**12 open / 17 total.** Full records live in `SPEC/TOOLING/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (11)
+## Open tasks (12)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DISCOVERY-DOC-FU-GITIGNORE | DISCOVERY-DOC-FU-GITIGNORE: stale untracked busctl binary at repo root is not gitignored | todo | P2 | [task.md](DISCOVERY-DOC-FU-GITIGNORE--9047f6a7/task.md) | — | [DISCOVERY-DOC](../CORE/DISCOVERY-DOC--2d7ce37b/task.md) |
 | PROOF-CHECK-FU-RECURSION | PROOF-CHECK-FU-RECURSION: bash scripts/proof-check.sh hangs / spawns runaway processes wh… | todo | P2 | [task.md](PROOF-CHECK-FU-RECURSION--69eb6f56/task.md) | — | [84b76d5e-fe02-4651-9828-caba3d82606b](Proof-command-guard-a-run-pattern-that-matches-no-test-m--84b76d5e/task.md) |
 | TOOLING-2 | TOOLING-2: make docs/THREE-BUS-DOCKER.md's bash blocks a repeatable executable check | todo | P2 | [task.md](TOOLING-2--87d9e8d1/task.md) | — | [DEPLOY-6](../DEPLOY/DEPLOY-6--e12b75cd/task.md) |
+| ea09a8e3-a49b-4b02-bc43-9e60a734d14b | cmd/agent-bus test package is too slow for the Go default -race timeout, so go test -race… | todo | P2 | [task.md](cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md) | relates to [ACK-10](../ACK/ACK-10--cf417e18/task.md)<br>relates to [ACK-8-FU-D2-OBLIGATIONLOST](../ACK/ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md)<br>relates to [ACK-8-FU-HOPBOUNDARY](../ACK/ACK-8-FU-HOPBOUNDARY--6ca0c4f5/task.md) | [ACK-8-FU-HOPBOUNDARY](../ACK/ACK-8-FU-HOPBOUNDARY--6ca0c4f5/task.md) [ACK-10](../ACK/ACK-10--cf417e18/task.md) [ACK-8-FU-D2-OBLIGATIONLOST](../ACK/ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) [IDEM-12-FU-FLAKY-ENROL-E2E](../IDEM/IDEM-12-FU-FLAKY-ENROL-E2E--a4d80a44/task.md) [CLI-13](../CLI/CLI-13--c66dd902/task.md) [CLI-ENROL-E2E-SIGTERM-STARTUP-RACE](../UNASSIGNED/CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) |
 | fe0d9030-f95f-49b9-ab3b-68c96860df8a | proof-check.sh cannot authenticate go test evidence against adversarial TestMain output | todo | P2 | [task.md](proof-check.sh-cannot-authenticate-go-test-evidence-agai--fe0d9030/task.md) | — | [cea09b96-72db-40f1-84b4-c2e227eae1cf](proof-check.sh-subtest-SKIP-PASS-lines-invisible-to-plai--cea09b96/task.md) |
 | 3dbbd034-d699-4184-aec8-7efe59dd5c67 | Reconcile derived prose references against real blocks edges and report the ranked gap | todo | P3 | [task.md](Reconcile-derived-prose-references-against-real-blocks-e--3dbbd034/task.md) | — | [CONTEXT-SPEC-DEPS](../CONTEXT/CONTEXT-SPEC-DEPS--8280358d/task.md) |
 | 637fca2f-0fa6-439a-b6eb-361b681cdf80 | ENV: docker CLI needs an explicit socket+binary shim for agent shells (workaround known,… | todo | P3 | [task.md](ENV-docker-CLI-needs-an-explicit-socket-binary-shim-for--637fca2f/task.md) | — | [DEPLOY-2-FU-CONTAINERNAME](../DEPLOY/DEPLOY-2-FU-CONTAINERNAME--e9dd20b4/task.md) [DEPLOY-2](../DEPLOY/DEPLOY-2--14f8ec3b/task.md) [DEPLOY-3](../DEPLOY/DEPLOY-3--9eaf2d19/task.md) |

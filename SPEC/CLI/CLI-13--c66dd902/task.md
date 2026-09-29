@@ -114,6 +114,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md) — cmd/agent-bus test package is too slow for the Go default -race timeout, so go test -race… (todo)
 - [ed6853d4-b5de-437a-a3dc-430e1d38243f](../../PROCESS/Establish-a-periodic-repo-wide-security-sweep-additive-t--ed6853d4/task.md) — Establish a periodic repo-wide security sweep, additive to per-task review (todo)
 
 ---

@@ -32,6 +32,7 @@ ACK-8 was narrowed to the local-accept and settle boundaries in `internal/ack`. 
 
 
 - **follow-up of** [ACK-8](../ACK-8--bc12541b/task.md)
+- **relates to** [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +42,15 @@ ACK-8 was narrowed to the local-accept and settle boundaries in `internal/ack`. 
 
 
 - [ACK-8](../ACK-8--bc12541b/task.md) — ACK-8: ACK/NACK restart, replay and crash-consistency recovery (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md) — cmd/agent-bus test package is too slow for the Go default -race timeout, so go test -race… (todo)
 
 ---
 

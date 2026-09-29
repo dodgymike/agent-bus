@@ -5,19 +5,19 @@
 | Public id | `cf417e18-8315-4df3-9a22-05f06265da3b` |
 | Key | ACK-10 |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | ack |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:25:39.196280+00:00 |
-| Updated | 2026-08-09T08:25:39.196280+00:00 |
-| Completed | — |
+| Updated | 2026-09-29T19:53:00.245797+00:00 |
+| Completed | 2026-09-29T19:53:00.245782+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestAckVersionCompatibility$ ./internal/relay'
+go test -race -run "^TestAckVersionCompatibility$" ./internal/relay
 ```
 
 ## Description
@@ -34,6 +34,16 @@ Version the ACK/NACK wire/on-disk contract through reserved resources; define pe
 - **blocked by** [ACK-1](../ACK-1--e0ac42e1/task.md)
 - **blocked by** [ACK-3](../ACK-3--263c47fe/task.md)
 - **blocks** [ACK-12](../ACK-12--17406b3a/task.md)
+- **relates to** [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md) — cmd/agent-bus test package is too slow for the Go default -race timeout, so go test -race… (todo)
 
 ---
 
