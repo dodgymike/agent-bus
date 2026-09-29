@@ -8220,3 +8220,64 @@ Stale line citations outside this task's boundary: the enforcement-status bullet
 cites `client/canonical.go:515` (`verifySignedMessage`), `:479` (its doc) and
 `client/wedge_test.go:495` (`TestReadDoesNotYetVerifyReceivedMessages`). After this change those are
 at lines 571, 535 and 522. `INVARIANTS.md` is control plane and was not edited here.
+
+## 2026-09-26 — ACK-8-FU-HOPBOUNDARY (`6ca0c4f5-90a5-469a-a273-ed320347bccf`): crash-injection at the peer-hop ACK/NACK boundary
+
+Agent: feature-runner (claude-opus-5-5). Worktree base `9b3d1a1`. Code-only; not committed by this agent.
+
+Task, one sentence: SIGKILL the origin bus inside the durable write of a hop ACK (`Outbox.Settle(job,
+OutboxDelivered)`) and a hop NACK (`Outbox.Settle(job, OutboxAbandoned, reason)`) at before-write /
+prepare / commit, and prove recovery yields a prefix with no resurrection, no lost committed hop
+outcome, no index reuse, and an unchanged sender-visible `ack.Store` row.
+
+Invariants read in full: 1, 4, 5, 6, 10 (`INVARIANTS.md`); `ACK-CONTRACT.md` §1, §8.2 note 3, §8.4.
+
+Files:
+- `internal/crashinject/doc.go`, `internal/crashinject/crashinject.go` — NEW test-support package.
+  The ACK-8 kill wrapper and child runner, MOVED out of `internal/ack/crash_ack8_test.go` because a
+  `_test.go` file cannot be imported from `internal/relay`. API: `KillOnNth{Log, Kind, Nth, At}`,
+  `KillSelf()`, `RunChild(t, childTest, env...)`, kill points `BeforeWrite`/`AtPrepare`/`AtCommit`.
+  One behaviour difference from the old copy: an unknown kill point returns an error instead of
+  falling through to the commit kill.
+- `internal/crashinject/guard_test.go` — NEW guard: no non-test `.go` file in the module may import
+  `internal/crashinject` (it SIGKILLs its own process), plus a fixture test proving the walker can fail.
+- `internal/ack/crash_ack8_test.go` — rewired onto `crashinject`; its three assertions are unchanged.
+- `internal/relay/hopack_crash_test.go` — NEW. `TestHopAckCrashChild` (env-gated child, skips in a
+  normal run) and `TestHopAckCrashRecovery` (6 leaves: {delivered, abandoned} x {before-write,
+  prepare, commit}). One WAL shared by `ack.Store` and `Outbox` through a kind router.
+
+No product code changed. No CONTRACTS plane changed: no route, flag, env var, record type or on-disk
+format moved. No CLI / `AGENT_PROTOCOL.md` change: no agent-facing capability was added.
+Documentation step: performed inline by feature-runner (this entry and the `DECISIONS.md` entry).
+
+RED-before, one sabotage at a time, each reverted (`git diff --stat` empty afterwards):
+1. commit: `Outbox.Apply` drops terminal records -> both `*/commit` FAIL (job pending, listed in
+   `Pending()`, re-Enqueue accepted, repeat settle wrote 1 record). Other 4 PASS.
+2. prepare resurrection: `wal` replay applies dangling prepares -> both `*/prepare` FAIL (job settled,
+   2 committed outbox records, want 1).
+3. index reuse: `wal.Open` rewinds the writer to the burned index -> both `*/prepare` FAIL ("the first
+   write after recovery took prepare index 7, but the discarded prepare had already burned 7").
+4. lost accepted enqueue: `Outbox.Apply` drops pending records -> `*/before-write` and `*/prepare` FAIL
+   (job missing after recovery).
+5. before-write control: `KillOnNth` BeforeWrite does a `Begin` first -> both `*/before-write` FAIL
+   (dangling prepare [7], want none).
+6. hop ACK advances sender state: child calls `ack.Store.Settle(delivered)` next to the hop settle ->
+   all 6 FAIL (3 ack-kind records, want 2; row `delivered`, want `in_flight`).
+
+Proof (overlay of HEAD `9b3d1a1` + only the files above, overlay's own `scripts/proof-check.sh`):
+`go test -race -count=1 -run "HopAck" ./internal/relay` -> `proof-check: verdict=PASS class=test
+exit=0 tests_run=35 top_level=4 skipped=1 failed=0`. The skip is `TestHopAckCrashChild` (child, env
+unset); all 6 asserting leaves ran. The 35 include the pre-existing `TestRelayHopAckNack*` tests, which
+the regex also matches.
+Moved harness: `go test -race -count=1 -run "AckSettleCrash|NoProductionImport" ./internal/ack
+./internal/crashinject` -> `verdict=PASS tests_run=5 skipped=0 failed=0`.
+
+Gates (ACK-8-FU-HOPBOUNDARY):
+- reviewer (opus): COMPLETED, PASS. Two reviewer runs; both PASS (the first was dispatched with an
+  empty brief by mistake and reviewed the worktree anyway). Non-blocking: the stored proof regex
+  `HopAck` also matches `TestRelayHopAckNack*`; `-run "TestHopAckCrash"` pins this task's tests
+  (overlay proof-check: verdict=PASS tests_run=8 top_level=2 skipped=1 failed=0). Forwarder-layer
+  limit recorded in `DECISIONS.md`.
+- security (opus): COMPLETED, PASS. No critical/high/medium. LOW: the test drives `Outbox.Settle`,
+  not `Forwarder.deliver`; recorded in `DECISIONS.md`, no code change.
+- No tier skipped. Security was required: `internal/crashinject/guard_test.go` is a guard file.

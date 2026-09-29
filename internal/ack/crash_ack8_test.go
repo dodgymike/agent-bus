@@ -49,16 +49,11 @@
 package ack_test
 
 import (
-	"context"
-	"errors"
 	"os"
-	"os/exec"
-	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/dodgymike/agent-bus/internal/ack"
+	"github.com/dodgymike/agent-bus/internal/crashinject"
 	"github.com/dodgymike/agent-bus/internal/wal"
 )
 
@@ -108,19 +103,21 @@ func TestAck8SettleCrashChild(t *testing.T) {
 	var at string
 	switch point {
 	case ack8CrashBeforeSettle:
-		at = ack8KillBeforeWrite
+		at = crashinject.BeforeWrite
 	case ack8CrashSettlePrepare:
-		at = ack8KillAtPrepare
+		at = crashinject.AtPrepare
 	case ack8CrashSettleCommit:
-		at = ack8KillAtCommit
+		at = crashinject.AtCommit
 	default:
 		t.Fatalf("child: unknown crash point %q", point)
 	}
 
-	// nth = 2: the FIRST ack write is the Accept below, which must complete for
+	// Nth = 2: the FIRST ack write is the Accept below, which must complete for
 	// real — the row has to exist before there is a settle to crash. The second
-	// is the Settle, and that is the one cut into.
-	durable := &ack8KillOnNth{l: l, nth: 2, at: at}
+	// is the Settle, and that is the one cut into. The wrapper (and why it
+	// counts) lives in internal/crashinject, shared with internal/relay's
+	// hop-boundary crash tests (ACK-8-FU-HOPBOUNDARY).
+	durable := &crashinject.KillOnNth{Log: l, Kind: ack.RecordKind, Nth: 2, At: at}
 	if err := st.Attach(durable); err != nil {
 		t.Fatalf("child: Attach: %v", err)
 	}
@@ -130,67 +127,6 @@ func TestAck8SettleCrashChild(t *testing.T) {
 	}
 	err = st.Settle(ack8CrashKey, ack8Recipient, ack.StateDelivered, "", ack.AttestedByRecipientSignatureUnverified)
 	t.Fatalf("child: Settle returned %v but the durable log kills this process at %q; THE CRASH WAS NEVER INJECTED and any parent assertion built on it would be meaningless", err, point)
-}
-
-// ack8Kill* name the three points in the two-phase cycle this file cuts at.
-const (
-	ack8KillBeforeWrite = "before-write"
-	ack8KillAtPrepare   = "prepare"
-	ack8KillAtCommit    = "commit"
-)
-
-// ack8KillOnNth kills the process at a chosen point in the write path, on the
-// nth write of ack's kind.
-//
-// Counting is not a convenience. The child performs two ack writes and would
-// perform more if the store grew a transition; killing on the first one that
-// arrives would cut the ACCEPT rather than the SETTLE, and the test would still
-// look like an injected crash while asserting something else entirely. Every
-// other kind is passed through untouched for the same reason.
-type ack8KillOnNth struct {
-	l   *wal.Log
-	nth int
-	at  string
-	n   int
-}
-
-func (k *ack8KillOnNth) Write(e wal.Entry) (wal.Committed, error) {
-	if e.Kind != ack.RecordKind {
-		return k.l.Write(e)
-	}
-	k.n++
-	if k.n != k.nth {
-		return k.l.Write(e)
-	}
-	switch k.at {
-	case ack8KillBeforeWrite:
-		// Not one byte of this transaction ever reaches the file.
-		ack8KillSelf()
-	case ack8KillAtPrepare:
-		if _, err := k.l.Begin(e); err != nil {
-			return wal.Committed{}, err
-		}
-		// Begin returns only once the PREPARE record is FSYNCED. The Txn is
-		// deliberately never resolved and the transaction lock is never
-		// released: nothing runs after the kill, so there is nothing to release
-		// it for.
-		ack8KillSelf()
-	}
-	c, err := k.l.Write(e)
-	if err != nil {
-		return wal.Committed{}, err
-	}
-	// Write returns only once the COMMIT record is fsynced. The entry is
-	// accepted history; the caller is about to not be told.
-	ack8KillSelf()
-	return c, nil
-}
-
-// ack8KillSelf is a real SIGKILL to this process. Not os.Exit: os.Exit still
-// runs the runtime's exit path, and the point is that NOTHING runs.
-func ack8KillSelf() {
-	_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
-	select {} // unreachable; the signal is not catchable
 }
 
 // ---------------------------------------------------------------------------
@@ -207,33 +143,10 @@ func ack8KillSelf() {
 // that makes it impossible.
 func runAck8CrashChild(t *testing.T, dir, point string) {
 	t.Helper()
-
-	// A DEADLINE, matching internal/hub/ack_crash_test.go. A child that hangs
-	// instead of dying must fail this test in seconds; without a deadline it
-	// would hang until the PACKAGE timeout and report as an unrelated panic,
-	// which is a much harder failure to read.
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAck8SettleCrashChild$", "-test.v")
-	cmd.Env = append(os.Environ(),
+	crashinject.RunChild(t, "TestAck8SettleCrashChild",
 		envAck8CrashPoint+"="+point,
 		envAck8CrashDir+"="+dir,
 	)
-	out, err := cmd.CombinedOutput()
-
-	var ee *exec.ExitError
-	if !errors.As(err, &ee) {
-		t.Fatalf("crash child at %q returned err=%v, want an ExitError from SIGKILL.\nIf it exited cleanly the crash was never injected and nothing below is evidence.\nchild output:\n%s", point, err, out)
-	}
-	ws, ok := ee.Sys().(syscall.WaitStatus)
-	if !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
-		t.Fatalf("crash child at %q did not die of SIGKILL (waitstatus %v).\nchild output:\n%s", point, ee.Sys(), out)
-	}
-	// A child that SKIPPED is a child that never ran the write path.
-	if strings.Contains(string(out), "--- SKIP") {
-		t.Fatalf("crash child at %q SKIPPED; the crash window was never entered.\nchild output:\n%s", point, out)
-	}
 }
 
 // TestAckSettleCrashedAfterCommitIsRecoveredAsTerminal — invariant 4.

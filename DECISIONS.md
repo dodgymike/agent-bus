@@ -9550,3 +9550,42 @@ moved. `MessageSigningContext` and `MessageSigningFormatVersion` are unchanged, 
 format change and no existing signature is affected. Only WHICH existing fields feed the existing
 `canonicalize` changed. Nothing verifies signatures on the client read path yet; this makes the field
 selection correct for the verifier that will.
+
+## 2026-09-26 — The crash-injection harness moves into `internal/crashinject`, and the hop boundary is tested at the outbox write (`ACK-8-FU-HOPBOUNDARY`)
+
+**1. The harness is shared by moving it, not by copying it.** ACK-8's kill wrapper and child runner
+lived in `internal/ack/crash_ack8_test.go` (package `ack_test`), which `internal/relay` cannot import.
+Copying them into `internal/relay` would have made a third crash harness beside
+`internal/hub/ack_crash_test.go`, with a second copy of the "the child really died of SIGKILL and did
+not skip" check that could drift from the first. They now live in `internal/crashinject`, a non-test
+package, and `internal/ack` uses it too. `internal/hub/ack_crash_test.go` was left alone; migrating it
+is out of scope.
+
+Cost: a package under `internal/` that calls `syscall.Kill(os.Getpid(), SIGKILL)` and imports
+`testing`. Linked into the server it would be a crash path. `internal/crashinject/guard_test.go`
+fails if any non-test `.go` file in the module imports it, and a fixture test shows that walker
+flags a violating file. `crashinject.go` carries `//go:build linux || darwin`, like the
+tests that use it.
+
+**2. "Hop ACK/NACK" means the origin bus's `Outbox.Settle`, not `POST /v1/peer/ack`.** ACK-CONTRACT.md
+§8.2 defines E3 (hop ACK) as `RelayResponse.Accepted`, recorded as `OutboxDelivered`, and E4's hop
+half as the outbox job settling `abandoned`. Both are one durable `Outbox.Settle` write
+(`internal/relay/forward.go` `deliver` / `settle`). The peer-ack frame route settles `ack.Store`
+(plane C) and is a different write path already covered by ACK-8's settle tests.
+
+**3. The rule "a hop ACK must not advance the sender-visible state" is asserted two ways.** The
+recovered `ack.Store` row must still be exactly `in_flight` with no `settled_at`, class or
+attestation, AND the WAL must hold exactly the two ack-kind records written before the hop (accept,
+in-flight) — at all three kill points, for both outcomes. The second check catches a hop path that
+writes an ack record even if a later record happened to restore the row's fields. The hop NACK case
+asserts only that the OUTBOX WRITE ALONE does not move the sender row; E4's `undeliverable` is a
+separate `ack.Store.Settle` by whoever reacts to the abandonment, and this test does not wire one.
+
+Limit of this evidence (reviewer gate, 2026-09-26): the test drives `Outbox.Settle` directly, not
+`Forwarder.deliver`/`settle`. Today `internal/relay/forward.go` has no `ack.*` reference, so
+`Outbox.Settle` is the whole durable hop write. An `ack.Store` call added later in the forwarder would
+NOT be caught by these tests; it would need a forwarder-level test.
+
+Proof regex: `-run "HopAck"` also matches the pre-existing `TestRelayHopAckNack*` tests and would still
+pass with `hopack_crash_test.go` deleted. The narrower `-run "TestHopAckCrash"` is the proof that pins
+this task's tests.
