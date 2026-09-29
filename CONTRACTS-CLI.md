@@ -1363,12 +1363,17 @@ over the real one — on the one command whose product is a restart decision.
    ( = `RetryHorizonCeiling` = `idem.PeerOutageBudget` = 24h). Anything older has been swept out of
    the table. The prose in `-h` and in `limits[]` is **derived from the constant**, not typed beside
    it, so it cannot rot the day the constant moves; `retention_window_seconds` reports it exactly.
-2. **"NOTHING ABANDONED" DOES NOT MEAN "NOTHING LOST".** When a pending job passes the retry horizon
-   the sweep drops it **without a durable tombstone** — it cannot write one, because it runs holding
-   a lock this package never holds across a durable write. The only trace is a WARN line in the
-   **server's** log at the moment it was dropped. So a message can be lost and leave nothing for this
-   command to find. Tracked as **`RELAY-15-FU-SWEEP-TOMBSTONE`** (`da1ba9b7-ab59-476b-831e-4202b1b09ccc`);
-   this command references the gap and does not fix it.
+2. **A HORIZON DROP IS COUNTED AS ABANDONED ONLY ONCE THE BUS HAS RECORDED IT** (changed by
+   `RELAY-15-FU-SWEEP-TOMBSTONE`, 2026-09-29; this limit previously said a horizon drop left no
+   durable tombstone, which is no longer true). A pending job that passes the retry horizon, or is
+   dated more than `OutboxClockSkewAllowance` ahead of the clock, is dropped and gets a durable
+   `abandoned` record: from the running bus on its next outbox write (`Enqueue`/`Settle`), or at the
+   bus's next start (`Outbox.Attach`) for any drop the log does not yet settle. Its `reason` names
+   the retry horizon or the clock step. This command reads the log **without writing**, so a drop
+   whose record has not been written yet is NOT in the abandoned count: it is reported as a refused
+   record (`integrity.outbox_records_refused`), and the exit code is `8` (or `1` if the log is also
+   damaged), never `0`. Pinned line in `-h` and the human report: `A HORIZON DROP IS COUNTED AS
+   ABANDONED ONLY ONCE THE BUS HAS RECORDED IT`.
 
 Both limits appear in the human output, in `-h`, and in the JSON `limits` array — a caveat only
 humans can see is a caveat that gets dropped.

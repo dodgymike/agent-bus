@@ -2238,13 +2238,13 @@ message you sent.**
 - **It only ever sees the LAST 24 HOURS.** Outbox records are swept once they pass the retention
   window, so "there is no record of your message" from an operator may simply mean it is older than
   a day. That is not evidence it was delivered, and it is not evidence it was lost.
-- **"NOTHING ABANDONED" DOES NOT MEAN "NOTHING LOST", and this is the part worth understanding.**
-  When a pending job passes the retry horizon it is dropped **without a durable tombstone** — the
-  sweep cannot write one. The only trace is a WARN line in the server's own log at the moment it was
-  dropped. So a relayed message of yours can be lost and leave **nothing** in this table for an
-  operator to find. Tracked as `RELAY-15-FU-SWEEP-TOMBSTONE`
-  (`da1ba9b7-ab59-476b-831e-4202b1b09ccc`). **Never treat a clean outbox as proof your message
-  arrived** — a delivery acknowledgement is what proves that, not the absence of a complaint here.
+- **A job dropped at the retry horizon shows up as `abandoned` once the bus has recorded it**
+  (`RELAY-15-FU-SWEEP-TOMBSTONE`, 2026-09-29). A pending job that passes the 24h retry horizon is
+  dropped and the bus writes a durable `abandoned` record for it, with a reason naming the horizon:
+  on its next outbox write while running, or at its next start. Until that record is written, the
+  operator's read-only view reports the job as a refused record (exit `8`), not as abandoned.
+  **Never treat a clean outbox as proof your message arrived** — a delivery acknowledgement is what
+  proves that, not the absence of a complaint here.
 
 Exit codes: `0` drained · `1` the write-ahead log is damaged, so the question was **not** answered ·
 `2` usage · `3` the bus is running, stop it · `4` no bus identity in that directory · `5` the log

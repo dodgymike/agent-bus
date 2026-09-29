@@ -334,13 +334,14 @@ LIMITS OF THIS VIEW — READ BOTH BEFORE YOU TRUST A QUIET ANSWER
   1. IT CAN ONLY EVER ANSWER ABOUT THE LAST ` + outboxWindowLong + `. Retained records are swept
      once they pass the retention window (` + outboxWindowShort + `); anything older is gone from the
      table and nothing here can report it.
-  2. "NOTHING ABANDONED" DOES NOT MEAN "NOTHING LOST". When a pending job passes
-     the retry horizon it is dropped WITHOUT a durable tombstone — the sweep
-     cannot write one, because it runs holding a lock this package never holds
-     across a durable write. The only trace is a WARN line in the SERVER's log
-     at the moment it was dropped. So a message can be lost and leave nothing
-     for this command to find. Tracked as open task
-     RELAY-15-FU-SWEEP-TOMBSTONE (da1ba9b7-ab59-476b-831e-4202b1b09ccc).
+  2. A HORIZON DROP IS COUNTED AS ABANDONED ONLY ONCE THE BUS HAS RECORDED IT.
+     A pending job that passes the retry horizon (or is dated ahead of the
+     clock) is dropped and gets a durable "abandoned" record: from the running
+     bus on its next outbox write, or at the bus's next start for a drop the
+     log does not yet settle. This command reads the log without writing, so a
+     drop whose record is not written yet is NOT in the abandoned count; it is
+     reported as a refused record: exit 8 (1 if the log is also damaged),
+     never 0.
 
 FLAGS
   -data-dir <dir>   the bus's data directory (default "` + defaultDataDir + `"). It must
@@ -395,10 +396,10 @@ PRECEDENCE:  1  >  8  >  6  >  7  >  0
 var outboxLimits = []string{
 	"This view can only ever answer about the LAST " + outboxWindowLong + ": retained outbox records are swept once " +
 		"they pass the retention window, and anything older is gone from the table.",
-	"\"NOTHING ABANDONED\" DOES NOT MEAN \"NOTHING LOST\": a pending job dropped at the retry horizon leaves " +
-		"NO durable tombstone (the sweep cannot write one), only a WARN line in the server's log at the moment " +
-		"it was dropped. A message can therefore be lost and leave nothing for this command to find. " +
-		"Tracked as open task RELAY-15-FU-SWEEP-TOMBSTONE (da1ba9b7-ab59-476b-831e-4202b1b09ccc).",
+	"A HORIZON DROP IS COUNTED AS ABANDONED ONLY ONCE THE BUS HAS RECORDED IT: a pending job dropped at the " +
+		"retry horizon (or dated ahead of the clock) gets a durable abandoned record from the running bus on its " +
+		"next outbox write, or at the bus's next start. This command does not write, so a drop not yet recorded " +
+		"is reported as a refused record (exit 8), not as abandoned.",
 }
 
 // ---------------------------------------------------------------------------
@@ -739,10 +740,11 @@ func runOutboxCommand(args []string, stdout, stderr io.Writer) int {
 	// Errors only from the reader's own plumbing, but WARN is let through
 	// deliberately: the sweep that runs as the table is queried logs every
 	// pending job it drops at the retry horizon, individually and by name
-	// (invariant 6's loud-discard requirement). That WARN line is the ONLY
-	// trace such a job ever leaves — see limit 2 — so suppressing it here would
-	// throw away the one piece of evidence this command can still surface about
-	// it.
+	// (invariant 6's loud-discard requirement). This command never writes, so it
+	// never records the durable abandonment the bus writes for such a job
+	// (RELAY-15-FU-SWEEP-TOMBSTONE, limit 2); until the bus does, that WARN line
+	// and the refused-record count are the evidence, and suppressing the line
+	// here would throw half of it away.
 	lg := logging.New(stderr, logging.LevelWarn)
 
 	busID, jobs, integrity, cerr := readOutbox(dataDir, lg)

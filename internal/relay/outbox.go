@@ -162,8 +162,11 @@ const OutboxRetryHorizon = RetryHorizonCeiling
 // SAY EXACTLY WHAT IT DOES AND DOES NOT COVER. It covers pending records ALREADY
 // IN THE DURABLE LOG when the job settled. It does NOT make the job id
 // permanently unusable: a FRESH Enqueue after the tombstone retires is admitted
-// as a new job, which is caller-driven re-delivery and RELAY-19's to avoid (see
-// sweepLocked). And it is not by itself what stops a stale SIBLING outliving the
+// as a new job, which is caller-driven re-delivery and RELAY-19's to avoid. A
+// job DROPPED past the horizon gets its own durable `abandoned` tombstone
+// (RELAY-15-FU-SWEEP-TOMBSTONE, see RecordDroppedJobs), so it is refused for
+// this same window, and before that tombstone is written Enqueue refuses it
+// from Outbox.dropped. And it is not by itself what stops a stale SIBLING outliving the
 // settlement — that is upsertLocked's table-gated Retired check, which exists
 // because this window alone was proven insufficient.
 const OutboxSettledRetention = RetryHorizonCeiling
@@ -1016,7 +1019,43 @@ type Outbox struct {
 	// inflight holds at most ONE lifecycle transition per job, so two concurrent
 	// settles cannot both build a terminal record from the same pending one.
 	inflight map[string]struct{}
+
+	// dropped holds every PENDING job that was dropped — past the retry horizon,
+	// or by the FutureDated guard — and has NO durable settlement yet
+	// (RELAY-15-FU-SWEEP-TOMBSTONE). The drop itself happens under mu (the sweep)
+	// or inside Apply (replay), and neither may write; RecordDroppedJobs writes
+	// the `abandoned` record for each one from outside both. A job leaves this
+	// set when a terminal record for it is applied, from any path. Bounded by
+	// maxRetainedJobs; see addDroppedLocked.
+	dropped map[string]droppedJob
 }
+
+// droppedJob is one entry of Outbox.dropped.
+type droppedJob struct {
+	// rec is the pending record as it was dropped. Its EnqueuedAt is the anchor
+	// the tombstone keeps.
+	rec OutboxRecord
+	// cause is the specific reason the tombstone records.
+	cause string
+	// announced reports whether the drop has already been logged loudly. A
+	// runtime drop is logged the moment the sweep takes it. A REPLAY drop is
+	// not, because a later record in the same log may already settle the job:
+	// it is logged by RecordDroppedJobs (called by Attach, the end of replay)
+	// only if nothing settled it.
+	announced bool
+	// laterAnchors counts later pending records for the same job that replay
+	// refused because this job was already dropped. Reported on the ERROR line.
+	laterAnchors int
+}
+
+// Drop causes. The tombstone's reason is one of these, so an operator reading
+// `agent-bus outbox` can tell a horizon drop from any other abandonment.
+const (
+	outboxDropCauseHorizon = "the retry horizon elapsed before this job was delivered; it was dropped rather than retried, " +
+		"because a retry past idem.PeerOutageBudget is applied by the peer as a NEW message"
+	outboxDropCauseFutureDated = "the job was stamped further ahead of the clock than the skew allowance (the clock moved backwards under it), " +
+		"so its retry horizon could never elapse; it was dropped rather than retried"
+)
 
 // NewOutbox builds an empty outbox.
 func NewOutbox(o OutboxOptions) (*Outbox, error) {
@@ -1044,6 +1083,7 @@ func NewOutbox(o OutboxOptions) (*Outbox, error) {
 		retainedWritesByPeer: make(map[string]int),
 		expired:              make(map[string]struct{}),
 		inflight:             make(map[string]struct{}),
+		dropped:              make(map[string]droppedJob),
 	}
 	if ob.log == nil {
 		// The same nil-logger convention NewForwarder uses, rather than a nil
@@ -1142,12 +1182,20 @@ func (ob *Outbox) Attach(d OutboxDurableLog) error {
 	// must never do that while holding mu — see outboxCheckpointReclaims.
 	reclaims := outboxCheckpointReclaims(d)
 	ob.mu.Lock()
-	defer ob.mu.Unlock()
 	if ob.durable != nil {
+		ob.mu.Unlock()
 		return errors.New("relay: attaching the outbox durable log: already attached; an outbox is bound to exactly one durable log, and a second would give one in-memory delivery table two durable histories")
 	}
 	ob.durable = d
 	ob.checkpointReclaims = reclaims
+	ob.mu.Unlock()
+	// ATTACH IS THE END OF REPLAY, so it is where a replay drop is resolved
+	// (RELAY-15-FU-SWEEP-TOMBSTONE). Every pending record that replay held as
+	// dropped and no later record settled is logged at ERROR and gets its durable
+	// `abandoned` record now, outside mu, through the log just attached. A failed
+	// write does not fail Attach: the log is bound and the pending record is
+	// still unsettled on disk, so the next write path or the next boot retries.
+	_, _ = ob.RecordDroppedJobs()
 	return nil
 }
 
@@ -1210,12 +1258,11 @@ type OutboxJob struct {
 //
 //   - a caller must not treat a nil error as proof the job is queued. If it
 //     needs that, it should read Pending() or Lookup rather than infer it.
-//   - a job dropped this way — and a job dropped by the horizon sweep — leaves
-//     an enqueue record in the WAL with NO settlement beside it, so the durable
-//     trail shows an unresolved job. That is pre-existing behaviour of the
-//     horizon sweep rather than something this path introduced, and closing it
-//     means writing a durable abandonment from OUTSIDE the lock, which is the
-//     same follow-up sweepLocked already names.
+//   - a job dropped this way — and a job dropped by the horizon sweep — gets a
+//     durable `abandoned` record written by RecordDroppedJobs, which this call
+//     runs (deferred, outside mu) before it returns (RELAY-15-FU-SWEEP-TOMBSTONE).
+//     If that write fails the drop is logged at ERROR and retried on the next
+//     write path or detected again at the next start.
 //
 // A second Enqueue for a job that has already SETTLED is ErrOutboxSettled:
 // re-queueing a delivered message is the resurrection that turns at-least-once
@@ -1228,6 +1275,10 @@ func (ob *Outbox) Enqueue(job OutboxJob) (OutboxRecord, error) {
 	if durable == nil {
 		return OutboxRecord{}, ErrOutboxNotDurable
 	}
+	// Registered FIRST so it runs LAST, after the reservation release below: the
+	// sweep this call performs may drop jobs, and their durable abandonment is
+	// written here, outside mu (RELAY-15-FU-SWEEP-TOMBSTONE).
+	defer ob.recordDroppedAfterWrite()
 	// The destination is checked against OUR id before anything else: a job
 	// addressed to ourselves is a loop, and the durable record would make it a
 	// loop that survives a restart.
@@ -1258,6 +1309,16 @@ func (ob *Outbox) Enqueue(job OutboxJob) (OutboxRecord, error) {
 
 	ob.mu.Lock()
 	ob.sweepLocked(now)
+	// A JOB DROPPED PAST THE HORIZON (or by the FutureDated guard) IS NOT
+	// RE-ADMITTED, whether or not its durable abandonment has been written yet.
+	// Admitting it would give it a FRESH enqueue anchor — the horizon extension
+	// the pending-vs-pending rule refuses — and it would be retried past
+	// idem.PeerOutageBudget, where the peer applies it as a NEW message.
+	if dj, gone := ob.dropped[canon.JobID]; gone {
+		ob.mu.Unlock()
+		return OutboxRecord{}, fmt.Errorf("%w: job %s was dropped (enqueued %s: %s); re-queueing it would restart its retry horizon",
+			ErrOutboxSettled, canon.JobID, dj.rec.EnqueuedAt.UTC().Format(time.RFC3339Nano), dj.cause)
+	}
 	if existing, ok := ob.jobs[canon.JobID]; ok {
 		ob.mu.Unlock()
 		if existing.State.Terminal() {
@@ -1374,6 +1435,9 @@ func (ob *Outbox) Settle(jobID string, state OutboxState, reason string) (Outbox
 	if durable == nil {
 		return OutboxRecord{}, ErrOutboxNotDurable
 	}
+	// Runs last, outside mu: records any job this call's sweep dropped. See
+	// Enqueue.
+	defer ob.recordDroppedAfterWrite()
 	if !state.Terminal() {
 		return OutboxRecord{}, fmt.Errorf("%w: %s is not a terminal state; a settle moves a job OUT of pending", ErrInvalidOutboxRecord, state)
 	}
@@ -1527,14 +1591,13 @@ func (ob *Outbox) Pending() []OutboxRecord { return ob.Jobs(OutboxPending) }
 // this can only ever describe roughly THE LAST 24 HOURS. Anything older is gone
 // from the table and there is nothing here to report it.
 //
-// Worse, and it is the limit an operator must be told about explicitly: the
-// horizon sweep WRITES NO DURABLE TOMBSTONE (see sweepLocked — it cannot, since
-// it runs with mu held and this package never holds the lock across a durable
-// write). A pending job dropped at the horizon leaves a WARN line in the
-// server's log and NOTHING in this table. So an empty abandoned set is evidence
-// that nothing was RECORDED as lost inside the window, and is NOT evidence that
-// nothing was lost. Any caller that renders this for a human must state that,
-// or it converts a gap into a false assurance.
+// A pending job dropped at the horizon (or by the FutureDated guard) appears in
+// the abandoned set only once its durable abandonment has been written
+// (RELAY-15-FU-SWEEP-TOMBSTONE): by the next Enqueue or Settle, by Attach at the
+// next start, or by an explicit RecordDroppedJobs. Until then it is in NO state
+// this method reports. A caller that renders this for a human must say so; a
+// read-only caller that never writes (the `agent-bus outbox` command) never
+// records one, and reports such a job as a refused record instead.
 func (ob *Outbox) Jobs(states ...OutboxState) []OutboxRecord {
 	ob.mu.Lock()
 	defer ob.mu.Unlock()
@@ -1663,9 +1726,17 @@ func (ob *Outbox) removePending(peerBusID string) {
 // loss rather than failing Open — invariant 6 settled that recovery ALWAYS
 // reaches a running server — so an error returned there does not stop the boot,
 // it silently drops a job and calls it recovered. So every failure path here — an undecodable record,
-// an invalid one, the capacity bound, the age horizon, a non-monotonic
-// transition — LOGS LOUDLY AND SPECIFICALLY at ERROR and returns nil. SILENT
-// discard is the defect, not discard itself.
+// an invalid one, the capacity bound, a non-monotonic transition — LOGS LOUDLY
+// AND SPECIFICALLY at ERROR and returns nil. SILENT discard is the defect, not
+// discard itself.
+//
+// THE AGE HORIZON AND THE FUTUREDATED GUARD ARE THE EXCEPTION, AND THEY ARE NOT
+// SILENT (RELAY-15-FU-SWEEP-TOMBSTONE). A pending record dropped by either is
+// HELD in Outbox.dropped without a log line, because a LATER record in the same
+// log may already settle the job — logging at Apply time is what re-logged the
+// same settled jobs at ERROR on every boot. Once replay is over, Attach calls
+// RecordDroppedJobs, which logs every drop still unsettled at ERROR and writes
+// its durable abandonment. Apply itself still never writes.
 //
 // A discard here is FAIL-SAFE IN THE DIRECTION THAT MATTERS. Dropping a PENDING
 // record loses a relay hop, which costs availability and is logged as the data
@@ -1807,6 +1878,37 @@ func (ob *Outbox) upsertLocked(r OutboxRecord, now time.Time, source string) err
 		return fmt.Errorf("%w: job %s is addressed to this bus (%s); it is a loop, and a durable one", ErrOutboxSelfAddressed, r.JobID, ob.busID)
 	}
 
+	// A TERMINAL RECORD RESOLVES A DROP (RELAY-15-FU-SWEEP-TOMBSTONE). Whatever
+	// happens to the record below — applied, merged, or retired at Debug — the
+	// job's settlement is in the durable log, so the drop is recorded and nothing
+	// is left to write or to report. This is what makes replay order harmless: a
+	// past-horizon pending record is HELD in dropped (below) rather than reported,
+	// and the settlement that follows it in the log removes it here.
+	if r.State.Terminal() {
+		delete(ob.dropped, r.JobID)
+	}
+
+	// A PENDING RECORD FOR A JOB ALREADY DROPPED is not admitted. Either it is
+	// the same record applied twice (the live Apply and then the fold of one
+	// Enqueue), or it is a later enqueue of the same job with a FRESH anchor —
+	// the horizon extension the pending-vs-pending rule below refuses. The first
+	// anchor wins. Not logged above Debug here: if the job is later settled in
+	// the log there is nothing to report, and if it is not, RecordDroppedJobs
+	// reports the job, with this count, at ERROR.
+	if r.State == OutboxPending {
+		if dj, gone := ob.dropped[r.JobID]; gone {
+			if !dj.rec.EnqueuedAt.Equal(r.EnqueuedAt) {
+				dj.laterAnchors++
+				ob.dropped[r.JobID] = dj
+				ob.log.Debug("refusing a later pending record for an outbox job already dropped; its retry horizon runs from the first enqueue",
+					"job_id", r.JobID, "source", source,
+					"first_enqueued_at", dj.rec.EnqueuedAt.UTC().Format(time.RFC3339Nano),
+					"refused_enqueued_at", r.EnqueuedAt.UTC().Format(time.RFC3339Nano))
+			}
+			return nil
+		}
+	}
+
 	// A FUTURE-DATED PENDING RECORD DISABLES THE HORIZON IT ANCHORS. Expired is
 	// a subtraction against the clock, so a pending record dated ahead of now is
 	// never expired — the age horizon, which is what stands between a stale job
@@ -1845,6 +1947,11 @@ func (ob *Outbox) upsertLocked(r OutboxRecord, now time.Time, source string) err
 	// rather than discarding the record, which is a behaviour change with its
 	// own memory-versus-disk question and belongs to RELAY-19, not here.
 	if r.FutureDated(now, OutboxClockSkewAllowance) {
+		// HELD, NOT DISCARDED, when the table has no record of the job: see
+		// holdDroppedLocked. Otherwise (or past the bound) refused as before.
+		if ob.holdDroppedLocked(r, outboxDropCauseFutureDated) {
+			return nil
+		}
 		return fmt.Errorf("%w: enqueued_at is %s, more than %s ahead of the clock (%s); a future-dated pending record can never expire, so the retry horizon would not apply to it",
 			ErrInvalidOutboxRecord, r.EnqueuedAt.UTC().Format(time.RFC3339Nano), OutboxClockSkewAllowance, now.UTC().Format(time.RFC3339Nano))
 	}
@@ -1855,6 +1962,9 @@ func (ob *Outbox) upsertLocked(r OutboxRecord, now time.Time, source string) err
 	// outside idem.PeerOutageBudget, where the receiving bus has forgotten the
 	// applied key and would take the retry as a NEW message.
 	if r.Expired(now, ob.retryHorizon) {
+		if ob.holdDroppedLocked(r, outboxDropCauseHorizon) {
+			return nil
+		}
 		return fmt.Errorf("%w: enqueued %s ago, past the %s horizon (idem.PeerOutageBudget); the message is DROPPED rather than retried, because a retry past the horizon is applied by the peer as a NEW message",
 			ErrOutboxExpired, now.Sub(r.EnqueuedAt).Truncate(time.Second), ob.retryHorizon)
 	}
@@ -2093,20 +2203,16 @@ func (ob *Outbox) upsertLocked(r OutboxRecord, now time.Time, source string) err
 // is precisely the discard invariant 6 says must never be silent. A settled
 // tombstone ageing out is routine and is logged at Debug.
 //
-// # THE SWEEP WRITES NO DURABLE TOMBSTONE, AND THAT IS A REQUIREMENT ON RELAY-19
+// # THE SWEEP DOES NOT WRITE THE TOMBSTONE ITSELF; IT QUEUES IT
 //
-// A horizon drop removes the record from memory and logs it; it does NOT write
-// an "abandoned" record. It cannot: sweepLocked runs with mu held, and this
-// package never holds the lock across a durable write. The consequence is real
-// and must not be discovered later — after a drop, the same job id is
-// Enqueue-able again with a FRESH enqueue anchor, which is exactly the horizon
-// extension the pending-vs-pending rule refuses elsewhere.
-//
-// It is not a hole in part 1, because nothing but a forwarder decides to
-// re-queue and no forwarder reaches this code yet. It IS a requirement on
-// RELAY-19: a forwarder must not re-enqueue a job it has seen dropped past the
-// horizon, and if a durable abandonment is wanted it has to be written by a
-// caller OUTSIDE the lock, as Settle already does.
+// It cannot write: sweepLocked runs with mu held, and this package never calls
+// into the durable log while holding it. So a dropped pending job is put in
+// Outbox.dropped, and RecordDroppedJobs writes its durable `abandoned` record
+// from outside the lock — deferred at the end of every Enqueue and Settle, and
+// at Attach (RELAY-15-FU-SWEEP-TOMBSTONE). Until that record lands, Enqueue
+// refuses the job id from dropped, so it cannot be re-queued with a FRESH
+// enqueue anchor (the horizon extension the pending-vs-pending rule refuses);
+// after it lands, the terminal record refuses it for OutboxSettledRetention.
 //
 // The caller must hold mu.
 func (ob *Outbox) sweepLocked(now time.Time) {
@@ -2131,22 +2237,24 @@ func (ob *Outbox) sweepLocked(now time.Time) {
 			} else {
 				ob.del(id)
 			}
-			ob.log.Warn("DROPPING an outbox job stamped further ahead of the clock than the skew allowance; the clock moved backwards under it, and a future-dated job can never age out. This message will never reach the peer",
+			ob.log.Warn("DROPPING an outbox job stamped further ahead of the clock than the skew allowance; the clock moved backwards under it, and a future-dated job can never age out. This message will never reach the peer. A durable abandonment is written for it on the next outbox write",
 				"job_id", r.JobID, "peer_bus", r.PeerBusID, "origin_message_id", r.OriginMessageID,
 				"enqueued_at", r.EnqueuedAt.UTC().Format(time.RFC3339Nano),
 				"clock", now.UTC().Format(time.RFC3339Nano),
 				"allowance", OutboxClockSkewAllowance.String())
+			ob.addDroppedLocked(r, outboxDropCauseFutureDated, true)
 		case r.Expired(now, ob.retryHorizon):
 			if checkpointed {
 				ob.expired[id] = struct{}{}
 			} else {
 				ob.del(id)
 			}
-			ob.log.Warn("DROPPING an outbox job that has passed the retry horizon; this message will never reach the peer",
+			ob.log.Warn("DROPPING an outbox job that has passed the retry horizon; this message will never reach the peer. A durable abandonment is written for it on the next outbox write",
 				"job_id", r.JobID, "peer_bus", r.PeerBusID, "origin_message_id", r.OriginMessageID,
 				"enqueued_at", r.EnqueuedAt.UTC().Format(time.RFC3339Nano),
 				"age", now.Sub(r.EnqueuedAt).Truncate(time.Second).String(),
 				"horizon", ob.retryHorizon.String())
+			ob.addDroppedLocked(r, outboxDropCauseHorizon, true)
 		case r.Retired(now, ob.settledRetention):
 			if checkpointed {
 				ob.expired[id] = struct{}{}
@@ -2158,6 +2266,209 @@ func (ob *Outbox) sweepLocked(now time.Time) {
 				"settled_at", r.SettledAt.UTC().Format(time.RFC3339Nano))
 		}
 	}
+}
+
+// holdDroppedLocked decides what happens to a PENDING record that upsertLocked
+// has found past the horizon or future-dated.
+//
+// If the table holds no record of the job, the record is HELD in dropped and
+// nothing is logged yet: on replay a later settlement for the job may follow it
+// in the log, and a drop whose settlement is durable is not a loss to report
+// (RELAY-15-FU-SWEEP-TOMBSTONE). RecordDroppedJobs reports and records whatever
+// is still held when it runs.
+//
+// It returns false — and the caller refuses the record with the error it
+// always returned, which Apply and foldIn log at ERROR — when the table already
+// holds a record for the job (a live pending record with a different anchor, or
+// a settlement: both are the pre-existing refusals), or when dropped is full.
+//
+// The caller must hold mu.
+func (ob *Outbox) holdDroppedLocked(r OutboxRecord, cause string) bool {
+	if _, ok := ob.jobs[r.JobID]; ok {
+		return false
+	}
+	return ob.addDroppedLocked(r, cause, false)
+}
+
+// addDroppedLocked records a dropped pending job that has no durable
+// settlement. The first entry for a job wins (its anchor is the one the
+// tombstone keeps). It returns false only when dropped is at its bound.
+//
+// THE BOUND IS maxRetainedJobs, the same number that bounds the table the
+// jobs were dropped from. Past it the drop is still logged loudly — by the
+// sweep here, and by the caller's refusal on the replay path — but it is not
+// held, so no tombstone is written and the next boot detects it again. That is
+// the pre-RELAY-15-FU-SWEEP-TOMBSTONE behaviour, and it is the safe direction:
+// repeated noise, never silence.
+//
+// The caller must hold mu.
+func (ob *Outbox) addDroppedLocked(r OutboxRecord, cause string, announced bool) bool {
+	if _, ok := ob.dropped[r.JobID]; ok {
+		return true
+	}
+	if len(ob.dropped) >= ob.maxRetainedJobs {
+		if announced {
+			ob.log.Error("an outbox job was DROPPED and its durable abandonment CANNOT be queued: too many dropped jobs are already waiting for theirs. The drop is not recorded, and the next start detects it again",
+				"job_id", r.JobID, "peer_bus", r.PeerBusID, "origin_message_id", r.OriginMessageID,
+				"waiting", len(ob.dropped), "limit", ob.maxRetainedJobs)
+		}
+		return false
+	}
+	ob.dropped[r.JobID] = droppedJob{rec: r, cause: cause, announced: announced}
+	return true
+}
+
+// recordDroppedAfterWrite runs RecordDroppedJobs if anything is waiting. It is
+// deferred by Enqueue and Settle so a job their sweep dropped is recorded by the
+// same call, outside mu. Its error is already logged by RecordDroppedJobs and
+// must not change the caller's result: the caller's own record is durable (or
+// refused) independently.
+func (ob *Outbox) recordDroppedAfterWrite() {
+	ob.mu.Lock()
+	n := len(ob.dropped)
+	ob.mu.Unlock()
+	if n > 0 {
+		_, _ = ob.RecordDroppedJobs()
+	}
+}
+
+// RecordDroppedJobs writes a durable `abandoned` record for every pending job
+// that was dropped — past the retry horizon, or by the FutureDated guard — and
+// has no durable settlement yet. It returns how many it recorded.
+//
+// # WHY IT EXISTS (RELAY-15-FU-SWEEP-TOMBSTONE)
+//
+// The two places a pending job is dropped cannot write. sweepLocked holds mu,
+// and this package never calls into the durable log while holding it (see
+// outboxCheckpointReclaims for the measured deadlock). Apply is the replay path,
+// which is read-only, and on a live commit it runs inside wal.Log.Write. Without
+// a record, the WAL showed an enqueue with no settlement, the same records were
+// discarded and logged at ERROR on every boot, and the job id could be enqueued
+// again with a fresh horizon anchor.
+//
+// # WHO CALLS IT
+//
+// Attach, which is the end of replay; and Enqueue and Settle (deferred, after
+// their own write), so a job dropped by a live sweep is recorded on the next
+// write path. It is exported so a composition root or a test can drive it
+// directly; calling it with nothing waiting does nothing.
+//
+// # LOGGING (invariant 6)
+//
+// A drop that has not been logged yet — every replay drop, because replay holds
+// them silently until it knows no later record settles them — is logged here at
+// ERROR, one line per job, BEFORE the write is attempted. So a drop is always
+// logged loudly at least once per process that detects it, and it stops being
+// logged only once its abandonment is durable: if the write fails, or the
+// process dies first, the pending record is still unsettled in the log and the
+// next boot detects and logs it again. A failed write is logged at ERROR too.
+//
+// With no durable log it logs what it can and returns ErrOutboxNotDurable.
+//
+// # IDEMPOTENCY
+//
+// Each write is one complete `abandoned` record for the job id the pending
+// record already carries; no id is minted. A job with a write in flight is
+// skipped (inflight), so two concurrent callers cannot write two tombstones.
+// If the process dies after the tombstone's commit but before this call
+// returns, the next replay finds the tombstone after the pending record and
+// writes nothing.
+func (ob *Outbox) RecordDroppedJobs() (int, error) {
+	durable := ob.durableLog()
+	now := ob.now().UTC()
+
+	ob.mu.Lock()
+	ob.sweepLocked(now)
+	ids := make([]string, 0, len(ob.dropped))
+	for id := range ob.dropped {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	todo := make([]droppedJob, 0, len(ids))
+	for _, id := range ids {
+		dj := ob.dropped[id]
+		if !dj.announced {
+			ob.log.Error("an outbox job was DROPPED during recovery: its pending record is past the retry horizon or dated ahead of the clock, and no settlement for it is in the log. This message will never reach the peer. A durable abandonment is being recorded for it",
+				"job_id", dj.rec.JobID, "peer_bus", dj.rec.PeerBusID, "origin_message_id", dj.rec.OriginMessageID,
+				"enqueued_at", dj.rec.EnqueuedAt.UTC().Format(time.RFC3339Nano),
+				"clock", now.Format(time.RFC3339Nano),
+				"later_pending_records_refused", dj.laterAnchors,
+				"cause", dj.cause)
+			dj.announced = true
+			ob.dropped[id] = dj
+		}
+		if durable == nil {
+			continue
+		}
+		if _, busy := ob.inflight[id]; busy {
+			continue
+		}
+		ob.inflight[id] = struct{}{}
+		todo = append(todo, dj)
+	}
+	waiting := len(ob.dropped)
+	ob.mu.Unlock()
+
+	if durable == nil {
+		if waiting == 0 {
+			return 0, nil
+		}
+		return 0, ErrOutboxNotDurable
+	}
+
+	recorded := 0
+	var firstErr error
+	for _, dj := range todo {
+		err := ob.writeDropTombstone(durable, dj, now)
+		ob.mu.Lock()
+		delete(ob.inflight, dj.rec.JobID)
+		ob.mu.Unlock()
+		if err != nil {
+			ob.log.Error("the durable abandonment for a DROPPED outbox job could NOT be written; the job stays recorded only as pending, and is retried on the next outbox write or detected again at the next start",
+				"job_id", dj.rec.JobID, "peer_bus", dj.rec.PeerBusID, "origin_message_id", dj.rec.OriginMessageID, "err", err.Error())
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		recorded++
+	}
+	if recorded > 0 {
+		ob.log.Warn("recorded a durable abandonment for outbox jobs dropped past the retry horizon (or dated ahead of the clock); each drop was logged above, and a later start will not report them again",
+			"recorded", recorded, "failed", len(todo)-recorded)
+	}
+	return recorded, firstErr
+}
+
+// writeDropTombstone durably writes the abandoned record for one dropped job
+// and folds it in. The caller holds the job's inflight reservation and NOT mu.
+func (ob *Outbox) writeDropTombstone(durable OutboxDurableLog, dj droppedJob, now time.Time) error {
+	settled := dj.rec
+	settled.State = OutboxAbandoned
+	settled.SettledAt = now
+	// Clamped forward, as Settle clamps: a future-dated job's enqueue time is
+	// ahead of now, and validate refuses a settlement before its enqueue. The
+	// clamp only moves the timestamp to an instant this bus already recorded.
+	if settled.SettledAt.Before(settled.EnqueuedAt) {
+		settled.SettledAt = settled.EnqueuedAt
+	}
+	settled.Reason = sanitiseOutboxReason(dj.cause)
+	canon, body, err := canonicalOutboxRecord(settled)
+	if err != nil {
+		return err
+	}
+	if _, err := durable.Write(wal.Entry{Kind: OutboxRecordKind, Body: body}); err != nil {
+		return fmt.Errorf("relay: writing the abandoned record for dropped job %s: %w", canon.JobID, err)
+	}
+	// The abandonment is durable. upsertLocked removes the job from dropped
+	// when it applies the terminal record; it is removed here as well so a
+	// refusal by the in-memory table (logged by foldIn) cannot leave a job whose
+	// abandonment is on disk queued to be written again.
+	ob.foldIn(canon, "drop-tombstone")
+	ob.mu.Lock()
+	delete(ob.dropped, canon.JobID)
+	ob.mu.Unlock()
+	return nil
 }
 
 // Name, Kinds, Snapshot and Restore implement wal.CheckpointParticipant.
@@ -2182,10 +2493,30 @@ func (ob *Outbox) Snapshot(highWater uint64) ([]byte, error) {
 	defer ob.mu.Unlock()
 	ob.sweepLocked(ob.now())
 	ids := make([]string, 0, len(ob.jobs))
+	omitted := make(map[string]struct{}, len(ob.expired))
 	for id := range ob.jobs {
-		if _, omit := ob.expired[id]; !omit {
-			ids = append(ids, id)
+		_, omit := ob.expired[id]
+		// A pending record dropped with no durable abandonment yet is NOT
+		// omitted: omitting it would let the checkpoint compact away the only
+		// durable evidence of the job before its tombstone is written
+		// Restored, it is swept and held again. A job with a transition IN
+		// FLIGHT is omitted as before: that transition is writing its terminal
+		// record into the tail, and Checkpoint's cleanup rebases it.
+		//
+		// Checkpoint deliberately does NOT write the pending abandonments
+		// first: a late Settle of a job the sweep has only MARKED expired is
+		// still admitted on a checkpoint-capable log, and writing `abandoned`
+		// ahead of it would turn that settlement into a contradiction.
+		if _, unrecorded := ob.dropped[id]; unrecorded {
+			if _, busy := ob.inflight[id]; !busy {
+				omit = false
+			}
 		}
+		if omit {
+			omitted[id] = struct{}{}
+			continue
+		}
+		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 	s := outboxCheckpointSnapshot{Version: outboxCheckpointVersion, HighWater: highWater, Records: make([]json.RawMessage, 0, len(ids))}
@@ -2193,7 +2524,7 @@ func (ob *Outbox) Snapshot(highWater uint64) ([]byte, error) {
 		omittedBodies:  make(map[string][]byte, len(ob.expired)),
 		terminalBodies: make(map[string][]byte),
 	}
-	for id := range ob.expired {
+	for id := range omitted {
 		body, err := ob.jobs[id].Encode()
 		if err != nil {
 			return nil, fmt.Errorf("relay: snapshot omitted outbox job %s: %w", id, err)
@@ -2267,6 +2598,7 @@ func (ob *Outbox) Restore(snapshot []byte, highWater uint64) error {
 	ob.retainedByPeer = make(map[string]int)
 	ob.reservationBytes = make(map[string]int)
 	ob.expired = make(map[string]struct{})
+	ob.dropped = make(map[string]droppedJob)
 	for _, r := range records {
 		ob.put(r.JobID, r)
 	}

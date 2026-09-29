@@ -808,22 +808,22 @@ func TestOutboxCommandHelpIsExit0OnStdoutAndCarriesBothLimits(t *testing.T) {
 // how a doc proof passes over a fix that was never made.
 var ob54HelpLimitLines = []string{
 	"IT CAN ONLY EVER ANSWER ABOUT THE LAST 24 HOURS",
-	`"NOTHING ABANDONED" DOES NOT MEAN "NOTHING LOST"`,
+	"A HORIZON DROP IS COUNTED AS ABANDONED ONLY ONCE THE BUS HAS RECORDED IT",
 }
 
 // ob54HumanLimitLines are the same two limits as they appear in the REPORT,
 // which is a different string from the usage text and must carry them too.
 var ob54HumanLimitLines = []string{
 	"LAST 24 HOURS",
-	`"NOTHING ABANDONED" DOES NOT MEAN "NOTHING LOST"`,
+	"A HORIZON DROP IS COUNTED AS ABANDONED ONLY ONCE THE BUS HAS RECORDED IT",
 }
 
 // TestOutboxCommandHumanOutputCarriesBothHonestyLimits.
 //
 // The quiet answer is the dangerous one: an operator who reads "nothing
-// abandoned" without limit 2 concludes nothing was LOST, which this command
-// cannot support — a pending job dropped at the retry horizon leaves NO durable
-// tombstone, only a WARN line in the server's log at the moment it was dropped.
+// abandoned" without limit 2 does not learn that a horizon drop is counted only
+// once the bus has written its durable abandonment (RELAY-15-FU-SWEEP-TOMBSTONE);
+// until then this read-only command reports it as a refused record.
 // So the limits are asserted on the DRAINED run, where the temptation to omit
 // them is greatest, as well as on a run that reports jobs.
 func TestOutboxCommandHumanOutputCarriesBothHonestyLimits(t *testing.T) {
@@ -893,7 +893,7 @@ func TestOutboxCommandJSONShape(t *testing.T) {
 		}
 		limits, ok := obj["limits"].([]interface{})
 		if !ok || len(limits) != 2 {
-			t.Fatalf("limits = %v, want a TWO-element array (the retention window, and \"nothing abandoned\" is not \"nothing lost\")", obj["limits"])
+			t.Fatalf("limits = %v, want a TWO-element array (the retention window, and when a horizon drop is counted as abandoned)", obj["limits"])
 		}
 		joined := fmt.Sprint(limits...)
 		for _, needle := range ob54HumanLimitLines {
@@ -1682,11 +1682,15 @@ func TestOutboxCommandRefusalOutranksASurvivingPendingJob(t *testing.T) {
 	if _, err := ids.LoadOrCreateBusID(dir, ob54BusID); err != nil {
 		t.Fatalf("ids.LoadOrCreateBusID(%s): %v", dir, err)
 	}
-	stale := time.Now().Add(-(relay.OutboxRetryHorizon + time.Hour))
-	ob54Session(t, dir, func() time.Time { return stale }, ob54Pending(ob54PeerA, 1))
-	// A SECOND session under the real clock appends a job that will survive the
-	// replay. It reopens the same directory exactly as a restarted bus would.
+	// A job that will survive the replay, written by a bus session under the
+	// real clock.
 	ob54Session(t, dir, nil, ob54Pending(ob54PeerB, 2))
+	// THEN the stale job, appended RAW with no bus session after it. Since
+	// RELAY-15-FU-SWEEP-TOMBSTONE a bus START records a past-horizon pending job
+	// as abandoned (Attach), so a second ob54Session here would turn this
+	// fixture's refusal into an abandonment. The raw append models the state
+	// this exit code is for: a drop in the log that no bus has recorded yet.
+	ob54AppendRawPending(t, dir, ob54PeerA, 1, time.Now().Add(-(relay.OutboxRetryHorizon + time.Hour)))
 
 	code, stdout, stderr := ob54Run(t, "-data-dir", dir, "-json")
 	if code != exitOutboxUnverifiedDrain {
@@ -2049,5 +2053,68 @@ func TestOutboxCommandStoredReasonCannotRepaintTheTerminal(t *testing.T) {
 	// argv, and an unquoted path holding an ESC repaints the report below it.
 	if !strings.Contains(stdout, strconv.Quote(dir)) {
 		t.Fatalf("the report header does not print the data directory QUOTED:\n%s", stdout)
+	}
+}
+
+// ob54AppendRawPending writes one PENDING outbox record straight to the WAL,
+// with no outbox attached, so nothing replays it, sweeps it or records its
+// drop. It is the on-disk state a bus leaves when it wrote a pending job and
+// has not yet recorded that job's horizon drop.
+func ob54AppendRawPending(t *testing.T, dir, peer string, seq uint64, enqueuedAt time.Time) {
+	t.Helper()
+	msgID, err := ids.MessageID(ob54OriginBus, seq)
+	if err != nil {
+		t.Fatalf("ids.MessageID(%s, %d): %v", ob54OriginBus, seq, err)
+	}
+	rec := relay.OutboxRecord{
+		JobID: relay.DeriveJobID(peer, msgID), PeerBusID: peer, OriginMessageID: msgID,
+		Size: 11, ContentSHA256: ob54Hash, EnqueuedAt: enqueuedAt.UTC(), State: relay.OutboxPending,
+	}
+	body, err := rec.Encode()
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	l, err := wal.Open(wal.LogOptions{Dir: dir, Logger: logging.New(io.Discard, logging.LevelError)})
+	if err != nil {
+		t.Fatalf("wal.Open(%s): %v", dir, err)
+	}
+	if _, err := l.Write(wal.Entry{Kind: relay.OutboxRecordKind, Body: body}); err != nil {
+		l.Close()
+		t.Fatalf("wal.Log.Write: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatalf("wal.Log.Close: %v", err)
+	}
+}
+
+// TestOutboxHorizonTombstoneCommandSeesAbandonedAfterRestart is the operator
+// view of RELAY-15-FU-SWEEP-TOMBSTONE: a pending job left past the retry horizon
+// is a refused record (exit 8) until a bus starts over the directory; that start
+// records its durable abandonment, and from then on the command reports it as
+// ABANDONED (exit 7) with nothing refused.
+func TestOutboxHorizonTombstoneCommandSeesAbandonedAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := ids.LoadOrCreateBusID(dir, ob54BusID); err != nil {
+		t.Fatalf("ids.LoadOrCreateBusID(%s): %v", dir, err)
+	}
+	stale := time.Now().Add(-(relay.OutboxRetryHorizon + time.Hour))
+	ob54Session(t, dir, func() time.Time { return stale }, ob54Pending(ob54PeerA, 1))
+	if code, stdout, _ := ob54Run(t, "-data-dir", dir, "-json"); code != exitOutboxUnverifiedDrain {
+		t.Fatalf("before any restart: exit = %d, want %d (the drop is not recorded yet):\n%s", code, exitOutboxUnverifiedDrain, stdout)
+	}
+
+	// A bus start under the real clock: replay, then Attach records the drop.
+	ob54Session(t, dir, nil, nil)
+
+	code, stdout, stderr := ob54Run(t, "-data-dir", dir, "-json")
+	if code != exitOutboxAbandoned {
+		t.Fatalf("after a restart: exit = %d, want %d (abandoned)\nstdout: %s\nstderr: %s", code, exitOutboxAbandoned, stdout, stderr)
+	}
+	obj := ob54JSON(t, stdout)
+	if got := ob54Count(t, obj, "abandoned"); got != 1 {
+		t.Fatalf("counts.abandoned = %d, want 1:\n%s", got, stdout)
+	}
+	if got := ob54IntegrityInt(t, obj, "outbox_records_refused"); got != 0 {
+		t.Fatalf("integrity.outbox_records_refused = %d, want 0 once the drop is recorded:\n%s", got, stdout)
 	}
 }

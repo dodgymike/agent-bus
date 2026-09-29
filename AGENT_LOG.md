@@ -8392,3 +8392,34 @@ Task: when `relay.Forwarder.Resume` abandons a recovered onward job, tell the se
 - Premise correction recorded in `DECISIONS.md` 2026-09-26: `RELAY-48` already made the golden-path
   onward hop survive restart; the remaining abandon arms are what this reports, except the
   no-longer-retained arm, which is only logged (reviewer finding, fixed in docs).
+
+## 2026-09-29 — RELAY-15-FU-SWEEP-TOMBSTONE (feature-runner, worktree base `80e8e99`) — NOT committed
+
+Task (`da1ba9b7-ab59-476b-831e-4202b1b09ccc`): a pending outbox job dropped past the retry horizon
+(or by the FutureDated guard) gets a durable `abandoned` record, on both drop sites — the runtime
+sweep and the replay path — so the live bus stops re-logging the same ~21 stale jobs at ERROR on
+every boot. Invariants read in full: 1, 4, 5, 6, 10.
+
+- `internal/relay/outbox.go`: `Outbox.dropped` (held drops with no durable settlement);
+  `upsertLocked` holds a past-horizon/future-dated pending record silently instead of erroring, and
+  any terminal record for the job removes it; `sweepLocked` queues its drops; new exported
+  `Outbox.RecordDroppedJobs` writes the tombstones outside `mu` (called by `Attach`, and deferred by
+  `Enqueue`/`Settle`); `Enqueue` refuses a held job id (`ErrOutboxSettled`); `Snapshot` keeps an
+  unrecorded dropped pending record; `Restore` resets the set. `Apply` still never writes.
+- `cmd/agent-bus/outbox.go`: limit 2 text (`-h` and `limits[]`) now describes the shipped behaviour.
+- Tests: `internal/relay/outbox_horizontomb_test.go` (runtime + future-dated + replay tombstone,
+  quiet replay of a recorded drop, invariant-6 floor, re-enqueue refusal),
+  `internal/relay/outbox_horizontomb_crash_test.go` (SIGKILL at the tombstone PREPARE and COMMIT on
+  `internal/crashinject`; three boots; no duplicate settlement; no index reuse); existing tests in
+  `internal/relay/outbox_test.go` and `cmd/agent-bus/outbox_test.go` updated where they asserted the
+  old ERROR-at-Apply line or the old limit text; new
+  `TestOutboxHorizonTombstoneCommandSeesAbandonedAfterRestart`.
+- RED before (HEAD `80e8e99`, new tests only): 6 of 6 top-level `TestOutboxHorizonTombstone*` failed
+  (runtime/future-dated/replay tombstone: 0 abandoned records written; quiet replay: ERROR logged;
+  re-enqueue: admitted). The floor test's loudness half passed at HEAD, as it must.
+- Mutation: downgrading the recovery drop line from Error to Debug fails
+  `TestOutboxHorizonTombstoneUnrecordedDropIsStillLoud`,
+  `TestOutboxHorizonTombstoneReplayDropIsRecordedAtAttach` and
+  `TestOutboxAgeHorizonIsEnforcedOnTheReplayPath`.
+- Docs: `CONTRACTS-ONDISK.md` (new subsection), `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` (limit 2
+  rewritten), `DECISIONS.md` 2026-09-29. No new record kind, field, route, flag or format version.

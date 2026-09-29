@@ -9759,3 +9759,59 @@ forwarder and the WAL close, because its local settle writes through the WAL.
 `ACK-12-FU-DESTINATION-ROW` an intermediate also holds a destination row for each relayed recipient,
 and the intermediate's own retry engine will bounce those rows `horizon_expired` locally. Nobody can
 read those rows (only the origin sender may), so this change does not settle them `obligation_lost`.
+
+## 2026-09-29 — RELAY-15-FU-SWEEP-TOMBSTONE: a pending job dropped at the retry horizon gets a durable `abandoned` record, written outside `Apply` and outside `mu`
+
+**Problem.** Two paths dropped a PENDING outbox job without any durable settlement: the runtime sweep
+(`sweepLocked`, horizon or FutureDated guard, WARN) and the replay path (`upsertLocked` returned
+`ErrOutboxExpired`, and `Apply` logged `DISCARDING ...` at ERROR). Nothing recorded the loss, so the
+same records were re-read and re-logged at ERROR on every boot, and after the drop the job id could be
+enqueued again with a fresh horizon anchor.
+
+**Constraints.** `Apply` never writes (replay is read-only; a write from inside `wal.Log.Write`'s
+Apply would also self-deadlock on the log mutex). `sweepLocked` holds `mu`, and nothing in the outbox
+calls into the log while holding `mu`.
+
+**Decision.**
+1. `Outbox.dropped` is an in-memory set of pending jobs that were dropped (horizon or FutureDated) and
+   have no durable settlement yet. The runtime sweep adds to it (and logs WARN at once, as before). On
+   replay, a past-horizon or future-dated pending record is added to it and **not logged at `Apply`
+   time**, because a later record in the log may already settle it.
+2. **Replay order.** Any later terminal record for the same job id removes the job from `dropped`,
+   including a tombstone old enough to be retired (dropped from memory at Debug). The job's settlement
+   is durable, so nothing is lost.
+3. **End of replay is `Attach`.** `Attach` logs each job still in `dropped` at ERROR, one line per
+   job, naming job id, peer, origin message id, enqueue time and cause. It then calls the new
+   `Outbox.RecordDroppedJobs`, which, outside `mu`, writes one complete `abandoned` record per job
+   through the normal two-phase write path (`SettledAt` = now, clamped to at least `EnqueuedAt`;
+   reason names the cause). `RecordDroppedJobs` also runs at the end of every `Enqueue` and `Settle`,
+   so a runtime drop is recorded on the next write.
+4. **Invariant 6 balance.** A drop is logged loudly (ERROR on replay, WARN at runtime) every time it is
+   detected WITHOUT a durable settlement. If the tombstone write fails, or the process dies before it,
+   the pending record is still unsettled in the log, so the next boot detects and logs it again. Once
+   the `abandoned` record is durable, a later boot logs nothing for that job above Debug. There is no
+   path where a drop is logged below WARN before its abandonment is durable.
+5. **Re-enqueue.** `Enqueue` refuses a job id in `dropped` with `ErrOutboxSettled`; once the tombstone
+   is folded in, the existing terminal-record refusal applies for the retention window. On replay a
+   second pending record for a job already in `dropped` is refused (the first anchor wins). The
+   forwarder needs no change: `ErrOutboxSettled` is already its "not re-queued" arm, and `Resume` only
+   iterates `Pending()`.
+6. **Checkpoint.** `Snapshot` does not omit an expired record that is still in `dropped` (unless a
+   transition for it is in flight, whose terminal record lands in the tail), so a checkpoint cannot
+   compact away the pending record before its tombstone exists. `Checkpoint` does NOT write the
+   tombstones first: on a checkpoint-capable log a swept job is only marked expired and a late
+   `Settle` of it is still admitted, and writing `abandoned` ahead of that would turn it into a
+   contradiction (`TestOutboxCheckpointCleanupIgnoresASettlementThatRacesPublication`).
+7. **Bound.** `dropped` is capped at the retained-jobs limit. A replay drop beyond the cap is logged at
+   ERROR immediately (the previous behaviour) and not held.
+
+**Invariants.** 1: no id is minted; the tombstone uses the job id derived from the record and the WAL
+allocates its index as for any write. 4: nothing new is acknowledged; the tombstone is a settlement,
+written through the same fsynced path. 5: memory after the tombstone equals what replay of the log
+yields. 6: see point 4. 10: the tombstone write is idempotent — a crash after its commit leaves a
+settled job, and the next boot writes no second record.
+
+**Not done here.** The sender of a horizon-dropped message is not sent `obligation_lost`; its backstop
+remains the ack retry engine's `horizon_expired` (same accepted cost as ACK-8-FU-D2-OBLIGATIONLOST).
+After the tombstone's own retention window (24h) passes, the job id is no longer refused by the table;
+that is the existing `OutboxSettledRetention` limit and applies to delivered jobs equally.

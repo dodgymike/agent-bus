@@ -330,8 +330,15 @@ func TestOutboxCheckpointedTombstoneBoundAcceptance(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := ob.jobs[first.JobID]; ok {
-			t.Fatal("snapshot-omitted generation member was not reclaimed")
+		// RELAY-15-FU-SWEEP-TOMBSTONE: first passed the horizon with NO durable
+		// settlement, so the snapshot keeps its pending record rather than
+		// compacting away the only durable evidence of the job. It is retained
+		// until its abandonment is written.
+		if r, ok := ob.jobs[first.JobID]; !ok || r.State != OutboxPending {
+			t.Fatalf("expired, unrecorded member = (%+v, %v), want it retained as pending until its abandonment is durable", r, ok)
+		}
+		if r, ok := restartedFirst(t, d.published, first.JobID); !ok || r.State != OutboxPending {
+			t.Fatalf("published generation holds (%+v, %v) for the expired, unrecorded member, want its pending record", r, ok)
 		}
 		if _, ok := ob.jobs[second.JobID]; !ok {
 			t.Fatal("record expired after snapshot was reclaimed by the older generation")
@@ -351,6 +358,12 @@ func TestOutboxCheckpointedTombstoneBoundAcceptance(t *testing.T) {
 		}
 		if _, ok := restarted.Lookup(second.JobID); ok {
 			t.Fatal("restart made post-snapshot expired pending work forwardable")
+		}
+		if _, err := ob.RecordDroppedJobs(); err != nil {
+			t.Fatalf("RecordDroppedJobs: %v", err)
+		}
+		if r, ok := ob.jobs[first.JobID]; !ok || r.State != OutboxAbandoned {
+			t.Fatalf("after RecordDroppedJobs the expired member is (%+v, %v), want its abandoned tombstone", r, ok)
 		}
 	})
 
@@ -1711,7 +1724,13 @@ func TestOutboxRefusesAFutureDatedRecordOnReplay(t *testing.T) {
 	if r, ok := ob.Lookup(withinSkewID); !ok || r.State != OutboxPending {
 		t.Fatalf("a record inside the %s skew allowance was discarded (%+v, %v); a small backwards clock step must not drop pending jobs", OutboxClockSkewAllowance, r, ok)
 	}
-	sink.mustContain(t, "the future-dated discards", "DISCARDING an outbox record", "ahead of the clock")
+	// RELAY-15-FU-SWEEP-TOMBSTONE: the replay drop is held until replay ends,
+	// then logged at ERROR and recorded durably.
+	if _, err := ob.RecordDroppedJobs(); err != nil {
+		t.Fatalf("RecordDroppedJobs: %v", err)
+	}
+	sink.mustContain(t, "the future-dated discards", "DROPPED during recovery", farFutureID, "ahead of the clock")
+	sink.mustLogAtLevel(t, "the future-dated discards", "error", "DROPPED during recovery")
 }
 
 // TestOutboxABackwardsClockStepDoesNotResurrectADeliveredJob is the regression
@@ -1819,8 +1838,14 @@ func TestOutboxABigBackwardsClockStepDropsAPendingJobLoudlyAndConsistently(t *te
 	if err != nil {
 		t.Fatalf("Enqueue across a backwards clock step gave err = %v", err)
 	}
-	if inner.count() != 1 {
-		t.Fatalf("%d durable writes, want 1", inner.count())
+	// Two writes: the pending enqueue, and — because the record was future-dated
+	// by the time it was folded in, so it was dropped — its durable abandonment
+	// (RELAY-15-FU-SWEEP-TOMBSTONE).
+	if inner.count() != 2 {
+		t.Fatalf("%d durable writes, want 2 (the enqueue and its abandonment)", inner.count())
+	}
+	if n := len(htAbandonedIn(t, inner, rec.JobID)); n != 1 {
+		t.Fatalf("%d abandoned records for the dropped job, want 1", n)
 	}
 	if got := obPendingIDs(ob); len(got) != 0 {
 		t.Fatalf("the live table still holds %v after a %s clock correction; a pending record stamped ahead of the clock can never age out, so the forwarder would retry it past idem.PeerOutageBudget where the peer applies it as a NEW message", got, step)
@@ -1847,7 +1872,10 @@ func TestOutboxABigBackwardsClockStepDropsAPendingJobLoudlyAndConsistently(t *te
 	if got := obPendingIDs(ob2); len(got) != 0 {
 		t.Fatalf("replay ADMITTED %v while the live table dropped the same record; the two paths must agree about which jobs are live", got)
 	}
-	sink2.mustContain(t, "the replay discard", "DISCARDING an outbox record", "ahead of the clock")
+	if _, err := ob2.RecordDroppedJobs(); err != nil {
+		t.Fatalf("RecordDroppedJobs: %v", err)
+	}
+	sink2.mustContain(t, "the replay discard", "DROPPED during recovery", rec.JobID, "ahead of the clock")
 }
 
 // TestOutboxAClockCorrectionAfterEnqueueDropsTheImmortalJob is the scenario the
@@ -2108,7 +2136,22 @@ func TestOutboxAgeHorizonIsEnforcedOnTheReplayPath(t *testing.T) {
 	if r, ok := ob.Lookup(freshID); !ok || r.State != OutboxPending {
 		t.Fatalf("the in-horizon job %s recovered as (%+v, %v), want pending", freshID, r, ok)
 	}
-	sink.mustContain(t, "a horizon discard on replay", "DISCARDING an outbox record", staleID, "past the retry horizon")
+	// RELAY-15-FU-SWEEP-TOMBSTONE: a replay drop is HELD, not logged at Apply
+	// time, because a later record in the log may already settle it. It is
+	// logged at ERROR, and its durable abandonment written, once replay is over
+	// — which is RecordDroppedJobs (Attach calls it; this outbox was built with
+	// its log already bound, so the test calls it directly).
+	if strings.Contains(sink.String(), staleID) {
+		t.Fatalf("the replay drop was logged before replay ended; a later settlement in the log could still resolve it:\n%s", sink.String())
+	}
+	if n, err := ob.RecordDroppedJobs(); err != nil || n != 1 {
+		t.Fatalf("RecordDroppedJobs = (%d, %v), want (1, nil): one replay drop to record", n, err)
+	}
+	sink.mustContain(t, "a horizon discard on replay", "DROPPED during recovery", staleID, "past the retry horizon")
+	sink.mustLogAtLevel(t, "a horizon discard on replay", "error", "DROPPED during recovery")
+	if r, ok := ob.Lookup(staleID); !ok || r.State != OutboxAbandoned {
+		t.Fatalf("job %s after RecordDroppedJobs = (%+v, %v), want the durable abandoned tombstone", staleID, r, ok)
+	}
 
 	// A job already in the table is swept when the clock crosses the horizon,
 	// and the drop is LOUD: it is a message this bus will never deliver.
@@ -2204,7 +2247,16 @@ func TestOutboxARetiredTombstoneCannotBeFollowedByAStalePending(t *testing.T) {
 	if _, ok := ob.Lookup(job.JobID); ok {
 		t.Fatalf("job %s is back in the table after its tombstone retired", job.JobID)
 	}
-	sink.mustContain(t, "the refused resurrection", "DISCARDING an outbox record", job.JobID)
+	// Held silently during replay (RELAY-15-FU-SWEEP-TOMBSTONE), and loud once
+	// replay ends: this table no longer holds the job's settlement, so the
+	// record is reported as a drop.
+	if _, err := ob.RecordDroppedJobs(); err != nil {
+		t.Fatalf("RecordDroppedJobs: %v", err)
+	}
+	sink.mustContain(t, "the refused resurrection", "DROPPED during recovery", job.JobID)
+	if got := obPendingIDs(ob); len(got) != 0 {
+		t.Fatalf("pending set = %v after RecordDroppedJobs, want empty", got)
+	}
 
 	// The same holds for a FRESH replay of the whole surviving history, which is
 	// what a restart actually does: pending then delivered, both long stale.
@@ -2941,4 +2993,24 @@ func TestOutboxSettlementSurvivesACrash(t *testing.T) {
 	if r, ok := ob2.Lookup(wantID); !ok || r.State != OutboxDelivered {
 		t.Fatalf("after a clean restart following the crash, job %s is (%+v, %v), want delivered", wantID, r, ok)
 	}
+}
+
+// restartedFirst decodes a published checkpoint snapshot and returns the record
+// it holds for jobID.
+func restartedFirst(t *testing.T, published []byte, jobID string) (OutboxRecord, bool) {
+	t.Helper()
+	var snap outboxCheckpointSnapshot
+	if err := json.Unmarshal(published, &snap); err != nil {
+		t.Fatalf("decoding the published snapshot: %v", err)
+	}
+	for _, raw := range snap.Records {
+		r, err := DecodeOutboxRecord(raw)
+		if err != nil {
+			t.Fatalf("a published record does not decode: %v", err)
+		}
+		if r.JobID == jobID {
+			return r, true
+		}
+	}
+	return OutboxRecord{}, false
 }

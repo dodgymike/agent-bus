@@ -1771,6 +1771,40 @@ them publishes successfully; a failed or ambiguous checkpoint reclaims nothing. 
 expired pending record is logged loudly and specifically, and recovery continues as invariant 6
 requires.
 
+### Horizon drops are recorded as `abandoned` (RELAY-15-FU-SWEEP-TOMBSTONE, 2026-09-29)
+
+A pending job dropped past `OutboxRetryHorizon`, or by the FutureDated guard (enqueued more than
+`OutboxClockSkewAllowance` ahead of the clock), now gets a durable `abandoned` record. **No new
+record kind, field or format version:** it is an ordinary `"outbox"` record in state `abandoned`,
+carrying the pending record's `enqueued_at` unchanged, `settled_at` = the time it was written
+(clamped to at least `enqueued_at`), and a `reason` naming the retry horizon or the clock step.
+
+- **Who writes it.** Neither drop site can: the sweep holds the outbox mutex and `Apply` is the
+  read-only replay path. Dropped jobs are held in memory (`Outbox.dropped`) and
+  `Outbox.RecordDroppedJobs` writes one record per job, outside the mutex, through the normal
+  prepare→fsync→commit→fsync path. It runs at `Outbox.Attach` (the end of replay) and, deferred, at
+  the end of every `Enqueue` and `Settle`.
+- **Replay.** A past-horizon or future-dated pending record is held without a log line; any later
+  terminal record for the same `job_id` removes it (including a tombstone past
+  `OutboxSettledRetention`, which is then dropped from memory at Debug). A later pending record for a
+  job already held is refused, so the first `enqueued_at` stays the anchor. What is still held when
+  `Attach` runs is logged at ERROR, one line per job (`an outbox job was DROPPED during recovery`),
+  then recorded.
+- **Logging.** A drop is logged loudly every time it is detected without a durable settlement (WARN
+  from the runtime sweep, ERROR at recovery). Once the `abandoned` record is durable, later starts log
+  nothing above Debug for that job. A failed write is logged at ERROR and retried on the next write
+  or at the next start.
+- **Re-enqueue.** `Enqueue` returns `ErrOutboxSettled` for a held job id, and the tombstone refuses
+  it for `OutboxSettledRetention` afterwards.
+- **Checkpoint.** `Snapshot` does not omit an expired pending record that is still held without a
+  durable abandonment (unless a transition for it is in flight), so a checkpoint cannot compact away
+  the only durable record of the job.
+- **Bound.** At most `MaxRetainedJobs` drops are held. Past that a replay drop is logged at ERROR at
+  `Apply` time as before and is not recorded, so the next start detects it again.
+- **Upgrade effect.** On the first start of a build with this change, every pending record in the WAL
+  that is past the horizon with no settlement is logged once at ERROR and gets its `abandoned`
+  record; later starts do not log them again.
+
 ### `relay-outbox` checkpoint participant snapshot version 1
 
 `Outbox` is the `wal.CheckpointParticipant` named `relay-outbox` and owns exactly the `outbox` kind.
