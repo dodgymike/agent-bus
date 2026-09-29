@@ -86,7 +86,7 @@ Parallel-safety: touches internal/httpapi, cmd/agent-busctl and docs.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) — TestCLIEnrolEndToEnd flakes ~1/3 under -race (todo)
+- [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) — TestCLIEnrolEndToEnd flakes ~1/3 under -race (done)
 - [CONV-SEND-BY-ID](../CONV-SEND-BY-ID--ce8bff7b/task.md) — CONV-SEND-BY-ID: address a conversation by id instead of tracking participants -- route +… (done)
 
 ---

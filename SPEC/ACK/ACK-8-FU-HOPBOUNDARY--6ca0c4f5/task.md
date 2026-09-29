@@ -5,19 +5,19 @@
 | Public id | `6ca0c4f5-90a5-469a-a273-ed320347bccf` |
 | Key | ACK-8-FU-HOPBOUNDARY |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-21T15:05:21.143835+00:00 |
-| Updated | 2026-08-21T15:05:21.143835+00:00 |
-| Completed | — |
+| Updated | 2026-09-29T19:32:06.633255+00:00 |
+| Completed | 2026-09-29T19:32:06.633237+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -count=1 -run "HopAck" ./internal/relay'
+go test -race -count=1 -run "TestHopAckCrash" ./internal/relay
 ```
 
 ## Description

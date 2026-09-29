@@ -5,19 +5,19 @@
 | Public id | `23d4e264-a6ae-4fd6-ae4f-1a41a56097de` |
 | Key | _(null in the export)_ |
 | Epic | [ACK](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | test |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-30T20:53:45.362888+00:00 |
-| Updated | 2026-08-30T20:53:45.362888+00:00 |
-| Completed | — |
+| Updated | 2026-09-29T19:38:03.100782+00:00 |
+| Completed | 2026-09-29T19:38:03.100765+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -count=20 -run "^TestCLIEnrolEndToEnd$" ./cmd/agent-busctl
+bash -c 'B=$(mktemp -d) && go test -c -race -o "$B/e.test" ./cmd/agent-busctl && for i in 1 2 3 4; do taskset -c 0 sh -c "while :; do :; done" & done; cd cmd/agent-busctl && taskset -c 0 "$B/e.test" -test.run "^TestCLIEnrolEndToEnd$" -test.count=10; rc=$?; kill $(jobs -p) 2>/dev/null; exit $rc'
 ```
 
 ## Description

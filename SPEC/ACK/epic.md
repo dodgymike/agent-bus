@@ -2,18 +2,16 @@
 
 [← all epics](../../SPEC.md)
 
-**35 open / 58 total.** Full records live in `SPEC/ACK/<task>/task.md`.
+**33 open / 58 total.** Full records live in `SPEC/ACK/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (35)
+## Open tasks (33)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 23d4e264-a6ae-4fd6-ae4f-1a41a56097de | TestCLIEnrolEndToEnd flakes ~1/3 under -race | todo | P1 | [task.md](TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) | — | [ACK-17](ACK-17--d4a2d828/task.md) [CONV-CREATE-CLI](../CONV/CONV-CREATE-CLI--627d20e0/task.md) |
 | ACK-10 | ACK-10: ACK/NACK compatibility, version negotiation and downgrade safety | todo | P1 | [task.md](ACK-10--cf417e18/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocked by [ACK-3](ACK-3--263c47fe/task.md)<br>blocks [ACK-12](ACK-12--17406b3a/task.md) | — |
 | ACK-8-FU-D2-OBLIGATIONLOST | ACK-8-FU-D2-OBLIGATIONLOST: detect and emit obligation_lost | todo | P1 | [task.md](ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md) | follow-up of [ACK-8](ACK-8--bc12541b/task.md) | [ACK-8](ACK-8--bc12541b/task.md) [RELAY-48](../RELAY/RELAY-48--9887b0eb/task.md) [ACK-11](ACK-11--5567f490/task.md) |
-| ACK-8-FU-HOPBOUNDARY | ACK-8-FU-HOPBOUNDARY: crash-inject the HOP acknowledgement boundary | todo | P1 | [task.md](ACK-8-FU-HOPBOUNDARY--6ca0c4f5/task.md) | follow-up of [ACK-8](ACK-8--bc12541b/task.md) | [ACK-8](ACK-8--bc12541b/task.md) |
 | ACK-11 | ACK-11: Document ACK/NACK semantics, operations and privacy limits | todo | P2 | [task.md](ACK-11--5567f490/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocks [ACK-12](ACK-12--17406b3a/task.md) | [ACK-1](ACK-1--e0ac42e1/task.md) |
 | ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY | ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY: relayed-message dedup must key on correlation_key, not… | todo | P2 | [task.md](ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY--7b58fa91/task.md) | relates to [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) | [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) [IDEM-15](../IDEM/IDEM-15--ab3f48b0/task.md) |
 | ACK-17-FU-ENROL-FLAKE | ACK-17-FU-ENROL-FLAKE: TestCLIEnrolEndToEnd is flaky at HEAD (SIGTERM race before handler… | todo | P2 | [task.md](ACK-17-FU-ENROL-FLAKE--c20c15c8/task.md) | — | [ACK-17](ACK-17--d4a2d828/task.md) |
@@ -46,7 +44,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | ACK-5-FU-REGISTRY-BASEURL-GUARD | ACK-5-FU-REGISTRY-BASEURL-GUARD: guard test: a peer must never be able to write its own R… | todo | P3 | [task.md](ACK-5-FU-REGISTRY-BASEURL-GUARD--699c108f/task.md) | — | [ACK-5](ACK-5--5991ee1a/task.md) |
 | ACK-6-FU-SETTLE-WALERR-SENTINEL | ACK-6-FU-SETTLE-WALERR-SENTINEL: a WAL failure in ack.Store.Settle answers 500, not 503 | todo | P3 | [task.md](ACK-6-FU-SETTLE-WALERR-SENTINEL--c4dc6b6b/task.md) | — | [ACK-6](ACK-6--d3c50d33/task.md) [ACK-9](ACK-9--08f9987f/task.md) |
 
-## Closed tasks (23) — done, cancelled, superseded
+## Closed tasks (25) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -59,6 +57,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | ACK-4 | ACK-4: ACK/NACK authorization, anti-forgery and privacy review implementation | done | P0 | [task.md](ACK-4--aeb32123/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocks [ACK-3](ACK-3--263c47fe/task.md)<br>relates to [ACK-4-FU-RECIPIENT-BINDING](ACK-4-FU-RECIPIENT-BINDING--ec4a1ac8/task.md) | — |
 | ACK-7 | ACK-7: ACK/NACK retry, idempotency and exactly-once terminal handling | done | P0 | [task.md](ACK-7--b7bf9631/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocked by [ACK-2](ACK-2--9564f953/task.md)<br>blocked by [ACK-3](ACK-3--263c47fe/task.md)<br>blocks [ACK-12](ACK-12--17406b3a/task.md)<br>blocks [ACK-8](ACK-8--bc12541b/task.md)<br>follow-up of [ACK-RETRY-ENGINE](ACK-RETRY-ENGINE--81ce7331/task.md) | [ACK-5](ACK-5--5991ee1a/task.md) [ACK-8](ACK-8--bc12541b/task.md) [ACK-14](ACK-14--1884218d/task.md) |
 | ACK-8 | ACK-8: ACK/NACK restart, replay and crash-consistency recovery | done | P0 | [task.md](ACK-8--bc12541b/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocked by [ACK-2](ACK-2--9564f953/task.md)<br>blocked by [ACK-3](ACK-3--263c47fe/task.md)<br>blocked by [ACK-7](ACK-7--b7bf9631/task.md)<br>blocks [ACK-12](ACK-12--17406b3a/task.md)<br>follow-up [ACK-8-FU-D2-OBLIGATIONLOST](ACK-8-FU-D2-OBLIGATIONLOST--6926fb51/task.md)<br>+2 more (see task.md) | — |
+| 23d4e264-a6ae-4fd6-ae4f-1a41a56097de | TestCLIEnrolEndToEnd flakes ~1/3 under -race | done | P1 | [task.md](TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) | — | [ACK-17](ACK-17--d4a2d828/task.md) [CONV-CREATE-CLI](../CONV/CONV-CREATE-CLI--627d20e0/task.md) |
 | ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY | ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY: client.Message.signingMessage feeds the L… | done | P1 | [task.md](ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) | relates to [INVARIANTS-CITE-CANONICAL-LINES](../DOCS/INVARIANTS-CITE-CANONICAL-LINES--1c31c711/task.md)<br>relates to [ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY](ACK-12-FU-RELAYVERIFY-FU-DEDUPKEY--7b58fa91/task.md) | [ACK-12-FU-WATCH-CORRELATION-KEY](ACK-12-FU-WATCH-CORRELATION-KEY--f423959c/task.md) |
 | ACK-13 | ACK-13: the closed ACK vocabulary is declared TWICE with different underlying types | done | P1 | [task.md](ACK-13--a998ae43/task.md) | — | [ACK-4](ACK-4--aeb32123/task.md) [ACK-1](ACK-1--e0ac42e1/task.md) [ACK-2](ACK-2--9564f953/task.md) |
 | ACK-14 | ACK-14: retry exhaustion must BOUNCE to the sender -- today the horizon expires and nobod… | done | P1 | [task.md](ACK-14--1884218d/task.md) | relates to [ACK-RETRY-ENGINE](ACK-RETRY-ENGINE--81ce7331/task.md) | [ACK-3](ACK-3--263c47fe/task.md) [ACK-6](ACK-6--d3c50d33/task.md) [ACK-9](ACK-9--08f9987f/task.md) [ACK-RETRY-ENGINE](ACK-RETRY-ENGINE--81ce7331/task.md) [ACK-5](ACK-5--5991ee1a/task.md) |
@@ -70,6 +69,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | ACK-6 | ACK-6: Recipient delivery acknowledgement boundary | done | P1 | [task.md](ACK-6--d3c50d33/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocked by [ACK-2](ACK-2--9564f953/task.md)<br>blocks [ACK-12](ACK-12--17406b3a/task.md)<br>blocks [ACK-5](ACK-5--5991ee1a/task.md) | [ACK-1](ACK-1--e0ac42e1/task.md) |
 | ACK-6-FU-CLI | ACK-6-FU-CLI: agent-busctl ack, and the canonical ACK bytes it must sign | done | P1 | [task.md](ACK-6-FU-CLI--836c9ff8/task.md) | — | [ACK-6](ACK-6--d3c50d33/task.md) [ACK-9](ACK-9--08f9987f/task.md) |
 | ACK-7-FU-MIRROR-REPOINT | ACK-7-FU-MIRROR-REPOINT: a7AssertMirrorMatchesProduction must follow the settle path, not… | done | P1 | [task.md](ACK-7-FU-MIRROR-REPOINT--ee253a27/task.md) | — | [ACK-7](ACK-7--b7bf9631/task.md) [ACK-5](ACK-5--5991ee1a/task.md) [ACK-7-FU-SETTLEPATH-GUARD](ACK-7-FU-SETTLEPATH-GUARD--e3218b15/task.md) |
+| ACK-8-FU-HOPBOUNDARY | ACK-8-FU-HOPBOUNDARY: crash-inject the HOP acknowledgement boundary | done | P1 | [task.md](ACK-8-FU-HOPBOUNDARY--6ca0c4f5/task.md) | follow-up of [ACK-8](ACK-8--bc12541b/task.md) | [ACK-8](ACK-8--bc12541b/task.md) |
 | ACK-9 | ACK-9: Sender CLI/API acknowledgement status and observability | done | P1 | [task.md](ACK-9--08f9987f/task.md) | blocked by [ACK-1](ACK-1--e0ac42e1/task.md)<br>blocked by [ACK-2](ACK-2--9564f953/task.md)<br>blocked by [ACK-3](ACK-3--263c47fe/task.md)<br>blocks [ACK-12](ACK-12--17406b3a/task.md) | — |
 | ACK-RETRY-ENGINE | ACK-RETRY-ENGINE: sender-side retry of an unacknowledged relayed message, with a defined… | done | P1 | [task.md](ACK-RETRY-ENGINE--81ce7331/task.md) | follow-up [ACK-7](ACK-7--b7bf9631/task.md)<br>relates to [ACK-14](ACK-14--1884218d/task.md)<br>relates to [ACK-5-FU-TRANSIT-503-IS-PERMANENT](ACK-5-FU-TRANSIT-503-IS-PERMANENT--ce287d71/task.md) | [ACK-14](ACK-14--1884218d/task.md) [ACK-7](ACK-7--b7bf9631/task.md) [ACK-5](ACK-5--5991ee1a/task.md) [ACK-3](ACK-3--263c47fe/task.md) [ACK-8](ACK-8--bc12541b/task.md) [RELAY-54](../RELAY/RELAY-54--911841af/task.md) +2 more |
 | ACK-17 | ACK-17: four keying mutations still leave internal/httpapi green -- session-keyed is the… | done | P2 | [task.md](ACK-17--d4a2d828/task.md) | — | [ACK-16](ACK-16--f60cdd30/task.md) [ACK-17-FU-ENROL-FLAKE](ACK-17-FU-ENROL-FLAKE--c20c15c8/task.md) |
