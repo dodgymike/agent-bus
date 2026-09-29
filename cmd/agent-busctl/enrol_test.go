@@ -82,7 +82,17 @@ func TestCLIEnrolEndToEnd(t *testing.T) {
 	if err := primeCmd.Start(); err != nil {
 		t.Fatalf("starting the priming agent-bus server: %v", err)
 	}
-	waitForBusCertificate(t, dataDir, primeStderr)
+	primePool, _ := waitForBusCertificate(t, dataDir, primeStderr)
+	// The certificate file existing is NOT readiness to be stopped. The server
+	// writes bus.crt early in startup (cmd/agent-bus/main.go, openBusCertMaterial)
+	// but installs its SIGTERM handler only just before srv.Serve, after WAL
+	// recovery and net.Listen. A SIGTERM delivered in between hits the default
+	// disposition and kills the process, which Wait reports as "signal:
+	// terminated". Under CPU contention that window was hit 19 runs in 20
+	// (task 23d4e264). /healthz answering 200 proves Serve is running, and Serve
+	// starts only after signal.Notify, so the SIGTERM below is always handled
+	// and the server exits cleanly.
+	waitForHealthz(t, "https://"+addr, primePool, primeStderr)
 	_ = primeCmd.Process.Signal(syscall.SIGTERM)
 	if err := primeCmd.Wait(); err != nil {
 		t.Fatalf("the priming server exited badly: %v\n%s", err, primeStderr.String())

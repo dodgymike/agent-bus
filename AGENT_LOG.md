@@ -8281,3 +8281,38 @@ Gates (ACK-8-FU-HOPBOUNDARY):
 - security (opus): COMPLETED, PASS. No critical/high/medium. LOW: the test drives `Outbox.Settle`,
   not `Forwarder.deliver`; recorded in `DECISIONS.md`, no code change.
 - No tier skipped. Security was required: `internal/crashinject/guard_test.go` is a guard file.
+
+## 2026-09-26 — TestCLIEnrolEndToEnd flake under -race (`23d4e264-a6ae-4fd6-ae4f-1a41a56097de`)
+
+Reproduced under load, root-caused, fixed in the test harness only.
+
+Reproduction: the race-built test binary run as a fresh process 20 times, pinned to CPU 0
+(`taskset -c 0`) with 4 busy-loops also pinned to CPU 0: **19 of 20 runs failed**, every one with
+`enrol_test.go:88: the priming server exited badly: signal: terminated`. The stored proof
+(`go test -race -count=20 -run "^TestCLIEnrolEndToEnd$" ./cmd/agent-busctl`, unloaded) passes 20/20
+on the same code, so it could not go RED.
+
+Root cause: the priming step treated "`bus.crt` exists" (`waitForBusCertificate`) as readiness and
+sent SIGTERM immediately. The server writes the certificate early (`cmd/agent-bus/main.go:720`,
+`openBusCertMaterial`) but installs its SIGINT/SIGTERM handler only at `main.go:2308`, after WAL
+recovery and `net.Listen`. A SIGTERM inside that window gets the default disposition and kills the
+process, so `Wait` returned `signal: terminated`. CPU contention widens the window.
+
+Fix (`cmd/agent-busctl/enrol_test.go`): after the certificate appears, the priming step also waits
+for `/healthz` to answer 200 over the pinned TLS pool before sending SIGTERM. `srv.Serve` starts
+only after `signal.Notify`, so a 200 proves the handler is installed. No sleep or timeout was
+changed, and nothing the test asserts was removed.
+
+Evidence under the same load: RED-before 19/20 failed; GREEN-after 0/40 failed. Proposed proof,
+run through `scripts/proof-check.sh` in clean overlays of HEAD: HEAD alone `verdict=FAIL` (8 of 10
+iterations hit the priming SIGTERM); HEAD + this file `verdict=PASS` (10/10).
+
+- implementer, test-engineer, documentation — performed INLINE by feature-runner, not as sub-agent
+  tiers. Paths: `cmd/agent-busctl/enrol_test.go`, `AGENT_LOG.md`.
+- **security — SKIPPED under the docs-and-tests carve-out.** Paths covered:
+  `cmd/agent-busctl/enrol_test.go`, `AGENT_LOG.md`. Neither is a GUARD file:
+  `enrol_test.go` is not named `*guard*_test.go`, imports neither `go/ast` nor `go/parser`, contains
+  no `InsecureSkipVerify` or `VerifyPeerCertificate`, and is an end-to-end functional test whose
+  removal disables no invariant check (the exit-code AST guards are in `cli_test.go`, not touched).
+  Neither is CONTROL PLANE. No non-test Go file changed.
+- reviewer — run (opus); verdict recorded in the task journal.
