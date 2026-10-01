@@ -472,3 +472,57 @@ and remove the temp file. **Not provided:** content or malware scanning (externa
 caller runs its own scanner), extraction or decompression of any kind (a test fails if the package
 imports `archive/*`, `compress/*`, `os/exec` or `plugin`). The caller must own `dir`. No CLI
 subcommand yet; `agent-busctl artifact receive` is ART-15.
+
+## Git patch and bundle adapters — `client/artifact/gitadapter` (`ART-14`, 2026-10-01)
+
+Public, embeddable package (invariant 7). It is separate from `client/artifact` because it executes
+git, and `client/artifact` is guarded never to import `os/exec`. Format, hardening list and known
+limits: `PROTOCOL.md` section 15.1. No server change, no route, no on-disk record. No CLI subcommand
+yet; `agent-busctl artifact send --git-patch/--git-bundle` and verify-on-receive are ART-15.
+
+```go
+const MediaTypeGitPatch  = "text/x-patch"
+const MediaTypeGitBundle = "application/x-git-bundle"
+const GitCommandTimeout  = 2 * time.Minute   // per git call, only when ctx has no deadline
+
+func EncodeGitPatch(name string, mbox []byte) ([]byte, error)    // shape check + artifact.Encode
+func EncodeGitBundle(name string, bundle []byte) ([]byte, error)
+
+// Sender side: run git in the sender's repo; output capped at artifact.MaxContentBytes.
+func GitFormatPatch(ctx context.Context, repoDir, revRange, base string) ([]byte, error)
+func GitCreateBundle(ctx context.Context, repoDir string, revs []string) ([]byte, error)
+
+// Receiver side: check only. nil error = the check ran; the OK field is its verdict.
+func VerifyGitPatch(ctx context.Context, repoDir string, mbox []byte) (GitPatchReport, error)
+func VerifyGitBundle(ctx context.Context, repoDir string, bundle []byte) (GitBundleReport, error)
+
+type GitPatchReport struct {
+	BaseCommit     string // from "base-commit:", "" if none
+	BasePresent    bool
+	CheckedAgainst string // base if present, else HEAD
+	ApplyCheckOK   bool
+	Output         string // <= 4096 B, sanitized, untrusted
+}
+type GitBundleReport struct {
+	Version              int    // 2 or 3
+	ObjectFormat         string // "sha1" or "sha256"
+	Prerequisites        []string
+	MissingPrerequisites []string
+	Refs                 []GitBundleRef // {Name, OID}
+	VerifyOK             bool
+	Output               string
+}
+```
+
+Errors (match with `errors.Is`): `ErrGitUnavailable` (no git on `PATH`), `ErrGitRepo` (`repoDir`
+missing, not a directory, or not the top of a repository; a partial clone or a repository with a
+promisor remote; `HEAD` unresolvable when needed),
+`ErrGitRevision` (a revision that is empty, starts with `-`, or has a space or non-printable byte; a
+`GitCreateBundle` call with no revs; or a `GitFormatPatch` `base` that does not resolve to a
+commit), `ErrGitFailed` (git could not run, exited non-zero in a step other than the check itself —
+including an unresolvable `revRange` or bundle rev — or the context ended), `ErrNotGitPatch`, `ErrNotGitBundle`, and `artifact.ErrTooLarge`
+(input or producer output over 64512 B). Name errors come from `artifact.Encode`
+(`artifact.ErrInvalidName`).
+
+**`repoDir` rule:** the repository's top level, or a bare repository. A subdirectory is refused with
+`ErrGitRepo` because discovery is pinned with `GIT_CEILING_DIRECTORIES`.

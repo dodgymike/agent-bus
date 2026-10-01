@@ -1549,3 +1549,128 @@ copies in the body.
 authenticates nothing; anyone able to change the content can recompute it. Authenticity is the
 message signature, which recipients cannot yet verify (`INVARIANTS.md` "Enforcement status").
 Content is plaintext to every bus on the path and at rest; transport is mTLS only.
+
+### 15.1 Git patch and bundle artifacts (`client/artifact/gitadapter`, `ART-14`, 2026-10-01)
+
+**Scope.** Library adapters only (ART-1 `RULING_GIT`, D13). They build an envelope from
+`git format-patch` output or a `git bundle`, and VERIFY one against a repository the caller names.
+They never apply a patch and never unbundle. They prevent fetching: lazy fetch is disabled, every
+transport is set to `never`, and partial clones are refused (items 9 and 10 below). They never write
+the checkout or the repository's index, and never run a hook. The envelope is unchanged v1: the adapters only choose the media type. The CLI
+subcommand is ART-15. The adapters are a separate package because they execute git, and package
+`artifact` has a test guard that forbids `os/exec` (ART-1 D7, `client/artifact/fs_test.go`).
+
+**Media types.**
+
+| Content | `type=` | Shape check before encoding or verifying |
+| --- | --- | --- |
+| format-patch output, one patch or a series as an mbox | `text/x-patch` | first line is `From <40 or 64 hex> Mon Sep 17 00:00:00 2001` |
+| git bundle, format v2 or v3 | `application/x-git-bundle` | `# v2 git bundle` / `# v3 git bundle` header, valid prerequisite and ref lines, at least one ref, header followed by `PACK` |
+
+**Base commit and prerequisites.** There is no envelope `base=` field. The base travels inside the
+artifact: `git format-patch --base=<oid>` writes a `base-commit: <oid>` line, and a bundle lists its
+prerequisite commits in its header. Verify reports them, and whether the target repository has each one
+as a commit (checked with `git cat-file --batch-check`). A patch whose content holds two distinct
+`base-commit:` values, or a non-hex value, is refused.
+
+**Verify.**
+
+- Patch: `git read-tree <commit>` into a temporary `GIT_INDEX_FILE`, then
+  `git apply --check --cached <tmp>/artifact.patch`. The commit is the patch's base-commit when the
+  repository has it, otherwise `HEAD`; the report names which (`CheckedAgainst`). The working tree is
+  never read, so a dirty checkout does not affect the result.
+- Bundle: `git bundle verify <tmp>/artifact.bundle`. Header and prerequisites only; the pack is not
+  indexed or decompressed.
+- A nil error means the check ran; `ApplyCheckOK` / `VerifyOK` holds the verdict. An error means it
+  could not run: git missing, `repoDir` not the top of a repository, `repoDir` a partial clone,
+  malformed or oversized input.
+
+**What stops execution and mutation.** Each item is required. Removing any one of items 1-6
+turns the package's tests red. For item 9, the tests go red when the partial-clone refusal is
+removed. With git 2.43 the planted fetch program ran only once the refusal,
+`GIT_NO_LAZY_FETCH` and `protocol.ext.allow=never` had all been removed. That run removed the
+three together, so it does not show that `GIT_NO_LAZY_FETCH` or the transport keys block the fetch
+alone. For item 10, the tests go red when the process-group kill is replaced by killing git only.
+Mutation-checked 2026-10-01.
+
+1. `core.hooksPath=/dev/null` is passed with `-c` on every git call. `-c` takes precedence over the
+   repository's config. Without it, `read-tree` runs the repository's `post-index-change` hook.
+2. The environment is built from scratch, not inherited: `PATH`, plus `HOME` and `XDG_CONFIG_HOME`
+   set to an empty temp directory, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`,
+   `GIT_ATTR_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`,
+   `GIT_NO_REPLACE_OBJECTS=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_PAGER=cat`, `PAGER=cat`, `LC_ALL=C`.
+   That drops inherited
+   `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_PARAMETERS`,
+   `GIT_CONFIG_COUNT/KEY_n/VALUE_n`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_EXTERNAL_DIFF` and
+   `GIT_ASKPASS`.
+3. The patch check uses `--cached` against a temporary index, so git reads blobs from the object
+   database. Clean, smudge and process filter drivers (`filter.<name>.*`, selected by
+   `.gitattributes`) cannot be disabled by name with `-c`; they are avoided because the working tree
+   is never read.
+4. `core.fsmonitor=false`. A repository can set `core.fsmonitor` to a program that git runs when it
+   reads the index.
+5. `GIT_CEILING_DIRECTORIES` is the parent of `repoDir`, so git never walks up into an enclosing
+   repository. `repoDir` must be the repository's top level (or a bare repository).
+6. Revision arguments (sender side: the format-patch range, the `--base` revision, the bundle revs)
+   are refused if empty, if they start with `-`, or if they contain a space or a non-printable byte.
+7. Those revisions are also placed after `--end-of-options`. Object ids read from an artifact are
+   used only after validation as 40 or 64 lowercase hex. The patch and bundle are written to fixed
+   names under a private `os.MkdirTemp` directory, which is removed afterwards; the envelope's
+   filename is never used as a path.
+8. Also passed with `-c`: `core.pager=cat`, `core.attributesFile=/dev/null`, `gc.auto=0`,
+   `maintenance.auto=false`. The sender-side `format-patch` adds `--no-ext-diff --no-textconv`.
+   git is run with `exec.Command` and a fixed argv, never through a shell.
+9. **No fetch.** In a partial clone, git fetches a missing object from the promisor remote on
+   demand. A missing base commit or bundle prerequisite is such an object. A promisor URL of
+   `ext::<program>` makes that fetch run a program (security finding F1, 2026-10-01, reproduced).
+   Three layers apply. **The partial-clone refusal (the third) is the primary control and the only
+   one that holds on every git version and for every transport. Do not remove it as redundant.**
+   The other two are extra layers: git releases before 2.45.1 ignore `GIT_NO_LAZY_FETCH`, and the
+   transport list cannot name a `git-remote-<helper>` installed on `PATH` that the repository
+   allows with `protocol.<helper>.allow=always`.
+   - `GIT_NO_LAZY_FETCH=1` in the environment.
+   - `-c protocol.allow=never`, plus the per-transport keys `protocol.<name>.allow=never` for
+     `ext`, `fd`, `file`, `git`, `ssh`, `http`, `https`, `ftp` and `ftps`. The generic key alone
+     is not enough: git checks `protocol.<name>.allow` first, so a repository setting
+     `protocol.ext.allow=always` would override it.
+   - A repository with `extensions.partialClone`, or with any `remote.<name>.promisor` or
+     `remote.<name>.partialCloneFilter` key, is refused with `ErrGitRepo` before any object is
+     read. This check is read through `git config`, which follows `include.path` and `includeIf`.
+10. **Process-group kill.** git runs in its own process group (Unix). When output passes the cap
+    or the context ends, the whole group is killed with SIGKILL. Otherwise a child such as
+    `git pack-objects` under `git bundle create` would keep the pipes open, and the call would not
+    return (security finding F2, 2026-10-01).
+
+**Bounds.** Input to `Encode*`/`Verify*` and output of the sender-side producers are capped at
+64512 B (`artifact.MaxContentBytes`). When a producer's output passes the cap, its process group is
+killed and `artifact.ErrTooLarge` is returned. git's stderr is kept to 4096 B with control and non-ASCII bytes
+replaced by `?`. Each git call has a 2-minute deadline (`GitCommandTimeout`) when the caller's context
+has none.
+
+**Known limits.**
+
+- The repository's own config is still read. Keys that name a program and that these commands can
+  reach are overridden as listed above. A key added in a future git release, and reachable from
+  `read-tree`, `apply`, `bundle verify`, `cat-file`, `rev-parse`, `format-patch` or `bundle create`,
+  would not be covered.
+- `git apply --check` inflates binary-patch literals in memory. The 64512 B input cap limits this
+  to roughly a thousandfold zlib expansion, and the deadline bounds the time.
+- `git bundle verify` does not check that the pack is sound or what it contains.
+- The `base-commit:` scan reads every line of the mbox, so a commit message line that begins
+  `base-commit: <hex>` is taken as the base, and two different values refuse the patch with
+  `ErrNotGitPatch`. The value is untrusted either way and is used only as validated hex.
+- `Output` can include paths taken from the untrusted patch. Show it as untrusted text.
+- The adapters need git 2.24 or later (`--end-of-options`). On older git the calls fail, so the
+  check fails closed. Tested with git 2.43. git releases before 2.45.1 ignore `GIT_NO_LAZY_FETCH`;
+  the partial-clone refusal still applies.
+- The per-transport list names git's built-in transports. A remote helper installed on `PATH` as
+  `git-remote-<name>` is not in the list. It can be reached only through a fetch, and the
+  partial-clone refusal (item 9) prevents the only fetch these commands can make.
+- The partial-clone check runs once, before the other git calls, and each later call reads the
+  config again. A process that can write the repository's config during the call could add a
+  promisor between the two. That needs write access to the repository.
+- Partial clones cannot be verified or used as a source. That is deliberate.
+- Outside Unix there are no process groups. Only git itself is killed. In the oversize case the
+  adapter also closes its end of the stdout pipe, so a surviving child gets a write error instead
+  of blocking. On context cancellation without oversize, a child that keeps running can delay the
+  return until it exits.
