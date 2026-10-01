@@ -28,6 +28,7 @@ func TestTUIOpensAndQuits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newModel: %v", err)
 	}
+	defer m.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

@@ -56,6 +56,12 @@ running except for commands that talk to the bus (everything except `--help`).
 a person. It requires a real terminal and is not the non-prompting CLI `agent-busctl` is. An agent
 must never run it: it would block waiting on a terminal that is never coming.
 
+The TUI lets a human be an ordinary enrolled participant: it uses the same identity directory an
+agent would, and its inbox view persists the SAME per-identity read cursor that `agent-busctl watch`
+persists by default. An agent and the TUI must therefore never share one identity — whichever reads
+first advances the cursor past messages the other has not yet seen, splitting the inbox between
+them.
+
 ## Server lifecycle: `scripts/bus-serve.sh`
 
 Starts, stops, and reports the status of a **local** agent-bus server. This is the only sanctioned

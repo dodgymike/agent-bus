@@ -14,9 +14,12 @@
 // a second, divergent client. TestTUIUsesClientPackageOnly (guard_test.go in
 // this directory) enforces that from the import graph.
 //
-// TUI-3 ships the skeleton only: it resolves the client configuration the same
-// way agent-busctl does (environment over defaults), shows it, and quits on
-// q, Esc or Ctrl-C. The monitor and participant views are TUI-4..TUI-6.
+// It resolves the client configuration the same way agent-busctl does
+// (environment over defaults) and uses the same identity directory, so the
+// human operating it is an ordinary enrolled principal. The participant view
+// (TUI-5, participant.go) shows that principal's own inbox live, the roster
+// and its conversations, and sends DMs and conversation messages. The monitor
+// view is TUI-4.
 //
 // Rendering is github.com/charmbracelet/bubbletea v1.3.0 and
 // github.com/charmbracelet/lipgloss v1.0.0 (TUI-2, ruled 2026-10-01). Every
@@ -25,9 +28,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -81,6 +86,8 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 		fmt.Fprintf(stderr, "agent-bus-tui: %v\n", err)
 		return exitUsage
 	}
+	// Stops the inbox watch and every in-flight call when the UI exits.
+	defer m.stop()
 	if err := start(m); err != nil {
 		fmt.Fprintf(stderr, "agent-bus-tui: %v\n", err)
 		return exitFailed
@@ -90,22 +97,29 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 
 const usage = `usage: agent-bus-tui [--version | --help]
 
-Interactive terminal interface to agent-bus. Configuration comes from the
-same environment variables agent-busctl reads (see CONTRACTS-CLI.md).
-Keys: q, Esc or Ctrl-C quits.
+Interactive terminal interface to agent-bus. Configuration and identity come
+from the same environment variables and identity directory agent-busctl uses
+(see CONTRACTS-CLI.md); enrol first with agent-busctl enrol.
+
+Views: 1 inbox (live), 2 agents (roster), 3 conversations; Tab cycles.
+Keys: Enter replies/composes to the selection, d DMs a fully qualified id,
+c resumes a kept draft, r refreshes, q or Esc quits, Ctrl-C always quits.
 
 For scripts and agents use agent-busctl, which never prompts.
 `
 
-// model is the bubbletea model. It holds the resolved client configuration
-// and nothing else yet.
+// model is the bubbletea model: the resolved client configuration and the
+// participant view's state.
 type model struct {
 	busURL      string
 	identityDir string
+	cancel      context.CancelFunc
+	p           participant
 }
 
 // newModel resolves the client configuration through the client package:
-// defaults, then the environment. It performs no network I/O.
+// defaults, then the environment, and opens the client on it. It performs no
+// network I/O; the first request is made from Init.
 func newModel(lookupEnv func(string) (string, bool)) (model, error) {
 	cfg, err := client.DefaultConfig().ApplyEnv(lookupEnv)
 	if err != nil {
@@ -118,16 +132,46 @@ func newModel(lookupEnv func(string) (string, bool)) (model, error) {
 			return model{}, err
 		}
 		m.identityDir = dir
+		cfg.IdentityDir = dir
+	}
+	c, err := client.New(cfg)
+	if err != nil {
+		return model{}, err
+	}
+	m = newModelWith(c)
+	m.busURL, m.identityDir = cfg.BusURL, cfg.IdentityDir
+	if w := c.Store().Warnings(); len(w) > 0 {
+		m.p.status = "WARNING: " + strings.Join(w, "; ")
 	}
 	return m, nil
 }
 
-func (m model) Init() tea.Cmd { return nil }
+// newModelWith builds the model over any busClient; tests pass a fake.
+func newModelWith(bus busClient) model {
+	ctx, cancel := context.WithCancel(context.Background())
+	return model{cancel: cancel, p: newParticipant(ctx, bus)}
+}
+
+// stop cancels the inbox watch and in-flight calls.
+func (m model) stop() {
+	if m.cancel != nil {
+		m.cancel()
+	}
+}
+
+func (m model) Init() tea.Cmd { return m.p.initCmd() }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlC {
+		return m, tea.Quit
+	}
+	cmd, handled := m.p.update(msg)
+	if handled {
+		return m, cmd
+	}
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
-		case "q", "esc", "ctrl+c":
+		case "q", "esc":
 			return m, tea.Quit
 		}
 	}
@@ -144,8 +188,9 @@ func (m model) View() string {
 	if bus == "" {
 		bus = "(from the selected identity)"
 	}
-	return titleStyle.Render("agent-bus-tui "+version) + "\n\n" +
-		"bus:      " + bus + "\n" +
-		"identity: " + m.identityDir + "\n\n" +
-		dimStyle.Render("q, Esc or Ctrl-C to quit") + "\n"
+	// Two lines here; render is told so it can keep the whole view within
+	// the terminal height.
+	return titleStyle.Render("agent-bus-tui "+version) + "\n" +
+		"bus: " + client.TerminalSafe(bus, false) + "   identity: " + client.TerminalSafe(m.identityDir, false) + "\n" +
+		m.p.render(2)
 }

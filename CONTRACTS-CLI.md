@@ -16,9 +16,22 @@ Three binaries live here:
   any other argument is a usage error. Env vars are the same ones `agent-busctl` reads
   (`AGENT_BUS_URL`, `AGENT_BUS_IDENTITY`, etc. — see below) via `client.DefaultConfig().ApplyEnv`.
   **Requires a terminal** — it exits `1` if it cannot open one (e.g. `could not open a new TTY: open
-  /dev/tty`). Exit codes: `0` clean quit (`q`, `Esc` or `Ctrl-C`), `1` the UI could not start, `2` bad
-  usage or an unusable client configuration. TUI-3 ships a skeleton only — it shows the resolved bus
-  URL and identity directory and does no network I/O yet. An agent must never invoke this binary (see
+  /dev/tty`). Exit codes: `0` clean quit, `1` the UI could not start, `2` bad usage or an unusable
+  client configuration. `TUI-5` (2026-10-01) added the participant view: the human operating the TUI
+  is an ordinary enrolled principal, using the same identity directory `agent-busctl enrol` sets up.
+  Three views — inbox (live, via `client.Watch`), agents (roster), conversations — cycled with
+  `Tab`/`Shift-Tab` or `1`/`2`/`3`; `up`/`down` or `j`/`k` select within a view. From the browse view,
+  `q` or `Esc` quits; `Ctrl-C` always quits, from any view or mode. In the composer, `Esc` leaves the
+  composer without discarding the draft (`c` resumes it) and `q` is typed text, not a quit key.
+  `Enter` replies to the selected message's sender, DMs the selected agent, or sends to the selected
+  conversation; `d` DMs a typed id, which must be fully qualified `<bus-id>.<agent-id>`; `r` refreshes
+  the roster and conversations and restarts a stopped inbox. The inbox persists its read cursor per
+  identity and bus exactly as `agent-busctl watch` does by default. Sends go through `client.Send` /
+  `client.SendToConversation`; a failed draft keeps its idempotency key so `Enter` retries the SAME
+  message, and any edit to the text discards the key (invariant 10). Opening another recipient parks
+  the current draft with its key; re-opening that recipient restores both. Every bus-sourced string
+  is rendered through `client.TerminalSafe`; the view is kept within the terminal height and draws at
+  most 6 lines of any one body. Bus errors go to a status line and do not exit the UI. No new flag, env var, route or on-disk file. An agent must never invoke this binary (see
   `AGENT_PROTOCOL.md`).
 
 ---
