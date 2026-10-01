@@ -51,7 +51,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > task's own field.
 
 
-_None recorded._
+- **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -60,7 +60,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/transport/control rulings D1-D7 in DECISIONS.m… (blocked)
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
 - [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) (todo)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
@@ -73,7 +73,7 @@ _None recorded._
 
 - [ADMIN-5](../ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (todo)
 - [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) (todo)
-- [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (todo)
+- [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 
 ---
 

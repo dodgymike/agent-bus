@@ -39,6 +39,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the receive-side requirement is produc
 
 - **blocked by** [SIGN-1](../SIGN-1--43fd21ae/task.md)
 - **blocks** [RELAY-25](../../RELAY/RELAY-25--10491a01/task.md)
+- **relates to** [37d8fd74-5338-4c0c-8ab3-936832336e62](../SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md)
 - **relates to** [IDEM-4](../../IDEM/IDEM-4--d9c00d0d/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -66,6 +67,7 @@ RELAY-25 SECURITY AMENDMENT (2026-08-14): the receive-side requirement is produc
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
 - [CONV-CREATE-CLI](../../CONV/CONV-CREATE-CLI--627d20e0/task.md) — CONV-CREATE-CLI: mint a conversation -- HTTP route + agent-busctl subcommand + AGENT_PROT… (done)
 - [CONV-TRACK-WIRE-FU-SENDROUTING-XBUS](../../UNASSIGNED/CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… (superseded)
 - [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)

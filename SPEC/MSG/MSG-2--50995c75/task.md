@@ -44,7 +44,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [7bdf6c98-a1a5-488c-af70-4b2332b101df](../Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) — Acceptance criterion for the first durable-write HTTP handler (MSG-2/MSG-3): wal.ErrClose… (todo)
+- [7bdf6c98-a1a5-488c-af70-4b2332b101df](../Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) — Acceptance criterion for the first durable-write HTTP handler (MSG-2/MSG-3): wal.ErrClose… (done)
 - [CORE-9](../../CORE/CORE-9--a1f74fcc/task.md) — CORE-9: Set IdleTimeout + MaxHeaderBytes on http.Server -- and deliberately leave Read/Wr… (done)
 - [CRYPTO-1](../../CRYPTO/CRYPTO-1--30570fb9/task.md) — CRYPTO-1: DESIGN SPIKE -- Signal-style E2E crypto for agent-bus (CRYPTO_DEEPDIVE.md + DEC… (blocked)
 - [CRYPTO-8](../../CRYPTO/CRYPTO-8--2b1068eb/task.md) — CRYPTO-8: Broadcast to N agents -- authenticated encryption for the fan-out path (deferred)

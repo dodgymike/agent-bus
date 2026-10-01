@@ -51,7 +51,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > task's own field.
 
 
-_None recorded._
+- **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -69,7 +69,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/transport/control rulings D1-D7 in DECISIONS.m… (blocked)
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
 
 ---
 

@@ -85,6 +85,7 @@ this, and keep the live cross-bus clause as the thing that holds it open.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
 - [CONTEXT-CONTRACTS-PARKING](../../CONTEXT/CONTEXT-CONTRACTS-PARKING--881dae01/task.md) — CONTEXT-CONTRACTS-PARKING: CONTRACTS.md admits, in its own text, that it is 90% parking l… (todo)
 - [CRYPTO-9](../../CRYPTO/CRYPTO-9--0a4562fc/task.md) — CRYPTO-9: Cross-bus relay of encrypted messages -- what an intermediate bus can and canno… (deferred)
 - [IDEM-15](../../IDEM/IDEM-15--ab3f48b0/task.md) — IDEM-15: Relay duplicate suppression via idempotency keys (todo)

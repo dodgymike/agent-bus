@@ -66,6 +66,7 @@ CONSTRAINT ADDED 2026-08-02 (RATCHET-7 fallout): Ed25519 signs the message itsel
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
 - [CONTEXT-KEY-IDENTITY](../../CONTEXT/CONTEXT-KEY-IDENTITY--73dec684/task.md) — CONTEXT-KEY-IDENTITY: Standardize task identity (public_id vs key) before SPEC/&lt;epic&gt;/&lt;ta… (todo)
 - [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [CRYPTO-11](../../CRYPTO/CRYPTO-11--0047e5b7/task.md) — CRYPTO-11: Audit-log content hash for signed (cleartext) messages -- implements the invar… (todo)

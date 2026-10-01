@@ -43,6 +43,7 @@ Version the ACK/NACK wire/on-disk contract through reserved resources; define pe
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ART-7](../../ART/ART-7--5286d0c9/task.md) — ART-7: Chunk upload, relay and download transport (deferred)
 - [ea09a8e3-a49b-4b02-bc43-9e60a734d14b](../../TOOLING/cmd-agent-bus-test-package-is-too-slow-for-the-Go-defaul--ea09a8e3/task.md) — cmd/agent-bus test package is too slow for the Go default -race timeout, so go test -race… (todo)
 
 ---

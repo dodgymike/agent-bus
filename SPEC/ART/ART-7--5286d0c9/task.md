@@ -5,13 +5,13 @@
 | Public id | `5286d0c9-c63f-40df-98da-1c6c2e223631` |
 | Key | ART-7 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P1 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:00.210407+00:00 |
-| Updated | 2026-08-09T09:15:00.210407+00:00 |
+| Updated | 2026-10-01T20:24:43.837336+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,15 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestArtifactChunkUploadRelayDownload$ ./internal/artifact'
 ```
 
+## Status note
+
+Deferred to Phase 2 per ART-1 operator ruling 2026-10-01 (Q1: inline now, chunked later). claim-next must not hand this out before Phase 1 ships.
+
 ## Description
 
 Implement bounded inline/chunk upload, authenticated relay and authorized download/pull, without hand-written HTTP. Respect quotas/backpressure and retain chunks only under durable transfer state. Invariants: 2,3,4,6,7,10,11. Files: internal/artifact/, internal/httpapi/, internal/relay/, client/, cmd/agent-busctl/.
+
+ABSORBED 2026-10-01 (supersedes ART-5, per ART-1 ruling): also covers authenticated transfer/chunk/control frame definitions and version negotiation across old/new peers, following the ACK-10 version-compatibility pattern. An unknown/malformed version cannot be reinterpreted as an artifact or a terminal outcome. Deferred to Phase 2 (ART-1 Q1).
 
 ## Relations (authoritative)
 
@@ -32,15 +38,33 @@ Implement bounded inline/chunk upload, authenticated relay and authorized downlo
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocked by** [ART-12](../ART-12--89ac19f3/task.md)
 - **blocked by** [ART-13](../ART-13--7ffa42c5/task.md)
 - **blocked by** [ART-3](../ART-3--64a11268/task.md)
-- **blocked by** [ART-4](../ART-4--3e01fc93/task.md)
-- **blocked by** [ART-5](../ART-5--7c470cb1/task.md)
 - **blocked by** [ART-6](../ART-6--62a0a213/task.md)
-- **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
 - **blocks** [ART-8](../ART-8--9cc8fc4e/task.md)
 - **blocks** [ART-9](../ART-9--f6864354/task.md)
+- **supersedes** [ART-5](../ART-5--7c470cb1/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ACK-10](../../ACK/ACK-10--cf417e18/task.md) — ACK-10: ACK/NACK compatibility, version negotiation and downgrade safety (done)
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-5](../ART-5--7c470cb1/task.md) — ART-5: Artifact wire protocol and compatibility negotiation (superseded)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 
 ---
 

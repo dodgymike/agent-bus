@@ -5,20 +5,24 @@
 | Public id | `d8b2b551-d100-4e90-9a6c-70767d8ba0d5` |
 | Key | ART-2 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:14:59.070487+00:00 |
-| Updated | 2026-08-09T09:14:59.070487+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T20:52:07.680119+00:00 |
+| Completed | 2026-10-01T20:52:07.680103+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactManifestCanonicalAndBounded$ ./internal/artifact'
+go test -race -run "^TestArtifactManifestCanonicalAndBounded$" ./client/artifact
 ```
+
+## Status note
+
+Retargeted per ART-1 Phase 1 ruling (operator, 2026-10-01): client-side envelope v1 in public package client/artifact (invariant 7: embeddable, not internal/); identity is the server-minted message id (invariant 1), the envelope mints no id; enc must be "none"; content <= 64512 B, header <= 1024 B. Files: client/artifact/{doc,envelope,envelope_test}.go, PROTOCOL.md, CONTRACTS-AGENT.md. Filename validation/atomic write is ART-13 (client/artifact/fs.go).
 
 ## Description
 
@@ -32,10 +36,32 @@ Define/version canonical manifest: server-minted transfer ID, sender/recipients,
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
+- **blocks** [ART-14](../ART-14--46b4219e/task.md)
 - **blocks** [ART-3](../ART-3--64a11268/task.md)
 - **blocks** [ART-4](../ART-4--3e01fc93/task.md)
 - **blocks** [ART-5](../ART-5--7c470cb1/task.md)
 - **blocks** [ART-6](../ART-6--62a0a213/task.md)
+- **relates to** [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-13](../ART-13--7ffa42c5/task.md) — ART-13: Artifact filesystem and content-safety boundary (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
+- [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
 
 ---
 

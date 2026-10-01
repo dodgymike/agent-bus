@@ -5,24 +5,28 @@
 | Public id | `46b4219e-3cc3-4324-84d4-c7d05af9fdcd` |
 | Key | ART-14 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:01.647045+00:00 |
-| Updated | 2026-08-09T09:15:01.647045+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T21:51:47.171476+00:00 |
+| Completed | 2026-10-01T21:51:35.815488+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactGitAdapterApplyCheckOnly$ ./internal/artifact'
+bash scripts/proof-check.sh 'go test -race -run "^TestArtifactGitAdapterApplyCheckOnly$" ./client/artifact/gitadapter'
 ```
 
 ## Description
 
 Import/export format-patch and bundle as typed artifacts; verify optional base SHA/target refs and run apply-check only. Never auto-apply, execute hooks or mutate a checkout by default. Invariants: 6,7,9,10. Files: internal/artifact/, cmd/agent-busctl/, client/, AGENT_PROTOCOL.md, PROTOCOL.md.
+
+RETARGETED 2026-10-01 per ART-1 ruling (Phase 1, inline, no server change): Files: client/artifact/git.go, client/artifact/git_test.go, cmd/agent-busctl/, AGENT_PROTOCOL.md, PROTOCOL.md. No internal/artifact. Depends on ART-2's client-side envelope. Fixed argv, no shell, -c core.hooksPath=/dev/null; verify via git apply --check (patch) or git bundle verify (bundle) only.
+
+AMENDED 2026-10-01 (orchestrator, option A): implemented as package client/artifact/gitadapter (git.go, git_test.go), not client/artifact, because ART-13's guard client/artifact/fs_test.go testNoExtractionPath forbids os/exec in client/artifact. Docs: PROTOCOL.md §15.1, CONTRACTS-AGENT.md. The CLI half (agent-busctl artifact send --git-patch/--git-bundle, verify-on-receive) and its AGENT_PROTOCOL.md entry are DEFERRED to ART-15; ART-14 is library-only. No envelope base= field: the base travels in the format-patch base-commit line and the bundle prerequisites.
 
 ## Relations (authoritative)
 
@@ -32,8 +36,32 @@ Import/export format-patch and bundle as typed artifacts; verify optional base S
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
+- **blocked by** [ART-2](../ART-2--d8b2b551/task.md)
 - **blocks** [ART-15](../ART-15--b88c1c59/task.md)
 - **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **follow-up** [ART-23](../ART-23--05583716/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-13](../ART-13--7ffa42c5/task.md) — ART-13: Artifact filesystem and content-safety boundary (done)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
+- [ART-2](../ART-2--d8b2b551/task.md) — ART-2: Versioned authenticated artifact manifest and canonical metadata (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
+- [ART-23](../ART-23--05583716/task.md) — ART-23: white-box test proving GIT_NO_LAZY_FETCH and protocol.allow=never each independen… (todo)
 
 ---
 

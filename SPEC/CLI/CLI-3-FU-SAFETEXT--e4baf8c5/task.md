@@ -51,7 +51,7 @@ Export something like `client.TerminalSafe(s string, keepNewlines bool) string`,
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-5](../../TUI/TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (todo)
+- [TUI-5](../../TUI/TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 
 ---
 

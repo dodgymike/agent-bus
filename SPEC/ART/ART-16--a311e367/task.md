@@ -5,13 +5,13 @@
 | Public id | `a311e367-c628-41a5-bc43-f768fce3ad74` |
 | Key | ART-16 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P2 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:02.090558+00:00 |
-| Updated | 2026-08-09T09:15:02.090558+00:00 |
+| Updated | 2026-10-01T20:24:44.478904+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'go test -race -run ^TestArtifactAuditMetricsRedaction$ ./internal/artifact'
 ```
+
+## Status note
+
+Deferred to Phase 2 per ART-1 operator ruling 2026-10-01 (Q1: inline now, chunked later). claim-next must not hand this out before Phase 1 ships.
 
 ## Description
 
@@ -32,7 +36,25 @@ Record metadata-only audit/metrics for admission, bytes, chunks, status transiti
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 
 ---
 

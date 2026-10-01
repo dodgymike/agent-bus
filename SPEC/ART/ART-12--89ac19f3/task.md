@@ -5,13 +5,13 @@
 | Public id | `89ac19f3-dd72-4aa9-b51c-170e237cf3b2` |
 | Key | ART-12 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:01.250573+00:00 |
-| Updated | 2026-08-09T09:15:01.250573+00:00 |
+| Updated | 2026-10-01T20:22:57.519683+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -32,8 +32,16 @@ Make an explicit decision whether artifacts are encrypted at rest/in transit bey
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocks** [ART-11](../ART-11--756fdfa2/task.md)
-- **blocks** [ART-7](../ART-7--5286d0c9/task.md)
+- **superseded by** [ART-1](../ART-1--55490a33/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-19](../ART-19--77cb50d6/task.md) — ART-19: End-to-end artifact encryption (parked, blocked on new operator decision) (deferred)
 
 ---
 

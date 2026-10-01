@@ -5,13 +5,13 @@
 | Public id | `39a7d2e3-5fb8-48ea-a781-239c33793cd3` |
 | Key | ART-10 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P1 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:00.847032+00:00 |
-| Updated | 2026-08-09T09:15:00.847032+00:00 |
+| Updated | 2026-10-01T20:24:44.255718+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'go test -race -run ^TestArtifactResumeCancelExpiryCleanup$ ./internal/artifact'
 ```
+
+## Status note
+
+Deferred to Phase 2 per ART-1 operator ruling 2026-10-01 (Q1: inline now, chunked later). claim-next must not hand this out before Phase 1 ships.
 
 ## Description
 
@@ -32,11 +36,28 @@ Define resumable cursor/bitmap, sender/recipient cancel authority, retention/exp
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocked by** [ART-4](../ART-4--3e01fc93/task.md)
 - **blocked by** [ART-6](../ART-6--62a0a213/task.md)
+- **blocked by** [ART-8](../ART-8--9cc8fc4e/task.md)
 - **blocked by** [ART-9](../ART-9--f6864354/task.md)
-- **blocks** [ART-15](../ART-15--b88c1c59/task.md)
-- **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 
 ---
 

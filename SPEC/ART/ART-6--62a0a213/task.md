@@ -5,13 +5,13 @@
 | Public id | `62a0a213-675e-46ed-8310-106cfaff387a` |
 | Key | ART-6 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:00.011095+00:00 |
-| Updated | 2026-08-09T09:15:00.011095+00:00 |
+| Updated | 2026-10-01T20:45:04.136411+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,17 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestArtifactDurableStateRestart$ ./internal/artifact'
 ```
 
+## Status note
+
+Deferred to Phase 2 per ART-1 operator ruling 2026-10-01 (Q1: inline now, chunked later). claim-next must not hand this out before Phase 1 ships.
+
 ## Description
 
 Persist manifest, admission, received bitmap/verified chunks, terminal state and cleanup intent before acknowledgement; reconstruct without duplicate completion after restart. Reuse WAL/checkpoint work, no independent competing truth. Invariants: 1,4,5,6,10. Files: internal/artifact/, internal/wal/, CONTRACTS-ONDISK.md.
+
+ABSORBED 2026-10-01 (supersedes ART-4, per ART-1 ruling D2/D8): also covers per-transfer/principal/bus count/byte/chunk/concurrency quotas, durable reservations and fair admission. Charge the full declared size at manifest admission as a durable reservation, released only on a terminal record (complete/cancelled/expired/refused) -- the ART-1 D8 rule, so partial uploads and relay retry cannot bypass limits or let one principal exhaust storage. Preserve existing message/relay limits; do not silently change them. Deferred to Phase 2 (ART-1 Q1).
+
+ACCEPTANCE (2026-10-01, reviewer finding on ART-1, applied by spec-keeper): when this task lands Phase 2 chunk-file-on-disk storage (DECISIONS.md 2026-10-01 ART-1 entry, RULING_STORAGE Q4), it MUST add a dated narrowing note to INVARIANTS.md invariant 5 recording the file-plus-WAL-reference design (chunk file fsynced before the referencing WAL record commits; a chunk file not referenced by a committed WAL record is an orphan, discarded at startup with a specific log line). INVARIANTS.md is a control-plane file (CLAUDE.md roster carve-out) -- editing it makes the security gate MANDATORY for this task, not skippable under the docs-and-tests carve-out.
 
 ## Relations (authoritative)
 
@@ -33,11 +41,31 @@ Persist manifest, admission, received bitmap/verified chunks, terminal state and
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
 - **blocked by** [ART-2](../ART-2--d8b2b551/task.md)
-- **blocked by** [ART-4](../ART-4--3e01fc93/task.md)
 - **blocks** [ART-10](../ART-10--39a7d2e3/task.md)
+- **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
 - **blocks** [ART-7](../ART-7--5286d0c9/task.md)
 - **blocks** [ART-8](../ART-8--9cc8fc4e/task.md)
 - **blocks** [ART-9](../ART-9--f6864354/task.md)
+- **supersedes** [ART-4](../ART-4--3e01fc93/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-4](../ART-4--3e01fc93/task.md) — ART-4: Artifact quotas, fairness and backpressure accounting (superseded)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 
 ---
 

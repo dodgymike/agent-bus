@@ -5,24 +5,30 @@
 | Public id | `7ffa42c5-6bb6-4d10-b539-fcc5fea953ee` |
 | Key | ART-13 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:01.450025+00:00 |
-| Updated | 2026-08-09T09:15:01.450025+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T21:06:59.581736+00:00 |
+| Completed | 2026-10-01T21:06:59.581719+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactPathAndArchiveSafety$ ./internal/artifact'
+bash scripts/proof-check.sh 'go test -race -run "^TestArtifactPathAndArchiveSafety$" ./client/artifact'
 ```
+
+## Status note
+
+In progress (feature-runner, 2026-10-01). ART-1 ruled 2026-10-01 (docs/art/ART-1-DECISION*.md D7/D9/D10). Code in client/artifact/fs.go (public, invariant 7), no httpapi change.
 
 ## Description
 
 Reject traversal, absolute/normalized duplicate names, symlinks/nonregular files, archive bombs and decompression bombs. Define malware/content scanning as explicit external boundary, never an implied security guarantee. Invariants: 5,6,8,9,10. Files: internal/artifact/, internal/httpapi/, PROTOCOL.md, DECISIONS.md.
+
+CORRECTED 2026-10-01 per ART-1 ruling: Files: client/artifact/fs.go, client/artifact/fs_test.go, PROTOCOL.md, AGENT_PROTOCOL.md. No internal/artifact, no internal/httpapi change. Archive/decompression-bomb items are moot in Phase 1 because nothing is extracted (D7).
 
 ## Relations (authoritative)
 
@@ -35,6 +41,29 @@ Reject traversal, absolute/normalized duplicate names, symlinks/nonregular files
 - **blocks** [ART-18](../ART-18--ef028209/task.md)
 - **blocks** [ART-7](../ART-7--5286d0c9/task.md)
 - **blocks** [ART-8](../ART-8--9cc8fc4e/task.md)
+- **follow-up** [ART-21](../ART-21--c5032eb8/task.md)
+- **follow-up** [ART-22](../ART-22--3bf42f3d/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
+- [ART-2](../ART-2--d8b2b551/task.md) — ART-2: Versioned authenticated artifact manifest and canonical metadata (done)
+- [ART-21](../ART-21--c5032eb8/task.md) — ART-21: WriteFile refuse group/world-writable non-sticky destination dir (todo)
+- [ART-22](../ART-22--3bf42f3d/task.md) — ART-22: no-extraction guard should cover transitive deps and exec/StartProcess (todo)
 
 ---
 

@@ -5,19 +5,19 @@
 | Public id | `7bdf6c98-a1a5-488c-af70-4b2332b101df` |
 | Key | _(null in the export)_ |
 | Epic | [MSG](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | httpapi |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T16:07:48.154547+00:00 |
-| Updated | 2026-08-02T16:07:48.154547+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T21:12:13.462492+00:00 |
+| Completed | 2026-10-01T21:12:06.302568+00:00 |
 
 ## Proof command
 
 ```sh
-grep -rq "wal.ErrClosed\|wal.ErrPoisoned" internal/httpapi/*.go
+go test -race -count=1 -run "^(TestDurableWriteFailureIsNeverAcknowledged|TestBroadcastRefusedWithoutDurableWrite)$" ./internal/httpapi
 ```
 
 ## Description
@@ -37,7 +37,7 @@ proof_cmd validated via scripts/proof-check.sh: verdict=FAIL (exit 1) today -- n
 > task's own field.
 
 
-_None recorded._
+- **relates to** [435f63da-b9b7-4f12-a1c2-4d1bb0f09b34](../../DUR/TestMissingSeqFloorWithADamagedLogRefusesToStart-fails-u--435f63da/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -49,6 +49,15 @@ _None recorded._
 - [DUR-9](../../DUR/DUR-9--8234db61/task.md) — DUR-9: Wire the WAL into server startup (open, replay, hold for process lifetime, expose… (done)
 - [MSG-2](../MSG-2--50995c75/task.md) — MSG-2: POST /v1/broadcast (done)
 - [MSG-3](../MSG-3--2655c6ae/task.md) — MSG-3: POST /v1/send -- direct message (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [435f63da-b9b7-4f12-a1c2-4d1bb0f09b34](../../DUR/TestMissingSeqFloorWithADamagedLogRefusesToStart-fails-u--435f63da/task.md) — TestMissingSeqFloorWithADamagedLogRefusesToStart fails under load: 20s startupTimeout tre… (todo)
 
 ---
 

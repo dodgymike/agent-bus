@@ -32,7 +32,7 @@ A second Compose profile/override (e.g. docker-compose.multi.yml or a `relay` pr
 
 
 - **blocks** [ACK-12](../../ACK/ACK-12--17406b3a/task.md)
-- **blocks** [ART-18](../../ART/ART-18--ef028209/task.md)
+- **blocks** [ART-20](../../ART/ART-20--cbc4bc76/task.md)
 - **blocks** [LIVE-15](../../LIVE/LIVE-15--c9e65431/task.md)
 - **relates to** [ORCH-5](../../ORCH/ORCH-5--c4634621/task.md)
 
@@ -55,7 +55,8 @@ A second Compose profile/override (e.g. docker-compose.multi.yml or a `relay` pr
 
 - [637fca2f-0fa6-439a-b6eb-361b681cdf80](../../TOOLING/ENV-docker-CLI-needs-an-explicit-socket-binary-shim-for--637fca2f/task.md) — ENV: docker CLI needs an explicit socket+binary shim for agent shells (workaround known,… (todo)
 - [ACK-12](../../ACK/ACK-12--17406b3a/task.md) — ACK-12: Three-bus end-to-end ACK/NACK smoke acceptance (done)
-- [ART-18](../../ART/ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus artifact failure/restart/partition acceptance (todo)
+- [ART-18](../../ART/ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (todo)
+- [ART-20](../../ART/ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 - [DEPLOY-2-FU-CONTAINERNAME](../DEPLOY-2-FU-CONTAINERNAME--e9dd20b4/task.md) — DEPLOY-2-FU-CONTAINERNAME: docker-compose.yml hardcodes container_name, collides with any… (done)
 - [DEPLOY-6](../DEPLOY-6--e12b75cd/task.md) — DEPLOY-6: host-reachable Dockerfile CMD + THREE-BUS-DOCKER.md federated runbook (done)
 - [LIVE-15](../../LIVE/LIVE-15--c9e65431/task.md) — LIVE-15: Single- and multi-bus liveness subscription acceptance (todo)

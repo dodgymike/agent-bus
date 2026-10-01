@@ -57,6 +57,7 @@ GATED: do not start until CRYPTO-1 (design spike) is done and its DECISIONS.md e
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ART-19](../../ART/ART-19--77cb50d6/task.md) — ART-19: End-to-end artifact encryption (parked, blocked on new operator decision) (deferred)
 - [SIGN-3](../../SIGN/SIGN-3--f2daa6bc/task.md) — SIGN-3: Broadcast signature covers the recipient set (prevents split-content broadcasts) (todo)
 
 ---

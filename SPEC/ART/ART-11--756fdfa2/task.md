@@ -5,13 +5,13 @@
 | Public id | `756fdfa2-07c0-404d-9d0a-10003d66b81c` |
 | Key | ART-11 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:01.050434+00:00 |
-| Updated | 2026-08-09T09:15:01.050434+00:00 |
+| Updated | 2026-10-01T20:22:56.659786+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -31,14 +31,17 @@ Integrate sender-visible accepted/received/verified/complete/cancelled outcomes 
 > task's own field.
 
 
-- **blocked by** [ACK-1](../../ACK/ACK-1--e0ac42e1/task.md)
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocked by** [ART-12](../ART-12--89ac19f3/task.md)
-- **blocked by** [ART-3](../ART-3--64a11268/task.md)
-- **blocked by** [ART-5](../ART-5--7c470cb1/task.md)
-- **blocked by** [ART-9](../ART-9--f6864354/task.md)
-- **blocks** [ART-15](../ART-15--b88c1c59/task.md)
-- **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **superseded by** [ART-15](../ART-15--b88c1c59/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
 
 ---
 

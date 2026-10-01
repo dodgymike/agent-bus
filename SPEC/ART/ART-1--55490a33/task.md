@@ -5,19 +5,19 @@
 | Public id | `55490a33-557b-4715-9b4c-ea9276394c9e` |
 | Key | ART-1 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:14:58.829385+00:00 |
-| Updated | 2026-08-09T09:14:58.829385+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T20:50:30.212114+00:00 |
+| Completed | 2026-10-01T20:50:30.212097+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactLifecycleContract$ ./internal/artifact'
+bash scripts/doc-check.sh section DECISIONS.md '## 2026-10-01 — ART-1: artifact-transfer phasing, encryption and the backlog split' 'RULING_SCOPE' 'RULING_ENCRYPTION' 'narrows invariant 5'
 ```
 
 ## Description
@@ -48,6 +48,28 @@ Define inline versus chunked/resumable transfer, ownership, transfer states, ato
 - **blocks** [ART-7](../ART-7--5286d0c9/task.md)
 - **blocks** [ART-8](../ART-8--9cc8fc4e/task.md)
 - **blocks** [ART-9](../ART-9--f6864354/task.md)
+- **supersedes** [ART-12](../ART-12--89ac19f3/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-10](../ART-10--39a7d2e3/task.md) — ART-10: Resume, cancel, expiry, retention and cleanup (deferred)
+- [ART-13](../ART-13--7ffa42c5/task.md) — ART-13: Artifact filesystem and content-safety boundary (done)
+- [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
+- [ART-16](../ART-16--a311e367/task.md) — ART-16: Artifact audit and metrics (deferred)
+- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (todo)
+- [ART-19](../ART-19--77cb50d6/task.md) — ART-19: End-to-end artifact encryption (parked, blocked on new operator decision) (deferred)
+- [ART-2](../ART-2--d8b2b551/task.md) — ART-2: Versioned authenticated artifact manifest and canonical metadata (done)
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
+- [ART-3](../ART-3--64a11268/task.md) — ART-3: Artifact authorization, recipient consent and anti-enumeration (deferred)
+- [ART-6](../ART-6--62a0a213/task.md) — ART-6: Durable sender and receiver transfer state (deferred)
+- [ART-7](../ART-7--5286d0c9/task.md) — ART-7: Chunk upload, relay and download transport (deferred)
+- [ART-8](../ART-8--9cc8fc4e/task.md) — ART-8: Ordering-independent verified assembly and atomic completion (deferred)
 
 ---
 

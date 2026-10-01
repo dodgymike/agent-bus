@@ -5,13 +5,13 @@
 | Public id | `f6864354-ed47-4623-9845-d48eb497c355` |
 | Key | ART-9 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:00.630596+00:00 |
-| Updated | 2026-08-09T09:15:00.630596+00:00 |
+| Updated | 2026-10-01T20:22:57.075235+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -36,8 +36,17 @@ Make manifest/chunk/control retries idempotent, reject conflicting digest/index/
 - **blocked by** [ART-7](../ART-7--5286d0c9/task.md)
 - **blocked by** [ART-8](../ART-8--9cc8fc4e/task.md)
 - **blocks** [ART-10](../ART-10--39a7d2e3/task.md)
-- **blocks** [ART-11](../ART-11--756fdfa2/task.md)
-- **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **superseded by** [ART-8](../ART-8--9cc8fc4e/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
+- [ART-8](../ART-8--9cc8fc4e/task.md) — ART-8: Ordering-independent verified assembly and atomic completion (deferred)
 
 ---
 

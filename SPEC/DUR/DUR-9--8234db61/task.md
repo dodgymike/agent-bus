@@ -72,7 +72,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [7bdf6c98-a1a5-488c-af70-4b2332b101df](../../MSG/Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) — Acceptance criterion for the first durable-write HTTP handler (MSG-2/MSG-3): wal.ErrClose… (todo)
+- [7bdf6c98-a1a5-488c-af70-4b2332b101df](../../MSG/Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) — Acceptance criterion for the first durable-write HTTP handler (MSG-2/MSG-3): wal.ErrClose… (done)
 - [DUR-4-FU-TOOLING](../DUR-4-FU-TOOLING--26c2ce16/task.md) — DUR-4-FU-TOOLING: Operator tooling for a WAL that refuses to start (superseded)
 - [d23e9864-fad5-4d49-94b8-8c10f71663f6](../Shutdown-timeout-path-can-release-the-data-dir-lock-whil--d23e9864/task.md) — Shutdown-timeout path can release the data-dir lock while handlers are still running (todo)
 

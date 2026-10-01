@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**35 open / 53 total.** Full records live in `SPEC/DUR/<task>/task.md`.
+**36 open / 54 total.** Full records live in `SPEC/DUR/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (35)
+## Open tasks (36)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | d23e9864-fad5-4d49-94b8-8c10f71663f6 | Shutdown-timeout path can release the data-dir lock while handlers are still running | todo | P2 | [task.md](Shutdown-timeout-path-can-release-the-data-dir-lock-whil--d23e9864/task.md) | — | [DUR-9](DUR-9--8234db61/task.md) [DUR-8](DUR-8--6f099429/task.md) |
 | d9cfaa61-d643-44eb-b38f-22dbd29e6692 | Close the two coverage gaps the security gates declared UNVERIFIED on the seq-floor/data-… | todo | P2 | [task.md](Close-the-two-coverage-gaps-the-security-gates-declared--d9cfaa61/task.md) | follow-up of [be447589-6583-4d5c-a9d4-ec9d9fef0f1c](../CORE/Enforce-data-directory-permissions-at-startup-and-bound--be447589/task.md) | [be447589-6583-4d5c-a9d4-ec9d9fef0f1c](../CORE/Enforce-data-directory-permissions-at-startup-and-bound--be447589/task.md) [9fd58deb-6fb8-4d4e-8bf1-6df01329c3b2](Expose-on-wal.Recovered-the-highest-index-a-record-actua--9fd58deb/task.md) |
 | e875182a-aa12-48ba-8b58-71a1821e0c4d | Codec forward-compat comment contradicts the code (pre-existing) -- reconcile or fix | todo | P2 | [task.md](Codec-forward-compat-comment-contradicts-the-code-pre-ex--e875182a/task.md) | — | — |
+| 435f63da-b9b7-4f12-a1c2-4d1bb0f09b34 | TestMissingSeqFloorWithADamagedLogRefusesToStart fails under load: 20s startupTimeout tre… | todo | P3 | [task.md](TestMissingSeqFloorWithADamagedLogRefusesToStart-fails-u--435f63da/task.md) | relates to [7bdf6c98-a1a5-488c-af70-4b2332b101df](../MSG/Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) | [7bdf6c98-a1a5-488c-af70-4b2332b101df](../MSG/Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) |
 | DUR-12-FU-DOUBLEBACKUP | DUR-12-FU-DOUBLEBACKUP: crash between os.Link and os.Rename in upgradeV1 can leave a seco… | todo | P3 | [task.md](DUR-12-FU-DOUBLEBACKUP--2f3f5c17/task.md) | — | — |
 | DUR-12-FU-KEYMODE | DUR-12-FU-KEYMODE: loadMACKey never checks the key file's permission mode | todo | P3 | [task.md](DUR-12-FU-KEYMODE--f8bae169/task.md) | — | — |
 | DUR-12-FU-READONLYKEY | DUR-12-FU-READONLYKEY: read-only fsck paths (ScanAll, Replay) create wal-mac.key as a sid… | todo | P3 | [task.md](DUR-12-FU-READONLYKEY--6816a914/task.md) | — | — |

@@ -5,13 +5,13 @@
 | Public id | `7c470cb1-d010-46bf-9326-c6374e87ca6b` |
 | Key | ART-5 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P1 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:14:59.771033+00:00 |
-| Updated | 2026-08-09T09:14:59.771033+00:00 |
+| Updated | 2026-10-01T20:22:58.040038+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -33,8 +33,17 @@ Define authenticated transfer/chunk/control frames and version negotiation acros
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
 - **blocked by** [ART-2](../ART-2--d8b2b551/task.md)
-- **blocks** [ART-11](../ART-11--756fdfa2/task.md)
-- **blocks** [ART-7](../ART-7--5286d0c9/task.md)
+- **superseded by** [ART-7](../ART-7--5286d0c9/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
+- [ART-7](../ART-7--5286d0c9/task.md) — ART-7: Chunk upload, relay and download transport (deferred)
 
 ---
 

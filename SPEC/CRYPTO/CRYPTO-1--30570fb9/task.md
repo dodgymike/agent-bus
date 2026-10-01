@@ -99,6 +99,7 @@ OUT OF SCOPE: writing any of the implementation. CRYPTO-2..CRYPTO-12 carry that.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ART-19](../../ART/ART-19--77cb50d6/task.md) — ART-19: End-to-end artifact encryption (parked, blocked on new operator decision) (deferred)
 - [CRYPTO-11](../CRYPTO-11--0047e5b7/task.md) — CRYPTO-11: Audit-log content hash for signed (cleartext) messages -- implements the invar… (todo)
 - [CRYPTO-2](../CRYPTO-2--0ad37da2/task.md) — CRYPTO-2: Adopt the crypto primitive layer chosen by the spike (internal/cryptobox + go.m… (superseded)
 - [CRYPTO-5](../CRYPTO-5--9f3f8065/task.md) — CRYPTO-5: X3DH session establishment between two agents (deferred)

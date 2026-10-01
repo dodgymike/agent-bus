@@ -1,4 +1,4 @@
-# ART-18: Single-bus and three-bus artifact failure/restart/partition acceptance
+# ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1)
 
 | Field | Value |
 | --- | --- |
@@ -11,18 +11,18 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:02.530166+00:00 |
-| Updated | 2026-08-09T09:15:02.530166+00:00 |
+| Updated | 2026-10-01T20:24:37.741995+00:00 |
 | Completed | — |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactEndToEndSingleAndThreeBus$ ./tests/e2e'
+bash scripts/proof-check.sh 'go test -race -run ^TestArtifactInlineSingleAndThreeBusAcceptance$ ./tests/e2e'
 ```
 
 ## Description
 
-Run real CLI/Compose acceptance for inline and resumable chunked artifacts: consent, quota, out-of-order/retry, restart/resume, cancellation/expiry, integrity failure, ACK/NACK and partition/multi-hop recovery. Reuse DEPLOY-3 and federation/ACK topology. Invariants: 1,2,3,4,5,6,7,10,11. Files: docker-compose.yml, tests/e2e/, cmd/agent-busctl/, AGENT_PROTOCOL.md.
+SPLIT 2026-10-01 per the operator's ART-1 Q1 ruling ('Inline now, chunked later'). This task now covers Phase 1 ONLY: real CLI acceptance for INLINE artifacts (signed DM carrying the client-side envelope, up to 64512 B) on the existing single-bus and three-bus `tests/e2e` harness (`tests/e2e/threebus_ack_test.go`, bus-serve.sh-based) -- consent (existing DM rules plus recipient refusal), oversize refusal, integrity failure (digest/filename rejection), Git adapter round-trip, and ACK/NACK via the existing `ack`/`ack-status`. The DEPLOY-3 dependency is DROPPED for this task: Phase 1 needs no deploy/federation infrastructure beyond the existing harness. Resumable/chunked/partition/restart acceptance is split out to ART-20 (Phase 2 successor), which keeps the DEPLOY-3 and federation/ACK topology dependency this task previously carried. Invariants: 1,2,3,4,5,6,7,10,11. Files: tests/e2e/, cmd/agent-busctl/, AGENT_PROTOCOL.md.
 
 ## Relations (authoritative)
 
@@ -33,17 +33,12 @@ Run real CLI/Compose acceptance for inline and resumable chunked artifacts: cons
 
 - **blocked by** [ACK-12](../../ACK/ACK-12--17406b3a/task.md)
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocked by** [ART-10](../ART-10--39a7d2e3/task.md)
-- **blocked by** [ART-11](../ART-11--756fdfa2/task.md)
 - **blocked by** [ART-13](../ART-13--7ffa42c5/task.md)
 - **blocked by** [ART-14](../ART-14--46b4219e/task.md)
 - **blocked by** [ART-15](../ART-15--b88c1c59/task.md)
-- **blocked by** [ART-16](../ART-16--a311e367/task.md)
 - **blocked by** [ART-17](../ART-17--0495302c/task.md)
-- **blocked by** [ART-7](../ART-7--5286d0c9/task.md)
-- **blocked by** [ART-8](../ART-8--9cc8fc4e/task.md)
-- **blocked by** [ART-9](../ART-9--f6864354/task.md)
-- **blocked by** [DEPLOY-3](../../DEPLOY/DEPLOY-3--9eaf2d19/task.md)
+- **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
+- **relates to** [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -52,7 +47,20 @@ Run real CLI/Compose acceptance for inline and resumable chunked artifacts: cons
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 - [DEPLOY-3](../../DEPLOY/DEPLOY-3--9eaf2d19/task.md) — DEPLOY-3: multi-bus Compose profile (2+ peered buses) for RELAY end-to-end testing (todo)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
+- [ART-24](../ART-24--9dd6f5a7/task.md) — ART-24: Artifact status/watch/list/download CLI observability (split from ART-15) (deferred)
 
 ---
 

@@ -2,20 +2,19 @@
 
 [← all epics](../../SPEC.md)
 
-**1 open / 6 total.** Full records live in `SPEC/MSG/<task>/task.md`.
+**0 open / 6 total.** Full records live in `SPEC/MSG/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (1)
+## Open tasks (0)
+
+_None._
+
+## Closed tasks (6) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 7bdf6c98-a1a5-488c-af70-4b2332b101df | Acceptance criterion for the first durable-write HTTP handler (MSG-2/MSG-3): wal.ErrClose… | todo | P1 | [task.md](Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) | — | [DUR-9](../DUR/DUR-9--8234db61/task.md) [MSG-3](MSG-3--2655c6ae/task.md) [MSG-2](MSG-2--50995c75/task.md) |
-
-## Closed tasks (5) — done, cancelled, superseded
-
-| Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
-| --- | --- | --- | --- | --- | --- | --- |
+| 7bdf6c98-a1a5-488c-af70-4b2332b101df | Acceptance criterion for the first durable-write HTTP handler (MSG-2/MSG-3): wal.ErrClose… | done | P1 | [task.md](Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md) | relates to [435f63da-b9b7-4f12-a1c2-4d1bb0f09b34](../DUR/TestMissingSeqFloorWithADamagedLogRefusesToStart-fails-u--435f63da/task.md) | [DUR-9](../DUR/DUR-9--8234db61/task.md) [MSG-3](MSG-3--2655c6ae/task.md) [MSG-2](MSG-2--50995c75/task.md) |
 | MSG-1 | MSG-1: GET /v1/agents -- roster listing | done | P1 | [task.md](MSG-1--fbe35d10/task.md) | — | — |
 | MSG-2 | MSG-2: POST /v1/broadcast | done | P1 | [task.md](MSG-2--50995c75/task.md) | — | — |
 | MSG-3 | MSG-3: POST /v1/send -- direct message | done | P1 | [task.md](MSG-3--2655c6ae/task.md) | — | — |

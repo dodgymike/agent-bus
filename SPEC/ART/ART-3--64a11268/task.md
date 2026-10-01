@@ -5,13 +5,13 @@
 | Public id | `64a11268-f969-4727-8e73-22c81c79916f` |
 | Key | ART-3 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:14:59.310616+00:00 |
-| Updated | 2026-08-09T09:14:59.310616+00:00 |
+| Updated | 2026-10-01T20:24:43.398541+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/proof-check.sh 'go test -race -run ^TestArtifactAuthorizationConsentAndPrivacy$ ./internal/artifact'
 ```
+
+## Status note
+
+Deferred to Phase 2 per ART-1 operator ruling 2026-10-01 (Q1: inline now, chunked later). claim-next must not hand this out before Phase 1 ships.
 
 ## Description
 
@@ -33,8 +37,16 @@ Authenticate sender/recipient, require recipient consent policy before storage/r
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
 - **blocked by** [ART-2](../ART-2--d8b2b551/task.md)
-- **blocks** [ART-11](../ART-11--756fdfa2/task.md)
 - **blocks** [ART-7](../ART-7--5286d0c9/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
 
 ---
 

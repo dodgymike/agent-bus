@@ -5,14 +5,14 @@
 | Public id | `3ea68265-fb1c-4458-adce-49d0e3b7a970` |
 | Key | TUI-1 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | PROCESS |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:00:48.748720+00:00 |
-| Updated | 2026-08-15T08:00:48.748720+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T20:50:06.475938+00:00 |
+| Completed | 2026-10-01T20:50:06.475921+00:00 |
 
 ## Proof command
 
@@ -82,6 +82,7 @@ Re-confirm RED before editing -- a doc proof never observed failing is not evide
 - **blocks** [TUI-5](../TUI-5--b2a44ce9/task.md)
 - **blocks** [TUI-6](../TUI-6--cb4e3fd7/task.md)
 - **relates to** [ADMIN-3](../../ADMIN/ADMIN-3--76bfce36/task.md)
+- **supersedes** [ADMIN-3](../../ADMIN/ADMIN-3--76bfce36/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -91,15 +92,15 @@ Re-confirm RED before editing -- a doc proof never observed failing is not evide
 
 
 - [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (todo)
-- [ADMIN-3](../../ADMIN/ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (todo)
+- [ADMIN-3](../../ADMIN/ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
 - [ADMIN-6](../../ADMIN/ADMIN-6--f92aa33f/task.md) — ADMIN-6: bounded, tail-tolerant STREAMING audit reader in internal/wal (no dir lock, torn… (todo)
 - [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
 - [ADMIN-9](../../ADMIN/ADMIN-9--8bb10db2/task.md) — ADMIN-9: the console enrols by redeeming an invite blob (BLOCKED on INVITE-GATE) (blocked)
 - [ADMIN-C1](../../ADMIN/ADMIN-C1--9074f7f2/task.md) — ADMIN-C1: versioned control/telemetry schema in a new internal/adminctl -- unknown kinds… (todo)
 - [INVMINT-1](../../INVMINT/INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
-- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (todo)
+- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 - [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
-- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (todo)
+- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 - [TUI-6](../TUI-6--cb4e3fd7/task.md) — TUI-6: "and other people" — multiple humans as distinct enrolled identities, DMs between… (todo)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -109,10 +110,11 @@ Re-confirm RED before editing -- a doc proof never observed failing is not evide
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-2](../TUI-2--4b669f76/task.md) — TUI-2: DECIDE the TUI rendering dependency — this would be the project's FIRST third-part… (todo)
-- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (todo)
+- [ADMIN-1](../../ADMIN/ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
+- [TUI-2](../TUI-2--4b669f76/task.md) — TUI-2: DECIDE the TUI rendering dependency — this would be the project's FIRST third-part… (done)
+- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 - [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
-- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (todo)
+- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 - [TUI-6](../TUI-6--cb4e3fd7/task.md) — TUI-6: "and other people" — multiple humans as distinct enrolled identities, DMs between… (todo)
 
 ---

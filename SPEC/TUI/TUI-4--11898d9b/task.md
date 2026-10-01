@@ -76,7 +76,18 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 
 - **blocked by** [TUI-1](../TUI-1--3ea68265/task.md)
 - **blocked by** [TUI-3](../TUI-3--140aadf7/task.md)
+- **relates to** [ADMIN-10](../../ADMIN/ADMIN-10--958d66e8/task.md)
+- **relates to** [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md)
+- **relates to** [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md)
+- **relates to** [ADMIN-4](../../ADMIN/ADMIN-4--e12b4149/task.md)
+- **relates to** [ADMIN-5](../../ADMIN/ADMIN-5--fc0b4a88/task.md)
+- **relates to** [ADMIN-6](../../ADMIN/ADMIN-6--f92aa33f/task.md)
+- **relates to** [ADMIN-7](../../ADMIN/ADMIN-7--2147523d/task.md)
 - **relates to** [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md)
+- **relates to** [ADMIN-9](../../ADMIN/ADMIN-9--8bb10db2/task.md)
+- **relates to** [ADMIN-C1](../../ADMIN/ADMIN-C1--9074f7f2/task.md)
+- **relates to** [ADMIN-C2](../../ADMIN/ADMIN-C2--d31d77ff/task.md)
+- **relates to** [ADMIN-C3](../../ADMIN/ADMIN-C3--ca0653e3/task.md)
 - **relates to** [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -94,9 +105,9 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 - [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (todo)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (todo)
 - [LIVE-8](../../LIVE/LIVE-8--742dd0ec/task.md) — LIVE-8: Durable status-change notifications, cursors and idempotency (todo)
-- [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (todo)
-- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (todo)
-- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (todo)
+- [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
+- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
+- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -105,9 +116,9 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (todo)
-- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (todo)
-- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (todo)
+- [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
+- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
+- [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 
 ---
 

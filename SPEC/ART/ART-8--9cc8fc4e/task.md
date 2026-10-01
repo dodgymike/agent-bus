@@ -5,13 +5,13 @@
 | Public id | `9cc8fc4e-8ee2-4a88-a2ea-a03f1be1fac8` |
 | Key | ART-8 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:00.430690+00:00 |
-| Updated | 2026-08-09T09:15:00.430690+00:00 |
+| Updated | 2026-10-01T20:24:44.040653+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,15 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestArtifactOutOfOrderAtomicAssembly$ ./internal/artifact'
 ```
 
+## Status note
+
+Deferred to Phase 2 per ART-1 operator ruling 2026-10-01 (Q1: inline now, chunked later). claim-next must not hand this out before Phase 1 ships.
+
 ## Description
 
 Accept chunks in any order; verify per-chunk and whole digest, assemble without path escapes, and publish completion atomically only after every required verified chunk exists. Invariants: 4,5,6,9,10. Files: internal/artifact/, internal/wal/, CONTRACTS-ONDISK.md.
+
+ABSORBED 2026-10-01 (supersedes ART-9, per ART-1 ruling D12): also covers making manifest/chunk/control retries idempotent and rejecting conflicting digest/index/substitution/replay, with terminal complete/cancel absorbing. With digests inside the signed manifest, a chunk is idempotent by (transfer id, chunk index, digest); substitution fails digest verification here rather than needing a separate dedup pass. Deferred to Phase 2 (ART-1 Q1).
 
 ## Relations (authoritative)
 
@@ -35,8 +41,29 @@ Accept chunks in any order; verify per-chunk and whole digest, assemble without 
 - **blocked by** [ART-13](../ART-13--7ffa42c5/task.md)
 - **blocked by** [ART-6](../ART-6--62a0a213/task.md)
 - **blocked by** [ART-7](../ART-7--5286d0c9/task.md)
-- **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **blocks** [ART-10](../ART-10--39a7d2e3/task.md)
+- **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
 - **blocks** [ART-9](../ART-9--f6864354/task.md)
+- **supersedes** [ART-9](../ART-9--f6864354/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-9](../ART-9--f6864354/task.md) — ART-9: Artifact at-least-once deduplication and replay/substitution defense (superseded)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 
 ---
 

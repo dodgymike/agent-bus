@@ -5,24 +5,32 @@
 | Public id | `b88c1c59-489b-44ba-9499-e8b276909def` |
 | Key | ART-15 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P1 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:01.851131+00:00 |
-| Updated | 2026-08-09T09:15:01.851131+00:00 |
+| Updated | 2026-10-01T21:59:27.078917+00:00 |
 | Completed | — |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactCLIAPIWatch$ ./cmd/agent-busctl'
+bash scripts/proof-check.sh 'go test -race -run "^TestCLIArtifactSendReceiveAck$" ./cmd/agent-busctl'
 ```
+
+## Status note
+
+feature-runner (2026-10-01): scope = Phase 1 agent-facing CLI: agent-busctl artifact send/receive (file + git patch/bundle), ACK correlation, AGENT_PROTOCOL.md + CONTRACTS-CLI.md. BLOCKED pending boundary widening: distinct artifact exit codes need new client.Exit* constants in client/errors.go and the closed-set update in cmd/agent-busctl/cli_test.go (TestHelpExitCodeTablesAgreeWithClientExitCodes rejects any help-table code outside client.Exit*). Status/watch/list/download from the original description are NOT in this pass. Boundary widened 2026-10-01 to client/errors.go + cmd/agent-busctl/cli_test.go; status/watch/list/download split to ART-24.
 
 ## Description
 
 Ship compiled CLI/API status/watch/list/download commands with JSON, stable exits and bounded safe metadata. Reuse watch where suitable; no retired wrapper or hand-written HTTP. Invariants: 6,7,10,11. Files: cmd/agent-busctl/, client/, internal/httpapi/, AGENT_PROTOCOL.md, CONTRACTS-CLI.md, CONTRACTS-HTTP.md.
+
+ABSORBED 2026-10-01 (supersedes ART-11, per ART-1 ruling, ACK correlation section): also covers sender-visible accepted/received/verified/complete/cancelled outcomes integrated with the ACK epic. Because an inline artifact is a message (ART-1 D0), its ACK correlation key is the message id -- `artifact receive` sends `delivered` only after atomic completion (D10) and `refused` with a fixed class otherwise (`recipient_refused_undecodable` / `_policy`); the sender's existing `ack-status` surfaces it. No new ACK state, frame or class. Phase 1, keep.
+
+ADDED 2026-10-01 (from ART-14, orchestrator): ART-15 also owns the Git CLI half (invariant 7): `artifact send --git-patch <range> [--base <rev>]` and `--git-bundle <rev>...` via gitadapter.GitFormatPatch/GitCreateBundle + EncodeGitPatch/EncodeGitBundle; on receive of text/x-patch or application/x-git-bundle, an opt-in verify against a --repo dir via gitadapter.VerifyGitPatch/VerifyGitBundle (check-only, never apply), reporting base/prerequisite presence; pass a ctx with a deadline; show report Output as untrusted text; AGENT_PROTOCOL.md entry for all of it.
 
 ## Relations (authoritative)
 
@@ -32,10 +40,32 @@ Ship compiled CLI/API status/watch/list/download commands with JSON, stable exit
 
 
 - **blocked by** [ART-1](../ART-1--55490a33/task.md)
-- **blocked by** [ART-10](../ART-10--39a7d2e3/task.md)
-- **blocked by** [ART-11](../ART-11--756fdfa2/task.md)
 - **blocked by** [ART-14](../ART-14--46b4219e/task.md)
 - **blocks** [ART-18](../ART-18--ef028209/task.md)
+- **follow-up** [ART-24](../ART-24--9dd6f5a7/task.md)
+- **supersedes** [ART-11](../ART-11--756fdfa2/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
+- [ART-11](../ART-11--756fdfa2/task.md) — ART-11: Artifact end-to-end ACK/NACK correlation (superseded)
+- [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
+- [ART-24](../ART-24--9dd6f5a7/task.md) — ART-24: Artifact status/watch/list/download CLI observability (split from ART-15) (deferred)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
+- [ART-24](../ART-24--9dd6f5a7/task.md) — ART-24: Artifact status/watch/list/download CLI observability (split from ART-15) (deferred)
 
 ---
 

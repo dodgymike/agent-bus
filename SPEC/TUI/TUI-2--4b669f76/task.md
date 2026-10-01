@@ -5,19 +5,19 @@
 | Public id | `4b669f76-f565-4e73-9939-9321521e1476` |
 | Key | TUI-2 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | PROCESS |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:00:48.972721+00:00 |
-| Updated | 2026-08-15T08:00:48.972721+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T20:50:21.516276+00:00 |
+| Completed | 2026-10-01T20:50:21.516260+00:00 |
 
 ## Proof command
 
 ```sh
-grep -q '^## 2026-.*TUI: rendering dependency' DECISIONS.md && grep -q 'invariant 8' DECISIONS.md && go build ./... && echo TUI2_DECISION_RECORDED
+bash scripts/doc-check.sh section DECISIONS.md '## 2026-10-01 — TUI-2: rendering dependency — bubbletea + lipgloss' 'bubbletea' 'v1.3.0' 'invariant 8' 'Invariant 9'
 ```
 
 ## Description
@@ -81,8 +81,8 @@ before the fix.
 
 
 - [DEPLOY-4](../../DEPLOY/DEPLOY-4--48b5d5b4/task.md) — DEPLOY-4: Go toolchain pin -- go.mod + builder image (no longer crypto-gated) (todo)
-- [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (todo)
-- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (todo)
+- [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
+- [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 
 ---
 

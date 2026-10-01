@@ -33,6 +33,7 @@ Make CONV-TRACK-ON-RECEIPT live. Add an advisory (unsigned -- the peer's asserti
 
 - **blocked by** [CONV-TRACK-ON-RECEIPT](../CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md)
 - **follow-up** [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md)
+- **relates to** [TUI-19](../../TUI/TUI-19--8228d24a/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -52,6 +53,7 @@ Make CONV-TRACK-ON-RECEIPT live. Add an advisory (unsigned -- the peer's asserti
 
 
 - [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING: cross-bus conversation-send routing: let a local client s… (done)
+- [TUI-19](../../TUI/TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (todo)
 
 ---
 

@@ -42,7 +42,6 @@ Define precise semantics: local acceptance vs peer-hop receipt vs recipient deli
 - **blocks** [ACK-7](../ACK-7--b7bf9631/task.md)
 - **blocks** [ACK-8](../ACK-8--bc12541b/task.md)
 - **blocks** [ACK-9](../ACK-9--08f9987f/task.md)
-- **blocks** [ART-11](../../ART/ART-11--756fdfa2/task.md)
 
 ## Referenced by other tasks (derived, not authoritative)
 
