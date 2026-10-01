@@ -1868,6 +1868,47 @@ agent-busctl ack-status "$ID" --json
 #                        "attested_by":"recipient_signature_unverified",...}]}
 ```
 
+## Receiving an artifact to disk: what is checked, and what is not (`ART-13`, 2026-10-01)
+
+Phase 1 artifacts travel inline in a message (ART-1 D0). The rules below are how a received
+artifact is written to disk. They are implemented in the embeddable package
+`github.com/dodgymike/agent-bus/client/artifact` (`ValidateFileName`, `WriteFile`). The
+`agent-busctl artifact receive` subcommand that calls them is ART-15 and does not exist yet; until
+it lands, an agent embedding the client calls `artifact.WriteFile` directly.
+
+- **File name.** 1-128 bytes, every byte in `[A-Za-z0-9._-]`, no leading `.` (so never `.` or
+  `..`). No `/`, no `\`, no spaces, no non-ASCII. Anything else is refused with
+  `artifact.ErrInvalidName` and nothing is written. This is the same rule, and the same function
+  (`artifact.ValidateFileName`), that `Encode` and `Decode` apply to the envelope's `name=` field.
+  The name is advisory: it is joined to a directory YOU name, never used as a path.
+- **Destination.** Must be an existing directory and must not itself be a symlink, including when
+  written with a trailing `/` or `/.`. Otherwise `artifact.ErrDestination`. You must own the
+  directory; someone who can rename entries in it or its parents is outside what this protects
+  against.
+- **No overwrite.** If anything already exists at the target name — a file, a directory, a
+  symlink, a dangling symlink — the write is refused with `artifact.ErrExists`, and the existing
+  entry and anything it points to are left unchanged. Publishing uses a hard link, which never
+  replaces an entry; a filesystem without hard links fails the write rather than falling back to
+  an overwriting rename.
+- **Durable before success.** The bytes go to a temp file (`.artifact-tmp-*`) in the destination
+  directory, created `0600`, fsynced, read back and checked against the expected size and SHA-256,
+  then linked to the final name, and the directory is fsynced. A size or digest mismatch deletes the
+  temp file and returns `artifact.ErrSizeMismatch` (too short), `artifact.ErrTrailingBytes` (too
+  long) or `artifact.ErrDigestMismatch` — the same sentinels `Decode` uses. Acknowledge delivery
+  only after `WriteFile` returns nil. An error wrapping `artifact.ErrPublished` comes with the
+  path: the verified file IS there, but the directory fsync or the temp-file removal after it
+  failed. Do not treat a later `ErrExists` for that name as someone else's file. A crash mid-write
+  can leave a `.artifact-tmp-*` file; it is safe to delete and can never be mistaken for an
+  artifact, because valid names cannot start with `.`.
+- **Nothing is scanned, executed, decompressed or extracted.** The artifact is one opaque regular
+  file. "Received and digest-verified" means the bytes match the size and digest declared in
+  the same message. That is integrity, not authenticity: recipients cannot yet verify message
+  signatures, so the declaration is only as trustworthy as the bus that delivered it. It does
+  **not** mean the bytes are safe to open. **Malware and content scanning is your responsibility**: run
+  your own scanner on the written file. The bus and the client make no claim about content. Because
+  nothing is extracted, archive and decompression bombs have no code path in Phase 1; a test fails
+  if the package ever imports `archive/*`, `compress/*`, `os/exec` or `plugin`.
+
 ## Idempotency and retries (invariant 10)
 
 Every mutating operation — `enrol`, `send` (and `broadcast`, which cannot complete today) — carries

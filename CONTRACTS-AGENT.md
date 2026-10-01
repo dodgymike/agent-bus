@@ -420,5 +420,48 @@ Errors (match with `errors.Is`; text never echoes header bytes): `ErrNotArtifact
 
 **Not yet agent-facing.** There is no `agent-busctl artifact` subcommand and no `AGENT_PROTOCOL.md`
 entry yet; both are ART-15 under the ART-1 Phase 1 plan. Until then only an embedding agent can use
-the envelope. Writing the file to disk safely (target path, `O_EXCL`, atomic rename) is ART-13
-(`client/artifact/fs.go`); `Decode` checks the filename allow-list only so the header is unambiguous.
+the envelope. Writing the file to disk safely (`O_EXCL` temp file, hard-link publish that never
+replaces) is ART-13 (`client/artifact/fs.go`, next section); `Decode` checks the filename allow-list
+only so the header is unambiguous.
+
+## Artifact receive-side file write — `client/artifact` (`ART-13`, 2026-10-01)
+
+Same public package as the envelope. Writes one received artifact to disk. No server change, no
+route, no on-disk record of the bus. Rules: ART-1 D7, D9, D10. Agent-facing description:
+`AGENT_PROTOCOL.md` "Receiving an artifact to disk".
+
+```go
+const FileMode os.FileMode = 0o600
+
+// The ONE implementation of the filename allow-list. Encode and Decode call it too.
+// 1..MaxNameBytes bytes of [A-Za-z0-9._-], not starting with '.'. Refusal wraps
+// ErrInvalidName; the error text never repeats the name.
+func ValidateFileName(name string) error
+
+// Publishes data as dir/name and returns the path. nil error = durable and verified.
+func WriteFile(dir, name string, data []byte, wantSize int64, wantSHA256 [sha256.Size]byte) (string, error)
+```
+
+`WriteFile` order: validate name; `filepath.Clean(dir)` then `Lstat` (refuse missing, non-directory
+or symlinked `dir`); refuse if anything exists at `dir/name`; create `dir/.artifact-tmp-<16 hex>`
+with `O_CREATE|O_EXCL` at 0600 and fchmod 0600; write; fsync; read back and check size and SHA-256;
+`link(2)` to `dir/name` (never replaces, never follows a symlink; no rename fallback); fsync `dir`;
+remove the temp name; fsync `dir`. The temp name starts with `.`, so it can never equal a valid name.
+
+Errors (match with `errors.Is`):
+
+| Sentinel | Path returned | Meaning |
+|---|---|---|
+| `ErrInvalidName` | `""` | name outside the allow-list (shared with `Decode`) |
+| `ErrDestination` | `""` | `dir` empty, missing, not a directory, or a symlink (incl. trailing `/` or `/.`) |
+| `ErrExists` | `""` | something already exists at `dir/name`; left unchanged |
+| `ErrSizeMismatch` | `""` | fewer bytes than `wantSize` (shared with `Decode`) |
+| `ErrTrailingBytes` | `""` | more bytes than `wantSize`, or `wantSize < 0` (shared with `Decode`) |
+| `ErrDigestMismatch` | `""` | SHA-256 differs from `wantSHA256` (shared with `Decode`) |
+| `ErrPublished` | target path | file is published and verified; a later dir fsync or temp removal failed |
+
+Other I/O errors (temp create, write, fsync, link on a filesystem without hard links) return `""`
+and remove the temp file. **Not provided:** content or malware scanning (external boundary; the
+caller runs its own scanner), extraction or decompression of any kind (a test fails if the package
+imports `archive/*`, `compress/*`, `os/exec` or `plugin`). The caller must own `dir`. No CLI
+subcommand yet; `agent-busctl artifact receive` is ART-15.

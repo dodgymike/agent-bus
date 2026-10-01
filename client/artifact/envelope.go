@@ -63,6 +63,12 @@ const magic = "agent-bus-artifact"
 //
 // For ACK/NACK mapping (ART-15): ErrInvalidName and ErrInvalidMediaType are
 // policy refusals; every other Decode error is an undecodable envelope.
+//
+// ErrInvalidName, ErrSizeMismatch, ErrTrailingBytes and ErrDigestMismatch are
+// also returned by ValidateFileName and WriteFile (fs.go) for the same
+// conditions, so one condition has one sentinel across the package. "Declared"
+// in their text means the size or digest the caller passed to WriteFile, which
+// is the one taken from the envelope header.
 var (
 	ErrNotArtifact         = errors.New("artifact: body is not an artifact envelope")
 	ErrMalformed           = errors.New("artifact: malformed envelope header")
@@ -95,7 +101,7 @@ func Encode(mediaType, name string, content []byte) ([]byte, error) {
 	if err := checkMediaType(mediaType); err != nil {
 		return nil, err
 	}
-	if err := checkName(name); err != nil {
+	if err := ValidateFileName(name); err != nil {
 		return nil, err
 	}
 	if len(content) > MaxContentBytes {
@@ -192,7 +198,7 @@ func decode(body []byte) (Header, []byte, error) {
 	if h.Name, ok = cutField(tok[4], "name="); !ok {
 		return h, nil, fmt.Errorf("%w: name field missing", ErrMalformed)
 	}
-	if err := checkName(h.Name); err != nil {
+	if err := ValidateFileName(h.Name); err != nil {
 		return h, nil, err
 	}
 
@@ -277,25 +283,4 @@ func restrictedName(s string) bool {
 		}
 	}
 	return true
-}
-
-// checkName enforces ART-1 RULING_FILENAME at the envelope level: ASCII
-// [A-Za-z0-9._-], 1..MaxNameBytes bytes, no leading '.' (which also excludes
-// "." and ".."). The allow-list has no space, '=' or LF, which is what keeps
-// the header line unambiguous.
-//
-// This is the envelope's own check, defined locally. The filesystem boundary
-// — choosing the target path, O_EXCL, atomic rename — is ART-13
-// (client/artifact/fs.go). If ART-13 exports a validator for the same rule,
-// this should call it rather than keep a second copy.
-func checkName(s string) error {
-	bad := len(s) == 0 || len(s) > MaxNameBytes || s[0] == '.'
-	for i := 0; !bad && i < len(s); i++ {
-		c := s[i]
-		bad = !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-')
-	}
-	if bad {
-		return fmt.Errorf("%w: want 1..%d bytes of [A-Za-z0-9._-], not starting with '.'", ErrInvalidName, MaxNameBytes)
-	}
-	return nil
 }
