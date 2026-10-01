@@ -1507,7 +1507,10 @@ maintainers:
 a client builds and a client reads; the bus stores, signs, relays and retains it as an ordinary DM
 body and does not parse it. It is specified here because it is a published byte format that must
 not drift. Ruling: ART-1 Phase 1 (operator, 2026-10-01). Reference implementation:
-`client/artifact/envelope.go`; proof: `TestArtifactManifestCanonicalAndBounded`.
+`client/artifact/envelope.go`; proof: `TestArtifactManifestCanonicalAndBounded`. The agent-facing
+operational contract — consent, retention, resume/cancel, privacy, authenticity, the scanning
+boundary and the CLI — is `AGENT_PROTOCOL.md`'s "Artifacts: limits, consent, retention and what is
+not protected" (ART-17); this section stays the byte-format reference.
 
 **Version.** `v=1`, reserved in the Spec Server namespace `artifact-envelope-version` (value 1,
 2026-10-01). That namespace is separate from `signing-format-version`, `relay-wire-version` and the

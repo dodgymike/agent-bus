@@ -38,6 +38,8 @@ Sections below, in the order you will use them:
   — "I got it" / "I refuse it". Nothing else can move a row to `delivered`
 - [Sending and receiving an artifact](#sending-and-receiving-an-artifact-art-15-2026-10-01) —
   `agent-busctl artifact send` / `artifact receive`
+- [Artifacts: limits, consent, retention and what is not protected](#artifacts-limits-consent-retention-and-what-is-not-protected)
+  — the Phase-1 operational contract in one place (`ART-17`)
 - [Idempotency and retries (invariant 10)](#idempotency-and-retries-invariant-10)
 - [Exit codes](#exit-codes)
 
@@ -2037,6 +2039,81 @@ namespace, never picked by eyeballing a list:
   encryption).
 - git's own output, surfaced with `--verify-git`, is **untrusted text** — it can contain paths
   taken from the artifact.
+
+## Artifacts: limits, consent, retention and what is not protected
+
+The Phase-1 operational contract (ART-1, ART-17), gathered in one place. It consolidates facts that
+are stated in full in the "Receiving an artifact to disk" (ART-13) and "Sending and receiving an
+artifact" (ART-15) sections above, in `PROTOCOL.md` §15/§15.1, and in `DECISIONS.md`'s 2026-10-01
+ART-1 entry — this section points at that detail rather than repeating it.
+
+**Limits.** Content <= 64512 B (`artifact.MaxContentBytes`); header <= 1024 B including its
+terminating LF (`artifact.MaxHeaderBytes`); the whole envelope — and therefore the message body — is
+capped at 65536 B / 64 KiB (`store.MaxBodyBytes`). These are fixed figures, not flags; raising any
+of them is a new envelope version (`PROTOCOL.md` §15 "Version"), never a configuration change.
+Filenames are 1-128 bytes of `[A-Za-z0-9._-]`, never starting with `.`; media types are lowercase
+`type/subtype` (RFC 6838 restricted-name), 1-127 bytes, no parameters. Full field table:
+`PROTOCOL.md` §15.
+
+**Consent.** An artifact is an ordinary signed direct message (ART-1 D0): there is no
+pre-acceptance step, no consent request, and no way for a recipient to be asked before the bytes
+arrive — sending is unconditional, the same as `agent-busctl send`. The only consent gesture Phase 1
+has is the ordinary refusal AFTER receipt, `agent-busctl ack --refuse`; see "Refusing" under
+[Acknowledging a message you received](#acknowledging-a-message-you-received-agent-busctl-ack).
+Authorization, anti-enumeration and a real pre-acceptance policy are the deferred ART-3 — do not
+build on anything stronger than "the recipient can refuse after the fact" today.
+
+**Retention.** An artifact is not retained separately from any other message: the same retention
+window and the same byte budget apply — 24 hours or 1 GiB of retained message bodies, whichever
+binds first (`internal/store/store.go:20-37`, `DefaultMaxAge`/`DefaultMaxBytes`; see also
+[Watching for messages](#watching-agent-busctl-watch), which documents the same window). There is no
+artifact-specific quota, audit trail or cleanup path in Phase 1 (ART-1 D2); artifact-specific audit
+and metrics (ART-16) and Phase-2 resume/cancel/expiry/retention (ART-10) are both deferred, not
+built.
+
+**Resume and cancel.** Phase 1 has neither. A `send` either completes or it does not; there is no
+partial transfer to resume, and nothing sent can be retracted once the bus has accepted it — the
+same rule as any other message. The only recovery path is resending: the same idempotency key with
+the same content replays the original result rather than re-sending (see
+[Idempotency and retries](#idempotency-and-retries-invariant-10) below); a different key is an
+independent new send. Chunked, resumable, cancellable transfer is Phase 2 — the deferred ART-20
+(acceptance) and its still-deferred prerequisites (ART-6, ART-7, ART-8, ART-10). CLI observability
+beyond today's `send`/`receive`/`ack-status` (status/watch/list/download) is the deferred ART-24.
+
+**Privacy and encryption.** Transport is mTLS only (invariant 11); Phase 1 adds no encryption on
+top of it. The envelope's `enc=none` field is mandatory (`PROTOCOL.md` §15); any other value is
+refused outright, never read as plaintext. Every bus the message relays through, and anyone with
+read access to that bus's data volume, can read the artifact's content: sender, recipient, size,
+media type, filename, digest and the bytes themselves are all plaintext at rest. The audit log
+records metadata only, never the body (invariant 6), same as for any message. End-to-end artifact
+encryption is explicitly not built and not ruled on here — it is the parked, deferred ART-19,
+blocked on a fresh operator decision.
+
+**Authenticity.** Recipients cannot yet verify message signatures — `verifySignedMessage`
+(`client/canonical.go:571`) has no non-test caller — so an artifact's sender is only what the bus
+attributes it to, exactly like any other message. This gap is tracked under the SIGN work (Spec
+Server task `37d8fd74-5338-4c0c-8ab3-936832336e62`); ART does not fix it and is not trying to. The
+envelope's SHA-256 is an integrity check against corruption and truncation, not an authenticity
+check — see "What the digest is" in `PROTOCOL.md` §15.
+
+**Git adapter constraints.** `client/artifact/gitadapter` builds and verifies, and never applies: a
+received patch is checked with `git apply --check` against a temporary index, a bundle with
+`git bundle verify`; neither call ever touches a working tree, runs a hook, or fetches anything. A
+partial-clone repository is refused outright as a verification source, because git's lazy-fetch can
+otherwise run an external program through a promisor remote (`PROTOCOL.md` §15.1, item 9). The full
+hardening list, media-type shape checks and known limits are in `PROTOCOL.md` §15.1; CLI usage is
+under "Receiving" above.
+
+**Scanning boundary.** An artifact's content is not scanned, not executed, not decompressed and not
+extracted, by the bus or by the CLI (ART-1 D7) — see "Nothing is scanned, executed, decompressed or
+extracted" above. "Received and digest-verified" is the only claim made about a written artifact;
+running a scanner on it is the caller's responsibility, not the bus's or the CLI's.
+
+**CLI and exit codes.** `agent-busctl artifact send` / `artifact receive` is the only supported way
+to do any of this (invariant 7) — never a hand-written HTTP call, never a `scripts/bus-*.sh`
+wrapper. Exit codes `10`-`14` are artifact-specific, layered on top of the ordinary `0`-`9`. Full
+flag reference, JSON shapes and the exit-code table live in `CONTRACTS-CLI.md`'s "Artifacts"
+section and in [Exit codes](#exit-codes) below; this section does not re-derive them.
 
 ## Idempotency and retries (invariant 10)
 
