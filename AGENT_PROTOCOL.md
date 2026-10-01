@@ -36,6 +36,8 @@ Sections below, in the order you will use them:
   — "did the message I sent get delivered?"
 - [Acknowledging a message you received: agent-busctl ack](#acknowledging-a-message-you-received-agent-busctl-ack)
   — "I got it" / "I refuse it". Nothing else can move a row to `delivered`
+- [Sending and receiving an artifact](#sending-and-receiving-an-artifact-art-15-2026-10-01) —
+  `agent-busctl artifact send` / `artifact receive`
 - [Idempotency and retries (invariant 10)](#idempotency-and-retries-invariant-10)
 - [Exit codes](#exit-codes)
 
@@ -1882,9 +1884,11 @@ agent-busctl ack-status "$ID" --json
 
 Phase 1 artifacts travel inline in a message (ART-1 D0). The rules below are how a received
 artifact is written to disk. They are implemented in the embeddable package
-`github.com/dodgymike/agent-bus/client/artifact` (`ValidateFileName`, `WriteFile`). The
-`agent-busctl artifact receive` subcommand that calls them is ART-15 and does not exist yet; until
-it lands, an agent embedding the client calls `artifact.WriteFile` directly.
+`github.com/dodgymike/agent-bus/client/artifact` (`ValidateFileName`, `WriteFile`). **The
+`agent-busctl artifact receive` subcommand that calls them landed as ART-15 (2026-10-01) — see
+[Sending and receiving an artifact](#sending-and-receiving-an-artifact-art-15-2026-10-01) for the
+CLI usage; this section stays the authoritative reference for what the write itself guarantees.**
+An agent embedding the client can still call `artifact.WriteFile` directly instead of shelling out.
 
 - **File name.** 1-128 bytes, every byte in `[A-Za-z0-9._-]`, no leading `.` (so never `.` or
   `..`). No `/`, no `\`, no spaces, no non-ASCII. Anything else is refused with
@@ -1918,6 +1922,121 @@ it lands, an agent embedding the client calls `artifact.WriteFile` directly.
   your own scanner on the written file. The bus and the client make no claim about content. Because
   nothing is extracted, archive and decompression bombs have no code path in Phase 1; a test fails
   if the package ever imports `archive/*`, `compress/*`, `os/exec` or `plugin`.
+
+## Sending and receiving an artifact (`ART-15`, 2026-10-01)
+
+`agent-busctl artifact send` and `agent-busctl artifact receive` are the CLI surface for the v1
+inline artifact envelope described in the section above and in `PROTOCOL.md` sections 15 and 15.1.
+Both are ordinary signed direct messages under the hood — the bus does not know a message is an
+artifact. Full flag reference, JSON shapes and the exit-code contract: `CONTRACTS-CLI.md`; this
+section is the usage summary. Help text lives in the binary: `agent-busctl artifact send --help`
+and `agent-busctl artifact receive --help`.
+
+### Sending
+
+```
+agent-busctl artifact send --to <bus-id>.<agent-id> --file <path> [--type <media>] [--name <name>]
+agent-busctl artifact send --to <bus-id>.<agent-id> --git-patch <range> [--base <rev>] [--repo <dir>] [--name <name>]
+agent-busctl artifact send --to <bus-id>.<agent-id> --git-bundle <rev> [--git-bundle <rev> ...] [--repo <dir>] [--name <name>]
+```
+
+- **Exactly one recipient** (ART-1 D6) — an artifact never fans out to several agents; sending to
+  more than one is several separate sends, and `--to` given more than once is refused locally.
+- **Exactly one source:** `--file <path>` (a regular file of at most 64512 bytes, media type
+  `--type`, default `application/octet-stream`), `--git-patch <range>` (runs
+  `git format-patch --stdout <range>` in `--repo`, default the current directory; `--base <rev>`
+  adds a base-commit line), or `--git-bundle <rev>` (`git bundle create`; repeat the flag for
+  several revs). The git sources always carry a fixed media type (`text/x-patch` or
+  `application/x-git-bundle`) — `--type` with either of them is refused.
+- Builds the envelope (`client/artifact.Encode`, or `gitadapter.EncodeGitPatch`/`EncodeGitBundle`)
+  and sends it exactly as `agent-busctl send` would: durable before the command returns
+  (invariant 4), the same idempotency-key handling as any other send (omit `--idempotency-key` and
+  one is minted and printed; the same key with the same content replays the original result; the
+  same key with different content is a `409`, exit 7 — a git source must therefore be retried from
+  the same repository state, since the bytes it produces must match).
+- `--json` adds an `artifact` object — `{source, name, media_type, size, sha256}` — to the ordinary
+  `send` fields. `content_sha256` is the hash of the whole envelope; `artifact.sha256` is the hash
+  of the file alone.
+- Check whether the recipient wrote it or refused it with `agent-busctl ack-status <message-id>`.
+
+### Receiving
+
+```
+agent-busctl artifact receive --dir <dir> [--verify-git <repo>] [--cursor <c>] [--count N] [--wait <dur>]
+```
+
+- Reads with `client.Read`, starting at `--cursor` or, when it is omitted, the start of the
+  retained window. **It never moves the cursor `agent-busctl watch` stores.** A non-artifact
+  message and a broadcast are left alone — not written, not acknowledged, just skipped — so
+  `watch` still delivers every one of them; the output counts them as "skipped". `--count N`
+  counts artifacts only, so a run reads every pending message until it has handled N artifacts;
+  only the first read waits (`--wait`).
+- For each pending artifact: decode the envelope; with `--verify-git <repo>`, run the git check for
+  a patch or bundle (`git apply --check`/`git bundle verify` — nothing is ever applied, fetched or
+  unbundled, and the checkout is not touched; other media types are written without a check);
+  write the file with `artifact.WriteFile` (see "Receiving an artifact to disk" above); then
+  acknowledge:
+  - `delivered` only once the file is durable and verified on disk.
+  - `refused` with `recipient_refused_undecodable` for an envelope that does not decode, or whose
+    content disagrees with its declared size or SHA-256 (exit 12), and for a git artifact whose
+    content is not a patch or bundle at all (exit 14).
+  - `refused` with `recipient_refused_policy` for an unsafe name, an invalid media type, a
+    different file or symlink already at the target name, or a git check that did not pass.
+- A failure on THIS side is **not acknowledged**: an unusable `--dir`; the written file did not
+  read back with the right size or SHA-256 (exit 12 — `Decode` had already matched them, so the
+  cause is the local disk); `artifact.ErrPublished` (the file was published and verified, but a
+  step after that failed, exit 11); git could not run; the `ack` call itself failed; or the bus
+  returned messages without advancing the cursor (exit 6). Receive stops there and prints the
+  cursor from BEFORE that message, so a re-run with that cursor repeats it rather than skipping it.
+
+### The retry/crash rule (invariant 10)
+
+If a run crashed between writing the file and sending `delivered`, re-running receive is safe.
+`WriteFile` returns `ErrExists`; receive then checks the existing entry itself: it must be a
+REGULAR file (checked with `Lstat`, so never a symlink; opened `O_NOFOLLOW`; confirmed with
+`os.SameFile` to be the entry `Lstat` saw) whose size and SHA-256 match the envelope. If so, receive
+fsyncs the file and its directory and sends `delivered` again. Anything else at that name — a
+different file, a symlink, a directory — is refused with `recipient_refused_policy`, exit 10, and
+left untouched. If the check itself cannot be made (a read error, or the entry disappeared while
+it was checked), nothing is acknowledged and receive stops (exit 1); if the fsync fails, nothing
+is acknowledged (exit 11).
+
+A consequence: the outcome tells the sender whether `<dir>` already held a file of that name with
+exactly that content. The sender has to know the content already to learn this.
+
+The bus remembers a terminal outcome, so re-running receive over an already-handled message always
+repeats the recorded outcome, never retries into a different one: a later `delivered` for a message
+already `refused` is answered `409` (exit 7) — for example after you remove a conflicting file and
+re-run. The file is then on disk but the sender still sees `refused`, and every re-run from a cursor
+before that message stops there again; resume from a cursor printed after it.
+
+### Exit codes
+
+`receive`'s exit code is the code of the artifact that stopped it; failing that, the code of the
+first artifact that was not delivered; failing that, `0`. `8` ([Exit codes](#exit-codes)) when
+nothing was pending. In addition to the ordinary `0`-`9`, both `artifact send` and
+`artifact receive` can exit with these — reserved in the Spec Server's `agentbusctl-exit-code`
+namespace, never picked by eyeballing a list:
+
+| Code | Meaning |
+| --- | --- |
+| `10` | a different file, or a symlink, already exists at the target name |
+| `11` | published — the file IS on disk and verified — but a step AFTER publishing failed (a directory fsync or temp-file removal); NOT acknowledged |
+| `12` | the envelope does not decode, or its content does not match its declared size or SHA-256 |
+| `13` | unsafe filename: outside `[A-Za-z0-9._-]`, 1-128 bytes, or starting with `.` |
+| `14` | the requested git check ran and did not pass, or the content is not the git patch or bundle its media type names |
+
+### What is NOT checked
+
+- **The sender's signature.** Recipients cannot yet verify message signatures (tracked separately
+  under the SIGN work), so the sender is only what the bus says it is.
+- **Content.** Nothing scans it, archives nothing, executes nothing. "Delivered" means received,
+  size- and digest-checked, and durable on disk — **not** safe to open or run. Run your own scanner
+  if you need one.
+- **No encryption beyond TLS.** Phase 1 carries no additional encryption (ART-1's ruling on
+  encryption).
+- git's own output, surfaced with `--verify-git`, is **untrusted text** — it can contain paths
+  taken from the artifact.
 
 ## Idempotency and retries (invariant 10)
 
@@ -2073,6 +2192,15 @@ and a retired value is never reused — branch on them freely.
 | `7` | rejected | the bus understood the request and refused it (400/404/409/413/415/422) — includes an idempotency-key conflict |
 | `8` | empty | succeeded with **nothing to report** (`whoami --all` on an empty store, `agents` on an empty roster, a bounded `watch` that delivered nothing) |
 | `9` | version_skew | a `404` on a fixed route the client depends on: **the bus is older than this client** and does not know the route at all. Deliberately not `7` — that is the bus understanding your request and refusing it. Retrying will not help; the bus has to be upgraded. Reachable from `enrol`, `agents`, `watch`, `send`, `broadcast` (documented in each one's `--help` since `INVITE-CLIENT-FU-EXIT9`, 2026-08-14) and `leave` (added `AUTH-4`, 2026-08-22) |
+| `10` | — | `artifact` only (ART-15, 2026-10-01): a different file, or a symlink, already exists at the target name |
+| `11` | — | `artifact` only: published — the file IS on disk and verified — but a step AFTER publishing failed; NOT acknowledged |
+| `12` | — | `artifact` only: the envelope does not decode, or its content does not match its declared size or SHA-256 |
+| `13` | — | `artifact` only: unsafe filename — outside `[A-Za-z0-9._-]`, 1-128 bytes, or starting with `.` |
+| `14` | — | `artifact` only: the requested git check ran and did not pass, or the content is not the git patch or bundle its media type names |
+
+**`10`-`14` are produced only by `agent-busctl artifact send`/`artifact receive`**, through the CLI's
+own exit carrier rather than `client.ExitCode(err)` — no `Kind` maps to them, so `client.ExitCode`
+itself never returns one. See [Sending and receiving an artifact](#sending-and-receiving-an-artifact-art-15-2026-10-01).
 
 `9` is **not** produced by an unknown recipient on `send` (that 404 is per-resource and is `7`), nor
 by `whoami` (a 404 on the session routes means the bus has forgotten your enrolment, which is `4`).

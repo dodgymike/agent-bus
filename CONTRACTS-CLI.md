@@ -1597,16 +1597,19 @@ damaged.
 | `conversation tracked <conversation-id>` | (`CONV-TRACK-WIRE`, added 2026-09-13) Report whether THIS bus is TRACKING a conversation by id because a PEER relayed a message referencing it (`CONV-TRACK-ON-RECEIPT`), and which authenticated peer it came from. Pure READ — mints/sends/changes nothing. `--json`: `{"conversation_id":"<bus>.<uuid>","tracked":<bool>,"tracking_peer":"<bus-id>"}` (`tracking_peer` omitted when `tracked` is false). Reads only tracking METADATA, never message content (invariant 6). A conversation this bus does not track is `tracked:false`, exit `0`; a malformed id is exit `2` (local); a non-federating bus has no such route and answers `9` (`404`). Tracking keys on the AUTHENTICATED peer (invariant 3) and is in-memory (does not survive a restart). See `AGENT_PROTOCOL.md`'s conversations section. | yes — `GET /v1/conversations/tracked` |
 | `conversation list` | (`CONV-LIST-CLI`, added 2026-09-19) List the conversations YOU participate in — the ones you created and the ones you are a current recipient of. Pure READ. **PARTICIPANT-SCOPED**: never returns, counts or reveals a conversation you are not in (invariant 3) — not an enumeration/existence oracle over other agents' conversations. LOCAL conversations only (a peer-relayed one is found with `conversation tracked`). A caller in zero conversations gets an empty list, exit `0` (NOT an error). `--json`: `{"conversations":[{"conversation_id","name","creator","recipients","created_at"},...],"count":<n>}`; human default is one line per conversation. The principal is the authenticated identity, never a flag. | yes — `GET /v1/conversations` |
 | `conversation show <conversation-id>` | (`CONV-LIST-CLI`, added 2026-09-19) Show one conversation's record — id, name, creator, members, creation time — IF you are a participant. Pure READ. A conversation you are NOT a member of and a nonexistent one both answer the SAME leak-less way (exit `7`, `KindRejected` — the client maps show's byte-identical `404` to a per-resource refusal, not a version-skew hint), so you cannot tell them apart or probe for ids. A missing id is exit `2` (local usage); a malformed id is refused by the bus (`400`). `--json`: `{"conversation_id","name","creator","recipients","created_at"}`. | yes — `GET /v1/conversations/show` |
+| `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
 
 **There is no `agent-busctl keygen` and no `agent-busctl trust` subcommand.** `cmd/agent-busctl/root.go`
-registers **fifteen** commands: the fourteen rows above (eleven before `ack-status`, `ACK-9`,
+registers **sixteen** commands: the fifteen rows above (eleven before `ack-status`, `ACK-9`,
 2026-08-16; twelve before `ack`, `ACK-15`, 2026-08-21; thirteen after `leave`, `AUTH-4`, 2026-08-22;
-fourteen after `conversation`, `CONV-CREATE-CLI`, 2026-08-30) plus `session`, which has its own
+fourteen after `conversation`, `CONV-CREATE-CLI`, 2026-08-30; fifteen after `artifact`, `ART-15`,
+2026-10-01) plus `session`, which has its own
 section. The `conversation send` row (`CONV-SEND-BY-ID`, 2026-08-31) and the `conversation members
 set` row (`CONV-MEMBER-CHANGE`) each add a SUBCOMMAND, not a new command — `conversation` is one
 registered command with four subcommands (`create`, `send`, `members set`, `tracked` — the last
-added by `CONV-TRACK-WIRE`, 2026-09-13), so the count is
-unchanged. **The count above previously said the
+added by `CONV-TRACK-WIRE`, 2026-09-13), and `artifact` is one registered command with two
+subcommands (`send`, `receive`), so the count above is per REGISTERED command, not per row.
+**The count above previously said the
 table WAS the registry, which it never was** — corrected 2026-08-21 (`ACK-15` reviewer,
 minor/pre-existing). What matters is the claim the paragraph is actually making: `keygen` and `trust`
 are in NEITHER list. This matters because several error remedies in
@@ -1915,6 +1918,101 @@ stop this machine from acting as an identity while leaving the enrolment standin
 the identity itself is done for good. See the `leave` row in the subcommands table above and
 `AGENT_PROTOCOL.md`.
 
+### Artifacts: `agent-busctl artifact send` / `artifact receive` (`ART-15`, 2026-10-01)
+
+An artifact is an ordinary signed direct message whose body is a v1 envelope (`client/artifact`,
+`PROTOCOL.md` §15/§15.1); the bus does not know a message is an artifact and nothing about the
+route, record or wire protocol changed. Help text is the authoritative source
+(`cmd/agent-busctl/artifact.go`'s `artifactCommand`/`artifactSendHelp`,
+`cmd/agent-busctl/artifact_receive.go`'s `artifactReceiveHelp`; constants in `client/errors.go`).
+
+**`artifact send` flags:**
+
+| Flag | Meaning |
+| --- | --- |
+| `--to <id>` | the recipient's fully-qualified `<bus-id>.<agent-id>` (invariant 2) — exactly ONE (ART-1 D6); given more than once, or with an empty value, is refused locally |
+| `--file <path>` | send this regular file, at most 64512 bytes (`artifact.MaxContentBytes`) |
+| `--type <media>` | media type for `--file` only — lowercase `type/subtype`, no parameters; default `application/octet-stream`. Refused with `--git-patch`/`--git-bundle`, which have fixed media types (`text/x-patch`, `application/x-git-bundle`) |
+| `--name <name>` | the advisory filename: 1-128 bytes of `[A-Za-z0-9._-]`, not starting with `.`. Default: the `--file` base name, `changes.patch` or `changes.bundle`. Anything else is refused and never rewritten (exit 13) |
+| `--git-patch <range>` | `git format-patch --stdout <range>` run in `--repo` |
+| `--base <rev>` | with `--git-patch` only: adds a base-commit line |
+| `--git-bundle <rev>` | `git bundle create` for the rev; repeatable, once per rev |
+| `--repo <dir>` | the TOP of the repository for the git sources; default `.`. Refused with `--file`. git runs with hooks, pagers, external diff and every fetch transport disabled |
+| `--idempotency-key <key>` | retry a specific earlier send — same semantics as `agent-busctl send` |
+
+Exactly one of `--file`, `--git-patch`, `--git-bundle` is required. `send` reuses `client.Send`
+(`POST /v1/mint` then `POST /v1/send`, one idempotency key for both calls — see "Signed sends"
+above) with the envelope as the body, so it is durable before the command returns (invariant 4) and
+has the identical retry contract: same key + same content replays the original result; same key +
+different content is a `409` (exit 7), and a git source must therefore be retried from the same
+repository state to produce the same bytes.
+
+`--json` success shape: the ordinary `send` fields (`message_id`, `seq`, `from`, `broadcast`, `to`,
+`sent_at`, `content_sha256`, `replayed`, `idempotency_key`) plus `"artifact":{"source","name",
+"media_type","size","sha256"}`. `content_sha256` is the hash of the whole envelope;
+`artifact.sha256` is the hash of the file alone. `source` is `"file"`, `"git-patch"` or
+`"git-bundle"`.
+
+**`artifact receive` flags:**
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir <dir>` | write artifacts into this existing directory, not a symlink; checked before anything is read (`checkArtifactDir`), and again by `artifact.WriteFile` |
+| `--verify-git <repo>` | the TOP of a full (not partial) repository to check git patches/bundles against; must be a directory |
+| `--cursor <c>` | start here; omit to start at the retained window's beginning. **Independent of, and never written to,** the cursor store `agent-busctl watch` persists |
+| `--count N` | stop after N artifacts; `0` (default) means every pending one |
+| `--wait <dur>` | when nothing is pending, wait up to this long for the first message (`0`, default, does not wait; ceiling `client.MaxPollTimeout`, refused if exceeded, never clamped) |
+
+`receive` reads with `client.Read` (`GET /v1/messages`/`GET /v1/wait`), one message at a time
+(`Limit: 1`). A non-artifact message and a broadcast are left alone — not written, not
+acknowledged — so `watch` still delivers them; they are counted as `skipped`. Per artifact: decode
+(`artifact.Decode`) → with `--verify-git`, the git check (check-only; nothing applied, fetched or
+unbundled) → `artifact.WriteFile` → `POST /v1/ack`:
+
+- `delivered` only once `WriteFile` returns nil (durable and verified on disk).
+- `refused` / `recipient_refused_undecodable` for an envelope that does not decode, or whose
+  content disagrees with its declared size or SHA-256 (exit 12); also for a git artifact whose
+  content is not a patch or bundle (`gitadapter.ErrNotGitPatch`/`ErrNotGitBundle`, exit 14).
+- `refused` / `recipient_refused_policy` for an unsafe name (`artifact.ErrInvalidName`), an
+  invalid media type, a different file or symlink already at the target
+  (`artifact.ErrExists`, unless it is the retry case below), or a git check that did not pass.
+
+**Retry rule (invariant 10):** when `WriteFile` returns `ErrExists`, `receive` (not `WriteFile`)
+checks the existing entry: a regular file per `Lstat` (never a symlink), opened
+`O_NOFOLLOW|O_NONBLOCK`, confirmed with `os.SameFile`, with the envelope's exact size and SHA-256.
+If it matches, it is treated as this artifact written by a run that crashed before its ack; the
+file and its directory are fsynced and `delivered` is sent again (`already_present: true` in
+`--json`). If that fsync fails, nothing is acked (exit 11); if the check cannot be made (a read
+error, or the entry disappeared during the check), nothing is acked and receive stops (exit 1).
+A symlink met at open time (`ELOOP`), and every existing entry on a platform without
+`O_NOFOLLOW`, counts as "not this artifact". Anything else at that name is
+`recipient_refused_policy`, exit 10, left untouched. The outcome therefore tells the sender whether
+`dir` held a file of that name with exactly that content.
+
+A LOCAL failure is **not acknowledged**: the directory is unusable; `WriteFile` reported a size or
+digest mismatch on reading back its own temp file (exit 12; `Decode` had already matched them, so
+the cause is the local disk); `artifact.ErrPublished` (file published and verified, but a later
+directory fsync or temp-file removal failed, exit 11); git could not run; the `POST /v1/ack` call
+failed; or the bus returned messages without advancing the cursor (exit 6). `receive` stops there
+and the printed cursor is the position BEFORE that message, so a re-run with that cursor repeats it.
+A later `delivered` for a message the bus already recorded as `refused` is answered `409` (exit 7),
+never re-written to `delivered`; every re-run from an earlier cursor stops at that message, so
+resume from a cursor printed after it.
+
+`--json` success shape: `{"dir","cursor","complete","skipped","rejected","exit_code","error"
+(when receive stopped early),"artifacts":[{"correlation_key","message_id","from","name",
+"media_type","size","sha256","outcome" ("delivered"|"refused"|"not_acknowledged"),"class","path",
+"already_present","ack_accepted","ack_duplicate","ack_state","exit_code","error","git"}]}`. `git`,
+present only when `--verify-git` ran a check, is `{"kind","repo","ok","base_commit",
+"base_present","checked_against","prerequisites","missing_prerequisites","refs",
+"untrusted_output"}` — `untrusted_output` and any ref name in `refs` are **UNTRUSTED TEXT** taken
+from the artifact or from git's own output on it, never sanitized server-side. `"ok": true` means
+the command produced this object, not that every artifact was delivered — branch on `exit_code` and
+each artifact's `outcome`.
+
+`receive`'s exit code is the code of the artifact that stopped it; failing that, the code of the
+first artifact not delivered; failing that, `0`. `8` (`ExitEmpty`) when no artifact was pending.
+
 ### Exit codes — CONTRACT
 
 An agent branches on these, so a value never changes meaning and a retired value is never reused.
@@ -1933,8 +2031,21 @@ codes without copying a switch.
 | `7` | `rejected` | The bus understood the request and refused it (400/404/409/413/415/422) |
 | `8` | `empty` | Succeeded with **nothing to report** (e.g. `whoami --all` on an empty store) |
 | `9` | `version_skew` | A `404` on a fixed route this client depends on: the bus does not know the route at all, so it is **older than this client** (`client.ExitVersionSkew`, `client.KindVersionSkew`). Deliberately NOT `7` — that is the bus understanding the request and refusing it, which is the opposite claim |
+| `10` | — | **`artifact` only** (`client.ExitArtifactExists`, `ART-15`, 2026-10-01): a different file, or a symlink, already exists at the target name (`artifact.ErrExists`); nothing was written |
+| `11` | — | **`artifact` only** (`client.ExitArtifactPublished`): the verified file WAS published, but a step after publishing failed (`artifact.ErrPublished`); it was NOT acknowledged |
+| `12` | — | **`artifact` only** (`client.ExitArtifactIntegrity`): the envelope does not decode, or its content does not match its declared size or SHA-256 (`artifact.ErrDigestMismatch`/`ErrSizeMismatch`/`ErrTrailingBytes`, or any other `Decode` failure except `ErrInvalidName`) |
+| `13` | — | **`artifact` only** (`client.ExitArtifactUnsafeName`): the filename is outside the allow-list — `[A-Za-z0-9._-]`, 1-128 bytes, no leading `.` (`artifact.ErrInvalidName`) |
+| `14` | — | **`artifact` only** (`client.ExitArtifactGitVerify`): a requested git check ran and did not pass, or the content is not the git patch/bundle its media type names |
 
 `2` is usage rather than `1` to match Go's `flag` package and `cmd/agent-bus`.
+
+**`10`-`14` are mirrored from `client.Exit*` (`client/errors.go`) and are reserved in the Spec
+Server's `agentbusctl-exit-code` namespace — never picked by eyeballing the list.** Unlike `0`-`9`,
+no `Kind` maps to them, so `client.ExitCode(err)` itself never returns one; only
+`agent-busctl artifact send`/`artifact receive`, through the CLI's own `artifactExit` carrier
+(`cmd/agent-busctl/artifact.go`), produce them. They are kept apart from each other because a
+caller decides something different on each — `ErrExists` wrote nothing, `ErrPublished` DID publish
+the file, so "retry" means something different for the two. See "Artifacts" above.
 
 **`9` was reachable and documented NOWHERE until `INVITE-CLIENT-FU-EXIT9` (2026-08-14).** It is
 produced by the single `KindVersionSkew` assignment in `client/transport.go`, and the subcommands

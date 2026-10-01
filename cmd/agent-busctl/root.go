@@ -174,6 +174,7 @@ func commands() []command {
 		watchCommand(),
 		ackStatusCommand(),
 		ackCommand(),
+		artifactCommand(),
 	}
 }
 

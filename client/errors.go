@@ -107,6 +107,41 @@ const (
 	// exists. Deliberately distinct from ExitRejected — see KindVersionSkew.
 	// Added 2026-08-08, 52930611.
 	ExitVersionSkew = 9
+
+	// The artifact exit codes (ART-15, 2026-10-01). Only `agent-busctl
+	// artifact send` and `artifact receive` produce them, through the CLI's
+	// ExitCode() carrier; no Kind maps to them, so ExitCode below never
+	// returns one. Each value was RESERVED in the Spec Server namespace
+	// `agentbusctl-exit-code`, not picked: allocate the next exit code there.
+	//
+	// They are kept apart because a caller decides different things on each:
+	// ErrExists wrote nothing and ErrPublished DID publish the file, so
+	// "retry" means something different for the two (client/artifact/fs.go).
+	// One sentinel maps to one code whichever function returned it (Decode,
+	// WriteFile, Encode).
+
+	// ExitArtifactExists: something already exists at the target name and
+	// is not an identical copy of this artifact (artifact.ErrExists). Nothing
+	// was written.
+	ExitArtifactExists = 10
+
+	// ExitArtifactPublished: the verified file WAS published, but a step
+	// after publishing failed (artifact.ErrPublished). It was not acked.
+	ExitArtifactPublished = 11
+
+	// ExitArtifactIntegrity: the envelope does not decode, or its content does
+	// not match its declared size or SHA-256 (artifact.ErrDigestMismatch,
+	// ErrSizeMismatch, ErrTrailingBytes and every other Decode error except
+	// ErrInvalidName).
+	ExitArtifactIntegrity = 12
+
+	// ExitArtifactUnsafeName: the filename is outside the allow-list
+	// (artifact.ErrInvalidName).
+	ExitArtifactUnsafeName = 13
+
+	// ExitArtifactGitVerify: a requested git check ran and did not pass, or
+	// the content is not the git patch or bundle its media type says.
+	ExitArtifactGitVerify = 14
 )
 
 // Error is the one error type this package returns. Every failure path

@@ -298,6 +298,12 @@ func validExitCodes() map[int]string {
 		client.ExitRejected:    "client.ExitRejected",
 		client.ExitEmpty:       "client.ExitEmpty",
 		client.ExitVersionSkew: "client.ExitVersionSkew",
+		// ART-15: produced only by `agent-busctl artifact`.
+		client.ExitArtifactExists:     "client.ExitArtifactExists",
+		client.ExitArtifactPublished:  "client.ExitArtifactPublished",
+		client.ExitArtifactIntegrity:  "client.ExitArtifactIntegrity",
+		client.ExitArtifactUnsafeName: "client.ExitArtifactUnsafeName",
+		client.ExitArtifactGitVerify:  "client.ExitArtifactGitVerify",
 	}
 }
 
@@ -328,7 +334,11 @@ func validExitCodes() map[int]string {
 // which make no HTTP call at all. leave is NOT in that group: it makes a fixed
 // non-session call (POST /v1/leave), so a bus too old to serve it 404s and the
 // client reports version skew.
-var versionSkewCommands = []string{"enrol", "agents", "watch", "send", "broadcast", "leave", "conversation"}
+//
+//	artifact     POST /v1/mint (`artifact send`, through client.Send) and
+//	             GET /v1/messages, /v1/wait (`artifact receive`) — fixed
+//	             routes, so a 404 is version skew (ART-15)
+var versionSkewCommands = []string{"enrol", "agents", "watch", "send", "broadcast", "leave", "conversation", "artifact"}
 
 // TestEveryVersionSkewCommandDocumentsExitNine is the OTHER direction of the
 // help-table check, and the reviewer gate proved it was missing: deleting the
@@ -514,6 +524,13 @@ func TestHelpExitCodeTablesAgreeWithClientExitCodes(t *testing.T) {
 		// split, and the routeSend carve-out inside it).
 		{"no route for", client.ExitVersionSkew},
 		{"older than this client", client.ExitVersionSkew},
+		// ART-15 artifact outcomes (`agent-busctl artifact`). Each phrase is
+		// the claim its row makes, and it may sit under that code only.
+		{"already exists at the target name", client.ExitArtifactExists},
+		{"a step after publishing failed", client.ExitArtifactPublished},
+		{"does not match its declared", client.ExitArtifactIntegrity},
+		{"unsafe filename", client.ExitArtifactUnsafeName},
+		{"git check", client.ExitArtifactGitVerify},
 	}
 
 	// The ROOT usage text is checked too, and it is not in commands() — which

@@ -425,11 +425,12 @@ Errors (match with `errors.Is`; text never echoes header bytes): `ErrNotArtifact
 `ErrInvalidMediaType` -> `recipient_refused_policy`; every other decode error ->
 `recipient_refused_undecodable`.
 
-**Not yet agent-facing.** There is no `agent-busctl artifact` subcommand and no `AGENT_PROTOCOL.md`
-entry yet; both are ART-15 under the ART-1 Phase 1 plan. Until then only an embedding agent can use
-the envelope. Writing the file to disk safely (`O_EXCL` temp file, hard-link publish that never
-replaces) is ART-13 (`client/artifact/fs.go`, next section); `Decode` checks the filename allow-list
-only so the header is unambiguous.
+**Agent-facing as of ART-15 (2026-10-01).** `agent-busctl artifact send` builds this envelope and
+sends it; `agent-busctl artifact receive` decodes it. See `AGENT_PROTOCOL.md`'s "Sending and
+receiving an artifact" and the "Artifacts" subsection of `CONTRACTS-CLI.md`. An embedding agent can
+still call `Encode`/`Decode` directly instead of shelling out. Writing the file to disk safely
+(`O_EXCL` temp file, hard-link publish that never replaces) is ART-13 (`client/artifact/fs.go`, next
+section); `Decode` checks the filename allow-list only so the header is unambiguous.
 
 ## Artifact receive-side file write — `client/artifact` (`ART-13`, 2026-10-01)
 
@@ -470,15 +471,17 @@ Errors (match with `errors.Is`):
 Other I/O errors (temp create, write, fsync, link on a filesystem without hard links) return `""`
 and remove the temp file. **Not provided:** content or malware scanning (external boundary; the
 caller runs its own scanner), extraction or decompression of any kind (a test fails if the package
-imports `archive/*`, `compress/*`, `os/exec` or `plugin`). The caller must own `dir`. No CLI
-subcommand yet; `agent-busctl artifact receive` is ART-15.
+imports `archive/*`, `compress/*`, `os/exec` or `plugin`). The caller must own `dir`. CLI
+subcommand: `agent-busctl artifact receive --dir <dir>` (`ART-15`, 2026-10-01) — see
+`AGENT_PROTOCOL.md` and the "Artifacts" subsection of `CONTRACTS-CLI.md`.
 
 ## Git patch and bundle adapters — `client/artifact/gitadapter` (`ART-14`, 2026-10-01)
 
 Public, embeddable package (invariant 7). It is separate from `client/artifact` because it executes
 git, and `client/artifact` is guarded never to import `os/exec`. Format, hardening list and known
-limits: `PROTOCOL.md` section 15.1. No server change, no route, no on-disk record. No CLI subcommand
-yet; `agent-busctl artifact send --git-patch/--git-bundle` and verify-on-receive are ART-15.
+limits: `PROTOCOL.md` section 15.1. No server change, no route, no on-disk record. CLI subcommands:
+`agent-busctl artifact send --git-patch/--git-bundle` and `artifact receive --verify-git` (`ART-15`,
+2026-10-01) — see `AGENT_PROTOCOL.md` and the "Artifacts" subsection of `CONTRACTS-CLI.md`.
 
 ```go
 const MediaTypeGitPatch  = "text/x-patch"
