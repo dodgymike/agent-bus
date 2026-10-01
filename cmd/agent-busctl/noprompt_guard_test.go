@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -109,18 +111,28 @@ var stdinReadingFuncs = map[string]bool{"Scan": true, "Scanf": true, "Scanln": t
 var stdinConsumers = map[string]bool{"readBodyStream": true, "ParseInvite": true}
 
 // stdinBoolFields are selector expressions named .stdin that are NOT the
-// injected reader: send.go's --stdin flag field. Pinned by file and receiver
-// name so a rename fails loudly rather than widening the exemption.
-var stdinBoolFields = map[string]map[string]bool{"send.go": {"src": true, "b": true}}
+// injected reader: send.go's --stdin flag field, bodySource.stdin. Keyed by
+// file, and matched by the TYPE of the selector's operand as resolved by
+// go/types: a .stdin selector in send.go is exempt only when its operand is a
+// bodySource or *bodySource declared in this package and the selected field is
+// a bool (TUI-8). It used to be keyed on the identifier names "src" and "b",
+// so `b := env; return b.stdin` passed; a name says nothing about what the
+// variable holds. Renaming bodySource fails loudly rather than widening the
+// exemption.
+var stdinBoolFields = map[string]string{"send.go": "bodySource"}
 
 // termiosSyscallNames are the stdlib syscall identifiers used to put a
-// terminal into raw mode or query it. client/invite.go's syscall.O_NONBLOCK is
-// not among them.
+// terminal into raw mode or query it, plus the ones that read or duplicate a
+// raw descriptor: syscall.Read(0, buf) reads the process stdin and
+// syscall.Dup(0) hands it out under another number, neither naming
+// syscall.Stdin (TUI-7). client/invite.go's syscall.O_NONBLOCK is not among
+// them.
 var termiosSyscallNames = map[string]bool{
 	"TCGETS": true, "TCSETS": true, "TCSETSW": true, "TCSETSF": true,
 	"TIOCGETA": true, "TIOCSETA": true, "TIOCGWINSZ": true, "TIOCSCTTY": true,
 	"SYS_IOCTL": true, "Termios": true,
 	"Syscall": true, "Syscall6": true, "RawSyscall": true, "RawSyscall6": true,
+	"Read": true, "Dup": true, "Dup2": true, "Dup3": true,
 }
 
 type noPromptFile struct {
@@ -132,8 +144,9 @@ type noPromptFile struct {
 
 // walkNoPromptFiles parses every .go file under noPromptRoots and FAILS if it
 // scanned none — a guard that inspected nothing passes (client/guard_test.go's
-// discipline, copied deliberately).
-func walkNoPromptFiles(t *testing.T) []noPromptFile {
+// discipline, copied deliberately). It also returns the FileSet, so a mutation
+// test can parse a planted file into the same position space for go/types.
+func walkNoPromptFiles(t *testing.T) ([]noPromptFile, *token.FileSet) {
 	t.Helper()
 	fset := token.NewFileSet()
 	var out []noPromptFile
@@ -178,14 +191,13 @@ func walkNoPromptFiles(t *testing.T) []noPromptFile {
 	if inPkg == 0 {
 		t.Fatalf("scanned 0 .go files in cmd/agent-busctl itself; this guard is vacuous")
 	}
-	return out
+	return out, fset
 }
 
 // importNames returns the local names a file uses for the given import path,
-// and fails the test on a dot-import (which would make the package's
-// identifiers invisible to a selector check).
-func importNames(t *testing.T, nf noPromptFile, importPath string) map[string]bool {
-	t.Helper()
+// and reports a dot-import (which would make the package's identifiers
+// invisible to a selector check).
+func importNames(report func(string, ...interface{}), nf noPromptFile, importPath string) map[string]bool {
 	names := map[string]bool{}
 	for _, imp := range nf.f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
@@ -196,7 +208,7 @@ func importNames(t *testing.T, nf noPromptFile, importPath string) map[string]bo
 		case imp.Name == nil:
 			names[filepath.Base(importPath)] = true
 		case imp.Name.Name == ".":
-			t.Errorf("%s dot-imports %q, which hides its identifiers from TestBusctlNeverPrompts; import it by name", nf.path, importPath)
+			report("%s dot-imports %q, which hides its identifiers from TestBusctlNeverPrompts; import it by name", nf.path, importPath)
 		case imp.Name.Name == "_":
 		default:
 			names[imp.Name.Name] = true
@@ -237,9 +249,11 @@ func importNames(t *testing.T, nf noPromptFile, importPath string) map[string]bo
 //     (thirdPartyImportAllowList is empty). A terminal library is named as
 //     such in the message (terminalImportPrefixes / terminalImportWords).
 //  2. No string literal names a terminal device or stdin by path (/dev/tty,
-//     /dev/stdin, /proc/self/fd/0 and friends).
-//  3. No termios/ioctl identifier from package syscall is referenced, and
-//     neither is syscall.Stdin.
+//     /dev/stdin, /proc/self/fd/0 and friends). Literals only; see the
+//     blind spot stated at the end of this comment.
+//  3. No termios/ioctl identifier from package syscall is referenced, nor
+//     syscall.Read or syscall.Dup/Dup2/Dup3 (which read or duplicate the raw
+//     stdin descriptor without naming it), nor syscall.Stdin.
 //  4. os.Stdin, os.ModeCharDevice and io/fs.ModeCharDevice are referenced
 //     ONLY in cmd/agent-busctl/main.go, and isTerminal is called only there.
 //     os.NewFile and fmt.Scan/Scanf/Scanln are not used at all.
@@ -249,7 +263,8 @@ func importNames(t *testing.T, nf noPromptFile, importPath string) map[string]bo
 //  5. The injected reader (.stdin) and the terminal answer (.stdinIsTTY) are
 //     referenced only in stdinReaderFiles, and env.stdin appears only as a
 //     direct argument to a stdinConsumers call (so no accessor or wrapper
-//     can hand it to another file).
+//     can hand it to another file). The one other .stdin allowed is
+//     stdinBoolFields, matched by the operand's go/types type, not its name.
 //  6. No branch of an `if` whose condition mentions stdinIsTTY references
 //     stdin. Being a terminal may produce a notice or a refusal, never a read.
 //  7. Each of os.Stdin, .stdin and .stdinIsTTY is seen at least once. If a
@@ -262,11 +277,34 @@ func importNames(t *testing.T, nf noPromptFile, importPath string) map[string]bo
 // which is why check 5 limits where the value can be reached at all. It cannot
 // tell a notice followed by a read from a prompt followed by a read; that
 // residue is confined to the stdinConsumers calls in stdinReaderFiles.
+//
+// Check 2 does not see a path assembled by concatenation or built at run
+// time: "/dev/" + "tty" and "/dev/fd/" + strconv.Itoa(0) both pass, because
+// it tests each string literal (*ast.BasicLit) on its own. Opening such a path
+// goes through os.Open, os.OpenFile or syscall.Open, none of which this guard
+// polices; review is what catches it.
 func TestBusctlNeverPrompts(t *testing.T) {
-	files := walkNoPromptFiles(t)
+	files, fset := walkNoPromptFiles(t)
+	seen := scanNoPrompt(files, fset, t.Errorf)
 
+	// 7. The names this guard polices still exist.
+	if seen.osStdin == 0 {
+		t.Errorf("cmd/agent-busctl/%s no longer references os.Stdin. If the process entry point moved, move processEntryFile with it; a guard pointing at a file that no longer does the thing passes forever.", processEntryFile)
+	}
+	if seen.stdin == 0 || seen.stdinTTY == 0 {
+		t.Errorf("no non-test file references .stdin (%d) or .stdinIsTTY (%d). They were renamed or removed; update this guard to the new names rather than letting it pass on names nobody uses.", seen.stdin, seen.stdinTTY)
+	}
+}
+
+// noPromptSeen counts the uses check 7 requires to be non-zero.
+type noPromptSeen struct{ osStdin, stdin, stdinTTY int }
+
+// scanNoPrompt runs checks 1-6 over files and sends every violation to report.
+// It is separate from TestBusctlNeverPrompts so the mutation tests below can
+// run the same checks over the real tree plus one planted file.
+func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string, ...interface{})) noPromptSeen {
 	var osStdinSeen, stdinSeen, stdinTTYSeen int
-	report := t.Errorf
+	info := typeCheckBusctl(files, fset)
 
 	for _, nf := range files {
 		inPkg := nf.rel == filepath.Base(nf.rel)
@@ -288,10 +326,10 @@ func TestBusctlNeverPrompts(t *testing.T) {
 			}
 		}
 
-		osNames := importNames(t, nf, "os")
-		sysNames := importNames(t, nf, "syscall")
-		fsNames := importNames(t, nf, "io/fs")
-		fmtNames := importNames(t, nf, "fmt")
+		osNames := importNames(report, nf, "os")
+		sysNames := importNames(report, nf, "syscall")
+		fsNames := importNames(report, nf, "io/fs")
+		fmtNames := importNames(report, nf, "fmt")
 
 		// env.stdin selectors that are a direct argument to a stdinConsumers
 		// call. Collected first so check 5 can tell them from any other use.
@@ -346,7 +384,7 @@ func TestBusctlNeverPrompts(t *testing.T) {
 				switch {
 				case pkg != nil && sysNames[pkg.Name] && (termiosSyscallNames[name] || name == "Stdin"):
 					// 3. termios / ioctl, and the raw stdin descriptor.
-					report("%s references syscall.%s, a terminal-control, raw-syscall or stdin-descriptor identifier. agent-busctl and client/ never touch terminal modes or the process stdin directly (TUI-3).", nf.path, name)
+					report("%s references syscall.%s, a terminal-control, raw-syscall, raw-read/dup or stdin-descriptor identifier. agent-busctl and client/ never touch terminal modes or the process stdin directly (TUI-3).", nf.path, name)
 				case pkg != nil && osNames[pkg.Name] && name == "NewFile":
 					report("%s references os.NewFile. Wrapping a raw descriptor (0 is stdin) bypasses the os.Stdin check; agent-busctl and client/ do not use it (TUI-3).", nf.path)
 				case pkg != nil && fmtNames[pkg.Name] && stdinReadingFuncs[name]:
@@ -369,7 +407,7 @@ func TestBusctlNeverPrompts(t *testing.T) {
 					if !stdinReaderFiles[nf.rel] {
 						report("%s references .%s. Only %v may read stdin or branch on stdin being a terminal (TUI-3, CLI-4). A new reader is a change to the never-prompt contract: take it to review.", nf.path, name, sortedKeys(stdinReaderFiles))
 					}
-					if name == "stdin" && !consumed[x] && !(pkg != nil && stdinBoolFields[nf.rel][pkg.Name]) {
+					if name == "stdin" && !consumed[x] && !isStdinBoolField(info, nf.rel, x) {
 						report("%s uses .stdin other than as a direct argument to %v. An accessor, alias or wrapper hands the injected reader to code this guard does not confine (TUI-3, CLI-4).", nf.path, sortedKeys(stdinConsumers))
 					}
 					if name == "stdin" {
@@ -390,14 +428,63 @@ func TestBusctlNeverPrompts(t *testing.T) {
 			return true
 		})
 	}
+	return noPromptSeen{osStdin: osStdinSeen, stdin: stdinSeen, stdinTTY: stdinTTYSeen}
+}
 
-	// 7. The names this guard polices still exist.
-	if osStdinSeen == 0 {
-		t.Errorf("cmd/agent-busctl/%s no longer references os.Stdin. If the process entry point moved, move processEntryFile with it; a guard pointing at a file that no longer does the thing passes forever.", processEntryFile)
+// typeCheckBusctl type-checks the non-test files of package main in
+// cmd/agent-busctl, for isStdinBoolField. Every import is deliberately left
+// unresolved (the importer always fails and errors are discarded): the only
+// type the exemption needs, bodySource, is declared in this package, and
+// loading the standard library and client/ from source would make the guard
+// slow and dependent on the build environment. Fail-closed: an expression
+// whose type cannot be resolved is not exempt.
+func typeCheckBusctl(files []noPromptFile, fset *token.FileSet) *types.Info {
+	var asts []*ast.File
+	for _, nf := range files {
+		if nf.rel == filepath.Base(nf.rel) && !nf.isTest {
+			asts = append(asts, nf.f)
+		}
 	}
-	if stdinSeen == 0 || stdinTTYSeen == 0 {
-		t.Errorf("no non-test file references .stdin (%d) or .stdinIsTTY (%d). They were renamed or removed; update this guard to the new names rather than letting it pass on names nobody uses.", stdinSeen, stdinTTYSeen)
+	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	conf := types.Config{
+		Importer: noImporter{},
+		Error:    func(error) {}, // keep going past the unresolved imports
 	}
+	_, _ = conf.Check(busctlPkgPath, fset, asts, info)
+	return info
+}
+
+// busctlPkgPath is the import path typeCheckBusctl gives this package.
+const busctlPkgPath = "github.com/dodgymike/agent-bus/cmd/agent-busctl"
+
+type noImporter struct{}
+
+func (noImporter) Import(path string) (*types.Package, error) {
+	return nil, fmt.Errorf("noprompt guard: import %q not loaded", path)
+}
+
+// isStdinBoolField reports whether sel, in file rel, selects the bool field
+// stdin of the type stdinBoolFields names for that file, by the operand's
+// resolved type and never by its identifier name (TUI-8).
+func isStdinBoolField(info *types.Info, rel string, sel *ast.SelectorExpr) bool {
+	want := stdinBoolFields[rel]
+	if want == "" || info == nil {
+		return false
+	}
+	s, ok := info.Selections[sel]
+	if !ok || s.Kind() != types.FieldVal || len(s.Index()) != 1 {
+		return false
+	}
+	recv := s.Recv()
+	if p, ok := recv.(*types.Pointer); ok {
+		recv = p.Elem()
+	}
+	named, ok := recv.(*types.Named)
+	if !ok || named.Obj().Name() != want || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != busctlPkgPath {
+		return false
+	}
+	b, ok := s.Obj().Type().(*types.Basic)
+	return ok && b.Kind() == types.Bool
 }
 
 // terminalImport reports why an import path is a terminal library, or "".
@@ -464,4 +551,160 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// noPromptPlanter walks the real tree once and asserts that, unmodified, it
+// reports NOTHING, so every message a planted file produces is caused by it.
+type noPromptPlanter struct {
+	files []noPromptFile
+	fset  *token.FileSet
+}
+
+func newNoPromptPlanter(t *testing.T) noPromptPlanter {
+	t.Helper()
+	files, fset := walkNoPromptFiles(t)
+	var base []string
+	scanNoPrompt(files, fset, func(f string, a ...interface{}) { base = append(base, fmt.Sprintf(f, a...)) })
+	if len(base) != 0 {
+		t.Fatalf("the unmodified tree already fails the no-prompt guard, so a planted violation proves nothing: %q", base)
+	}
+	return noPromptPlanter{files: files, fset: fset}
+}
+
+// scan runs scanNoPrompt over the real tree with one file planted: src is
+// parsed as path (relative to this package, like the walk's paths) and
+// replaces the walked file of that path if there is one, else is added. It
+// returns every violation reported. Subtests using it must not be parallel:
+// they share the FileSet.
+func (p noPromptPlanter) scan(t *testing.T, path, src string) []string {
+	t.Helper()
+	files, fset := p.files, p.fset
+	f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parsing planted %s: %v", path, err)
+	}
+	planted := noPromptFile{path: path, rel: filepath.Clean(path), isTest: strings.HasSuffix(path, "_test.go"), f: f}
+	var out []noPromptFile
+	replaced := false
+	for _, nf := range files {
+		if nf.rel == planted.rel {
+			out = append(out, planted)
+			replaced = true
+			continue
+		}
+		out = append(out, nf)
+	}
+	if !replaced {
+		out = append(out, planted)
+	}
+	var msgs []string
+	scanNoPrompt(out, fset, func(f string, a ...interface{}) { msgs = append(msgs, fmt.Sprintf(f, a...)) })
+	return msgs
+}
+
+func anyHasPrefix(msgs []string, prefix string) bool {
+	for _, m := range msgs {
+		if strings.HasPrefix(m, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestBusctlNeverPromptsBansRawSyscallReads is TUI-7: check 3 must reject
+// syscall.Read and syscall.Dup/Dup2/Dup3, which read or duplicate the raw
+// stdin descriptor without naming syscall.Stdin. No file in the tree uses them,
+// so the ban is proved by planting each one and asserting the guard names it.
+// Before TUI-7 every "banned" case below reported nothing.
+func TestBusctlNeverPromptsBansRawSyscallReads(t *testing.T) {
+	cases := []struct {
+		name, path, src, ident string
+		banned                 bool
+	}{
+		{"Read", "zz_probe.go", `package main
+import "syscall"
+func zzProbe() { buf := make([]byte, 1); _, _ = syscall.Read(0, buf) }`, "Read", true},
+		{"Dup", "zz_probe.go", `package main
+import "syscall"
+func zzProbe() { _, _ = syscall.Dup(0) }`, "Dup", true},
+		{"Dup2", "zz_probe.go", `package main
+import "syscall"
+func zzProbe() { _ = syscall.Dup2(0, 9) }`, "Dup2", true},
+		{"Dup3", "zz_probe.go", `package main
+import "syscall"
+func zzProbe() { _ = syscall.Dup3(0, 9, 0) }`, "Dup3", true},
+		{"aliased_import", "zz_probe.go", `package main
+import sc "syscall"
+func zzProbe() { buf := make([]byte, 1); _, _ = sc.Read(0, buf) }`, "Read", true},
+		{"in_test_file", "zz_probe_test.go", `package main
+import "syscall"
+func zzProbe() { buf := make([]byte, 1); _, _ = syscall.Read(0, buf) }`, "Read", true},
+		{"in_client", filepath.Join("..", "..", "client", "zz_probe.go"), `package client
+import "syscall"
+func zzProbe() { buf := make([]byte, 1); _, _ = syscall.Read(0, buf) }`, "Read", true},
+		// Control: the ban is by name, not on package syscall as a whole.
+		// client/invite.go uses syscall.O_NONBLOCK and must stay legal.
+		{"O_NONBLOCK_allowed", "zz_probe.go", `package main
+import "syscall"
+var zzProbe = syscall.O_NONBLOCK`, "O_NONBLOCK", false},
+	}
+	planter := newNoPromptPlanter(t)
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			msgs := planter.scan(t, tc.path, tc.src)
+			want := fmt.Sprintf("%s references syscall.%s,", tc.path, tc.ident)
+			if tc.banned && !anyHasPrefix(msgs, want) {
+				t.Fatalf("planted syscall.%s in %s was not reported by check 3; want a message starting %q, got %q", tc.ident, tc.path, want, msgs)
+			}
+			if !tc.banned && len(msgs) != 0 {
+				t.Fatalf("planted syscall.%s in %s should be legal, got %q", tc.ident, tc.path, msgs)
+			}
+		})
+	}
+}
+
+// TestBusctlNeverPromptsStdinBoolFieldByType is TUI-8: the send.go exemption
+// for bodySource's --stdin bool field must be decided by the operand's TYPE.
+// Before TUI-8 it was keyed on the names "src" and "b", and every "rejected"
+// case below that uses one of those names passed the guard.
+func TestBusctlNeverPromptsStdinBoolFieldByType(t *testing.T) {
+	sendSrc, err := os.ReadFile("send.go")
+	if err != nil {
+		t.Fatalf("reading send.go: %v", err)
+	}
+	cases := []struct {
+		name, path, extra string
+		exempt            bool
+	}{
+		// The injected reader smuggled through the exempted names.
+		{"alias_named_b", "send.go", `func zzProbe(env *cliEnv) bool { b := env; return b.stdin != nil }`, false},
+		{"alias_named_src", "send.go", `func zzProbe(env *cliEnv) bool { src := env; return src.stdin != nil }`, false},
+		{"param_named_b_of_type_cliEnv", "send.go", `func zzProbe(b *cliEnv) bool { return b.stdin != nil }`, false},
+		{"b_shadowed_inside_bodySource_method", "send.go", `func (b *bodySource) zzProbe(env *cliEnv) bool { if b != nil { b := env; return b.stdin != nil }; return false }`, false},
+		// The exemption is scoped to send.go; bodySource elsewhere is not exempt.
+		{"bodySource_outside_send_go", "zz_probe.go", `func zzProbe(b *bodySource) bool { return b.stdin }`, false},
+		// Legal: the bool field, under any name, by pointer or by value.
+		{"bodySource_receiver_other_name", "send.go", `func (x *bodySource) zzProbe() bool { return x.stdin }`, true},
+		{"bodySource_value_var", "send.go", `func zzProbe() bool { var src bodySource; return src.stdin }`, true},
+		{"bodySource_composite_literal", "send.go", `func zzProbe() bool { b := &bodySource{}; return b.stdin }`, true},
+	}
+	planter := newNoPromptPlanter(t)
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			src := "package main\n\n" + tc.extra + "\n"
+			if tc.path == "send.go" {
+				src = string(sendSrc) + "\n" + tc.extra + "\n"
+			}
+			msgs := planter.scan(t, tc.path, src)
+			want := tc.path + " uses .stdin other than as a direct argument"
+			if !tc.exempt && !anyHasPrefix(msgs, want) {
+				t.Fatalf("planted %q in %s was not reported by check 5; want a message starting %q, got %q", tc.extra, tc.path, want, msgs)
+			}
+			if tc.exempt && len(msgs) != 0 {
+				t.Fatalf("planted %q in %s selects bodySource's bool field and should be exempt, got %q", tc.extra, tc.path, msgs)
+			}
+		})
+	}
 }
