@@ -9815,3 +9815,172 @@ settled job, and the next boot writes no second record.
 remains the ack retry engine's `horizon_expired` (same accepted cost as ACK-8-FU-D2-OBLIGATIONLOST).
 After the tombstone's own retention window (24h) passes, the job id is no longer refused by the table;
 that is the existing `OutboxSettledRetention` limit and applies to delivered jobs equally.
+
+## 2026-10-01 — TUI: terminal interface vs the browser console
+
+**Operator ruling (2026-10-01, via AskUserQuestion, verbatim choice): "TUI replaces console".**
+
+**Decision: the terminal UI (TUI) becomes THE operator console, and this decision supersedes D1.**
+ADMIN ruling D1 is NOT reaffirmed.
+
+D1 was "plaintext HTTP on loopback + a per-process capability token, strict `Origin` /
+`Sec-Fetch-Site` checks, plus a 0600 unix socket for non-browser access" — a transport ruling for a
+browser-facing surface. There is no browser surface any more, so D1 has nothing left to govern.
+ADMIN-3 (`agent-busadm serve`, the loopback HTTP server with the embedded `go:embed` HTML page,
+capability token, and Origin/Sec-Fetch-Site checks) is superseded outright: that code would never be
+reached. ADMIN-1, the task that records D1-D7 and names `agent-busadm` in the `CONTRACTS.md` index, is
+MIXED: the D1 bullet and the "name `agent-busadm`" deliverable are dropped as browser-specific; D2-D7
+(the `agent-busctl report` subcommand, the advisory lease, the local allow-list, co-located-only audit
+reading, no online invite mint, the `admin-control-schema` reservation) are transport-agnostic control
+decisions and remain in force, now serving the TUI instead of a browser console.
+
+**What is re-homed, not deleted.** Most of ADMIN's 14 open tasks are data/backend work that a
+terminal UI needs exactly as much as a browser would — none of them render HTML, mint a capability
+token, or check `Origin`/`Sec-Fetch-Site`: ADMIN-2 (`client.Info/Health/Discovery` +
+`agent-busctl status`), ADMIN-4 (N-bus concurrent polling, per-bus `IdentityDir`), ADMIN-5 (roster +
+flow view logic), ADMIN-6 (streaming audit reader in `internal/wal`), ADMIN-7 (co-located audit view
+logic), ADMIN-8 (`GET /v1/status`), ADMIN-9 (console enrolment via invite blob), ADMIN-10 (no online
+invite mint, ruled out by D6 — still true, still blocked), ADMIN-11 (remove an agent, blocked on
+AUTH-4), and the control-plane trio ADMIN-C1/C2/C3 (telemetry lease schema, the node reporter, and the
+lease-issuing/rendering side). Each stays open, now understood to feed the TUI (TUI-4, the read-only
+monitor view, and beyond) rather than `cmd/agent-busadm`'s browser page.
+
+**Binary identity.** The TUI is not `agent-busadm` and not a mode of `agent-busctl`. It sits on the
+exported `client/` package (invariant 7's third audience: an agent or a human-facing binary embedding
+the client) exactly as `agent-busadm` would have, but as its own interactive binary — never the
+non-interactive `agent-busctl`, whose never-prompt guarantee (CONTRACTS-CLI.md, TUI-3's guard) must
+survive untouched. Invariant 7 still holds under this ruling: the TUI is a new, separate client of
+`client/`, not a bypass of it, and `agent-busctl` remains purely non-interactive.
+
+**Enrolled principal.** The human operating the TUI is an enrolled bus principal exactly as ADMIN-9
+already assumed for the console: it enrols by redeeming an operator-minted invite blob (invariant 3),
+gets its own `<bus-id>.<agent-id>` identity (invariant 2) and its own `IdentityDir`/client certificate
+per bus (ADMIN-4's mitigation), with no side door and no new bus authority. TUI-5 and TUI-6 (the human
+as a bus participant, and multiple humans as distinct enrolled identities) follow directly from this.
+
+**Scope of "other people".** ADMIN's charter excluded "multi-user auth" on one console process.
+Multiple humans each holding their own enrolled bus identity through their own TUI instance is a
+different thing: it is ordinary multi-agent enrolment, not a role or auth tier inside one console.
+That exclusion does not block TUI-6.
+
+## 2026-10-01 — ART-1: artifact-transfer phasing, encryption and the backlog split
+
+**Operator rulings (2026-10-01, via AskUserQuestion, verbatim choices), against the draft at
+`docs/art/ART-1-DECISION.md`.** Four questions; this entry records all four and folds in ART-12
+(artifact encryption), which the draft treats as decided by the same rulings.
+
+```
+RULING_SCOPE:      Q1 = (a) "Inline now, chunked later". Phase 1: inline artifacts only, no server
+                    change — a signed DM carrying a client-side versioned envelope, content up to
+                    64512 bytes (store.MaxBodyBytes minus a <=1024-byte header). Phase 2 (deferred):
+                    chunked, resumable transfer for artifacts above the inline limit.
+RULING_ENCRYPTION: Q2 = (a) "mTLS only for now". No artifact encryption beyond the existing mTLS
+                    transport. Every bus on the path can read artifact content; it is plaintext at
+                    rest on every bus that holds a copy. The envelope's `enc` field MUST be "none"
+                    in v1; the receiver refuses any other value with
+                    `recipient_refused_undecodable`, fail-closed, so a future encrypted envelope can
+                    never be misread as plaintext.
+RULING_PUSH:       Q3 (Phase 2 only) = (a) "Push within quota". A sender may push a large artifact
+                    to a recipient within the recipient's quota with no pre-acceptance step; the
+                    recipient may refuse at any time, which deletes it.
+RULING_STORAGE:    Q4 (Phase 2 only) = (a) "Files on data volume". Chunk bytes for Phase 2 artifacts
+                    live as files on the bus data volume; the WAL is the only durable record of
+                    whether a chunk exists (a chunk file not referenced by a committed WAL record is
+                    an orphan, discarded at startup with a specific log line, per invariant 6). Caps:
+                    64 MiB per artifact, 2 GiB per bus.
+```
+
+**This narrows invariant 5 for artifact bytes (Q4, Phase 2).** Invariant 5's first clause ("memory
+is the serving copy; disk is the truth") is narrowed: artifact BYTES are served from disk, with only
+metadata kept in memory. Its second clause (a crash recovers to a prefix of the accepted history) is
+unchanged and still holds for artifact bytes under the file-plus-WAL-reference design. This is a
+narrowing, not a violation, by the same reasoning invariant 4 was narrowed on 2026-08-02: stated
+explicitly here because a narrowing needs a dated entry, not a default. It applies only to Phase 2
+chunk storage; Phase 1 has no artifact-specific storage at all — an inline artifact is message body,
+governed by the existing message retention and store rules. **Write order that keeps the second
+clause true:** the chunk file is written and fsynced to disk BEFORE the WAL record that references
+it commits; a chunk file not referenced by a committed WAL record is an orphan, discarded at startup
+with a specific log line (invariant 6). This ordering is what makes "a crash recovers to a prefix of
+the accepted history" still hold for artifact bytes — a crash can leave an unreferenced chunk file
+(discarded, harmless) but never a committed WAL reference to a chunk file that was not durably
+written. **Acceptance line for ART-6** (`62a0a213-675e-46ed-8310-106cfaff387a`): when Phase 2
+storage lands, ART-6 must add a dated narrowing
+note to `INVARIANTS.md` invariant 5 recording this file-plus-WAL-reference design — that edit is a
+control-plane file change and requires the security gate, unlike this spec-only entry.
+
+**ART-12 (artifact encryption, key distribution, privacy) is decided by Q2 above, and is folded
+into this entry rather than getting its own.** The ruling is "no encryption beyond mTLS, stated
+explicitly" — the same posture the operator already ruled for messages generally (2026-08-02,
+"encryption can come later"). No key distribution and no key rotation are needed, because there is
+no artifact-specific key. Metadata exposed to every bus on the path: sender, recipient, size, media
+type, safe filename, digest, and the content itself; the audit log still records metadata only
+(invariant 6), identically to any message. Invariant 9 is not reopened: Phase 1 uses stdlib
+`crypto/sha256` as a content digest plus the existing Ed25519 message signature — a digest, not a
+new MAC or signature construction. **Caveat: recipient-side signature verification is not wired**
+(`client/canonical.go:571`, `verifySignedMessage`, has no non-test caller — tracked by SIGN
+`37d8fd74-5338-4c0c-8ab3-936832336e62`), so today's artifact authenticity is the bus's attribution
+only, exactly as for any other message; this entry does not claim a guarantee that does not hold.
+End-to-end artifact encryption is explicitly NOT ruled in here;
+it would revive the parked CRYPTO work through a side door, and is deferred to a new, separate
+operator decision if it is ever wanted (see ART-19 below).
+
+**Backlog effect (applied by spec-keeper the same day).** ART-2, ART-13, ART-14, ART-15, ART-17 and
+ART-18 stay in Phase 1 (ART-18 split into an inline acceptance task plus a Phase 2 successor, ART-20,
+and ART-18's dependency on DEPLOY-3 dropped for the inline task — Phase 1 needs no deploy
+infrastructure beyond the existing single-bus/three-bus harness). ART-11 is merged into ART-15 (ACK
+correlation for an inline artifact is two calls to the existing `ack`). ART-12 is closed as decided
+by this entry, with a parked Phase-2-and-beyond successor, ART-19, filed for end-to-end artifact
+encryption, blocked on a new operator decision (the CRYPTO-8 pattern). ART-5 is merged into ART-7,
+ART-9 into ART-8, ART-4 into ART-6 (each absorption keeps the earlier task's number and folds the
+merged scope into its description, with a `supersedes` edge recorded from the absorbing task). The
+Phase 2 tasks (ART-3, ART-4(absorbed), ART-6, ART-7, ART-8, ART-10, ART-16, plus ART-19 and ART-20)
+are set `deferred` so `claim-next` does not hand them out ahead of Phase 1, which does not depend on
+rulings for Q2-Q4's Phase-2-only clauses. Phase 1 critical path: ART-1 -> ART-2 -> ART-14 -> ART-15
+(+ART-11) -> ART-18 (inline), with ART-13 and ART-17 running alongside. Full detail, including the
+per-task reasoning, is `docs/art/ART-1-DECISION.md`.
+
+## 2026-10-01 — TUI-2: rendering dependency — bubbletea + lipgloss
+
+**Operator ruling (2026-10-01, via AskUserQuestion, verbatim choice): option 3, bubbletea +
+lipgloss**, against the evidence pack at `docs/tui/TUI-2-DEPENDENCY.md`. This is NOT the evidence
+pack's own recommendation (option 1, `golang.org/x/term` alone). The operator chose the richer
+framework; the evidence pack's case FOR option 3, which the operator was choosing between, was
+development speed and the Elm-architecture `Model`/`Update`/`View` pattern several agents already
+know, against minimising the dependency count. The operator's ruling was the verbatim option
+choice; the reasoning above is the evidence pack's, not reasoning the operator stated.
+
+**Pinned versions (a verified go1.19-compatible pair — reviewer-measured, 2026-10-01: the earlier
+"newest go1.19-compatible pair" claim for v1.0.0/v0.13.0 was wrong, since v1.1.0, v1.2.x and v1.3.0
+also build and vet clean on go1.19.4; `@latest` needs a newer Go toolchain than this project's
+`go.mod` `go 1.19` line, confirmed in the evidence pack. This entry re-pins to the newest pair
+VERIFIED so far, v1.3.0/v1.0.0; it does not claim that is the newest possible — later releases were
+not tested):**
+
+```
+github.com/charmbracelet/bubbletea v1.3.0
+github.com/charmbracelet/lipgloss  v1.0.0
+golang.org/x/sys                   v0.29.0
+```
+
+**Dependency surface.** This is the project's FIRST third-party dependency and the FIRST `go.sum` —
+invariant 8 (stdlib first, a third-party dependency needs a `DECISIONS.md` justification) is the
+invariant in play, and this entry is that justification. 14 third-party modules actually compile
+into a binary that imports `bubbletea`/`lipgloss` at this pin (`go list -deps`, reviewer-verified in
+a scratch module on go1.19.4), every one of those compiled modules' own `go.mod` directive is
+`<=1.18`. Invariant 9 is explicitly NOT in play: no crypto package is linked — `go list -m all |
+grep -i crypto` returns nothing for this pin, in both the raw graph and the compiled set. This is
+purely a rendering/terminal-UI dependency, with no bearing on the crypto rule.
+
+**Container build impact.** The Dockerfile's builder stage currently needs no network access
+("nothing to download" — no `go.sum` exists today). Adding bubbletea/lipgloss means the builder
+stage needs to reach a Go module proxy (`proxy.golang.org` by default, or a pinned private proxy)
+during `docker build`, unless a `vendor/` tree is checked in instead. **Recommendation: use the Go
+proxy, not vendoring**, unless the Dockerfile's own comments argue otherwise when this is
+implemented — vendoring a 14-module tree adds repo weight and a second place dependency bumps must
+touch, for a build that already runs in a controlled CI/registry environment with routine proxy
+access. `go.sum` must be `COPY`'d into the builder stage ahead of the `client/`/`cmd/`/`internal/`
+copies to preserve the Dockerfile's layer-cache ordering.
+
+**No Go version bump.** Every compiled module's `go.mod` directive is satisfied by the project's
+current `go 1.19` (the binding transitive floor is `golang.org/x/sys` at `go 1.18`); no `go.mod` or
+Dockerfile builder-image change is required to adopt this pin.

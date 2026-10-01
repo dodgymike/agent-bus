@@ -8423,3 +8423,100 @@ every boot. Invariants read in full: 1, 4, 5, 6, 10.
   `TestOutboxAgeHorizonIsEnforcedOnTheReplayPath`.
 - Docs: `CONTRACTS-ONDISK.md` (new subsection), `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` (limit 2
   rewritten), `DECISIONS.md` 2026-09-29. No new record kind, field, route, flag or format version.
+
+## 2026-10-01 — Operator rulings recorded: TUI-1, TUI-2, ART-1/ART-12; ART backlog restructured (spec-keeper) — NOT committed
+
+Three decision tasks ruled by the operator via AskUserQuestion on 2026-10-01: TUI-1 (terminal
+interface replaces the browser console — section already appended to `DECISIONS.md` by an earlier
+spec-keeper pass, kept as-is), TUI-2 (rendering dependency: `bubbletea` v1.0.0 + `lipgloss` v0.13.0),
+and ART-1 (artifact-transfer phasing/encryption, four questions, folding in ART-12).
+
+- `DECISIONS.md`: appended "2026-10-01 — ART-1: artifact-transfer phasing, encryption and the
+  backlog split" (Q1-Q4, ART-12 folded in, invariant 5 narrowing stated explicitly for Phase 2
+  artifact bytes) and "2026-10-01 — TUI-2: rendering dependency — bubbletea + lipgloss" (invariant 8
+  named, invariant 9 stated not in play), both after the pre-existing TUI-1 section.
+- `docs/art/ART-1-DECISION-DRAFT.md` -> `docs/art/ART-1-DECISION.md`; `docs/tui/TUI-2-DEPENDENCY-DRAFT.md`
+  -> `docs/tui/TUI-2-DEPENDENCY.md`; each question/option marked RULED with the operator's verbatim
+  choice.
+- Spec Server (API only, no code): ART-1 and TUI-2 proof_cmds repointed to pinned
+  `scripts/doc-check.sh section` checks against their new DECISIONS.md headings — RED before the
+  DECISIONS.md edit, PASS after, verified through `scripts/proof-check.sh`. Both left `in_progress`,
+  no commit sha (spec-only change, no code touched).
+- ART backlog restructured per the draft's §5: created ART-19 (parked E2E artifact encryption,
+  `task-key-ART` reservation 19, deferred, CRYPTO-8 pattern) and ART-20 (ART-18's Phase 2
+  chunked/partition/restart/multi-hop successor, reservation 20, deferred); superseded ART-12 (via
+  ART-1), ART-11 (via ART-15), ART-5 (via ART-7), ART-9 (via ART-8), ART-4 (via ART-6), each
+  absorbed scope appended to the absorbing task's description; split ART-18 into a Phase-1
+  inline-only acceptance task (DEPLOY-3 edge dropped) and ART-20; fixed ART-14's proof_cmd/
+  description to the client-side Phase-1 design (ART-2/ART-13 already fixed by a concurrent agent);
+  added the ART-2->ART-14 critical-path edge and ART-8->ART-10 (replacing the merged-away
+  ART-9->ART-10); set ART-3/ART-6/ART-7/ART-8/ART-10/ART-16/ART-19/ART-20 to `deferred` so
+  `claim-next` skips them ahead of Phase 1. Resulting ART task count: 18 before, 15 after. Full
+  relation-edge deletions/additions and per-task notes are on each task's journal
+  (`GET /tasks/<id>/notes`); not repeated here.
+- Invariants read in full for this pass: 1, 2, 4, 5, 6, 7, 8, 9, 10, 11 (ids/sequence, auth/sessions
+  not touched, durability/recovery for the invariant-5 narrowing, CLI surface for invariant-7
+  phrasing checked against the draft, invariant 8 as the justification this decision exists to
+  satisfy — TUI-2's first third-party dependency, crypto for invariant 9 on both ART-12/encryption
+  and TUI-2's dependency-crypto question, idempotency not touched, TLS not touched).
+- **Gate skip, carve-out tier**: docs-and-tests-only, no GUARD file and no CONTROL-PLANE file
+  touched — security SKIPPED. Paths: `DECISIONS.md`, `AGENT_LOG.md`, `docs/art/ART-1-DECISION.md`,
+  `docs/tui/TUI-2-DEPENDENCY.md`. Reviewer still to run on this batch (not yet dispatched as of this
+  entry).
+- No mirror regen this pass — another agent is live in `internal/httpapi`; mirror regen deferred
+  until that lands, per the orchestrator's instruction. No commit; no code touched.
+
+## 2026-10-01 — Reviewer CHANGES-REQUESTED applied to ART-1 and TUI-2 (spec-keeper) — NOT committed
+
+Reviewer posted CHANGES-REQUESTED on both ART-1 (`55490a33-557b-4715-9b4c-ea9276394c9e`) and TUI-2
+(`4b669f76-f565-4e73-9939-9321521e1476`) against the batch above. Fixes applied, all within the
+same uncommitted batch (API only, no mirror regen, no commit):
+
+- **TUI-2 re-pin** (orchestrator decision — the operator ruled the library, bubbletea+lipgloss, not
+  the version): `DECISIONS.md` and `docs/tui/TUI-2-DEPENDENCY.md` re-pinned from
+  `bubbletea v1.0.0` + `lipgloss v0.13.0` to `bubbletea v1.3.0` + `lipgloss v1.0.0` +
+  `golang.org/x/sys v0.29.0` — a reviewer-measured, spec-keeper-reverified pair (built and `go vet`
+  clean under go1.19.4 in a scratch module: `go list -m all` = 22, `go list -deps` = 14 compiled
+  third-party modules, every one's own `go.mod` directive `<=1.18`, no crypto package reaches the
+  binary). The prior claim "the newest go1.19-compatible pair" was false — v1.1.0, v1.2.x and v1.3.0
+  all build too; this entry now says "a verified go1.19-compatible pair" and does not claim v1.3.0
+  is the newest possible (later tags were not tested). Both files' `17`/`26`-module figures corrected
+  to `14`/`22`. TUI-2's `proof_cmd` needle changed `v1.0.0` -> `v1.3.0` (If-Match v3 -> v4).
+- **TUI-2 attribution fix**: "the operator weighed development speed and the Elm-architecture
+  pattern" reworded in both `DECISIONS.md` and `docs/tui/TUI-2-DEPENDENCY.md` as the evidence pack's
+  case FOR option 3, not reasoning the operator stated — the ruling was a verbatim option choice.
+- **ART-1 §5.3 fix**: `docs/art/ART-1-DECISION.md` "Total ART task count drops from 18 to 13"
+  corrected to 15 (matches §5.4 and this log's earlier entry). Stale "deferred until the operator
+  rules" phrasing in §0, §1 `RULING_SCOPE` and §5.3 updated to reflect that Q1-Q4 are now ruled
+  (Phase 2 implementation itself remains deferred, not the rulings).
+- **ART-1 signature-verification caveat**: `DECISIONS.md`'s ART-1 entry now states explicitly that
+  recipient-side signature verification is not wired (`client/canonical.go:571`, no non-test caller
+  — tracked by SIGN `37d8fd74-5338-4c0c-8ab3-936832336e62`), so artifact authenticity is the bus's
+  attribution only; the entry no longer cites the Ed25519 signature without that caveat.
+- **ART-1 invariant-5 narrowing**: `DECISIONS.md` now states the write order that keeps the second
+  clause true (chunk file fsynced before the referencing WAL record commits) and adds an acceptance
+  line that ART-6 (`62a0a213-675e-46ed-8310-106cfaff387a`) must add a dated narrowing note to
+  `INVARIANTS.md` invariant 5 when
+  Phase 2 storage lands — a control-plane edit requiring the security gate, unlike this spec-only
+  entry. `INVARIANTS.md` itself was NOT touched.
+- **AGENT_LOG invariants list**: this entry's own invariants-read list (the preceding 2026-10-01
+  section above) corrected to include invariant 8, which it had omitted.
+- **TUI-1 commentary dropped**: "This outcome is CHEAPER than building both" removed from the TUI-1
+  `DECISIONS.md` section — unsupported editorializing, not a ruling or a fact.
+- **ADMIN-1 re-spec** (TUI-1 follow-up, not itself a reviewer finding on ART-1/TUI-2): description
+  and `proof_cmd` rewritten to drop the D1 bullet and the `cmd/agent-busadm`-in-`CONTRACTS.md`
+  requirement (both superseded by TUI-1), keeping D2-D7. Heading target changed to
+  "...(D2-D7)", bullet count 7 -> 6. Still `blocked` on INVITE-GATE, unchanged.
+- Both `proof_cmd`s re-run through `scripts/proof-check.sh` after the edits: ART-1 PASS, TUI-2 PASS
+  (see each task's `kind=report` note for the exact verdict line).
+- Gate skip, carve-out tier, same as above: docs-and-tests-only, no GUARD file, no CONTROL-PLANE
+  file. Paths touched this pass: `DECISIONS.md`, `AGENT_LOG.md`, `docs/art/ART-1-DECISION.md`,
+  `docs/tui/TUI-2-DEPENDENCY.md`. Security SKIPPED.
+- Reviewer re-reviewed 2026-10-01: TUI-1 PASS, TUI-2 PASS, ART-1 PASS pending one further fix — ART-6
+  (`62a0a213-675e-46ed-8310-106cfaff387a`) itself carried no acceptance criterion pointing at the
+  `INVARIANTS.md` invariant-5 narrowing note its own DECISIONS.md entry requires of it. Applied:
+  ART-6's description PATCHed to add that acceptance paragraph (dated narrowing note on Phase 2
+  landing; `INVARIANTS.md` is control-plane, so the security gate becomes mandatory for ART-6, not
+  skippable under the docs-and-tests carve-out) and a `kind=report` note posted on ART-6. No change
+  to ART-6's status, proof_cmd or invariants list; `INVARIANTS.md` itself not touched.
+- No mirror regen, no commit (per instruction — API only).
