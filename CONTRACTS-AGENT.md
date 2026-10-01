@@ -391,3 +391,34 @@ per run; test-source symlinks/non-regular files are not read. Text is tab-separa
 with control characters neutralized; `--json` emits a stable object. Exit codes: `0` no findings,
 `1` findings, `2` usage/input/fetch error. The tool never calls a Spec mutation endpoint and never
 repairs findings.
+
+## Inline artifact envelope v1 — `client/artifact` (`ART-2`, 2026-10-01)
+
+Public, embeddable package (invariant 7; it imports nothing under `internal/`). Byte format:
+`PROTOCOL.md` section 15. No server change, no route, no on-disk record.
+
+```go
+const Version = 1                    // reserved: artifact-envelope-version = 1
+const EncNone = "none"
+const MaxEnvelopeBytes = 65536       // mirrors client.MaxBodyBytes (test-asserted)
+const MaxHeaderBytes = 1024
+const MaxContentBytes = 64512
+const MaxMediaTypeBytes = 255
+const MaxNameBytes = 128
+
+type Header struct { Version int; Enc, MediaType, Name string; Size int; SHA256 [32]byte }
+func Encode(mediaType, name string, content []byte) ([]byte, error)
+func Decode(body []byte) (Header, []byte, error)   // content is a copy; zero Header + nil on error
+```
+
+Errors (match with `errors.Is`; text never echoes header bytes): `ErrNotArtifact`, `ErrMalformed`,
+`ErrNonCanonical`, `ErrHeaderTooLarge`, `ErrTooLarge`, `ErrUnknownVersion`,
+`ErrUnsupportedEncoding`, `ErrInvalidMediaType`, `ErrInvalidName`, `ErrSizeMismatch`,
+`ErrTrailingBytes`, `ErrDigestMismatch`. Intended ACK mapping for ART-15: `ErrInvalidName` and
+`ErrInvalidMediaType` -> `recipient_refused_policy`; every other decode error ->
+`recipient_refused_undecodable`.
+
+**Not yet agent-facing.** There is no `agent-busctl artifact` subcommand and no `AGENT_PROTOCOL.md`
+entry yet; both are ART-15 under the ART-1 Phase 1 plan. Until then only an embedding agent can use
+the envelope. Writing the file to disk safely (target path, `O_EXCL`, atomic rename) is ART-13
+(`client/artifact/fs.go`); `Decode` checks the filename allow-list only so the header is unambiguous.

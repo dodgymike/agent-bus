@@ -1500,3 +1500,52 @@ maintainers:
   default off) it bounces the row `horizon_expired` at the horizon, which on such a route means "no
   acknowledgement came back", not "not delivered"; with it off the row reads `unknown` after the 24h
   retention sweep.
+
+## 15. The inline artifact envelope, v1 (`client/artifact`, `ART-2`, 2026-10-01)
+
+**Scope.** This is not an on-disk or wire format of the bus. It is the format of a message BODY that
+a client builds and a client reads; the bus stores, signs, relays and retains it as an ordinary DM
+body and does not parse it. It is specified here because it is a published byte format that must
+not drift. Ruling: ART-1 Phase 1 (operator, 2026-10-01). Reference implementation:
+`client/artifact/envelope.go`; proof: `TestArtifactManifestCanonicalAndBounded`.
+
+**Version.** `v=1`, reserved in the Spec Server namespace `artifact-envelope-version` (value 1,
+2026-10-01). That namespace is separate from `signing-format-version`, `relay-wire-version` and the
+on-disk record types. The next version is allocated there, never picked.
+
+**Layout.** One header line, terminated by a single LF, then exactly `size` content bytes:
+
+```
+agent-bus-artifact v=1 enc=none type=<media-type> name=<filename> size=<n> sha256=<hex>\n<content>
+```
+
+| Field | Rule |
+| --- | --- |
+| magic | `agent-bus-artifact` followed by one space. A body without it is not an artifact. |
+| `v` | exactly `1`. Any other token (including `01` or a missing field) is an unknown version, refused. |
+| `enc` | exactly `none` (ART-1 `RULING_ENCRYPTION`). Any other value is refused, never read as plaintext. |
+| `type` | lowercase `type/subtype`, each an RFC 6838 restricted-name of 1..127 bytes (`[a-z0-9]` then `[a-z0-9!#$&^_.+-]`). No parameters. |
+| `name` | 1..128 bytes of `[A-Za-z0-9._-]`, not starting with `.` (ART-1 `RULING_FILENAME`). Advisory only; never a path. |
+| `size` | decimal, no sign, no leading zeros, `0..64512`. |
+| `sha256` | 64 lowercase hex digits: `crypto/sha256` of the content. |
+
+Fields are in this order, separated by exactly one space, with no other fields.
+
+**Bounds.** Whole envelope <= 65536 B (`store.MaxBodyBytes`). Header <= 1024 B including the LF; the
+decoder looks for the LF only within the first 1024 bytes. Content <= 64512 B, a fixed figure
+(65536 - 1024) so the limit does not depend on the filename. The longest legal header is 510 B.
+
+**Canonical form.** Every envelope has exactly one byte form. The decoder accepts a body only if
+re-encoding the decoded fields reproduces it byte for byte, so it refuses: uppercase hex, leading
+zeros, CR, repeated or reordered fields, extra fields, a header over 1024 B, content shorter or
+longer than `size`, and content whose SHA-256 differs from the header. A fuzz target (`FuzzDecode`)
+asserts the same property on arbitrary input.
+
+**Identity.** The envelope carries no id. The artifact's identity is the server-minted message id
+(invariant 1); sender and recipient are the fully-qualified ids on the message (invariant 2), not
+copies in the body.
+
+**What the digest is.** A content digest that detects truncation and corruption. It is not a MAC and
+authenticates nothing; anyone able to change the content can recompute it. Authenticity is the
+message signature, which recipients cannot yet verify (`INVARIANTS.md` "Enforcement status").
+Content is plaintext to every bus on the path and at rest; transport is mTLS only.

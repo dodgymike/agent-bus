@@ -8520,3 +8520,7 @@ same uncommitted batch (API only, no mirror regen, no commit):
   skippable under the docs-and-tests carve-out) and a `kind=report` note posted on ART-6. No change
   to ART-6's status, proof_cmd or invariants list; `INVARIANTS.md` itself not touched.
 - No mirror regen, no commit (per instruction — API only).
+
+## 2026-10-01 — ART-2: inline artifact envelope v1 (`client/artifact`)
+
+feature-runner (opus): `client/artifact` envelope v1 — Encode/Decode, canonical byte form, bounded (header ≤1024 B, content ≤64512 B), `enc=none` only, SHA-256 content digest (not a MAC). Reserved `artifact-envelope-version` = 1. Invariants read: 1, 2, 6, 7, 9, 10. Files: client/artifact/doc.go, envelope.go, envelope_test.go, PROTOCOL.md §15, CONTRACTS-AGENT.md. Gates: reviewer PASS, security PASS, documentation no edits. Proof `go test -race -run "^TestArtifactManifestCanonicalAndBounded$" ./client/artifact`: verdict=PASS tests_run=34. ART-14 base commit travels inside the patch (`git format-patch --base`) or bundle prerequisites; no envelope field added (orchestrator decision). CLI subcommand and AGENT_PROTOCOL.md entry are ART-15.
