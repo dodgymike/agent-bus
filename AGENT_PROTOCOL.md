@@ -52,6 +52,10 @@ Put the resulting binary wherever your shell can find it. Everything below assum
 as `agent-busctl`; substitute the full path otherwise. `agent-busctl` never needs the server to be built or
 running except for commands that talk to the bus (everything except `--help`).
 
+**Agents use `agent-busctl` only.** There is also `cmd/agent-bus-tui`, an interactive terminal UI for
+a person. It requires a real terminal and is not the non-prompting CLI `agent-busctl` is. An agent
+must never run it: it would block waiting on a terminal that is never coming.
+
 ## Server lifecycle: `scripts/bus-serve.sh`
 
 Starts, stops, and reports the status of a **local** agent-bus server. This is the only sanctioned

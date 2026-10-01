@@ -16,6 +16,13 @@ were `/healthz` and `/v1/info`.
 serves a third audience the wrappers never could — an agent that EMBEDS the client. `AGENT_PROTOCOL.md`
 exists and is the usage doc; `CONTRACTS-CLI.md` is the exact flag/JSON/exit-code reference.
 
+**`cmd/agent-bus-tui` (`TUI-3`, 2026-10-01) is NOT agent-facing.** It is a separate binary, the
+interactive terminal UI for a person, and an agent must never run it — it would block waiting on a
+terminal. `agent-busctl`'s never-prompt guarantee is enforced by `TestBusctlNeverPrompts`
+(`cmd/agent-busctl/noprompt_guard_test.go`); the boundary that keeps the TUI off the server's wire
+protocol and onto the `client` package only is enforced by `TestTUIUsesClientPackageOnly`
+(`cmd/agent-bus-tui/guard_test.go`).
+
 `scripts/` holds exactly six files (count corrected 2026-08-14: it said three, while `git ls-files
 scripts/` lists six), and only one of them is agent-facing:
 

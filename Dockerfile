@@ -16,12 +16,25 @@ FROM golang:1.19.4-alpine@sha256:86d32cc0dfc04757fd8aeebb86308e6d1e3de60c73cb59e
 
 WORKDIR /src
 
-# go.mod only, no go.sum: the module has zero third-party dependencies today
-# (invariant 8, stdlib-first) so there is nothing to download. If a future
-# change adds a dependency, go.sum lands in the module root and MUST be
-# copied here too, ahead of the full COPY below, so `go mod download` alone
-# busts the layer cache instead of every source edit doing so.
-COPY go.mod ./
+# go.mod AND go.sum, ahead of the source, then `go mod download`, so the
+# module fetch is its own layer and only a go.mod/go.sum edit re-runs it.
+#
+# go.sum EXISTS SINCE TUI-3 (2026-10-01). Until then the module had zero
+# third-party dependencies and this stage needed no network. The TUI
+# (cmd/agent-bus-tui) imports github.com/charmbracelet/bubbletea v1.3.0 and
+# github.com/charmbracelet/lipgloss v1.0.0 (TUI-2, ruled by the operator
+# 2026-10-01), so the builder now fetches modules from the default proxy
+# (proxy.golang.org) during `docker build`. What that changes:
+#   * the build needs outbound HTTPS to the module proxy;
+#   * every downloaded module is checked against the committed go.sum, and
+#     `go mod download` fails on a mismatch rather than building with it.
+#     The default -mod=readonly also means a build that would need to ADD a
+#     go.sum line fails instead of trusting the network for it;
+#   * the SERVER and agent-busctl link none of it: only the TUI imports these
+#     modules, and cmd/agent-busctl's TestBusctlNeverPrompts fails if
+#     agent-busctl or client/ imports any third-party package.
+COPY go.mod go.sum ./
+RUN go mod download
 
 # client/ IS REQUIRED AND WAS MISSING (fixed 2026-08-15, DEPLOY-6). Its absence
 # did not degrade the image, it made the image UNBUILDABLE: since RELAY-41 wired
@@ -54,9 +67,8 @@ ARG VERSION=dev
 # No BuildKit cache mount here: this must build on the legacy Docker builder
 # too (this box's `docker` build has no `buildx` component), and a cache
 # mount is a BuildKit-only feature that fails outright without it. Layer
-# caching alone (go.mod copied before the source) still avoids a from-scratch
-# module fetch on unrelated source edits, which is all this module needs
-# since it has no third-party dependencies to warm a build cache for.
+# caching alone (go.mod/go.sum and `go mod download` before the source) still
+# avoids a from-scratch module fetch on unrelated source edits.
 #
 # Deliberately NO explicit GOOS/GOARCH: `go build` defaults to the platform
 # it is RUNNING on, which for the official `golang` image is always whatever
@@ -79,12 +91,23 @@ ARG VERSION=dev
 # `./cmd/...` because -o with a directory and a package pattern is the only
 # spelling that works there, and two explicit lines read better than one clever
 # one (invariant 8).
+#
+# The THIRD binary, agent-bus-tui (TUI-3, 2026-10-01), is the interactive
+# terminal interface for a person. It is shipped for the same reason as
+# agent-busctl: an operator with only Docker can run it with
+# `docker run --rm -it -v my-id:/identity -e AGENT_BUS_IDENTITY=/identity ...
+# agent-bus-tui`. It needs -t (a terminal); without one it exits 1. It is a
+# separate binary, not an agent-busctl mode, so nothing an agent shells out to
+# can become interactive (TUI-1).
 RUN CGO_ENABLED=0 \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/agent-bus ./cmd/agent-bus \
  && CGO_ENABLED=0 \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
-    -o /out/agent-busctl ./cmd/agent-busctl
+    -o /out/agent-busctl ./cmd/agent-busctl \
+ && CGO_ENABLED=0 \
+    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+    -o /out/agent-bus-tui ./cmd/agent-bus-tui
 
 # ---- Runtime ---------------------------------------------------------------
 # Alpine, not distroless: invariant 8 (Go stdlib first, dependencies need a
@@ -110,6 +133,7 @@ RUN addgroup -g 10001 -S agentbus \
 
 COPY --from=builder /out/agent-bus /usr/local/bin/agent-bus
 COPY --from=builder /out/agent-busctl /usr/local/bin/agent-busctl
+COPY --from=builder /out/agent-bus-tui /usr/local/bin/agent-bus-tui
 
 # The data directory: WAL, bus id, dirlock and the MAC key (DUR-12) all live
 # here (invariants 4/5/6). It is created, chowned AND chmod 0700'd to the

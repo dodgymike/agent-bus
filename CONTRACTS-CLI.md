@@ -3,13 +3,23 @@
 Split out of `CONTRACTS.md` (2026-08-02) — see that file for the index of all contract planes and
 the rest of the surface (HTTP, on-disk, agent-facing).
 
-Two binaries live here:
+Three binaries live here:
 
 - **`cmd/agent-bus`** — the SERVER.
 - **`cmd/agent-busctl`** — the CLIENT, added 2026-08-02 by CLI-1/CLI-2. Per the amended invariant 7 it
   **replaces the `scripts/bus-*.sh` wrappers** as their subcommands land. Its flags, exit codes and
   JSON shapes are a contract with two consumers — a human and an agent shelling out — plus a third,
   an agent **embedding** the Go package it is a thin shell over.
+- **`cmd/agent-bus-tui`** — added `TUI-3`, 2026-10-01. The interactive terminal UI, **for a person,
+  not an agent**: it reaches the bus only through the `client` package (enforced by
+  `TestTUIUsesClientPackageOnly`) and is never part of `agent-busctl`. Flags: `--version`, `--help`;
+  any other argument is a usage error. Env vars are the same ones `agent-busctl` reads
+  (`AGENT_BUS_URL`, `AGENT_BUS_IDENTITY`, etc. — see below) via `client.DefaultConfig().ApplyEnv`.
+  **Requires a terminal** — it exits `1` if it cannot open one (e.g. `could not open a new TTY: open
+  /dev/tty`). Exit codes: `0` clean quit (`q`, `Esc` or `Ctrl-C`), `1` the UI could not start, `2` bad
+  usage or an unusable client configuration. TUI-3 ships a skeleton only — it shows the resolved bus
+  URL and identity directory and does no network I/O yet. An agent must never invoke this binary (see
+  `AGENT_PROTOCOL.md`).
 
 ---
 
@@ -416,7 +426,8 @@ the binary's**. Operator runbook: `docs/THREE-BUS-DOCKER.md`.
 | --- | --- | --- |
 | `ENTRYPOINT` | `/usr/local/bin/agent-bus` | the server. Append flags on the `docker run` line to override `CMD`. |
 | `CMD` | `["-listen=:8080","-data-dir=/data","-log-level=info"]` | **`-listen` is `:8080`, NOT the binary's `127.0.0.1:8080`.** See below. |
-| binaries shipped | `/usr/local/bin/agent-bus` **and** `/usr/local/bin/agent-busctl` | invariant 7 — an image with no client ships a bus no agent can enrol with. Reach the client with `--entrypoint /usr/local/bin/agent-busctl`. |
+| binaries shipped | `/usr/local/bin/agent-bus`, `/usr/local/bin/agent-busctl` **and** `/usr/local/bin/agent-bus-tui` | invariant 7 — an image with no client ships a bus no agent can enrol with. Reach the client with `--entrypoint /usr/local/bin/agent-busctl`. The third binary (`TUI-3`, 2026-10-01) is for a person at a terminal: `docker run --rm -it --entrypoint /usr/local/bin/agent-bus-tui -v <named-vol>:/identity -e AGENT_BUS_IDENTITY=/identity agent-bus:<tag>` — needs `-t`; without a terminal it exits `1`. |
+| build network | builder stage runs `go mod download` against `go.mod`/`go.sum` before copying source | **changed by `TUI-3`** — the module had zero third-party dependencies and no `go.sum` until `cmd/agent-bus-tui` added `github.com/charmbracelet/bubbletea v1.3.0` and `github.com/charmbracelet/lipgloss v1.0.0` (14 third-party modules compiled into the TUI). The build now needs outbound HTTPS to `proxy.golang.org`; `go mod download` fails on a `go.sum` mismatch rather than building with it. Only the TUI links these modules — `agent-bus` and `agent-busctl` link zero third-party modules today. `TestBusctlNeverPrompts` fails if any file in `cmd/agent-busctl` or `client/` imports a package that is neither stdlib nor this module (its allow-list is empty). |
 | `/data` | `agentbus:agentbus`, `0700`, declared `VOLUME` | bus id, TLS cert + keys, signing key, WAL + MAC key, invite table, peer config. |
 | `/identity` | `agentbus:agentbus`, `0700`, **not** a declared `VOLUME` | mount point for an *agent's* identity dir (`agent-busctl --identity`). Pre-created so a fresh named volume inherits non-root ownership; not declared `VOLUME` so a plain server run does not create a stray anonymous volume. |
 | user | `USER agentbus:agentbus` — the account is created with a fixed `uid`/`gid` of `10001` | the NAMES are what the `USER` line and the image config record; the numbers are pinned at `adduser`/`addgroup` time so a volume's owner is stable and predictable across rebuilds. |
