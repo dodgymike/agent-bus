@@ -34,8 +34,14 @@ const MaxConversationRequestBytes = 32 << 10
 // The returned bool is the idempotent-replay flag: true when the call returned
 // an EXISTING conversation because the (creator, key) was already applied
 // (invariant 10), false for a fresh create.
+//
+// enrolled (AUTH-16) reports whether an agent id is on this bus's roster. The
+// implementation checks the creator with it before the write AND while the
+// WAL's transaction lock is held, so a create that races its creator's leave
+// is refused with store.ErrConversationCreatorNotEnrolled instead of being
+// committed after the leave tombstone. nil means no check.
 type ConversationCreator interface {
-	CreateIdempotent(creator, name string, recipients []string, idemKey string) (store.ConversationRecord, bool, error)
+	CreateIdempotentAdmitted(creator, name string, recipients []string, idemKey string, enrolled func(agentID string) bool) (store.ConversationRecord, bool, error)
 }
 
 // ConversationCreateRequestBody is the body of POST /v1/conversations.
@@ -94,7 +100,16 @@ func (s *Server) handleConversationCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	rec, replayed, err := s.conversations.CreateIdempotent(creator, body.Name, body.Recipients, body.IdempotencyKey)
+	// The creator's enrolment is checked against the hub's live roster view, the
+	// same one publish and Mint use (AUTH-16). POST /v1/leave commits the
+	// tombstone before it drops the agent's sessions, so a create can arrive
+	// here authenticated after its creator has left. A server with no hub has
+	// no roster view and performs no check; cmd/agent-bus always wires one.
+	var enrolled func(string) bool
+	if s.hub != nil {
+		enrolled = s.hub.Enrolled
+	}
+	rec, replayed, err := s.conversations.CreateIdempotentAdmitted(creator, body.Name, body.Recipients, body.IdempotencyKey, enrolled)
 	if err != nil {
 		s.writeConversationError(w, r, err)
 		return
@@ -196,6 +211,15 @@ func (s *Server) writeConversationError(w http.ResponseWriter, r *http.Request, 
 		// membership.
 		s.log.Warn("conversation membership change refused: the change event's recipient set exceeds the per-message recipient bound", kv...)
 		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "the membership change event would need to reach more than " + strconv.Itoa(store.MaxRecipients) + " members (old plus new) and cannot be delivered as a single message"})
+
+	case errors.Is(err, store.ErrConversationCreatorNotEnrolled):
+		// AUTH-16: authenticated, but the creator is no longer on the roster — it
+		// left, and this create either arrived before its session was dropped or
+		// raced the leave. 403, not 401, for the reason writeHubError gives for
+		// hub.ErrUnknownSender: the credential was valid when presented. Nothing
+		// was committed. No disconnect (invariant 10).
+		s.log.Warn("conversation create refused: the authenticated creator is not on the roster", kv...)
+		s.writeJSON(w, r, http.StatusForbidden, ErrorResponse{Error: "creator is not enrolled on this bus"})
 
 	case errors.Is(err, store.ErrConversationKeyReused):
 		// Invariant 10: same key + DIFFERENT payload is a protocol violation, not

@@ -124,6 +124,19 @@ func conversationCreateFingerprint(creator, name string, recipients []string) id
 // whole orchestration is serialised by createMu, so two concurrent creates
 // under one key cannot both pass the lookup.
 func (s *ConversationStore) CreateIdempotent(creator, name string, recipients []string, idemKey string) (ConversationRecord, bool, error) {
+	return s.CreateIdempotentAdmitted(creator, name, recipients, idemKey, nil)
+}
+
+// CreateIdempotentAdmitted is CreateIdempotent with a creator enrolment check
+// (AUTH-16, see conversationadmission.go). enrolled reports whether an agent id
+// is on this bus's roster. When it is non-nil, the creator is checked twice:
+// once before createMu, so a create from an agent that has already left writes
+// nothing; and again while the WAL's transaction lock is held, after the
+// prepare and before the commit, so a create racing its creator's leave is
+// aborted rather than committed after the tombstone. Both refusals return
+// ErrConversationCreatorNotEnrolled. A nil enrolled performs no check — the
+// behaviour of CreateIdempotent.
+func (s *ConversationStore) CreateIdempotentAdmitted(creator, name string, recipients []string, idemKey string, enrolled func(agentID string) bool) (ConversationRecord, bool, error) {
 	// Build the scope FIRST. NewAgentScope validates the key SHAPE
 	// (idem.ValidateKey -> idem.ErrMissingKey / idem.ErrInvalidKey) and refuses
 	// an empty creator, so a malformed request is rejected before any lock is
@@ -135,6 +148,17 @@ func (s *ConversationStore) CreateIdempotent(creator, name string, recipients []
 		return ConversationRecord{}, false, err
 	}
 	fp := conversationCreateFingerprint(creator, name, recipients)
+
+	// THE PRE-CHECK (AUTH-16), before createMu and before the applied-key lookup,
+	// the same place publish and Mint check the sender: a departed creator is
+	// refused with nothing written, including a retry of a key it used while
+	// enrolled. It narrows the window; the re-check under the WAL lock closes it.
+	admit := creatorAdmission(creator, enrolled)
+	if admit != nil {
+		if err := admit(); err != nil {
+			return ConversationRecord{}, false, err
+		}
+	}
 
 	// createMu spans the whole orchestration: lookup -> admit -> write ->
 	// remember. Without it, two retries of one key could both see OutcomeNew and
@@ -244,7 +268,16 @@ func (s *ConversationStore) CreateIdempotent(creator, name string, recipients []
 	// ordered after the conversation would leave a window in which the
 	// conversation is durable and the key is not; a crash there plus a retry
 	// mints a second conversation.
-	if _, err := durable.Write(wal.Entry{Kind: ConversationRecordKind, Body: body, Idem: encodedIdem}); err != nil {
+	//
+	// The write goes through writeAdmitted, which re-runs the creator check
+	// while the WAL's transaction lock is held (AUTH-16). A refusal there aborts
+	// the prepare: no conversation and no applied key are committed.
+	_, refused, err := s.writeAdmitted(durable, wal.Entry{Kind: ConversationRecordKind, Body: body, Idem: encodedIdem}, admit)
+	if refused != nil {
+		// NOTHING was acknowledged and nothing is in memory.
+		return ConversationRecord{}, false, refused
+	}
+	if err != nil {
 		// NOTHING was acknowledged and nothing is in memory.
 		return ConversationRecord{}, false, fmt.Errorf("store: writing the conversation record %s: %w", id, err)
 	}
