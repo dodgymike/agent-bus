@@ -7,7 +7,9 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,10 +84,39 @@ var terminalImportWords = []string{"term", "tty", "readline", "prompt", "curses"
 // terminalDeviceStrings name a terminal device, or the process's stdin, by
 // path. Opening /dev/tty reads the controlling terminal even when stdin is a
 // pipe; opening /dev/stdin and its aliases reads the process stdin without
-// naming os.Stdin. Both bypass the checks below.
+// naming os.Stdin. Both bypass the checks below. On an interactive terminal
+// fd 1 and fd 2 are the terminal opened read-write, so /dev/stdout,
+// /dev/stderr and every /dev/fd/N or /proc/.../fd/N path reach it too (TUI-14
+// security review): the fd entries are prefixes, and "/fd/" covers
+// /proc/<pid>/fd/N. /dev/char/MAJOR:MINOR links to a character device by
+// number (/dev/char/5:0 is /dev/tty). Matched against the literal and against
+// each path.Clean'd piece of it, so "/dev//tty" and "/dev/./tty" are seen.
+// "/fd/" also matches an unrelated literal such as a URL path ".../fd/x"; that
+// fails loudly and is accepted.
 var terminalDeviceStrings = []string{
 	"/dev/tty", "/dev/pts", "/dev/console", "CONIN$", "CONOUT$",
-	"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0",
+	"/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/char/",
+	"/dev/fd/", "/proc/self/fd/", "/proc/thread-self/", "/fd/",
+}
+
+// terminalDeviceIn returns the terminalDeviceStrings entry literal v names,
+// or "". v is tested as written and as each separator-bearing piece after
+// path.Clean (check 2).
+func terminalDeviceIn(v string) string {
+	cands := []string{v}
+	for _, p := range literalPieceSep.Split(v, -1) {
+		if strings.Contains(p, "/") {
+			cands = append(cands, path.Clean(p))
+		}
+	}
+	for _, c := range cands {
+		for _, dev := range terminalDeviceStrings {
+			if strings.Contains(c, dev) {
+				return dev
+			}
+		}
+	}
+	return ""
 }
 
 // thirdPartyImportAllowList is EMPTY: agent-busctl and client/ import only the
@@ -125,14 +156,148 @@ var stdinBoolFields = map[string]string{"send.go": "bodySource"}
 // terminal into raw mode or query it, plus the ones that read or duplicate a
 // raw descriptor: syscall.Read(0, buf) reads the process stdin and
 // syscall.Dup(0) hands it out under another number, neither naming
-// syscall.Stdin (TUI-7). client/invite.go's syscall.O_NONBLOCK is not among
-// them.
+// syscall.Stdin (TUI-7). TUI-12 adds the rest of the same shape: Pread,
+// Splice, Tee and Sendfile read from a descriptor (fd 0 is stdin); Open,
+// Openat and Creat open a path by raw syscall, including a device path built
+// at run time; Exec, ForkExec and StartProcess start a process with whatever
+// descriptors the caller lists, fd 0 included, outside os/exec's nil-Stdin
+// default (check 9). The ban is by name: whether the descriptor is 0 is a
+// run-time value. client/invite.go's syscall.O_NONBLOCK, gitadapter's
+// SysProcAttr{Setpgid} and syscall.Kill are not among them.
 var termiosSyscallNames = map[string]bool{
 	"TCGETS": true, "TCSETS": true, "TCSETSW": true, "TCSETSF": true,
 	"TIOCGETA": true, "TIOCSETA": true, "TIOCGWINSZ": true, "TIOCSCTTY": true,
 	"SYS_IOCTL": true, "Termios": true,
 	"Syscall": true, "Syscall6": true, "RawSyscall": true, "RawSyscall6": true,
 	"Read": true, "Dup": true, "Dup2": true, "Dup3": true,
+	"Pread": true, "Splice": true, "Tee": true, "Sendfile": true,
+	"Open": true, "Openat": true, "Creat": true,
+	"Exec": true, "ForkExec": true, "StartProcess": true,
+	"AllThreadsSyscall": true, "AllThreadsSyscall6": true,
+}
+
+// unsafeImports reach memory by layout rather than by name: unsafe.Pointer on
+// a *cliEnv reads the injected reader with no .stdin selector for check 5 to
+// see, and cgo ("C") can call read(0) or open a terminal in C. Neither has a
+// use in agent-busctl or client/ (TUI-13).
+var unsafeImports = map[string]bool{"unsafe": true, "C": true}
+
+// reflectFieldAccess are reflect.Value methods (and reflect.NewAt) that select
+// a struct field by index or by name, or turn a Value into a raw address.
+// Without package unsafe, reflect cannot return an unexported field's value
+// (Interface panics), so the unsafe ban is what closes the bypass; this list
+// is the second layer. Banned by selector name in every file, because a file
+// that does not import reflect can still call a method on a reflect.Value
+// another file returned. "Field" is the exception: it is banned only as a
+// CALL, since client/invite.go reads json.UnmarshalTypeError.Field, a plain
+// struct field (TUI-13).
+var reflectFieldAccess = map[string]bool{
+	"FieldByName": true, "FieldByNameFunc": true, "FieldByIndex": true, "FieldByIndexErr": true,
+	"UnsafeAddr": true, "UnsafePointer": true, "NewAt": true,
+}
+
+// childTerminalFields hand a child process the controlling terminal
+// (syscall.SysProcAttr Setctty, Foreground, Ctty) or extra open descriptors
+// (exec.Cmd.ExtraFiles). Banned by selector or composite-literal key name;
+// gitadapter's SysProcAttr{Setpgid: true} is not among them (TUI-14).
+var childTerminalFields = map[string]bool{"Setctty": true, "Foreground": true, "Ctty": true, "ExtraFiles": true}
+
+// childStdinReaders are the only calls a .Stdin field may be set from, besides
+// nil: in-memory readers, which cannot be a terminal. Keyed by import path.
+// With Stdin nil, os/exec connects the child to the null device
+// ("If Stdin is nil, the process reads from the null device (os.DevNull)",
+// os/exec.Cmd), so leaving it unset is safe and is not reported (TUI-14).
+var childStdinReaders = map[string]map[string]bool{
+	"bytes":   {"NewReader": true, "NewBuffer": true, "NewBufferString": true},
+	"strings": {"NewReader": true},
+}
+
+// terminalPathElements are path elements that only a terminal or stdin path
+// needs, matched case-insensitively against the WHOLE literal after trimming
+// separators: filepath.Join("/", "dev", "tty") (TUI-14). Only the whole
+// literal, so prose such as "stdout is a TTY" is not a match.
+var terminalPathElements = map[string]bool{
+	"dev": true, "proc": true, "tty": true, "pts": true, "fd": true, "console": true,
+	"conin": true, "conout": true, "conin$": true, "conout$": true,
+}
+
+// literalPieceSep splits a string literal into the pieces check 2b examines:
+// at printf verbs, whitespace and the punctuation that separates a path from
+// the text around it ("GIT_CONFIG_GLOBAL=/dev/null", "cat >/dev/null").
+var literalPieceSep = regexp.MustCompile(`%[-+# 0-9.*\[\]]*[a-zA-Z%]|[\s=:,;'"<>()|&]+`)
+
+// terminalPathFragment reports the piece of literal v that is a fragment of a
+// terminal device or stdin path (check 2b), or "". It is a fragment when the
+// whole literal is a terminalPathElements word, or when one of its pieces is
+// at least 3 bytes, contains a path separator, and is a substring of a
+// terminalDeviceStrings entry ("/dev/", "ev/tty", "/proc/self/fd/").
+// "/dev/null" and "/proc/self/cmdline" are not substrings of any entry and
+// pass. Each piece is tested as written and after path.Clean ("/dev//").
+func terminalPathFragment(v string) string {
+	if terminalPathElements[strings.Trim(strings.ToLower(v), `/\`)] {
+		return v
+	}
+	for _, piece := range literalPieceSep.Split(v, -1) {
+		lp := strings.ToLower(piece)
+		for _, c := range []string{lp, path.Clean(lp)} {
+			if len(c) < 3 || !strings.ContainsAny(c, `/\`) {
+				continue
+			}
+			for _, dev := range terminalDeviceStrings {
+				if strings.Contains(strings.ToLower(dev), c) {
+					return piece
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// processStreamNames are the selector names of the process's own stdio
+// (os.Stdin/Stdout/Stderr, value true) and of the injected copies
+// (env.stdin/stdout/stderr, value false). A child's .Stdout or .Stderr set
+// directly to one of them gets the terminal on fd 1 or 2 when the CLI runs
+// on one (check 9). The lower-case names count only in non-test files: a
+// test's own harness buffers are commonly named stdout/stderr
+// (artifact_test.go, ART-15), and a test never holds the injected streams of
+// a real terminal.
+var processStreamNames = map[string]bool{
+	"Stdin": true, "Stdout": true, "Stderr": true,
+	"stdin": false, "stdout": false, "stderr": false,
+}
+
+// isProcessStream reports whether e is a selector naming a process stream.
+func isProcessStream(e ast.Expr, isTest bool) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	osName, known := processStreamNames[sel.Sel.Name]
+	return known && (osName || !isTest)
+}
+
+// allowedChildStdin reports whether e is a value a .Stdin field may be set
+// to: nil, or a childStdinReaders call through a named import (TUI-14).
+func allowedChildStdin(e ast.Expr, readerNames map[string]map[string]bool) bool {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return x.Name == "nil"
+	case *ast.CallExpr:
+		sel, ok := x.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		return ok && readerNames[pkg.Name][sel.Sel.Name]
+	}
+	return false
 }
 
 type noPromptFile struct {
@@ -248,15 +413,40 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 //  1. Only the standard library and this module are imported
 //     (thirdPartyImportAllowList is empty). A terminal library is named as
 //     such in the message (terminalImportPrefixes / terminalImportWords).
-//  2. No string literal names a terminal device or stdin by path (/dev/tty,
-//     /dev/stdin, /proc/self/fd/0 and friends). Literals only; see the
-//     blind spot stated at the end of this comment.
+//  2. No string literal names a terminal device or a process stdio stream by
+//     path (/dev/tty, /dev/stdin, /dev/stderr, /dev/fd/N, /proc/self/fd/N and
+//     friends), as written or after path.Clean ("/dev//tty").
+//     2b. No string literal is a FRAGMENT of such a path (terminalPathFragment):
+//     a whole literal "dev", "tty", "proc", "pts", "fd", "console", "CONIN"
+//     or "CONOUT", or a piece of 3+ bytes containing a separator that is a
+//     substring of a check-2 path ("/dev/", "ev/tty", "/dev/fd/%d"). This is
+//     what makes a path assembled with +, filepath.Join or Sprintf visible
+//     (TUI-14). "/dev/null" and "/proc/self/cmdline" stay legal.
 //  3. No termios/ioctl identifier from package syscall is referenced, nor
-//     syscall.Read or syscall.Dup/Dup2/Dup3 (which read or duplicate the raw
-//     stdin descriptor without naming it), nor syscall.Stdin.
-//  4. os.Stdin, os.ModeCharDevice and io/fs.ModeCharDevice are referenced
-//     ONLY in cmd/agent-busctl/main.go, and isTerminal is called only there.
+//     syscall.Read, Pread, Splice, Tee, Sendfile or Dup/Dup2/Dup3 (which read
+//     or duplicate a raw descriptor, 0 being stdin, without naming it), nor
+//     syscall.Open, Openat or Creat, nor syscall.Exec, ForkExec or
+//     StartProcess or os.StartProcess, nor AllThreadsSyscall/6, nor
+//     syscall.Stdin (TUI-7, TUI-12).
+//  4. os.Stdin, os.Stdout, os.Stderr, os.ModeCharDevice and
+//     io/fs.ModeCharDevice are referenced ONLY in cmd/agent-busctl/main.go
+//     (on a terminal fd 1 and fd 2 are the terminal opened read-write, so
+//     os.Stderr.Read reads it), and isTerminal is called only there.
 //     os.NewFile and fmt.Scan/Scanf/Scanln are not used at all.
+//  8. Neither unsafe nor cgo ("C") is imported, under any name, and no
+//     reflect field access (.FieldByName, .FieldByIndex, .FieldByNameFunc,
+//     .FieldByIndexErr, .Field(...) as a call, .UnsafeAddr, .UnsafePointer,
+//     .NewAt) is used. These reach cliEnv's injected reader by layout or by
+//     string, with no .stdin selector for check 5 to see (TUI-13).
+//  9. A child process is not HANDED the terminal. Every .Stdin selector
+//     other than os.Stdin must be the direct target of `= nil` or `=` a
+//     bytes.NewReader/NewBuffer/NewBufferString or strings.NewReader call
+//     (in a _test.go file, any value but a process stream), and the same
+//     holds for a Stdin: composite-literal key. A child's .Stdout or .Stderr
+//     is never set directly to os.Stdout/Stderr/Stdin or env.stdout/stderr/
+//     stdin. .Setctty, .Foreground, .Ctty and .ExtraFiles are not used
+//     (TUI-14). Leaving exec.Cmd.Stdin unset is legal: os/exec documents that
+//     a nil Stdin reads the null device, so it is not an inherited terminal.
 //
 // Non-test files only (tests legitimately set these to drive both branches):
 //
@@ -278,11 +468,46 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 // tell a notice followed by a read from a prompt followed by a read; that
 // residue is confined to the stdinConsumers calls in stdinReaderFiles.
 //
-// Check 2 does not see a path assembled by concatenation or built at run
-// time: "/dev/" + "tty" and "/dev/fd/" + strconv.Itoa(0) both pass, because
-// it tests each string literal (*ast.BasicLit) on its own. Opening such a path
-// goes through os.Open, os.OpenFile or syscall.Open, none of which this guard
-// polices; review is what catches it.
+// # What it does not see (blind spots, current as of TUI-12/13/14)
+//
+// Checks 2 and 2b see string LITERALS. A device path whose every literal piece
+// is under 3 bytes or has no separator ("/" + "d" + "ev" + "/" + "t" + "ty"),
+// is built from byte or rune values (string([]byte{47, 100, ...})), is cut
+// out of a longer literal (strings.TrimSuffix("/dev/null", "null") + "t" +
+// "ty"), or comes from run-time data (an environment variable, a flag, a
+// file) passes. os.Open, os.OpenFile
+// and os.ReadFile themselves are NOT policed: the non-test calls in client/
+// and send.go open run-time paths for legitimate reasons, and a path the
+// CALLER supplies (--body-file /dev/tty) is the caller's input, not a prompt.
+// syscall.Open is banned by name (check 3). Deliberately obfuscated code is
+// left to review; these checks catch the direct and the straightforward
+// shapes. Examples that pass: a local variable named nil or bytes shadowing
+// the predeclared nil or the bytes import (check 9 matches names), and main.go
+// itself, which may reference os.Stdin/Stdout/Stderr in any way except as the
+// direct value of a child's Stdin, Stdout or Stderr (check 4 exempts it as
+// the reviewed process entry point; check 9 still applies there).
+//
+// Check 9 sees a process stream only when it is the DIRECT value of the
+// field (parentheses allowed; equal-length tuples are checked pairwise).
+// These pass, and each keeps the *os.File underneath, so os/exec would hand
+// the child fd 1 or 2 directly: an alias (w := env.stdout; cmd.Stdout = w),
+// a conversion (io.Writer(env.stderr)), a type assertion
+// (env.stdout.(io.Writer)), *(&env.stderr), a write through a pointer
+// (p := &cmd.Stderr; *p = env.stderr), and a multi-value call
+// (cmd.Stdout, _ = f()). It controls what a child is handed, not what it does. A child started
+// with a nil Stdin still has the controlling terminal and can open /dev/tty
+// itself (git's credential prompt does). client/artifact/gitadapter sets
+// GIT_TERMINAL_PROMPT=0 and Setpgid, so git runs in a background process
+// group and a terminal read stops it (SIGTTIN) rather than reading input; a
+// static check cannot see what an arbitrary child program does.
+//
+// Check 8's names and check 9's .Stdin and SysProcAttr names are matched by
+// selector name, not by go/types (imports are not loaded): a field with one
+// of those names on an unrelated type is reported too, which fails loudly.
+// A method value of reflect's Field (f := v.Field; f(0)) is not seen, because
+// without types it cannot be told from a struct field named Field; it still
+// cannot read an unexported field without package unsafe, which check 8 bans.
+// Non-.go files (assembly .s, .syso) are not walked.
 func TestBusctlNeverPrompts(t *testing.T) {
 	files, fset := walkNoPromptFiles(t)
 	seen := scanNoPrompt(files, fset, t.Errorf)
@@ -299,7 +524,8 @@ func TestBusctlNeverPrompts(t *testing.T) {
 // noPromptSeen counts the uses check 7 requires to be non-zero.
 type noPromptSeen struct{ osStdin, stdin, stdinTTY int }
 
-// scanNoPrompt runs checks 1-6 over files and sends every violation to report.
+// scanNoPrompt runs checks 1-6, 2b, 8 and 9 over files and sends every
+// violation to report.
 // It is separate from TestBusctlNeverPrompts so the mutation tests below can
 // run the same checks over the real tree plus one planted file.
 func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string, ...interface{})) noPromptSeen {
@@ -317,6 +543,11 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 				report("%s: unparseable import %s: %v", nf.path, imp.Path.Value, err)
 				continue
 			}
+			if unsafeImports[p] {
+				// 8. unsafe and cgo, under any import name including _.
+				report("%s imports %q. Package unsafe and cgo reach the injected reader, or fd 0, by memory layout or C with no name for this guard to see; agent-busctl and client/ do not use them (TUI-13).", nf.path, p)
+				continue
+			}
 			if why := terminalImport(p); why != "" {
 				report("%s imports %s (%s). agent-busctl and client/ must never depend on a terminal; interactive UI belongs in cmd/agent-bus-tui (TUI-1, TUI-3, CLI-4).", nf.path, p, why)
 				continue
@@ -330,6 +561,51 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 		sysNames := importNames(report, nf, "syscall")
 		fsNames := importNames(report, nf, "io/fs")
 		fmtNames := importNames(report, nf, "fmt")
+		// Local names of bytes/strings for check 9's allowed readers. A
+		// dot-import is not reported here; it leaves NewReader unqualified,
+		// which check 9 then rejects (fail-closed).
+		readerNames := map[string]map[string]bool{}
+		for p, funcs := range childStdinReaders {
+			for n := range importNames(func(string, ...interface{}) {}, nf, p) {
+				readerNames[n] = funcs
+			}
+		}
+
+		// 9. A value a child's Stdin may be set to: nil or an in-memory
+		// reader; in a test file, anything but a process stream (a test may
+		// feed a child through a pipe; it is not the shipped binary).
+		stdinValueOK := func(e ast.Expr) bool {
+			return allowedChildStdin(e, readerNames) || (nf.isTest && !isProcessStream(e, true))
+		}
+		// 9. .Stdin selectors that are the direct target of an `=` whose
+		// paired value is stdinValueOK. Every other .Stdin selector (other
+		// than os.Stdin, which check 4 owns) is reported below: a different
+		// value, a read, &x.Stdin, or a tuple assignment. And a child's
+		// .Stdout/.Stderr set directly to a process stream is reported here.
+		okStdin := map[*ast.SelectorExpr]bool{}
+		ast.Inspect(nf.f, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok || as.Tok != token.ASSIGN || len(as.Lhs) != len(as.Rhs) {
+				return true
+			}
+			for i, l := range as.Lhs {
+				sel, ok := l.(*ast.SelectorExpr)
+				if !ok {
+					continue
+				}
+				switch sel.Sel.Name {
+				case "Stdin":
+					if stdinValueOK(as.Rhs[i]) {
+						okStdin[sel] = true
+					}
+				case "Stdout", "Stderr":
+					if isProcessStream(as.Rhs[i], nf.isTest) {
+						report("%s sets a child process's .%s to the process's own stdio. On a terminal fd 1 and fd 2 are the terminal opened read-write, so the child can read input from them; give it a buffer or a pipe (TUI-14).", nf.path, sel.Sel.Name)
+					}
+				}
+			}
+			return true
+		})
 
 		// env.stdin selectors that are a direct argument to a stdinConsumers
 		// call. Collected first so check 5 can tell them from any other use.
@@ -368,15 +644,39 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 				if err != nil {
 					return true
 				}
-				for _, dev := range terminalDeviceStrings {
-					if strings.Contains(v, dev) {
-						report("%s: string literal %q names a terminal device or the process stdin by path. Opening it reads the terminal or stdin without the checks on os.Stdin (TUI-3, CLI-4).", nf.path, v)
-					}
+				named := terminalDeviceIn(v) != ""
+				if named {
+					report("%s: string literal %q names a terminal device or a process stdio stream by path. Opening it reads the terminal or stdio without the checks on os.Stdin, os.Stdout and os.Stderr (TUI-3, CLI-4, TUI-14).", nf.path, v)
+				}
+				// 2b. A piece of such a path, to be assembled at run time.
+				if frag := terminalPathFragment(v); frag != "" && !named {
+					report("%s: string literal %q is a fragment of a terminal device or stdin path (piece %q). Concatenation, filepath.Join or Sprintf would assemble the path check 2 bans as a whole literal (TUI-14).", nf.path, v, frag)
 				}
 			case *ast.CallExpr:
 				// 4b. isTerminal is called only from main.go.
 				if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "isTerminal" && !isEntry {
 					report("%s calls isTerminal. Only %s may ask whether a descriptor is a terminal; everything else receives the answer through runWithTTY (TUI-3).", nf.path, processEntryFile)
+				}
+				// 8. reflect.Value.Field(i), banned as a call only (see
+				// reflectFieldAccess for why the name alone is not enough).
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Field" {
+					report("%s calls .Field(...), reflect's field access by index. It reaches a struct field, such as cliEnv's injected reader, with no selector naming it (TUI-13).", nf.path)
+				}
+			case *ast.KeyValueExpr:
+				key, ok := x.Key.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				// 9. Composite-literal keys: exec.Cmd{Stdin: ...},
+				// syscall.SysProcAttr{Setctty: ...}.
+				if childTerminalFields[key.Name] {
+					report("%s references .%s, which hands a child process the controlling terminal or extra open descriptors. A child of agent-busctl gets the null device or an in-memory reader as stdin and no terminal (TUI-14).", nf.path, key.Name)
+				}
+				if key.Name == "Stdin" && !stdinValueOK(x.Value) {
+					report("%s: .Stdin is set, read or addressed other than by `= nil` or `= bytes.NewReader/NewBuffer/NewBufferString or strings.NewReader(...)`. With Stdin nil os/exec gives the child the null device; any other reader can be the terminal or the process stdin (TUI-14).", nf.path)
+				}
+				if (key.Name == "Stdout" || key.Name == "Stderr") && isProcessStream(x.Value, nf.isTest) {
+					report("%s sets a child process's .%s to the process's own stdio. On a terminal fd 1 and fd 2 are the terminal opened read-write, so the child can read input from them; give it a buffer or a pipe (TUI-14).", nf.path, key.Name)
 				}
 			case *ast.SelectorExpr:
 				pkg, _ := x.X.(*ast.Ident)
@@ -384,21 +684,34 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 				switch {
 				case pkg != nil && sysNames[pkg.Name] && (termiosSyscallNames[name] || name == "Stdin"):
 					// 3. termios / ioctl, and the raw stdin descriptor.
-					report("%s references syscall.%s, a terminal-control, raw-syscall, raw-read/dup or stdin-descriptor identifier. agent-busctl and client/ never touch terminal modes or the process stdin directly (TUI-3).", nf.path, name)
+					report("%s references syscall.%s, a terminal-control, raw-syscall, raw-read/dup/open, process-exec or stdin-descriptor identifier. agent-busctl and client/ never touch terminal modes or the process stdin directly (TUI-3, TUI-12).", nf.path, name)
 				case pkg != nil && osNames[pkg.Name] && name == "NewFile":
 					report("%s references os.NewFile. Wrapping a raw descriptor (0 is stdin) bypasses the os.Stdin check; agent-busctl and client/ do not use it (TUI-3).", nf.path)
+				case pkg != nil && osNames[pkg.Name] && name == "StartProcess":
+					report("%s references os.StartProcess. It hands the child whatever descriptors ProcAttr.Files lists, fd 0 included; use os/exec, whose nil Stdin is the null device (TUI-12).", nf.path)
+				case reflectFieldAccess[name]:
+					// 8. reflect field access by name, and raw addresses.
+					report("%s references .%s, reflect field access or a raw address. It reaches a struct field, such as cliEnv's injected reader, by string or offset with no selector naming it (TUI-13).", nf.path, name)
+				case childTerminalFields[name]:
+					// 9. The controlling terminal, or extra descriptors.
+					report("%s references .%s, which hands a child process the controlling terminal or extra open descriptors. A child of agent-busctl gets the null device or an in-memory reader as stdin and no terminal (TUI-14).", nf.path, name)
 				case pkg != nil && fmtNames[pkg.Name] && stdinReadingFuncs[name]:
 					report("%s references fmt.%s, which reads the process stdin. Read the injected reader with a stdinConsumers call instead (TUI-3, CLI-4).", nf.path, name)
 				case pkg != nil && fsNames[pkg.Name] && name == "ModeCharDevice":
 					report("%s references fs.ModeCharDevice, a terminal test. Only cmd/agent-busctl/%s may test for a terminal (TUI-3).", nf.path, processEntryFile)
-				case pkg != nil && osNames[pkg.Name] && (name == "Stdin" || name == "ModeCharDevice"):
-					// 4a. Process stdin and the char-device test.
+				case pkg != nil && osNames[pkg.Name] && (name == "Stdin" || name == "Stdout" || name == "Stderr" || name == "ModeCharDevice"):
+					// 4a. Process stdio and the char-device test. os.Stdout
+					// and os.Stderr are included because on a terminal they
+					// are the terminal opened read-write (TUI-14).
 					if !isEntry {
-						report("%s references os.%s. Only cmd/agent-busctl/%s may touch the process's stdin or test for a terminal; pass the injected reader instead (TUI-3).", nf.path, name, processEntryFile)
+						report("%s references os.%s. Only cmd/agent-busctl/%s may touch the process's stdio or test for a terminal; pass the injected reader or writers instead (TUI-3, TUI-14).", nf.path, name, processEntryFile)
 					}
 					if name == "Stdin" && isEntry {
 						osStdinSeen++
 					}
+				case name == "Stdin" && !okStdin[x]:
+					// 9. A child process's stdin (exec.Cmd.Stdin).
+					report("%s: .Stdin is set, read or addressed other than by `= nil` or `= bytes.NewReader/NewBuffer/NewBufferString or strings.NewReader(...)`. With Stdin nil os/exec gives the child the null device; any other reader can be the terminal or the process stdin (TUI-14).", nf.path)
 				case name == "stdin" || name == "stdinIsTTY":
 					if !inPkg || nf.isTest {
 						return true
@@ -707,4 +1020,192 @@ func TestBusctlNeverPromptsStdinBoolFieldByType(t *testing.T) {
 			}
 		})
 	}
+}
+
+// plantedCase is one row of the TUI-12/13/14 mutation tables: src is planted
+// as path; when want is non-empty some reported message must start with it,
+// and when want is empty the planted file must report nothing (a control).
+type plantedCase struct{ name, path, src, want string }
+
+func runPlantedCases(t *testing.T, check string, cases []plantedCase) {
+	t.Helper()
+	planter := newNoPromptPlanter(t)
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			msgs := planter.scan(t, tc.path, tc.src)
+			if tc.want != "" && !anyHasPrefix(msgs, tc.want) {
+				t.Fatalf("planted %s was not reported by %s; want a message starting %q, got %q", tc.path, check, tc.want, msgs)
+			}
+			if tc.want == "" && len(msgs) != 0 {
+				t.Fatalf("planted %s should be legal (control), got %q", tc.path, msgs)
+			}
+		})
+	}
+}
+
+// TestBusctlNeverPromptsBansFdZeroSyscalls is TUI-12: check 3 must also reject
+// syscall.Pread, Splice, Tee and Sendfile (each reads a descriptor, so fd 0
+// is the process stdin), syscall.Open, Openat and Creat (a device path,
+// including one built at run time), and syscall.Exec, ForkExec and
+// StartProcess plus os.StartProcess (the child gets whatever descriptors the
+// caller hands it, fd 0 included). The ban is by name, as for TUI-7: whether
+// the descriptor is 0 is a run-time value. Before TUI-12 every banned case
+// below reported nothing.
+func TestBusctlNeverPromptsBansFdZeroSyscalls(t *testing.T) {
+	sys := func(body string) string {
+		return "package main\nimport \"syscall\"\nfunc zzProbe() {\n" + body + "\n}\n"
+	}
+	clientPath := filepath.Join("..", "..", "client", "zz_probe.go")
+	cases := []plantedCase{
+		{"Pread", "zz_probe.go", sys(`buf := make([]byte, 1); _, _ = syscall.Pread(0, buf, 0)`), "zz_probe.go references syscall.Pread,"},
+		{"Splice", "zz_probe.go", sys(`_, _ = syscall.Splice(0, nil, 1, nil, 1, 0)`), "zz_probe.go references syscall.Splice,"},
+		{"Tee", "zz_probe.go", sys(`_, _ = syscall.Tee(0, 1, 1, 0)`), "zz_probe.go references syscall.Tee,"},
+		{"Sendfile", "zz_probe.go", sys(`_, _ = syscall.Sendfile(1, 0, nil, 1)`), "zz_probe.go references syscall.Sendfile,"},
+		{"Open_runtime_path", "zz_probe.go", sys(`p := string([]byte{47}); _, _ = syscall.Open(p, syscall.O_RDONLY, 0)`), "zz_probe.go references syscall.Open,"},
+		{"Openat", "zz_probe.go", sys(`_, _ = syscall.Openat(0, "x", 0, 0)`), "zz_probe.go references syscall.Openat,"},
+		{"Creat", "zz_probe.go", sys(`_, _ = syscall.Creat("x", 0)`), "zz_probe.go references syscall.Creat,"},
+		{"Exec", "zz_probe.go", sys(`_ = syscall.Exec("/bin/sh", nil, nil)`), "zz_probe.go references syscall.Exec,"},
+		{"ForkExec", "zz_probe.go", sys(`_, _ = syscall.ForkExec("/bin/sh", nil, &syscall.ProcAttr{Files: []uintptr{0, 1, 2}})`), "zz_probe.go references syscall.ForkExec,"},
+		{"StartProcess", "zz_probe.go", sys(`_, _, _ = syscall.StartProcess("/bin/sh", nil, nil)`), "zz_probe.go references syscall.StartProcess,"},
+		{"aliased_import", "zz_probe.go", "package main\nimport sc \"syscall\"\nfunc zzProbe() { buf := make([]byte, 1); _, _ = sc.Pread(0, buf, 0) }\n", "zz_probe.go references syscall.Pread,"},
+		{"in_test_file", "zz_probe_test.go", sys(`_, _ = syscall.Splice(0, nil, 1, nil, 1, 0)`), "zz_probe_test.go references syscall.Splice,"},
+		{"in_client", clientPath, "package client\nimport \"syscall\"\nfunc zzProbe() { _ = syscall.Exec(\"/bin/sh\", nil, nil) }\n", clientPath + " references syscall.Exec,"},
+		{"os_StartProcess", "zz_probe.go", "package main\nimport \"os\"\nfunc zzProbe() { _, _ = os.StartProcess(\"/bin/sh\", nil, &os.ProcAttr{}) }\n", "zz_probe.go references os.StartProcess."},
+		{"AllThreadsSyscall", "zz_probe.go", sys(`_, _, _ = syscall.AllThreadsSyscall(0, 0, 0, 0)`), "zz_probe.go references syscall.AllThreadsSyscall,"},
+		{"AllThreadsSyscall6", "zz_probe.go", sys(`_, _, _ = syscall.AllThreadsSyscall6(0, 0, 0, 0, 0, 0, 0)`), "zz_probe.go references syscall.AllThreadsSyscall6,"},
+		// Control: ART-15's no-follow open (artifact_nofollow_unix.go).
+		{"O_NOFOLLOW_ELOOP_allowed", "zz_probe.go", "package main\nimport (\n\t\"errors\"\n\t\"os\"\n\t\"syscall\"\n)\nfunc zzProbe(p string) bool { _, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0); return errors.Is(err, syscall.ELOOP) }\n", ""},
+		// Controls: client/artifact/gitadapter's process-group setup and kill.
+		{"SysProcAttr_Setpgid_allowed", "zz_probe.go", "package main\nimport \"syscall\"\nvar zzProbe = &syscall.SysProcAttr{Setpgid: true}\n", ""},
+		{"Kill_allowed", "zz_probe.go", sys(`_ = syscall.Kill(-1, syscall.SIGKILL)`), ""},
+	}
+	runPlantedCases(t, "check 3 (TUI-12)", cases)
+}
+
+// TestBusctlNeverPromptsBansUnsafeReflectBypass is TUI-13: check 8 must reject
+// package unsafe (and cgo, import "C"), which reach cliEnv's injected reader
+// by memory layout with no .stdin selector for check 5 to see, and reflect's
+// field-access methods, which name the field by string. Before TUI-13 every
+// banned case below reported nothing.
+func TestBusctlNeverPromptsBansUnsafeReflectBypass(t *testing.T) {
+	clientPath := filepath.Join("..", "..", "client", "zz_probe.go")
+	refl := func(body string) string {
+		return "package main\nimport \"reflect\"\nfunc zzProbe(env *cliEnv) interface{} {\n" + body + "\n}\n"
+	}
+	cases := []plantedCase{
+		{"unsafe_pointer_cast", "zz_probe.go", "package main\nimport (\n\t\"io\"\n\t\"unsafe\"\n)\nfunc zzProbe(env *cliEnv) io.Reader { return *(*io.Reader)(unsafe.Pointer(env)) }\n", `zz_probe.go imports "unsafe".`},
+		{"unsafe_aliased", "zz_probe.go", "package main\nimport u \"unsafe\"\nfunc zzProbe(env *cliEnv) uintptr { return uintptr(u.Pointer(env)) }\n", `zz_probe.go imports "unsafe".`},
+		{"unsafe_blank", "zz_probe.go", "package main\nimport _ \"unsafe\"\n", `zz_probe.go imports "unsafe".`},
+		{"unsafe_in_test_file", "zz_probe_test.go", "package main\nimport \"unsafe\"\nvar zzProbe = unsafe.Sizeof(0)\n", `zz_probe_test.go imports "unsafe".`},
+		{"unsafe_in_client", clientPath, "package client\nimport \"unsafe\"\nvar zzProbe = unsafe.Sizeof(0)\n", clientPath + ` imports "unsafe".`},
+		{"cgo", "zz_probe.go", "package main\nimport \"C\"\n", `zz_probe.go imports "C".`},
+		{"FieldByName", "zz_probe.go", refl(`return reflect.ValueOf(env).Elem().FieldByName("stdin")`), "zz_probe.go references .FieldByName,"},
+		{"Field", "zz_probe.go", refl(`return reflect.ValueOf(env).Elem().Field(0)`), "zz_probe.go calls .Field("},
+		{"FieldByIndex", "zz_probe.go", refl(`return reflect.ValueOf(env).Elem().FieldByIndex([]int{0})`), "zz_probe.go references .FieldByIndex,"},
+		{"FieldByNameFunc", "zz_probe.go", refl(`return reflect.ValueOf(env).Elem().FieldByNameFunc(func(string) bool { return true })`), "zz_probe.go references .FieldByNameFunc,"},
+		{"UnsafeAddr", "zz_probe.go", refl(`return reflect.ValueOf(env).Elem().UnsafeAddr()`), "zz_probe.go references .UnsafeAddr,"},
+		{"UnsafePointer", "zz_probe.go", refl(`return reflect.ValueOf(env).UnsafePointer()`), "zz_probe.go references .UnsafePointer,"},
+		{"NewAt", "zz_probe.go", refl(`return reflect.NewAt(nil, nil)`), "zz_probe.go references .NewAt,"},
+		{"method_value", "zz_probe.go", refl(`f := reflect.ValueOf(env).Elem().FieldByName; return f("stdin")`), "zz_probe.go references .FieldByName,"},
+		// A file that does not import reflect can still call a method on a
+		// reflect.Value another file returns; the ban is by selector name.
+		{"no_reflect_import", "zz_probe.go", "package main\nfunc zzProbe(v zzValue) interface{} { return v.FieldByName(\"stdin\") }\n", "zz_probe.go references .FieldByName,"},
+		// Controls: reflect.DeepEqual (client tests) and a struct field
+		// named Field (client/invite.go reads json.UnmarshalTypeError.Field).
+		{"DeepEqual_allowed", "zz_probe_test.go", "package main\nimport \"reflect\"\nvar zzProbe = reflect.DeepEqual(1, 1)\n", ""},
+		{"Field_struct_field_allowed", "zz_probe.go", "package main\nimport \"encoding/json\"\nfunc zzProbe(e *json.UnmarshalTypeError) string { return e.Field }\n", ""},
+	}
+	runPlantedCases(t, "check 8 (TUI-13)", cases)
+}
+
+// TestBusctlNeverPromptsBansRuntimePathsAndExecInherit is TUI-14: check 2b
+// must reject string literals that are fragments of a terminal device path
+// (so a path assembled by concatenation, filepath.Join or Sprintf is seen),
+// and check 9 must reject a child process given anything but the null device
+// or an in-memory reader as stdin, or given the controlling terminal. Before
+// TUI-14 every banned case below reported nothing.
+func TestBusctlNeverPromptsBansRuntimePathsAndExecInherit(t *testing.T) {
+	mainSrc, err := os.ReadFile(processEntryFile)
+	if err != nil {
+		t.Fatalf("reading %s: %v", processEntryFile, err)
+	}
+	clientPath := filepath.Join("..", "..", "client", "zz_probe.go")
+	open := func(imports, expr string) string {
+		return "package main\nimport (\n\t\"os\"\n" + imports + ")\nfunc zzProbe() { _, _ = os.Open(" + expr + ") }\n"
+	}
+	ex := func(imports, body string) string {
+		return "package main\nimport (\n\t\"os/exec\"\n" + imports + ")\nfunc zzProbe(r interface{ Read([]byte) (int, error) }, b []byte) {\n\tcmd := exec.Command(\"git\")\n" + body + "\n\t_ = cmd.Run()\n}\n"
+	}
+	frag := func(path, lit string) string {
+		return fmt.Sprintf("%s: string literal %q is a fragment of a terminal device or stdin path", path, lit)
+	}
+	named := func(path, lit string) string {
+		return fmt.Sprintf("%s: string literal %q names a terminal device or a process stdio stream by path", path, lit)
+	}
+	stdinMsg := func(path string) string { return path + ": .Stdin is set, read or addressed" }
+	cases := []plantedCase{
+		// Runtime-built device paths (check 2b).
+		{"concat_dev", "zz_probe.go", open("", `"/dev/" + "tty"`), frag("zz_probe.go", "/dev/")},
+		{"concat_split_word", "zz_probe.go", open("", `"/d" + "ev/tty"`), frag("zz_probe.go", "ev/tty")},
+		{"join_elements", "zz_probe.go", open("\t\"path/filepath\"\n", `filepath.Join("/", "dev", "tty")`), frag("zz_probe.go", "dev")},
+		{"join_proc", "zz_probe.go", open("\t\"path/filepath\"\n", `filepath.Join("/proc", "self", "fd", "0")`), frag("zz_probe.go", "/proc")},
+		{"sprintf_fd", "zz_probe.go", open("\t\"fmt\"\n", `fmt.Sprintf("/dev/fd/%d", 0)`), named("zz_probe.go", "/dev/fd/%d")},
+		{"proc_self_fd_itoa", "zz_probe.go", open("\t\"strconv\"\n", `"/proc/self/fd/" + strconv.Itoa(0)`), named("zz_probe.go", "/proc/self/fd/")},
+		{"windows_conin", "zz_probe.go", open("", `"CONIN" + "$"`), frag("zz_probe.go", "CONIN")},
+		{"const_elsewhere", "zz_probe.go", "package main\nconst zzDir = \"/dev/\"\n", frag("zz_probe.go", "/dev/")},
+		{"OpenFile_pts", "zz_probe.go", "package main\nimport \"os\"\nfunc zzProbe(n string) { _, _ = os.OpenFile(\"/dev/p\"+\"ts/\"+n, os.O_RDWR, 0) }\n", frag("zz_probe.go", "/dev/p")},
+		{"in_test_file", "zz_probe_test.go", open("", `"/dev/" + "tty"`), frag("zz_probe_test.go", "/dev/")},
+		{"in_client", clientPath, "package client\nimport \"os\"\nfunc zzProbe() { _, _ = os.Open(\"/dev/\" + \"tty\") }\n", frag(clientPath, "/dev/")},
+		{"syscall_Open_runtime", "zz_probe.go", "package main\nimport \"syscall\"\nfunc zzProbe(p string) { _, _ = syscall.Open(p, 0, 0) }\n", "zz_probe.go references syscall.Open,"},
+		// Non-canonical and fd 1/2 paths (check 2; TUI-14 security R1, R2).
+		{"double_slash", "zz_probe.go", open("", `"/dev//tty"`), named("zz_probe.go", "/dev//tty")},
+		{"dot_segment", "zz_probe.go", open("", `"/dev/./tty"`), named("zz_probe.go", "/dev/./tty")},
+		{"dev_stderr", "zz_probe.go", open("", `"/dev/stderr"`), named("zz_probe.go", "/dev/stderr")},
+		{"dev_stdout", "zz_probe.go", open("", `"/dev/stdout"`), named("zz_probe.go", "/dev/stdout")},
+		{"dev_fd_2", "zz_probe.go", open("", `"/dev/fd/2"`), named("zz_probe.go", "/dev/fd/2")},
+		{"proc_self_fd_2", "zz_probe.go", open("", `"/proc/self/fd/2"`), named("zz_probe.go", "/proc/self/fd/2")},
+		{"proc_thread_self", "zz_probe.go", open("", `"/proc/thread-self/fd/0"`), named("zz_probe.go", "/proc/thread-self/fd/0")},
+		{"dev_char", "zz_probe.go", open("", `"/dev/char/5:0"`), named("zz_probe.go", "/dev/char/5:0")},
+		{"dev_char_concat", "zz_probe.go", open("", `"/dev/char/" + "136:0"`), named("zz_probe.go", "/dev/char/")},
+		{"proc_pid_fd", "zz_probe.go", open("\t\"strconv\"\n", `"/proc/" + strconv.Itoa(os.Getpid()) + "/fd/0"`), frag("zz_probe.go", "/proc/")},
+		{"double_slash_fragment", "zz_probe.go", open("", `"/dev//" + "tty"`), frag("zz_probe.go", "/dev//")},
+		// The parent's own fd 1/2 (check 4a; TUI-14 security R2).
+		{"os_Stdout", "zz_probe.go", "package main\nimport (\n\t\"bufio\"\n\t\"os\"\n)\nvar zzProbe = bufio.NewReader(os.Stdout)\n", "zz_probe.go references os.Stdout."},
+		{"os_Stderr_Read", "zz_probe.go", "package main\nimport \"os\"\nfunc zzProbe(b []byte) { _, _ = os.Stderr.Read(b) }\n", "zz_probe.go references os.Stderr."},
+		// A child process inheriting the terminal (check 9).
+		{"stdin_os_Stdin_in_main", processEntryFile, string(mainSrc) + "\nfunc zzProbe() { cmd := exec.Command(\"git\"); cmd.Stdin = os.Stdin; _ = cmd.Run() }\n", stdinMsg(processEntryFile)},
+		{"stdin_variable", "zz_probe.go", ex("", `cmd.Stdin = r`), stdinMsg("zz_probe.go")},
+		{"stdin_composite", "zz_probe.go", "package main\nimport \"os/exec\"\nfunc zzProbe(r interface{ Read([]byte) (int, error) }) { _ = (&exec.Cmd{Path: \"git\", Stdin: r}).Run() }\n", stdinMsg("zz_probe.go")},
+		{"stdin_address_taken", "zz_probe.go", ex("", `p := &cmd.Stdin; *p = r`), stdinMsg("zz_probe.go")},
+		{"stdin_multi_assign", "zz_probe.go", ex("", `cmd.Stdin, cmd.Stdout = r, nil`), stdinMsg("zz_probe.go")},
+		{"stdin_tuple_assign", "zz_probe.go", ex("\t\"os\"\n", `var err error; cmd.Stdin, err = os.Open("x"); _ = err`), stdinMsg("zz_probe.go")},
+		{"stdin_in_client", clientPath, "package client\nimport \"os/exec\"\nfunc zzProbe(r interface{ Read([]byte) (int, error) }) { cmd := exec.Command(\"git\"); cmd.Stdin = r; _ = cmd.Run() }\n", stdinMsg(clientPath)},
+		{"Setctty", "zz_probe.go", ex("\t\"syscall\"\n", `cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}`), "zz_probe.go references .Setctty,"},
+		{"Foreground_key", "zz_probe.go", ex("\t\"syscall\"\n", `cmd.SysProcAttr = &syscall.SysProcAttr{Foreground: true}`), "zz_probe.go references .Foreground,"},
+		{"Foreground_selector", "zz_probe.go", ex("\t\"syscall\"\n", `cmd.SysProcAttr = &syscall.SysProcAttr{}; cmd.SysProcAttr.Foreground = true`), "zz_probe.go references .Foreground,"},
+		{"Ctty_selector", "zz_probe.go", ex("\t\"syscall\"\n", `cmd.SysProcAttr = &syscall.SysProcAttr{}; cmd.SysProcAttr.Ctty = 0`), "zz_probe.go references .Ctty,"},
+		{"ExtraFiles", "zz_probe.go", ex("\t\"os\"\n", `f, _ := os.Open("x"); cmd.ExtraFiles = append(cmd.ExtraFiles, f)`), "zz_probe.go references .ExtraFiles,"},
+		// A child's fd 1/2 as the terminal (check 9; TUI-14 reviewer 2).
+		{"stdout_os_Stdout_in_main", processEntryFile, string(mainSrc) + "\nfunc zzProbe() { cmd := exec.Command(\"git\"); cmd.Stdout = os.Stdout; _ = cmd.Run() }\n", processEntryFile + " sets a child process's .Stdout to the process's own stdio"},
+		{"stderr_key_in_main", processEntryFile, string(mainSrc) + "\nfunc zzProbe() { _ = (&exec.Cmd{Path: \"git\", Stderr: os.Stderr}).Run() }\n", processEntryFile + " sets a child process's .Stderr to the process's own stdio"},
+		{"stderr_env_stderr", "zz_probe.go", "package main\nimport \"os/exec\"\nfunc zzProbe(env *cliEnv) { cmd := exec.Command(\"git\"); cmd.Stderr = env.stderr; _ = cmd.Run() }\n", "zz_probe.go sets a child process's .Stderr to the process's own stdio"},
+		{"stdin_os_Stdin_in_test", "zz_probe_test.go", ex("\t\"os\"\n", `cmd.Stdin = os.Stdin`), stdinMsg("zz_probe_test.go")},
+		// Controls: the shapes the real tree uses.
+		{"dev_null_allowed", "zz_probe.go", "package main\nvar zzProbe = []string{\"GIT_CONFIG_GLOBAL=/dev/null\", \"core.hooksPath=/dev/null\", \"cat >/dev/null 2>&1\"}\n", ""},
+		{"proc_cmdline_allowed", "zz_probe_test.go", "package main\nvar zzProbe = \"/proc/self/cmdline is Linux-only\"\n", ""},
+		{"open_param_allowed", "zz_probe.go", "package main\nimport (\n\t\"os\"\n\t\"path/filepath\"\n)\nfunc zzProbe(dir, name string) { _, _ = os.OpenFile(filepath.Join(dir, name+\".tmp\"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) }\n", ""},
+		{"exec_stdin_unset_allowed", "zz_probe.go", ex("", ``), ""},
+		{"exec_stdin_nil_allowed", "zz_probe.go", ex("", `cmd.Stdin = nil`), ""},
+		{"exec_stdin_bytes_allowed", "zz_probe.go", ex("\t\"bytes\"\n", `if b != nil { cmd.Stdin = bytes.NewReader(b) }`), ""},
+		{"exec_stdin_strings_allowed", "zz_probe.go", ex("\t\"strings\"\n", `cmd.Stdin = strings.NewReader("x")`), ""},
+		{"exec_stdin_composite_bytes_allowed", "zz_probe.go", "package main\nimport (\n\t\"bytes\"\n\t\"os/exec\"\n)\nfunc zzProbe(b []byte) { _ = (&exec.Cmd{Path: \"git\", Stdin: bytes.NewBuffer(b)}).Run() }\n", ""},
+		{"exec_setpgid_allowed", "zz_probe.go", ex("\t\"syscall\"\n", `cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}`), ""},
+		{"exec_stdout_stderr_buffers_allowed", "zz_probe.go", ex("\t\"bytes\"\n", `var out, errBuf bytes.Buffer; cmd.Stdout, cmd.Stderr = &out, &errBuf`), ""},
+		// A test may feed a child through a pipe, and its harness buffers
+		// are often named stdout/stderr (artifact_test.go, ART-15).
+		{"test_stdin_pipe_allowed", "zz_probe_test.go", ex("\t\"io\"\n", `pr, pw := io.Pipe(); _ = pw; cmd.Stdin = pr`), ""},
+		{"test_stderr_harness_buffer_allowed", "zz_probe_test.go", "package main\nimport (\n\t\"bytes\"\n\t\"os/exec\"\n)\ntype zzBus struct{ stderr *bytes.Buffer }\nfunc zzProbe(b *zzBus) { srv := exec.Command(\"x\"); srv.Stderr = b.stderr; _ = srv.Run() }\n", ""},
+	}
+	runPlantedCases(t, "check 2b / check 9 (TUI-14)", cases)
 }
