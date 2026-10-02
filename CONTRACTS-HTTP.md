@@ -901,12 +901,16 @@ is not enrolled on this bus"}` (the `POST /v1/conversations` row above). A conve
 sender that has left is the hub's `403` for `hub.ErrUnknownSender`, re-checked under the WAL
 transaction lock exactly as on `/v1/send`.
 
-**The client maps three of these 404s to version skew.** `client/transport.go`'s `statusError`
-treats a `404` on every route except `/v1/send` and `/v1/conversations/show` as "the bus has no
-route" (`KindVersionSkew`, exit `9`). The leak-less `404` and the `unknown recipient` `404` on
-`/v1/conversations/{mint,send}` and `/v1/conversations/members{/mint,}` are per-resource refusals, so
-`agent-busctl conversation send` and `conversation members set` currently exit `9` for them instead
-of `7`. Open as `CONV-DOCS-FU-CLIENT-404-SKEW`.
+**The client classifies these 404s as per-resource refusals, not version skew.**
+`client/transport.go`'s `statusError` treats a `404` as "the bus has no route" (`KindVersionSkew`,
+exit `9`) only when the path is outside `perResourceNotFoundRoutes` or the body is the bus's
+catch-all `{"error":"not found"}`. Fixed by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02):
+`perResourceNotFoundRoutes` now covers `/v1/send`, `/v1/conversations/show`,
+`/v1/conversations/{mint,send}` and `/v1/conversations/members{/mint,}`, so the leak-less `404` and
+the `unknown recipient` `404` on those routes are `KindRejected`/exit `7` — `agent-busctl
+conversation send` and `conversation members set` exit `7` for them, matching `conversation show`
+and `send`. A bus too old to serve `/v1/conversations/show` answers through its catch-all instead,
+so `agent-busctl conversation show` against such a bus now exits `9` where it previously exited `7`.
 
 **Tracking bound (the receiving side of `CONV-TRACK-WIRE`).** A relayed message carrying
 `conversation_id` is tracked under the authenticated peer (`store.ConversationTracker.Track`,

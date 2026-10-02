@@ -70,11 +70,13 @@ const (
 	// per-resource lookup, which security gate finding F1 (52930611) showed
 	// was false and actively harmful for exactly this case: the remedy told
 	// the caller to point --bus at a DIFFERENT bus, which is wrong advice and
-	// a nudge toward pinned-fingerprint churn under invariant 11. statusError
-	// (transport.go) carves that one route out and keeps it KindRejected.
-	// Every OTHER route this client calls IS a fixed, statically-known path
-	// with no dynamic lookup behind it, checked against every 404 site in
-	// internal/httpapi at the time of the fix.
+	// a nudge toward pinned-fingerprint churn under invariant 11. The
+	// conversation send, show and membership routes have the same kind of 404
+	// ("conversation not found"), which was misreported as skew until
+	// CONV-DOCS-FU-CLIENT-404-SKEW. statusError (transport.go) keeps those
+	// routes' own 404s KindRejected — the list and the body rule are in
+	// isApplicationNotFound — and a 404 carrying the bus's catch-all
+	// "not found" on any route is still KindVersionSkew.
 	KindVersionSkew Kind = "version_skew"
 
 	// KindEmpty is "nothing to report" — a successful operation whose result

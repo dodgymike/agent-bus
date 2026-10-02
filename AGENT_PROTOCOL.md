@@ -1096,8 +1096,8 @@ tracked as `CONV-DOCS-FU-DEPARTED-MEMBER`.
 
 | Situation | HTTP | `agent-busctl` exit |
 | --- | --- | --- |
-| Not a member (send, show), not the creator (members set), unknown or evicted id | `404 {"error":"conversation not found"}` — identical for all of these, so a non-member learns nothing | `show`: `7`. `send` and `members set`: **`9`** today, with a "the bus has no route" message — wrong; treat it as not-found. Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW` |
-| A member has left the bus (send) | `404 {"error":"unknown recipient"}` | `9` today (same defect) |
+| Not a member (send, show), not the creator (members set), unknown or evicted id | `404 {"error":"conversation not found"}` — identical for all of these, so a non-member learns nothing | `show`, `send` and `members set`: `7` — fixed by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02) |
+| A member has left the bus (send) | `404 {"error":"unknown recipient"}` | `7` |
 | A removed member cannot be told (members set, departed member) | `500 {"error":"internal error"}` | `6` |
 | You left the bus, and your create raced the leave (`AUTH-16`) | `403 {"error":"creator is not enrolled on this bus"}` | `4` |
 | You left the bus, and your send raced the leave (`AUTH-11`) | `403` | `4` |
@@ -1237,13 +1237,12 @@ with different content, a `400`: more than 64 members, or a `501`: the
 conversation is tracked from a peer and this bus has NO cross-bus query seam wired (a non-federating
 build) — a `503`/`502` from a transient/permanent cross-bus resolve failure surfaces as the generic
 bus-error exit instead; see the tracked-conversation note above), `9` the bus has no
-`/v1/conversations/send` route — it is older than this client. **Known defect (`CONV-DOCS`,
-2026-10-02):** the bus's `404` for "you are not a member", "the conversation does not exist or was
-evicted" and "a member has left the bus" (`unknown recipient`) also exits `9` today, with a "the
-bus has no route" message, because the client classifies every `404` on these routes as version
-skew. Read exit `9` from `conversation send` against a bus that serves `conversation list` as
-not-found. Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW`; see "Conversations: the whole lifecycle in one
-place" above.
+`/v1/conversations/send` route — it is older than this client, and answers through its catch-all
+`{"error":"not found"}` (or, on a bus older than `CORE-8`, Go's plain-text `404 page not found`).
+Fixed by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02): a `404` carrying the route's OWN reason —
+"you are not a member", "the conversation does not exist or was evicted", or "a member has left the
+bus" (`unknown recipient`) — is `7`, not `9`; the client tells the two apart by the response body,
+not just the status code. See "Conversations: the whole lifecycle in one place" above.
 
 ## Change a conversation's membership: `agent-busctl conversation members set` (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
 
@@ -1290,9 +1289,9 @@ unreachable, `6` bus reported its own error (including the `500` returned when a
 removed has left the bus — see "Departed members" in the lifecycle section above), `7` the bus
 refused it (a `409`: the key was used for a different change, or a `400`: an invalid list, or old
 plus new members over 64), `9` the bus has no `/v1/conversations/members` route — it is older than
-this client. **Known defect (`CONV-DOCS`, 2026-10-02):** the leak-less `404` for "you are not the
-creator" or "the conversation does not exist or was evicted" also exits `9` today, with a "the bus
-has no route" message. Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW`.
+this client, and answers through its catch-all `{"error":"not found"}` rather than a reason. Fixed
+by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02): the leak-less `404` for "you are not the creator" or
+"the conversation does not exist or was evicted" is `7`, not `9`.
 
 ## Is a conversation tracked here? `agent-busctl conversation tracked` (`CONV-TRACK-WIRE`, added 2026-09-13)
 
@@ -2559,7 +2558,7 @@ and a retired value is never reused — branch on them freely.
 | `6` | server | the bus reported a failure of its own (5xx), including a fatal 503, **and (2026-08-08) a `watch` message whose body disagrees with its own `size`/`content_sha256` — never retried, cursor left where it was** |
 | `7` | rejected | the bus understood the request and refused it (400/404/409/413/415/422) — includes an idempotency-key conflict |
 | `8` | empty | succeeded with **nothing to report** (`whoami --all` on an empty store, `agents` on an empty roster, a bounded `watch` that delivered nothing) |
-| `9` | version_skew | a `404` on a fixed route the client depends on: **the bus is older than this client** and does not know the route at all. Deliberately not `7` — that is the bus understanding your request and refusing it. Retrying will not help; the bus has to be upgraded. Reachable from `enrol`, `agents`, `watch`, `send`, `broadcast` (documented in each one's `--help` since `INVITE-CLIENT-FU-EXIT9`, 2026-08-14) and `leave` (added `AUTH-4`, 2026-08-22) |
+| `9` | version_skew | a `404` the bus answers through its own catch-all (the route is unknown to it) on a fixed route the client depends on: **the bus is older than this client**. Deliberately not `7` — that is the bus understanding your request and refusing it. A `404` carrying a route's OWN reason — on `/v1/send`, `/v1/conversations/show`, or (fixed by `CONV-DOCS-FU-CLIENT-404-SKEW`, 2026-10-02) `/v1/conversations/{mint,send}` and `/v1/conversations/members{/mint,}` — is `7`, not `9`. Retrying `9` will not help; the bus has to be upgraded. Reachable from `enrol`, `agents`, `watch`, `send`, `broadcast` (documented in each one's `--help` since `INVITE-CLIENT-FU-EXIT9`, 2026-08-14) and `leave` (added `AUTH-4`, 2026-08-22) |
 | `10` | — | `artifact` only (ART-15, 2026-10-01): a different file, or a symlink, already exists at the target name |
 | `11` | — | `artifact` only: published — the file IS on disk and verified — but a step AFTER publishing failed; NOT acknowledged |
 | `12` | — | `artifact` only: the envelope does not decode, or its content does not match its declared size or SHA-256 |

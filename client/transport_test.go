@@ -190,3 +190,170 @@ func TestVersionSkewOnAgentsRouteIsDistinguishedFromRejected(t *testing.T) {
 		t.Fatalf("Message = %q, want it to name the missing route %q", e.Message, routeAgents)
 	}
 }
+
+// TestNotFoundClassificationByRouteAndBody pins CONV-DOCS-FU-CLIENT-404-SKEW's
+// rule in statusError: a 404 is KindRejected (exit 7) only when it comes from
+// a route with its own per-resource 404 AND carries the bus's JSON error with
+// a reason other than the catch-all's "not found". Everything else — any other
+// route, the catch-all body, a non-JSON body — is KindVersionSkew (exit 9).
+func TestNotFoundClassificationByRouteAndBody(t *testing.T) {
+	const (
+		convNotFound = `{"error":"conversation not found"}`
+		unknownRcpt  = `{"error":"unknown recipient"}`
+		catchAll     = `{"error":"not found"}`
+		goPlainText  = "404 page not found\n"
+	)
+	perResource := []string{
+		routeSend,
+		routeConversationShow,
+		routeConversationMint,
+		routeConversationSend,
+		routeConversationMembersMint,
+		routeConversationMembers,
+	}
+	type tc struct {
+		path, body string
+		want       Kind
+		wantExit   int
+	}
+	var cases []tc
+	for _, p := range perResource {
+		app := convNotFound
+		if p == routeSend {
+			app = unknownRcpt
+		}
+		cases = append(cases,
+			tc{p, app, KindRejected, ExitRejected},
+			tc{p, catchAll, KindVersionSkew, ExitVersionSkew},
+			tc{p, goPlainText, KindVersionSkew, ExitVersionSkew},
+			tc{p, `{"error":""}`, KindVersionSkew, ExitVersionSkew},
+		)
+	}
+	// A fixed route with no per-resource 404 stays version skew whatever the
+	// body says.
+	cases = append(cases,
+		tc{routeAgents, convNotFound, KindVersionSkew, ExitVersionSkew},
+		tc{routeConversations, convNotFound, KindVersionSkew, ExitVersionSkew},
+		tc{routeAgents, catchAll, KindVersionSkew, ExitVersionSkew},
+	)
+	for _, c := range cases {
+		c := c
+		t.Run(c.path+" "+strings.TrimSpace(c.body), func(t *testing.T) {
+			resp := &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}}
+			e := statusError("op", c.path, resp, []byte(c.body))
+			if e.Kind != c.want {
+				t.Fatalf("Kind = %q, want %q (message %q)", e.Kind, c.want, e.Message)
+			}
+			if got := ExitCode(e); got != c.wantExit {
+				t.Fatalf("ExitCode = %d, want %d", got, c.wantExit)
+			}
+			if e.Status != http.StatusNotFound {
+				t.Fatalf("Status = %d, want 404", e.Status)
+			}
+			switch c.want {
+			case KindRejected:
+				if strings.Contains(e.Message, "has no route") || strings.Contains(e.Remedy, "upgrade the bus") {
+					t.Fatalf("a per-resource refusal reads as version skew: message %q remedy %q", e.Message, e.Remedy)
+				}
+				var wantReason struct {
+					Error string `json:"error"`
+				}
+				_ = json.Unmarshal([]byte(c.body), &wantReason)
+				if !strings.Contains(e.Message, wantReason.Error) {
+					t.Fatalf("Message = %q, want the bus's reason %q carried through", e.Message, wantReason.Error)
+				}
+			case KindVersionSkew:
+				if !strings.Contains(e.Message, c.path) || !strings.Contains(e.Remedy, "upgrade the bus") {
+					t.Fatalf("version skew must name the route and the fix: message %q remedy %q", e.Message, e.Remedy)
+				}
+			}
+		})
+	}
+}
+
+// TestConversationSendMissingRouteIsStillVersionSkew drives a real Client
+// against a stub bus that answers the conversation reservation route with the
+// server's catch-all 404 — the shape a bus too old to serve the route returns.
+// That must stay KindVersionSkew / exit 9: the carve-out for the conversation
+// routes covers the bus's own "conversation not found", not a missing route.
+func TestConversationSendMissingRouteIsStillVersionSkew(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		body     map[string]string
+		wantKind Kind
+		wantExit int
+	}{
+		{"catch-all body", map[string]string{"error": "not found"}, KindVersionSkew, ExitVersionSkew},
+		{"application body", map[string]string{"error": "conversation not found"}, KindRejected, ExitRejected},
+	} {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case routeConversationMint:
+					stubWriteJSON(w, http.StatusNotFound, tt.body)
+				default:
+					t.Errorf("stub bus: unexpected route %s", r.URL.Path)
+				}
+			})
+			c := bus.client(t, nil)
+			_, err := c.SendToConversation(context.Background(), ConversationSendOptions{
+				ConversationID: "bus-x.6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+				Body:           []byte("hello"),
+			})
+			if err == nil {
+				t.Fatalf("SendToConversation against a 404 = nil error")
+			}
+			if got := KindOf(err); got != tt.wantKind {
+				t.Fatalf("KindOf(err) = %q, want %q: %v", got, tt.wantKind, err)
+			}
+			if got := ExitCode(err); got != tt.wantExit {
+				t.Fatalf("ExitCode(err) = %d, want %d", got, tt.wantExit)
+			}
+		})
+	}
+}
+
+// TestConversationMembersSetMissingRouteIsStillVersionSkew is
+// TestConversationSendMissingRouteIsStillVersionSkew's sibling for the
+// membership-change reservation leg (routeConversationMembersMint), the other
+// route CONV-DOCS-FU-CLIENT-404-SKEW added to perResourceNotFoundRoutes. A
+// catch-all 404 (bus too old to serve the route) must stay KindVersionSkew /
+// exit 9; the bus's own "conversation not found" must be KindRejected / exit 7.
+func TestConversationMembersSetMissingRouteIsStillVersionSkew(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		body     map[string]string
+		wantKind Kind
+		wantExit int
+	}{
+		{"catch-all body", map[string]string{"error": "not found"}, KindVersionSkew, ExitVersionSkew},
+		{"application body", map[string]string{"error": "conversation not found"}, KindRejected, ExitRejected},
+	} {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case routeConversationMembersMint:
+					stubWriteJSON(w, http.StatusNotFound, tt.body)
+				default:
+					t.Errorf("stub bus: unexpected route %s", r.URL.Path)
+				}
+			})
+			c := bus.client(t, nil)
+			_, err := c.ChangeConversationMembership(context.Background(), ChangeMembershipOptions{
+				ConversationID: "bus-x.6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+				Recipients:     []string{"bus-x.agent-2"},
+			})
+			if err == nil {
+				t.Fatalf("ChangeConversationMembership against a 404 = nil error")
+			}
+			if got := KindOf(err); got != tt.wantKind {
+				t.Fatalf("KindOf(err) = %q, want %q: %v", got, tt.wantKind, err)
+			}
+			if got := ExitCode(err); got != tt.wantExit {
+				t.Fatalf("ExitCode(err) = %d, want %d", got, tt.wantExit)
+			}
+		})
+	}
+}

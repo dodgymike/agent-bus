@@ -10129,3 +10129,11 @@ LIVE-4, LIVE-11 and LIVE-12 are marked `deferred` (Phase 2); LIVE-5 and LIVE-8 a
 promote liveness state to durable (reopening this ruling) without a new dated decision — the
 in-memory, derived-not-acknowledged framing above is the thing to re-examine explicitly, not drift
 past.
+
+## 2026-10-02 — CONV-DOCS-FU-CLIENT-404-SKEW: a 404 is a refusal only with the route's own reason
+
+**Decision.** The client classifies a 404 as `KindRejected` (exit 7) only when BOTH hold: the route is one whose handler writes its own per-resource 404 (`perResourceNotFoundRoutes` in `client/transport.go`: `/v1/send`, `/v1/conversations/show`, `/v1/conversations/{mint,send}`, `/v1/conversations/members{/mint,}`), AND the body is the bus's JSON error with a reason other than the catch-all's `"not found"`. Otherwise it is `KindVersionSkew` (exit 9).
+
+**Why.** The route list alone (the 52930611 mechanism) cannot tell a bus that refused a request on a route it serves from a bus too old to serve the route: both are 404. The bus's catch-all (`handleNotFound`, CORE-8) always writes the fixed body `{"error":"not found"}`, and pre-CORE-8 buses wrote Go's plain-text body, so the body separates the two cases without a new wire field. No error-code field was added to the HTTP error envelope or to the CLI's `--json` failure shape; the bus's reason is already carried in `error` and the status in `status`.
+
+**Consequence.** A new route with its own per-resource 404 must be added to `perResourceNotFoundRoutes`, or its 404 will read as version skew. A server handler must never answer a per-resource 404 with the bare text `"not found"`, because the client reads that as a missing route.

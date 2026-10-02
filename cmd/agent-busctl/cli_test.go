@@ -313,7 +313,10 @@ func validExitCodes() map[int]string {
 // It is a hand-written list because reachability is a judgement about which
 // routes a command calls, and there is nothing in the help text to derive it
 // from. Each entry is checked against client/transport.go's ONE assignment of
-// KindVersionSkew — a 404 on any fixed route EXCEPT routeSend:
+// KindVersionSkew — a 404 on any route EXCEPT a per-resource refusal on one of
+// the routes in isApplicationNotFound (/v1/send and the conversation show,
+// send and membership routes); on those, only the bus's catch-all
+// "not found" is version skew (CONV-DOCS-FU-CLIENT-404-SKEW):
 //
 //	enrol      POST /v1/enroll
 //	agents     GET  /v1/agents
@@ -327,7 +330,9 @@ func validExitCodes() map[int]string {
 //	             route except routeSend (AUTH-4)
 //	conversation POST /v1/conversations (`conversation create`) — a fixed
 //	             route with no per-resource carve-out, so a 404 is version
-//	             skew like every entry above except send
+//	             skew. `conversation send` and `members set` reach exit 9 only
+//	             on the catch-all "not found" (a bus without those routes);
+//	             their "conversation not found" is exit 7
 //
 // Deliberately ABSENT: whoami, whose only remote calls are the two session
 // routes, where client/session.go's annotateSessionError overrides a 404 to

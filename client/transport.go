@@ -444,23 +444,16 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		}
 		e.Message = "the bus rejected this credential: " + detail
 		e.Remedy = "the session may have expired or the bus may have restarted; retry, and if it persists re-enrol with `agent-busctl enrol`"
-	case resp.StatusCode == http.StatusNotFound && path != routeSend && path != routeConversationShow:
-		// KindVersionSkew, not KindRejected, for every route EXCEPT
-		// routeSend: /v1/send answers a genuine PER-RESOURCE 404 —
-		// hub.ErrUnknownRecipient, "unknown recipient" — for a message
-		// addressed to an agent the bus does not know, which is exactly the
-		// dynamic per-resource lookup this branch assumes does not exist on
-		// this surface. That was a real defect (security gate finding F1,
-		// 52930611): an unknown-recipient send was surfacing as an
-		// infrastructure/version fault, with a remedy that told the caller to
-		// point --bus at a DIFFERENT bus — actively wrong advice, and a nudge
-		// toward trust-anchor churn under invariant 11's pinning. Every OTHER
-		// route this client calls is a fixed path with no dynamic lookup
-		// behind it (checked against every 404 site in internal/httpapi:
-		// the session routes below, this recipient case, the show route's
-		// leak-less per-resource 404 — also excluded above — and the server's
-		// generic route-not-registered catch-all are the only four), so a
-		// 404 on any of THOSE still means the bus does not know the route.
+	case resp.StatusCode == http.StatusNotFound && !isApplicationNotFound(path, body):
+		// KindVersionSkew: the bus does not know the route. That is every 404
+		// EXCEPT a per-resource refusal isApplicationNotFound recognises — see
+		// it for the rule and the server-side 404 sites it was checked against.
+		// Two defects shaped it: security gate finding F1 (52930611), where an
+		// unknown-recipient send on /v1/send surfaced as version skew with a
+		// remedy that pointed the caller at a DIFFERENT bus (wrong advice, and
+		// a nudge toward pin churn under invariant 11); and
+		// CONV-DOCS-FU-CLIENT-404-SKEW, the same mistake on the conversation
+		// send and membership routes.
 		//
 		// session.go's annotateSessionError OVERRIDES this for the two
 		// session routes regardless of what is set here: a 404 on
@@ -471,15 +464,12 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		e.Message = "the bus has no route for " + op + " (" + path + "): " + detail
 		e.Remedy = "this bus build predates that route; upgrade the bus, or point --bus at one built at/after the commit that added it — this is not a rejection of your request, the bus does not know the route exists"
 	case resp.StatusCode == http.StatusNotFound:
-		// routeSend's 404 (unknown recipient) AND routeConversationShow's 404 (the
-		// leak-less "conversation not found, or you are not a member" — byte-identical
-		// for an unknown id and a non-member, invariant 3): both are genuine
-		// per-resource refusals, not a missing route. They fall through to the
-		// ordinary KindRejected wording below, same as any other 4xx the bus
-		// understood and refused on its merits. (On a bus too old to serve the show
-		// route this reads as "not found" rather than a version-skew hint; that is an
-		// acceptable, non-misleading degradation and it never leaks whether an id
-		// exists.)
+		// A per-resource refusal from a route the bus serves: "unknown
+		// recipient" on /v1/send, or the leak-less "conversation not found"
+		// (byte-identical for an unknown id, a non-member and a non-creator,
+		// invariant 3) on a conversation route. The bus understood the request
+		// and refused it on its merits, so it is KindRejected / exit 7 like any
+		// other such 4xx, and the bus's reason is carried in the message.
 		e.Kind = KindRejected
 		e.Message = "the bus refused the request: " + detail
 		e.Remedy = "correct the request and try again"
@@ -571,6 +561,63 @@ func decodeServerError(body []byte) string {
 		return text
 	}
 	return "(no detail)"
+}
+
+// perResourceNotFoundRoutes are the routes this client calls on which the bus
+// answers a 404 for a RESOURCE it does not hold (or will not admit the caller
+// knows about), rather than for a route it does not serve. Checked against
+// every http.StatusNotFound site in internal/httpapi
+// (CONV-DOCS-FU-CLIENT-404-SKEW):
+//
+//	/v1/send                         "unknown recipient" (hub.ErrUnknownRecipient)
+//	/v1/conversations/show           "conversation not found"
+//	/v1/conversations/mint, /send    "conversation not found" (not a member, unknown, evicted)
+//	/v1/conversations/members/mint,
+//	/v1/conversations/members        "conversation not found" (not the creator, unknown)
+//
+// The other 404 sites are the two session routes (overridden to KindAuth by
+// session.go's annotateSessionError) and the catch-all for a path the bus does
+// not serve. Add a route here only when its handler writes its own 404 body.
+var perResourceNotFoundRoutes = map[string]bool{
+	routeSend:                    true,
+	routeConversationShow:        true,
+	routeConversationMint:        true,
+	routeConversationSend:        true,
+	routeConversationMembersMint: true,
+	routeConversationMembers:     true,
+}
+
+// serverCatchAllNotFound is the fixed `error` text of the bus's catch-all
+// handler for a path it does not serve (internal/httpapi handleNotFound,
+// CORE-8). It is a literal here for the same reason the route constants are:
+// this package must not import internal/.
+const serverCatchAllNotFound = "not found"
+
+// isApplicationNotFound reports whether a 404 on path is a per-resource
+// refusal from a route the bus serves (true: KindRejected, exit 7) rather than
+// the bus not knowing the route (false: KindVersionSkew, exit 9).
+//
+// Both conditions are required:
+//
+//  1. path is in perResourceNotFoundRoutes. A 404 on any other route this
+//     client calls can only mean the route is missing.
+//  2. The body is the bus's JSON error envelope and its `error` is not the
+//     catch-all's "not found". A bus too old to serve one of these routes
+//     answers through its catch-all ({"error":"not found"}) or, before CORE-8,
+//     with Go's plain-text "404 page not found". Neither is a refusal of the
+//     request, so both stay version skew.
+func isApplicationNotFound(path string, body []byte) bool {
+	if !perResourceNotFoundRoutes[path] {
+		return false
+	}
+	var payload struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	msg := strings.TrimSpace(payload.Error)
+	return msg != "" && msg != serverCatchAllNotFound
 }
 
 // networkError classifies a transport-level failure.

@@ -2188,7 +2188,7 @@ codes without copying a switch.
 | `6` | `server` | The bus reported a failure of its own (5xx), or a capacity refusal that survived retries |
 | `7` | `rejected` | The bus understood the request and refused it (400/404/409/413/415/422) |
 | `8` | `empty` | Succeeded with **nothing to report** (e.g. `whoami --all` on an empty store) |
-| `9` | `version_skew` | A `404` on a fixed route this client depends on: the bus does not know the route at all, so it is **older than this client** (`client.ExitVersionSkew`, `client.KindVersionSkew`). Deliberately NOT `7` — that is the bus understanding the request and refusing it, which is the opposite claim |
+| `9` | `version_skew` | A `404` the bus answers through its own catch-all on a fixed route this client depends on: the bus does not know the route at all, so it is **older than this client** (`client.ExitVersionSkew`, `client.KindVersionSkew`). Deliberately NOT `7` — that is the bus understanding the request and refusing it, which is the opposite claim. A `404` carrying a route's own reason (`isApplicationNotFound`, `client/transport.go`) on one of `perResourceNotFoundRoutes` — `/v1/send`, `/v1/conversations/show`, `/v1/conversations/{mint,send}`, `/v1/conversations/members{/mint,}` — is `7` instead (fixed by `CONV-DOCS-FU-CLIENT-404-SKEW`, 2026-10-02) |
 | `10` | — | **`artifact` only** (`client.ExitArtifactExists`, `ART-15`, 2026-10-01): a different file, or a symlink, already exists at the target name (`artifact.ErrExists`); nothing was written |
 | `11` | — | **`artifact` only** (`client.ExitArtifactPublished`): the verified file WAS published, but a step after publishing failed (`artifact.ErrPublished`); it was NOT acknowledged |
 | `12` | — | **`artifact` only** (`client.ExitArtifactIntegrity`): the envelope does not decode, or its content does not match its declared size or SHA-256 (`artifact.ErrDigestMismatch`/`ErrSizeMismatch`/`ErrTrailingBytes`, or any other `Decode` failure except `ErrInvalidName`) |
@@ -2215,10 +2215,15 @@ old to serve it 404s and that 404 is version skew like every other fixed route �
 2026-08-22**) and `conversation` (`conversation create`'s `POST /v1/conversations`, a fixed route
 with no per-resource carve-out — **added `CONV`, 2026-09-08**); each of their `--help` EXIT CODES
 tables now carries the row, and `TestEveryVersionSkewCommandDocumentsExitNine`
-(`cmd/agent-busctl/cli_test.go`, `versionSkewCommands`) fails if one drops it. **Deliberately absent:
+(`cmd/agent-busctl/cli_test.go`, `versionSkewCommands`) fails if one drops it. `conversation send`
+and `conversation members set` can also return `9`, but only when the bus answers through its
+catch-all (a route it does not serve); their own-route `404`s — "conversation not found", "unknown
+recipient" — are `7` (fixed by `CONV-DOCS-FU-CLIENT-404-SKEW`, 2026-10-02). **Deliberately absent:
 `send`'s own `/v1/send` 404**,
-which is a per-resource "unknown recipient" carved out to `KindRejected`/`7`; and `whoami`, whose only
-remote calls are the session routes, where `annotateSessionError` overrides a 404 to `KindAuth`/`4`.
+which is a per-resource "unknown recipient" carved out to `KindRejected`/`7`; `whoami`, whose only
+remote calls are the session routes, where `annotateSessionError` overrides a 404 to `KindAuth`/`4`;
+and the conversation send/membership routes' own `404`s, carved out to `KindRejected`/`7` the same
+way `send`'s is.
 
 No code changes meaning; some commands give one a more specific sense:
 
@@ -2301,13 +2306,14 @@ No code changes meaning; some commands give one a more specific sense:
 - `7` — **`conversation members set` (`CONV-MEMBER-CHANGE`) mints NO new code either.** A `409` (the
   idempotency key was already used for a DIFFERENT recipient list) is `ExitRejected`; it does not
   disconnect (invariant 10), so it is ordinary and retryable under a fresh key. **The `404` (not the
-  creator, or no such conversation — the two are byte-identical) was documented here as `7`, but
-  the client exits `9` for it (corrected by `CONV-DOCS`, 2026-10-02):** `client/transport.go`
-  classifies every `404` as version skew except on `/v1/send` and `/v1/conversations/show`, and the
-  four conversation send/membership routes are not excepted. The same applies to `conversation
-  send`'s `404` (not a member, unknown or evicted id, or `unknown recipient` when a member has left
-  the bus). Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW`; until it is fixed, read exit `9` from these
-  two subcommands against a bus that serves `conversation list` as not-found. A retry under the SAME key with the SAME list is a
+  creator, or no such conversation — the two are byte-identical) is `7`, fixed by
+  `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02):** `client/transport.go`'s `isApplicationNotFound` now
+  recognises the four conversation send/membership routes (`/v1/conversations/{mint,send}`,
+  `/v1/conversations/members{/mint,}`) the same way it already recognised `/v1/send` and
+  `/v1/conversations/show` — a `404` carrying the bus's own JSON reason is `KindRejected`/`7`; only
+  the catch-all `{"error":"not found"}` (a bus too old to serve the route) stays
+  `KindVersionSkew`/`9`. The same applies to `conversation send`'s `404` (not a member, unknown or
+  evicted id, or `unknown recipient` when a member has left the bus). A retry under the SAME key with the SAME list is a
   replayed success and exits `0` — the output says `replayed` and prints the CURRENT membership,
   nothing is changed and the change event is not re-delivered. There is no `8`: the route always
   either changes or replays, never returns an empty result.
