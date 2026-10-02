@@ -2388,11 +2388,21 @@ alongside the server.
 
 `body` is **always present**, standard base64 — the authoritative, lossless form, true for any bytes
 at all. `text` is present **only** when the body is valid UTF-8, free of control characters other
-than tab/newline/CR, and free of every codepoint `client.IsBidiOrInvisible` covers — Unicode
-categories `Cf`, `Zl`, `Zp` and `Other_Default_Ignorable_Code_Point` (2026-10-02, `TUI-16`; see
-below) — the same forgery class as an ANSI escape, spelled in Unicode. It is **omitted, never
-rewritten**, otherwise: a lossily-rewritten body would be worse than no field at all, since a
-consumer would have no way to tell what it read is not what was sent.
+than tab (`U+0009`) and newline (`U+000A`), and free of every codepoint `client.IsBidiOrInvisible`
+covers — Unicode categories `Cf`, `Zl`, `Zp` and `Other_Default_Ignorable_Code_Point` (2026-10-02,
+`TUI-16`; see below) — the same forgery class as an ANSI escape, spelled in Unicode. It is
+**omitted, never rewritten**, otherwise: a lossily-rewritten body would be worse than no field at
+all, since a consumer would have no way to tell what it read is not what was sent.
+
+`text` is therefore omitted when the body contains any of: invalid UTF-8; any C0 control other than
+tab and newline (`U+0000`–`U+0008`, `U+000B`–`U+001F`, so ESC, BEL, backspace and **carriage
+return**); DEL (`U+007F`); any C1 control (`U+0080`–`U+009F`); or any `IsBidiOrInvisible` codepoint
+(which includes `U+2028`/`U+2029`). **Carriage return is disqualified, including inside CRLF**
+(2026-10-02, `TUI-16-FU-CRTEXT`; it was allowed before): a bare CR returns the cursor to the start of
+the line, so `jq -r .text` on `"fake\rreal"` prints only `real` and the sender repaints a line it did
+not write. The test is per character, so a CRLF body has no `text` either — decode `body` for it.
+Tab and newline remain allowed because neither can move the cursor back over printed text. Pinned
+by `TestCLIWatchNDJSONTextOmittedForControls` (`cmd/agent-busctl/watch_crtext_test.go`).
 
 So: `jq -r .text` for text traffic, `jq -r .body | base64 -d` for anything (binary or otherwise
 disqualified). Running diagnostics — retry notices, cursor-store warnings, the closing summary — go

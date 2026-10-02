@@ -1407,9 +1407,20 @@ compact JSON object per line, flushed as each message arrives, no envelope, no `
 array brackets. Each record carries `message_id`, `correlation_key`, `seq`, `from`, `broadcast`,
 `to`, `bus_path`, `sent_at`, `size`, `content_sha256`, `conversation_id` (`omitempty`, see below),
 `timestamp_ms`, `signature`, `body` (standard base64, always present, lossless) and `text` (a string,
-present only when the body is valid UTF-8 with no control characters other than tab, newline,
-carriage return). `jq -r .text` for text traffic, `jq -r .body | base64 -d` for anything. Diagnostics
+present only under the rule below). `jq -r .text` for text traffic, `jq -r .body | base64 -d` for
+anything. Diagnostics
 (retry notices, cursor warnings, the closing summary) always go to stderr, never inside the stream.
+
+**When `text` is omitted.** `text` is the body verbatim, or it is absent — it is never rewritten.
+It is **omitted** when the body contains any of: invalid UTF-8; a C0 control other than tab and
+newline (`U+0000`–`U+0008`, `U+000B`–`U+001F` — ESC, BEL, backspace, and **carriage return**); DEL
+(`U+007F`); a C1 control (`U+0080`–`U+009F`); or a bidi/format/invisible codepoint
+(`client.IsBidiOrInvisible`: Unicode `Cf`, `Zl`, `Zp`, `Other_Default_Ignorable_Code_Point`, which
+includes `U+202E` and `U+2028`/`U+2029`). The reason is that `jq -r .text` writes the raw string to
+your terminal, and any of these lets the sender alter what you see — a carriage return in
+`"fake\rreal"` makes the line print as `real`. **A CRLF (`\r\n`) body therefore has no `text`**
+(changed 2026-10-02, `TUI-16-FU-CRTEXT`; CR was allowed before). When `text` is absent, read the
+message with `jq -r .body | base64 -d`; `body` is always present and is the exact bytes sent.
 
 **`conversation_id` is the conversation this message was sent to, added 2026-10-02 (`TUI-19`).** It
 is `"<bus-id>.<uuid-v4>"`, the id `agent-busctl conversation send` takes and `agent-busctl

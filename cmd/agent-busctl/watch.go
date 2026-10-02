@@ -42,8 +42,9 @@ OUTPUT — THREE MODES, chosen for you
 
     body   ALWAYS present, standard base64 — the authoritative, lossless form.
     text   the body as a string, present ONLY when it is valid UTF-8 with no
-           control characters other than tab, newline and carriage return.
-           Absent otherwise; a body is never rewritten to make it printable.
+           control characters other than tab and newline (a carriage return,
+           even inside CRLF, disqualifies it), and no bidi or invisible
+           codepoints. Absent otherwise; a body is never rewritten to make it printable.
 
   So: ` + "`jq -r .text`" + ` for text traffic, ` + "`jq -r .body | base64 -d`" + ` for anything.
 
@@ -397,10 +398,18 @@ func newWatchRecord(m client.Message) watchRecord {
 // plainText reports whether body is safe to expose as a JSON string, and
 // returns it if so.
 //
-// "Safe" is: valid UTF-8, and no control characters other than tab, newline and
-// carriage return — the three that legitimately appear in text. Everything else
-// in C0, DEL and C1 disqualifies the whole body, because the point of `text` is
-// that a consumer can print it, and one ESC in it makes that untrue.
+// "Safe" is: valid UTF-8, and no control characters other than tab and newline.
+// Everything else in C0, DEL and C1 disqualifies the whole body, because the
+// point of `text` is that a consumer can print it, and one ESC in it makes that
+// untrue.
+//
+// Carriage return is DISQUALIFIED, including as part of CRLF
+// (TUI-16-FU-CRTEXT). A bare CR returns the cursor to the start of the line, so
+// "fake\rreal" printed by `jq -r .text` shows only "real": the sender repaints
+// a line it did not write. The rule is per character, so a CRLF body loses
+// `text` too; its bytes are still in `body`. Tab and newline stay allowed: tab
+// only advances to the next tab stop and newline only moves down, so neither
+// can move the cursor back over text already printed.
 //
 // JSON itself would escape the bytes below 0x20, so this is not about the
 // stream's validity; it is about what happens after `jq -r .text` strips the
@@ -411,7 +420,7 @@ func plainText(body []byte) (string, bool) {
 	}
 	for _, r := range string(body) {
 		switch {
-		case r == '\t' || r == '\n' || r == '\r':
+		case r == '\t' || r == '\n':
 		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
 			return "", false
 		case client.IsBidiOrInvisible(r):
