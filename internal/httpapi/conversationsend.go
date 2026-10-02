@@ -117,10 +117,18 @@ type ConversationMintResponseBody struct {
 	// pair each reservation with its conversation.
 	ConversationID string `json:"conversation_id"`
 
-	// Recipients is the conversation's membership resolved at mint time, the SET
-	// the client must sign. It is the durable record's creator plus its
-	// recipients, de-duplicated (see conversationMembers).
+	// Recipients is the conversation's DELIVERABLE membership resolved at mint
+	// time, the SET the client must sign: the durable record's creator plus its
+	// recipients, de-duplicated (see conversationMembers), minus every member that
+	// has left the bus (CONV-DOCS-FU-DEPARTED-MEMBER). The caller is always in it.
 	Recipients []string `json:"recipients"`
+
+	// Skipped is the members left out of Recipients because they have left the
+	// bus; [] when none. ALWAYS PRESENT, never omitted: its presence is also how a
+	// client learns this bus accepts signed_recipients on the send leg (an older
+	// bus rejects the unknown field with a 400), so a newer client talking to an
+	// older bus does not break.
+	Skipped []string `json:"skipped"`
 
 	// ExpiresAt is when the reservation stops being honoured (hub.MintTTL).
 	ExpiresAt string `json:"expires_at"`
@@ -162,6 +170,15 @@ type ConversationSendRequestBody struct {
 	// message, standard base64 of exactly 64 bytes. The signed recipient set is
 	// the conversation's membership the mint returned.
 	Signature string `json:"signature"`
+
+	// SignedRecipients is OPTIONAL: the recipient set the client signed (the
+	// mint's Recipients), echoed back. It is INPUT TO VALIDATE, never a delivery
+	// target — delivery is always to the server-resolved membership minus the
+	// departed (invariant 1). When present and not equal (as a set) to what this
+	// send would deliver to, the send is refused 409
+	// conversation_membership_changed, because recipients would otherwise get a
+	// message whose signature does not cover the set it was delivered to.
+	SignedRecipients []string `json:"signed_recipients,omitempty"`
 }
 
 // handleConversationMint serves POST /v1/conversations/mint (CONV-SEND-BY-ID):
@@ -188,6 +205,13 @@ func (s *Server) handleConversationMint(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	// Departed members are left out of the set to sign (CONV-DOCS-FU-DEPARTED-
+	// MEMBER): the send will skip them, and the signature must cover exactly the
+	// set the send delivers to. The mint does NOT refuse a conversation whose
+	// every other member has left — the send does, after its retry check, so a
+	// retry of a send that was accepted before they left still gets its original
+	// result (invariant 10).
+	deliver, skipped := s.hub.PartitionConversationMembers(sender, members)
 
 	m, err := s.hub.Mint(hub.MintRequest{
 		// The AUTHENTICATED principal, from the context. The body has no sender
@@ -218,6 +242,7 @@ func (s *Server) handleConversationMint(w http.ResponseWriter, r *http.Request) 
 			"message_id", m.MessageID,
 			"seq", m.Seq,
 			"members", len(members),
+			"skipped", len(skipped),
 		)
 	}
 
@@ -227,7 +252,8 @@ func (s *Server) handleConversationMint(w http.ResponseWriter, r *http.Request) 
 		Sender:         m.Sender,
 		Op:             m.Op,
 		ConversationID: body.ConversationID,
-		Recipients:     members,
+		Recipients:     deliver,
+		Skipped:        nonNilStrings(skipped),
 		ExpiresAt:      formatInstant(m.ExpiresAt),
 	})
 }
@@ -296,10 +322,23 @@ func (s *Server) handleConversationSend(w http.ResponseWriter, r *http.Request) 
 		// durable conversation this caller is a member of — never a free-form field,
 		// and it is excluded from the signature (invariant 9).
 		ConversationID: body.ConversationID,
+		// The set the client says it signed; validated against the deliverable
+		// set, never used as a delivery target (CONV-DOCS-FU-DEPARTED-MEMBER).
+		SignedRecipients: body.SignedRecipients,
 	})
 	if err != nil {
 		s.writeHubError(w, r, "conversation send", err)
 		return
+	}
+	if len(res.Skipped) > 0 {
+		// Skipping is reported, never silent: in the response and here.
+		s.log.Info("conversation send skipped members that have left the bus",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", sender,
+			"conversation_id", body.ConversationID,
+			"message_id", res.MessageID,
+			"skipped", res.Skipped,
+		)
 	}
 	s.writeSendResult(w, r, res, store.ContentHash(payload))
 }
@@ -546,6 +585,15 @@ func conversationMembers(rec store.ConversationRecord) []string {
 		add(r)
 	}
 	return out
+}
+
+// nonNilStrings returns xs, or an empty slice when xs is nil, so the field
+// encodes as [] rather than null.
+func nonNilStrings(xs []string) []string {
+	if xs == nil {
+		return []string{}
+	}
+	return xs
 }
 
 func containsString(xs []string, want string) bool {

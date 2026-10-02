@@ -278,6 +278,16 @@ WHAT IT DOES
   A conversation has at most 64 members. A message to a larger conversation is
   refused (its membership exceeds the durable recipient bound).
 
+MEMBERS WHO HAVE LEFT THE BUS
+  A member that has left the bus (` + "`agent-busctl leave`" + `, or a foreign member its
+  bus no longer advertises) is SKIPPED: the message goes to the remaining
+  members and the skipped ids are listed ("skipped" in --json). This includes a
+  conversation whose creator has left; its membership can no longer change.
+  If EVERY other member has left, nothing is sent: the bus answers 409 with
+  code conversation_no_deliverable_members, exit 7. If a member leaves while
+  the send is in flight, it is re-minted, re-signed and re-sent automatically
+  under the same key (up to 3 attempts; code conversation_membership_changed).
+
 WHERE THE BODY COMES FROM
   Exactly ONE source, and it is an error to give two:
 
@@ -312,15 +322,17 @@ IDEMPOTENCY — HOW TO RETRY SAFELY
 OUTPUT
   Human: the message id, sequence, recipients, timestamp, content hash and key.
   --json: one object with message_id, seq, from, broadcast, to, sent_at,
-  content_sha256, replayed, idempotency_key, ok.
+  content_sha256, replayed, idempotency_key, ok, and skipped (only when at least
+  one member was skipped). A failure object carries "code" when the bus sent one.
 
 EXIT CODES
   0 accepted and durable        5 the bus is unreachable
   1 internal error              6 the bus reported an error of its own
   2 bad usage: no conversation   7 the bus refused it (you are not a member, the
     id, no body, two body sources   conversation does not exist, or a 409: this
-  3 no usable identity             key was used with different content)
-  4 credential rejected         9 the bus has no route: it is older than this client
+  3 no usable identity             key was used with different content, or every
+  4 credential rejected            other member has left the bus)
+                                9 the bus has no route: it is older than this client
 `
 }
 
@@ -428,6 +440,12 @@ THE ONE FINAL CHANGE EVENT
   final message and nothing after it. A newly-added agent sees NOTHING sent before
   it joined (no backfill).
 
+MEMBERS WHO HAVE LEFT THE BUS
+  A member that has left the bus can be removed like any other: leave it out of
+  the --recipient list. The change event skips members that have left and lists
+  them ("skipped" in --json). The change is applied even when no member other
+  than you remains to receive the event.
+
 FLAGS
   --recipient <id>         a recipient's fully-qualified id; repeat for each one
                            (at least one; at most 64). This is the FULL new list.
@@ -448,7 +466,8 @@ IDEMPOTENCY — HOW TO RETRY SAFELY
 OUTPUT
   Human: the conversation id, creator, name, new recipients and the key.
   --json: one object with conversation_id, creator, name, recipients, replayed,
-  idempotency_key.
+  idempotency_key, and skipped (only when the change event skipped a member
+  that has left the bus; never on a replay).
 
 EXIT CODES
   0 changed and durable         5 the bus is unreachable
@@ -532,6 +551,9 @@ func emitMembershipChangeResult(env *cliEnv, res client.MembershipChangeResult) 
 			fmt.Fprintf(w, "  name       %s\n", res.Name)
 		}
 		fmt.Fprintf(w, "  recipients %s\n", strings.Join(res.Recipients, ", "))
+		if len(res.Skipped) > 0 {
+			fmt.Fprintf(w, "  skipped    %s (left the bus; the change event was not delivered to them)\n", strings.Join(res.Skipped, ", "))
+		}
 		fmt.Fprintf(w, "  key        %s\n", res.IdempotencyKey)
 		if res.Replayed {
 			fmt.Fprintf(w, "  note       replayed — the bus had already applied this change under this key, so nothing changed and no change event was re-delivered; this is the CURRENT membership\n")

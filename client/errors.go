@@ -173,6 +173,11 @@ type Error struct {
 	// happened before or without a response.
 	Status int
 
+	// Code is the bus's stable machine-readable reason from the response's
+	// "code" field, or "" when it sent none (most refusals). See the
+	// ErrorCode* constants (errorcode.go).
+	Code string
+
 	// Err is the underlying cause, if any. Exposed through Unwrap so
 	// errors.Is/As still work through this type.
 	Err error
@@ -353,6 +358,9 @@ type ErrorPayload struct {
 	Status   int    `json:"status,omitempty"`
 	ExitCode int    `json:"exit_code"`
 
+	// Code is the bus's stable reason code (Error.Code), when it sent one.
+	Code string `json:"code,omitempty"`
+
 	// IdempotencyKey is the retry handle for a failed mutating operation, under
 	// the SAME field name a successful send reports it under, so a consumer
 	// reads it the same way whichever it got.
@@ -377,6 +385,7 @@ func NewErrorPayload(err error) ErrorPayload {
 	if errors.As(err, &e) {
 		p.Remedy = e.Remedy
 		p.Status = e.Status
+		p.Code = e.Code
 		p.IdempotencyKey = e.IdempotencyKey
 	}
 	if p.Kind == KindInternal {

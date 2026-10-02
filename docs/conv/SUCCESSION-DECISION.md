@@ -60,3 +60,12 @@ The creator-disappears case is handled by expiry, not by an admin or a successio
 the admin principal (INVMINT-2) optional. Operator can veto toward `ADMIN_ESCAPE_HATCH` (accepting
 INVMINT-2 as load-bearing) or `SUCCESSION_TRANSFER` (a new authz concept) if a frozen conversation
 must be recoverable BEFORE its idle TTL elapses.
+
+## 2026-10-02 — the "frozen but sendable" assumption now holds in code
+
+`CONV-DOCS-FU-DEPARTED-MEMBER` closed the gap this ruling assumed away: before it, a conversation
+whose creator departed was NOT sendable — the departed creator being a member made every send
+`404 unknown recipient`. It now is: departed members (creator included) are SKIPPED rather than
+blocking delivery, so a creator-gone conversation stays usable by its remaining members, membership
+simply frozen until it is collected by expiry, exactly as this ruling's reasoning assumed. See
+`DECISIONS.md`'s `CONV-DOCS-FU-DEPARTED-MEMBER` entry (2026-10-02) for the mechanism.

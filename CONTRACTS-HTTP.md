@@ -317,6 +317,18 @@ verifier that turns it on; it is not itself that verifier.
 
 `HealthResponse` / `InfoResponse` / `ErrorResponse` types live in `internal/httpapi/server.go`. `EnrolRequestBody` / `EnrolResponseBody` / `SessionBeginRequestBody` / `SessionBeginResponseBody` / `SessionCompleteRequestBody` / `SessionCompleteResponseBody` live in `internal/httpapi/auth.go`. `AgentsResponseBody` / `MintRequestBody` / `MintResponseBody` / `BroadcastRequestBody` / `SendRequestBody` / `SendResponseBody` / `WireMessage` / `BatchResponseBody` live in `internal/httpapi/messages.go`. (`BroadcastRequestBody` is still declared but is **never decoded** — the route refuses before reading the body.)
 
+**`ErrorResponse.Code`** (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) is a STABLE,
+machine-readable reason, set only where the status alone cannot say WHICH refusal this is (today: the
+two conversation-send 409s below). Absent on every other error response. The values are a contract —
+**never renamed, never reused** — and today there are exactly two:
+
+| `code` | status | meaning |
+| --- | --- | --- |
+| `conversation_no_deliverable_members` | 409 | every member of the conversation other than the sender has departed the bus; a send would reach nobody. Nothing written. |
+| `conversation_membership_changed` | 409 | the conversation's deliverable membership is no longer the set the client signed (a member departed since the mint, or while the send/change was in flight). Nothing written, the reservation is not spent; re-mint under the same idempotency key, re-sign, re-send. |
+
+`client.Error.Code` / `client.ErrorPayload.Code` mirror these two values as `client.ErrorCodeConversationNoDeliverableMembers` / `client.ErrorCodeConversationMembershipChanged` (`client/errorcode.go`) — pinned as literals there because the client package must not import `internal/` (invariant 7).
+
 **`POST /v1/ack`** (`ACK-6`, 2026-08-16) is a messaging route too and is registered in this same
 block, so it authenticates identically. It is documented in full under
 `## The RECIPIENT ack route` at the end of this file rather than as a row here, because its answer
@@ -710,22 +722,26 @@ hub's existing fan-out (`hub.SendConversation`, a thin wrapper over the same `pu
 uses — there is no second delivery mechanism).
 
 The **member set** is the conversation's creator plus its recipients, de-duplicated. The durable
-message record stores that **expanded set** as its `recipients`, frozen at send time — the deliberate
-OPPOSITE of a broadcast (which stores a FLAG to avoid freezing the roster), because for a conversation
-the membership at send time is exactly what authorised delivery (`DECISIONS.md`, `CONV-SEND-BY-ID`).
-The sender is excluded from its own copy by `store.Message.VisibleTo`, so every OTHER member receives
-it. The set is bounded by `store.MaxRecipients` (**64**), not `signing.MaxRecipients`.
+message record stores that **expanded set, MINUS any departed member** (`CONV-DOCS-FU-DEPARTED-MEMBER`,
+2026-10-02), as its `recipients`, frozen at send time — the deliberate OPPOSITE of a broadcast (which
+stores a FLAG to avoid freezing the roster), because for a conversation the membership at send time is
+exactly what authorised delivery (`DECISIONS.md`, `CONV-SEND-BY-ID`). The sender is excluded from its
+own copy by `store.Message.VisibleTo`, so every OTHER addressable member receives it. The set is
+bounded by `store.MaxRecipients` (**64**), not `signing.MaxRecipients`, measured on the FULL
+membership before departed members are removed.
 
 **Both routes authenticate**: neither is on the allow-list (`httpapi.UnauthenticatedRoutes()`), so
 both are reachable only after `authMiddleware`'s default-deny resolves a live session (invariant 3).
 
 | Method | Path | Auth | Status | Response |
 | --- | --- | --- | --- | --- |
-| `POST` | `/v1/conversations/mint` | bearer | 201 | `{"message_id":"<bus>-<seq>","seq":<n>,"sender":"<bus>.<agent>","op":"send","conversation_id":"<bus>.<uuid>","recipients":["<bus>.<agent>",...],"expires_at":"<RFC3339Nano UTC>"}`. Resolves the conversation, checks the caller is a MEMBER, reserves the id+sequence (`hub.Mint`, op `send`), and returns the member SET to sign. Request body: `{"conversation_id":"<bus>.<uuid>","idempotency_key":"..."}` — **no sender field** (invariant 1). |
+| `POST` | `/v1/conversations/mint` | bearer | 201 | `{"message_id":"<bus>-<seq>","seq":<n>,"sender":"<bus>.<agent>","op":"send","conversation_id":"<bus>.<uuid>","recipients":["<bus>.<agent>",...],"skipped":[...],"expires_at":"<RFC3339Nano UTC>"}`. Resolves the conversation, checks the caller is a MEMBER, reserves the id+sequence (`hub.Mint`, op `send`), and returns the **DELIVERABLE** member set to sign (`recipients`) — the full membership minus any member that has departed (`CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02; see below). `skipped` carries the departed ids, **ALWAYS present**, `[]` when none — its presence is also how a client discovers this bus accepts `signed_recipients` on the send leg (an older bus rejects the unknown field with 400). The mint does **not** refuse a conversation whose every other member has departed — only the send does (next row), so a retry of an already-accepted send still reaches the replay (invariant 10). Request body: `{"conversation_id":"<bus>.<uuid>","idempotency_key":"..."}` — **no sender field** (invariant 1). |
 | `POST` | `/v1/conversations/mint` | bearer | 201 + `Idempotency-Replayed: true` | A re-mint under the same `(sender, op, idempotency_key)` returns the SAME reservation, body byte-identical, allocating nothing (invariant 10). |
-| `POST` | `/v1/conversations/send` | bearer | 201 | `{"message_id":...,"seq":...,"from":...,"broadcast":false,"to":[<the member set>],"sent_at":...,"content_sha256":...}` — the same `SendResponseBody` `/v1/send` returns. Request body: `{"conversation_id","body"(base64),"idempotency_key","sender","message_id","seq","timestamp_ms","signature"}` — the same signed fields as `/v1/send` with `to` replaced by `conversation_id`; **there is no `recipients` field** — the bus resolves the member set from the conversation (invariant 1). REMOTE members (FQ bus id != this bus) are delivered by the existing per-recipient relay egress (`hub.routeRemote` → `forwardOnward` → `Egress.Forward`), over the pinned relay transport, from the durable outbox written after the local commit (invariants 4, 11). The advisory unsigned `conversation_id` rides the relay envelope so the receiving bus can track the conversation (`CONV-TRACK-WIRE`). |
-| `POST` | `/v1/conversations/send` | bearer | 201 + `Idempotency-Replayed: true` | Same key + byte-identical body is a legitimate retry: the ORIGINAL result from the applied-key table, nothing re-applied (invariant 10). |
+| `POST` | `/v1/conversations/send` | bearer | 201 | `{"message_id":...,"seq":...,"from":...,"broadcast":false,"to":[<the DELIVERED member set>],"sent_at":...,"content_sha256":...,"skipped":[...]}` — `SendResponseBody` as `/v1/send` returns it, plus `skipped` (`omitempty`, present only when at least one member was skipped). Request body: `{"conversation_id","body"(base64),"idempotency_key","sender","message_id","seq","timestamp_ms","signature","signed_recipients"(optional)}` — the same signed fields as `/v1/send` with `to` replaced by `conversation_id`; **there is no `recipients` field** — the bus resolves the member set from the conversation (invariant 1), minus any member that has departed since (CONV-DOCS-FU-DEPARTED-MEMBER). `signed_recipients`, when present, is the set the client SIGNED (the mint's `recipients`); it is VALIDATION INPUT ONLY, never a delivery target — see the 409 row below. The durable message record and `to` name only the DELIVERED set. REMOTE members (FQ bus id != this bus) are delivered by the existing per-recipient relay egress (`hub.routeRemote` → `forwardOnward` → `Egress.Forward`), over the pinned relay transport, from the durable outbox written after the local commit (invariants 4, 11). The advisory unsigned `conversation_id` rides the relay envelope so the receiving bus can track the conversation (`CONV-TRACK-WIRE`). |
+| `POST` | `/v1/conversations/send` | bearer | 201 + `Idempotency-Replayed: true` | Same key + byte-identical body is a legitimate retry: the ORIGINAL result from the applied-key table, nothing re-applied (invariant 10). The applied-key lookup runs BEFORE the departed-member partition, against the recipients the original send was recorded with, so a member departing between the original send and its retry cannot turn a legitimate retry into a 409 (`hub.replayConversationSend`). `skipped` on the replay is the conversation's current membership minus the original's recorded recipients. |
 | both | `/v1/conversations/{mint,send}` | bearer | 404 | The conversation does not exist locally, **or** the caller is not a member of a LOCAL conversation. The two are **byte-identical** (`{"error":"conversation not found"}`) on purpose: 404 leaks less than 403, so a non-member cannot probe for conversation ids it is not in (invariants 1–3; the distinction is logged server-side at Debug). |
+| `POST` | `/v1/conversations/send` | bearer | 409 | **`CONV-DOCS-FU-DEPARTED-MEMBER` (2026-10-02).** `hub.ErrNoDeliverableRecipients`: every member other than the sender has departed the bus, so the send would reach nobody. `{"error":"every other member of this conversation has left the bus; there is no one to deliver to","code":"conversation_no_deliverable_members"}`. Nothing written; no disconnect (a merely-buggy client reaches this, invariant 10). |
+| `POST` | `/v1/conversations/send` | bearer | 409 | **`CONV-DOCS-FU-DEPARTED-MEMBER` (2026-10-02).** `hub.ErrConversationMembershipChanged`: the deliverable set at send time is not the set the client signed — either `signed_recipients` was present and did not set-equal the deliverable set, or a member departed in the race window between the partition and the durable write (`hub.ErrUnknownRecipient` from `publish`, converted to this before it reaches `writeHubError`). `{"error":"...","code":"conversation_membership_changed"}`. Nothing written, the reservation is NOT spent: re-mint under the SAME idempotency key (returns the same `message_id`/`seq` with current members), re-sign, re-send. |
 | `POST` | `/v1/conversations/mint` | bearer | 201 | **CHANGED (`CONV-XBUS-MINT`, 2026-09-16).** No LOCAL record, but this bus is TRACKING the conversation from a peer AND the outbound cross-bus query seam is wired (`httpapi.Options.ConversationMembersQuery != nil`, satisfied by `relay.NewConversationMembersQuery`). The MINT path now RESOLVES the membership cross-bus instead of returning 501: it queries the tracking peer over the pinned relay transport (the peer chain-forwards toward the origin) and returns the origin's authoritative member set to sign, together with a **HOME-minted** reservation. The origin supplies membership DATA only; the `message_id`/`seq` are minted by THIS bus (`hub.Mint`, invariant 1) — never adopted from the origin. The resolve runs BEFORE `hub.Mint`, so a failed query burns NO sequence (invariant 4). Same 201 body shape as the local-record row above. The caller-is-member and `store.MaxRecipients` checks still apply to the resolved set (a local non-member gets the leak-less 404; the returned ids are validated as fully-qualified, invariant 2). |
 | `POST` | `/v1/conversations/send` | bearer | 201 | **CHANGED (`CONV-XBUS-SEND`, 2026-09-16) — SEND now delivers cross-bus end to end.** No LOCAL record, but this bus is TRACKING the conversation from a peer AND the outbound cross-bus query seam is wired (`ConversationMembersQuery != nil`). The SEND path RESOLVES the membership cross-bus through the SAME seam the mint uses (`resolveTrackedConversationMembers`, now `allowCrossBus=true` on send) instead of returning 501, then publishes one directed multi-recipient message; REMOTE members egress over the pinned relay transport (see the send 201 row above). The resolve runs strictly BEFORE `checkSignedMint` and `hub.SendConversation`, so a failed query writes nothing and burns no id (invariants 1, 4). The client signed exactly this resolved set at mint. The caller-is-member and `store.MaxRecipients` checks still apply (a non-member gets the leak-less 404; the returned ids are validated fully-qualified, invariant 2). |
 | both | `/v1/conversations/{mint,send}` | bearer | 503 + `Retry-After` | **`CONV-XBUS-MINT` (2026-09-16); extended to SEND by `CONV-XBUS-SEND` (2026-09-16).** The cross-bus membership query failed **transiently** (`relay.ErrConvQueryUnavailable`: origin unreachable/refused, deadline elapsed, or peer "not now"). Body `{"error":"the conversation's membership could not be resolved from its origin bus right now; retry shortly"}`. A CLEAN RETRYABLE outcome — the CLI maps a 503 **with** `Retry-After` to "retry in a few seconds" (`client/transport.go`), **distinct** from the permanent 501 (`KindRejected`/do-not-retry) and from a **bare** 503 (a durability fault, invariant 4, classified fatal). Nothing was written and no reservation or message was minted, so retrying is safe (invariant 4). The RPC is bounded and can never hang. |
@@ -733,7 +749,7 @@ both are reachable only after `authMiddleware`'s default-deny resolves a live se
 | both | `/v1/conversations/{mint,send}` | bearer | 501 | **`CONV-TRACK-WIRE-FU-SENDROUTING` (2026-09-13); narrowed by `CONV-XBUS-MINT` (2026-09-16) then `CONV-XBUS-SEND` (2026-09-16) to a build with NO query seam.** No LOCAL record, but this bus is TRACKING the conversation from a peer (`store.ConversationTracker`, `s.conversationTracking != nil`), AND no outbound cross-bus query seam is wired (`ConversationMembersQuery == nil`, e.g. a non-federating build). Body `{"error":"conversation is tracked from a peer bus; cross-bus conversation send is not yet available on this bus"}`. With the seam wired, BOTH mint and send now resolve cross-bus and deliver (rows above); 501 is the honest fallback only where cross-bus resolution is genuinely unavailable. Deliberate, permanent and **non-retryable** — the same fail-closed posture `/v1/broadcast` uses; the client maps 501 to `KindRejected`/"do not retry". This 501 fires ONLY for a provably-tracked id, so the leak-less 404 above is preserved exactly; it leaks nothing `GET /v1/conversations/tracked` does not already expose. |
 | `POST` | `/v1/conversations/send` | bearer | 400 | The membership exceeds `store.MaxRecipients` (64) — a 64-recipient conversation whose creator is a 65th member cannot be delivered as one message; **or** the usual signed-send shape failures (`checkSignedMint`): signature not base64, not 64 bytes, absent; `message_id`/`seq` malformed or from another bus; `timestamp_ms` ≤ 0. |
 | `POST` | `/v1/conversations/send` | bearer | 403 | `checkSignedMint` check (d): the `sender` field is not the authenticated caller. As on `/v1/send`, a well-formed id for a DIFFERENT agent also drops the connection (invariant 10's replay clause); a malformed claim keeps it. |
-| `POST` | `/v1/conversations/send` | bearer | 404/409/503 | The recipient/idempotency/durability outcomes of the underlying send (`writeHubError`): `ErrUnknownRecipient` (a member left the roster) → 404; `ErrIdempotencyKeyReused`/`ErrUnknownMint`/`ErrMintMismatch` → 409; capacity/`ErrNotDurable` → 503. |
+| `POST` | `/v1/conversations/send` | bearer | 409/503 | The remaining idempotency/durability outcomes of the underlying send (`writeHubError`): `ErrIdempotencyKeyReused`/`ErrUnknownMint`/`ErrMintMismatch` → 409; capacity/`ErrNotDurable` → 503. `ErrUnknownRecipient` no longer reaches here as a bare 404 (`CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02): `hub.SendConversation` partitions departed members out before the write, and the one remaining race (a member departing between the partition and the durable write) is converted to `ErrConversationMembershipChanged` → 409, the row above. |
 
 The mint body is capped at `httpapi.MaxConversationRequestBytes` (32 KiB) and the send body at
 `httpapi.MaxMessageRequestBytes` (128 KiB) before the decoder. `ConversationMintRequestBody` /
@@ -765,13 +781,14 @@ both are reachable only after `authMiddleware`'s default-deny resolves a live se
 
 | Method | Path | Auth | Status | Response |
 | --- | --- | --- | --- | --- |
-| `POST` | `/v1/conversations/members/mint` | bearer | 201 | `{"message_id":"<bus>-<seq>","seq":<n>,"sender":"<bus>.<agent>","op":"send","conversation_id":"<bus>.<uuid>","recipients":[<the UNION of old and new membership>],"expires_at":"<RFC3339Nano UTC>"}`. Resolves the conversation, checks the caller is the CREATOR (`CONV-AUTHZ-CREATOR`), reserves the id+sequence (`hub.Mint`, op `send`), and returns the union to sign. Request body: `{"conversation_id":"<bus>.<uuid>","recipients":[<the NEW list>],"idempotency_key":"..."}` — **no sender field** (invariant 1). |
+| `POST` | `/v1/conversations/members/mint` | bearer | 201 | `{"message_id":"<bus>-<seq>","seq":<n>,"sender":"<bus>.<agent>","op":"send","conversation_id":"<bus>.<uuid>","recipients":[<the DELIVERABLE union of old and new membership>],"skipped":[...],"expires_at":"<RFC3339Nano UTC>"}`. Resolves the conversation, checks the caller is the CREATOR (`CONV-AUTHZ-CREATOR`), reserves the id+sequence (`hub.Mint`, op `send`), and returns the union to sign minus any member that has departed (`CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02). `skipped` is the departed ids, **ALWAYS present**, `[]` when none — same `signed_recipients` support signal as the send mint. Never refused for having no other live member: removing the LAST departed member is exactly the repair this route exists for. Request body: `{"conversation_id":"<bus>.<uuid>","recipients":[<the NEW list>],"idempotency_key":"..."}` — **no sender field** (invariant 1). |
 | `POST` | `/v1/conversations/members/mint` | bearer | 201 + `Idempotency-Replayed: true` | A re-mint under the same `(sender, op, idempotency_key)` returns the SAME reservation, allocating nothing (invariant 10). |
-| `POST` | `/v1/conversations/members` | bearer | 200 | `{"conversation_id":"<bus>.<uuid>","creator":"<bus>.<agent>","name":"...","recipients":[<the NEW list>]}`. Request body: `{"conversation_id","recipients"(the new list),"body"(base64 change-event descriptor),"idempotency_key","sender","message_id","seq","timestamp_ms","signature"}` — the same signed-field shape `/v1/conversations/send` uses, `sender` existing only so the SIGN-6 check that it equals the authenticated caller can be made (`checkSignedMint`). |
-| `POST` | `/v1/conversations/members` | bearer | 200 + `Idempotency-Replayed: true` | Same key + same payload is a legitimate retry: the response is the CURRENT membership from the applied-key table, nothing is changed and the change event is **not** re-delivered (invariant 10). |
+| `POST` | `/v1/conversations/members` | bearer | 200 | `{"conversation_id":"<bus>.<uuid>","creator":"<bus>.<agent>","name":"...","recipients":[<the NEW list>],"skipped":[...]}`. `skipped` (`omitempty`) is the members of the change event's union (old ∪ new) the event was NOT delivered to because they have departed; absent when none were skipped. Request body: `{"conversation_id","recipients"(the new list),"body"(base64 change-event descriptor),"idempotency_key","sender","message_id","seq","timestamp_ms","signature","signed_recipients"(optional)}` — the same signed-field shape `/v1/conversations/send` uses, `sender` existing only so the SIGN-6 check that it equals the authenticated caller can be made (`checkSignedMint`). The change is published through the SAME `hub.SendConversation` the send route uses, with `AllowSenderOnly` set, so it is delivered even when no member other than the creator remains (CONV-DOCS-FU-DEPARTED-MEMBER). |
+| `POST` | `/v1/conversations/members` | bearer | 200 + `Idempotency-Replayed: true` | Same key + same payload is a legitimate retry: the response is the CURRENT membership from the applied-key table, nothing is changed and the change event is **not** re-delivered (invariant 10). `skipped` is absent — a replay delivers nothing, so there is nothing to report. |
 | both | `/v1/conversations/members{/mint,}` | bearer | 404 | The conversation does not exist, **or** the caller is not its CREATOR. The two are **byte-identical** on purpose — 404 leaks less than 403, so a non-creator cannot probe for conversation ids it does not own (the same leak-less choice `/v1/conversations/{mint,send}` makes for membership). The admin path (a non-creator changing membership) is **not yet available** (`CONV-AUTHZ-ADMIN`, blocked on `INVMINT-2`: no operator principal exists yet), so this fails CLOSED. The distinction is logged server-side at Debug. |
 | both | `/v1/conversations/members{/mint,}` | bearer | 400 | The change-event recipient set — the UNION of old and new membership — exceeds `store.MaxRecipients` (64) and cannot be delivered as one message (`store.ErrConversationChangeEventTooLarge`); **or**, on `members` only, an invalid `recipients` list (`store.ErrInvalidConversation`) or a missing/invalid `idempotency_key` (`idem.ErrMissingKey`/`ErrInvalidKey`/`ErrInvalidAgent`); **or**, on `members` only, the usual signed-send shape failures `checkSignedMint` reports. |
 | `POST` | `/v1/conversations/members` | bearer | 409 | `store.ErrConversationKeyReused` — the SAME `idempotency_key` presented with a DIFFERENT payload: a protocol violation, not a retry. Rejected and logged; **the connection is KEPT** (invariant 10 — the key is the caller's own). |
+| `POST` | `/v1/conversations/members` | bearer | 409 | **`CONV-DOCS-FU-DEPARTED-MEMBER` (2026-10-02).** `hub.ErrConversationMembershipChanged`, mapped exactly as on `/v1/conversations/send` (`code: "conversation_membership_changed"`): the union the client signed no longer matches the deliverable set when the change event is about to be published. Nothing applied; re-mint, re-sign, re-change under the same key. **Before this change every hub refusal on this path, including the departed-member `ErrUnknownRecipient`, was answered `500 {"error":"internal error"}`** (`writeConversationError` had no case for a hub refusal); it is now mapped exactly as `writeHubError` maps the send route's refusals. |
 
 `ConversationMembersMintRequestBody` / `ConversationMembersChangeRequestBody` /
 `ConversationMembersChangeResponseBody` live in `internal/httpapi/conversationmembers.go`. The mint
@@ -871,46 +888,62 @@ agent-facing summary is `AGENT_PROTOCOL.md` "Conversations: the whole lifecycle 
 
 **Expiry.** `store.ConversationSweeper` evicts a conversation idle longer than
 `store.MaxConversationIdle` (720h) by writing a `convevict` tombstone (`CONTRACTS-ONDISK.md`). Idle
-time runs from the create's `created_at` or the last membership change; a send through
-`/v1/conversations/send` does NOT reset it (open: `CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`). After eviction
+time runs from the create's `created_at`, the last membership change, or a committed message's
+`sent_at` from a member's send (`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`): `store.ConversationStore` raises
+`lastActivityAt` to that `sent_at_unix_ns` as a monotonic max when the sender is the creator or a
+current recipient; a non-member's send does not touch it. After eviction
 every route answers exactly as for an id that never existed: `{mint,send}`, `members{/mint,}` and
 `show` return the byte-identical `404 {"error":"conversation not found"}`, and `GET
 /v1/conversations` omits it (`TestConversationEvictedIdIsIndistinguishableFromUnknown`). Messages
 already delivered are not removed. The sweep interval is the server flag `-conv-sweep-interval`
 (`CONTRACTS-CLI.md`).
 
-**Departed members.** A member that has left the bus (`POST /v1/leave`) stays in the conversation
-record; leaving does not change any conversation. Consequences on these routes:
-- `POST /v1/conversations/mint` still returns `201` (the mint checks membership of the CALLER, not
-  the roster), but `POST /v1/conversations/send` answers `404 {"error":"unknown recipient"}`
-  (`hub.ErrUnknownRecipient`) because `hub.SendConversation` requires every member to be enrolled or
-  peer-advertised. Nothing is written.
-- `POST /v1/conversations/members` that removes the departed member answers `500
-  {"error":"internal error"}`: `store.ChangeMembership` publishes the change event to the union of
-  old and new members first, the publish returns `hub.ErrUnknownRecipient`, and
-  `writeConversationError` has no case for it. Nothing is applied. If the creator itself left, no
-  principal can change the membership (`CONV-AUTHZ-CREATOR`) and every send fails, because the creator
-  is a member.
+**Departed members — SKIPPED, not a blocker (`CONV-DOCS-FU-DEPARTED-MEMBER`, operator ruling
+2026-10-02).** A member that has left the bus (`POST /v1/leave`) stays in the conversation record;
+leaving does not change any conversation. A member is **departed** when it is not addressable NOW: a
+local id no longer on the roster, or a foreign id no peer bus advertises any more — the same two
+authorities `hub.PartitionConversationMembers` consults. Consequences on these routes:
+- `POST /v1/conversations/mint` and `POST /v1/conversations/members/mint` return `201` with
+  `recipients` already excluding every departed member and `skipped` naming them — the signature the
+  client is about to produce covers exactly the set the send will deliver to.
+- `POST /v1/conversations/send` delivers to every member still addressable and reports the departed
+  ones in `skipped` (`omitempty`). It is refused with `409 code conversation_no_deliverable_members`
+  only when departing has left NO member but the sender; the mint itself is never refused by this
+  case, so a retry of an already-accepted send still reaches the replay (invariant 10) even after
+  every other member has since departed.
+- `POST /v1/conversations/members` applies the new recipient list and delivers the change event to
+  every addressable member of the union (old ∪ new), reporting the departed ones in `skipped`. It is
+  delivered even when the creator is the only addressable member left — removing the last departed
+  member is exactly the repair this route exists for (`AllowSenderOnly`), so it is never refused by
+  the no-deliverable-members case. If the creator itself has departed, no principal can change the
+  membership (`CONV-AUTHZ-CREATOR`), but the conversation STAYS SENDABLE by its remaining members —
+  membership is simply frozen, confirming the assumption in `docs/conv/SUCCESSION-DECISION.md`.
+- Both routes accept the optional `signed_recipients` echo and answer `409 code
+  conversation_membership_changed` when it disagrees with the deliverable set at send/change time, or
+  when a member departs in the race window between the partition and the durable write. Nothing is
+  written in either case, and the reservation is not spent; re-mint under the same idempotency key,
+  re-sign, re-send.
 
-The conversation then remains until expiry. This contradicts the assumption in
-`docs/conv/SUCCESSION-DECISION.md` that a creator-gone conversation stays sendable with frozen
-membership; it is open as `CONV-DOCS-FU-DEPARTED-MEMBER`.
+The conversation then remains until expiry (the ruling above does not change that).
 
 **Leave races (`AUTH-16`, `AUTH-11`).** A create by a creator that has left is `403 {"error":"creator
 is not enrolled on this bus"}` (the `POST /v1/conversations` row above). A conversation send by a
 sender that has left is the hub's `403` for `hub.ErrUnknownSender`, re-checked under the WAL
-transaction lock exactly as on `/v1/send`.
+transaction lock exactly as on `/v1/send`. This is distinct from a departed RECIPIENT: the sender
+itself leaving is `403`, a recipient leaving is skipped, never a sender-facing refusal on its own.
 
 **The client classifies these 404s as per-resource refusals, not version skew.**
 `client/transport.go`'s `statusError` treats a `404` as "the bus has no route" (`KindVersionSkew`,
 exit `9`) only when the path is outside `perResourceNotFoundRoutes` or the body is the bus's
 catch-all `{"error":"not found"}`. Fixed by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02):
 `perResourceNotFoundRoutes` now covers `/v1/send`, `/v1/conversations/show`,
-`/v1/conversations/{mint,send}` and `/v1/conversations/members{/mint,}`, so the leak-less `404` and
-the `unknown recipient` `404` on those routes are `KindRejected`/exit `7` — `agent-busctl
-conversation send` and `conversation members set` exit `7` for them, matching `conversation show`
-and `send`. A bus too old to serve `/v1/conversations/show` answers through its catch-all instead,
-so `agent-busctl conversation show` against such a bus now exits `9` where it previously exited `7`.
+`/v1/conversations/{mint,send}` and `/v1/conversations/members{/mint,}`, so the leak-less `404` on
+those routes is `KindRejected`/exit `7` — `agent-busctl conversation send` and `conversation members
+set` exit `7` for it, matching `conversation show` and `send`. The `unknown recipient` `404` that
+used to accompany a departed member is GONE (`CONV-DOCS-FU-DEPARTED-MEMBER`): a departed member no
+longer produces any 404 at all. A bus too old to serve `/v1/conversations/show` answers through its
+catch-all instead, so `agent-busctl conversation show` against such a bus now exits `9` where it
+previously exited `7`.
 
 **Tracking bound (the receiving side of `CONV-TRACK-WIRE`).** A relayed message carrying
 `conversation_id` is tracked under the authenticated peer (`store.ConversationTracker.Track`,

@@ -311,6 +311,12 @@ type SendResult struct {
 	// network failure and then invents a fresh key has not retried the send, it
 	// has sent a second message.
 	IdempotencyKey string `json:"idempotency_key"`
+
+	// Skipped is set only by a conversation send: the members the bus did NOT
+	// deliver to because they have left the bus (CONV-DOCS-FU-DEPARTED-MEMBER).
+	// Absent from the JSON when none were skipped. On a replay it is the members
+	// the original send skipped.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // AgentSummary is one entry of the bus's roster. It carries NO key material.
@@ -859,6 +865,11 @@ func (c *Client) submit(ctx context.Context, op, route string, body interface{},
 	}
 	for _, to := range result.To {
 		if err := validateServerField(op, "recipient id", to); err != nil {
+			return SendResult{IdempotencyKey: key}, writeFailed(op, key, err)
+		}
+	}
+	for _, sk := range result.Skipped {
+		if err := validateServerField(op, "skipped member id", sk); err != nil {
 			return SendResult{IdempotencyKey: key}, writeFailed(op, key, err)
 		}
 	}
@@ -1511,6 +1522,13 @@ func annotateIdempotencyConflict(op, key string, err error) error {
 	var e *Error
 	if !errors.As(err, &e) || e.Status != http.StatusConflict {
 		return err
+	}
+	if e.Code != "" {
+		// A 409 that names its own reason (CONV-DOCS-FU-DEPARTED-MEMBER's
+		// conversation codes) is NOT an idempotency conflict; rewriting it as one
+		// would tell the caller to change keys for a refusal about membership.
+		e.Kind = KindRejected
+		return e
 	}
 	detail := strings.TrimPrefix(e.Message, "the bus refused the request: ")
 	if strings.Contains(detail, mintLostMarker) {

@@ -41,6 +41,10 @@ type conversationMembersChangeRequestBody struct {
 	Seq            uint64   `json:"seq"`
 	TimestampMS    int64    `json:"timestamp_ms"`
 	Signature      string   `json:"signature"`
+
+	// SignedRecipients echoes the change event's signed recipient set; see
+	// conversationSendRequestBody.SignedRecipients. Omitted for an older bus.
+	SignedRecipients []string `json:"signed_recipients,omitempty"`
 }
 
 // conversationMembersChangeResponseBody is the 200 shape of POST
@@ -50,6 +54,7 @@ type conversationMembersChangeResponseBody struct {
 	Creator        string   `json:"creator"`
 	Name           string   `json:"name,omitempty"`
 	Recipients     []string `json:"recipients"`
+	Skipped        []string `json:"skipped,omitempty"`
 }
 
 // ChangeMembershipOptions is the input to ChangeConversationMembership.
@@ -96,6 +101,12 @@ type MembershipChangeResult struct {
 
 	// IdempotencyKey is the key this change was applied under.
 	IdempotencyKey string `json:"idempotency_key"`
+
+	// Skipped is the members of the change event's recipient set (old plus new
+	// members) the event was NOT delivered to because they have left the bus
+	// (CONV-DOCS-FU-DEPARTED-MEMBER). Absent when none were skipped, and on a
+	// replay (a replay delivers nothing).
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // membershipChangeEventBody is the change event's payload. The client constructs
@@ -154,42 +165,68 @@ func (c *Client) ChangeConversationMembership(ctx context.Context, opts ChangeMe
 	defer cancel()
 
 	// RESERVE (and resolve the union to sign), then SIGN, then CHANGE — all under
-	// the one key.
-	res, err := c.conversationMembersReserve(ctx, op, opts.ConversationID, opts.Recipients, key)
-	if err != nil {
-		return MembershipChangeResult{IdempotencyKey: key}, err
-	}
-	sig, timestampMS, err := c.signOutgoing(op, res.reservation, res.recipients, eventBody)
-	if err != nil {
-		return MembershipChangeResult{IdempotencyKey: key}, err
-	}
+	// the one key. Repeated under the SAME key on conversation_membership_changed
+	// (a member left between the mint and the change; nothing was applied), as
+	// SendToConversation does.
+	var (
+		out     conversationMembersChangeResponseBody
+		resp    *response
+		lastErr error
+	)
+	for attempt := 0; attempt < maxMembershipChangedAttempts; attempt++ {
+		res, err := c.conversationMembersReserve(ctx, op, opts.ConversationID, opts.Recipients, key)
+		if err != nil {
+			return MembershipChangeResult{IdempotencyKey: key}, err
+		}
+		sig, timestampMS, err := c.signOutgoing(op, res.reservation, res.recipients, eventBody)
+		if err != nil {
+			return MembershipChangeResult{IdempotencyKey: key}, err
+		}
 
-	var out conversationMembersChangeResponseBody
-	resp, err := c.authorizedRequest(ctx, request{
-		method: http.MethodPost,
-		path:   routeConversationMembers,
-		op:     op,
-		body: conversationMembersChangeRequestBody{
-			ConversationID: opts.ConversationID,
-			Recipients:     opts.Recipients,
-			Body:           eventBody,
-			IdempotencyKey: key,
-			Sender:         res.reservation.Sender,
-			MessageID:      res.reservation.MessageID,
-			Seq:            res.reservation.Seq,
-			TimestampMS:    timestampMS,
-			Signature:      sig,
-		},
-		out: &out,
-		// SAFE TO REPEAT: the idempotency key makes a repeat a retry the bus
-		// deduplicates — it does not re-apply the change or re-deliver the event.
-		retryable: true,
-	})
-	if err != nil {
+		out = conversationMembersChangeResponseBody{}
+		resp, err = c.authorizedRequest(ctx, request{
+			method: http.MethodPost,
+			path:   routeConversationMembers,
+			op:     op,
+			body: conversationMembersChangeRequestBody{
+				ConversationID:   opts.ConversationID,
+				Recipients:       opts.Recipients,
+				Body:             eventBody,
+				IdempotencyKey:   key,
+				Sender:           res.reservation.Sender,
+				MessageID:        res.reservation.MessageID,
+				Seq:              res.reservation.Seq,
+				TimestampMS:      timestampMS,
+				Signature:        sig,
+				SignedRecipients: res.signedRecipientsEcho(),
+			},
+			out: &out,
+			// SAFE TO REPEAT: the idempotency key makes a repeat a retry the bus
+			// deduplicates — it does not re-apply the change or re-deliver the event.
+			retryable: true,
+		})
+		if err == nil {
+			lastErr = nil
+			break
+		}
+		if errorCode(err) == ErrorCodeConversationMembershipChanged {
+			lastErr = err
+			continue
+		}
 		return MembershipChangeResult{IdempotencyKey: key}, writeFailed(op, key, err)
+	}
+	if lastErr != nil {
+		annotateRemedy(lastErr, "the conversation's membership kept changing while applying the change; nothing was changed. Retry with the same --idempotency-key")
+		return MembershipChangeResult{IdempotencyKey: key}, writeFailed(op, key, lastErr)
+	}
+	for _, sk := range out.Skipped {
+		if err := validateServerField(op, "skipped member id", sk); err != nil {
+			return MembershipChangeResult{IdempotencyKey: key}, err
+		}
 	}
 
 	return MembershipChangeResult{
+		Skipped:        out.Skipped,
 		ConversationID: out.ConversationID,
 		Creator:        out.Creator,
 		Name:           out.Name,
@@ -245,7 +282,8 @@ func (c *Client) conversationMembersReserve(ctx context.Context, op, conversatio
 		}
 	}
 	return conversationReservation{
-		reservation: reservation{MessageID: out.MessageID, Seq: out.Seq, Sender: out.Sender},
-		recipients:  out.Recipients,
+		reservation:    reservation{MessageID: out.MessageID, Seq: out.Seq, Sender: out.Sender},
+		recipients:     out.Recipients,
+		echoRecipients: out.Skipped != nil,
 	}, nil
 }

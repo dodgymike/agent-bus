@@ -422,7 +422,7 @@ func (c *Client) attempt(ctx context.Context, doer HTTPDoer, urlStr string, payl
 // watcher can stop and say so instead of looping forever on a dead bus.
 func statusError(op, path string, resp *http.Response, body []byte) *Error {
 	detail := decodeServerError(body)
-	e := &Error{Op: op, Status: resp.StatusCode, retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
+	e := &Error{Op: op, Status: resp.StatusCode, Code: decodeServerErrorCode(body), retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
 		e.Kind = KindAuth

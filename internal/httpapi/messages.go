@@ -272,6 +272,12 @@ type SendResponseBody struct {
 	To         []string `json:"to"`
 	SentAt     string   `json:"sent_at"`
 	ContentSHA string   `json:"content_sha256"`
+
+	// Skipped is set only on a conversation send (POST /v1/conversations/send):
+	// the members that were NOT delivered to because they have left the bus.
+	// Absent when none were skipped, and on every other route
+	// (CONV-DOCS-FU-DEPARTED-MEMBER).
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // WireMessage is one message as a client receives it.
@@ -816,6 +822,7 @@ func (s *Server) writeSendResult(w http.ResponseWriter, r *http.Request, res hub
 		To:         to,
 		SentAt:     formatInstant(res.SentAt),
 		ContentSHA: contentSHA,
+		Skipped:    res.Skipped,
 	})
 }
 
@@ -1153,6 +1160,28 @@ func (s *Server) writeHubError(w http.ResponseWriter, r *http.Request, op string
 	case errors.Is(err, hub.ErrUnknownRecipient):
 		s.log.Debug("message request rejected: unknown recipient", kv...)
 		s.writeJSON(w, r, http.StatusNotFound, ErrorResponse{Error: "unknown recipient"})
+
+	case errors.Is(err, hub.ErrNoDeliverableRecipients):
+		// CONV-DOCS-FU-DEPARTED-MEMBER: departed members are skipped, and here
+		// every member other than the sender has left. 409, not a silent 201: a
+		// message that reaches nobody is refused. Nothing was written; no
+		// disconnect (a merely-buggy client reaches this, invariant 10).
+		s.log.Info("conversation send refused: every other member of the conversation has left the bus", kv...)
+		s.writeJSON(w, r, http.StatusConflict, ErrorResponse{
+			Error: "every other member of this conversation has left the bus; there is no one to deliver to",
+			Code:  CodeConversationNoDeliverableMembers,
+		})
+
+	case errors.Is(err, hub.ErrConversationMembershipChanged):
+		// The deliverable set is not the set the client signed (a member left, or
+		// the membership changed, after the mint). Nothing was written and the
+		// reservation was not spent, so re-minting under the SAME key returns the
+		// same reservation with the current members to sign.
+		s.log.Info("conversation send refused: the deliverable membership changed since the mint", kv...)
+		s.writeJSON(w, r, http.StatusConflict, ErrorResponse{
+			Error: "the conversation's membership changed since the reservation was minted: mint again under the same idempotency key, re-sign and re-send",
+			Code:  CodeConversationMembershipChanged,
+		})
 
 	case errors.Is(err, hub.ErrUnknownSender):
 		// Authenticated, but not on this bus's roster. 403, not 401: the

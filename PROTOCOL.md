@@ -1723,6 +1723,14 @@ The **member set** is `creator ∪ recipients`, de-duplicated. A send must fit i
   form; `POST /v1/conversations/send` re-resolves the set and publishes through the same write path
   as `/v1/send`. The stored message's `recipients` is the member set at send time, so a member
   added later is not a recipient (no backfill, `CONV-JOINPOINT`).
+- **A departed member — one no longer addressable, local-left or foreign-unadvertised — is excluded
+  from the set the mint hands back to sign, not from the conversation record itself**
+  (`CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02). The mint also returns the excluded ids as `skipped`.
+  The send re-resolves the same way at send time and refuses with a stable error `code` (not a bare
+  status) when the set it would deliver to no longer matches what was signed, or when every other
+  member has departed — see `CONTRACTS-HTTP.md`'s conversation-send/membership sections for the two
+  values. This keeps the signed bytes and the delivered audience in agreement: a recipient could
+  otherwise be handed a message whose signature covers a set it does not match.
 - **`conversation_id` on a message is advisory and is excluded from the signed bytes.** It is
   stamped by the bus on a conversation send, carried on the relay envelope as `conversation_id`
   (`omitempty`; relay wire version unchanged at 1), and returned on `/v1/messages` and `/v1/wait`

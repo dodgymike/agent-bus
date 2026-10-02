@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -93,6 +94,12 @@ type ConversationMembersChangeRequestBody struct {
 	Seq         uint64 `json:"seq"`
 	TimestampMs int64  `json:"timestamp_ms"`
 	Signature   string `json:"signature"`
+
+	// SignedRecipients is OPTIONAL: the change event's recipient set the client
+	// signed (the members mint's Recipients), echoed back for validation only —
+	// see ConversationSendRequestBody.SignedRecipients. A mismatch is 409
+	// conversation_membership_changed.
+	SignedRecipients []string `json:"signed_recipients,omitempty"`
 }
 
 // ConversationMembersChangeResponseBody is the 200 body of POST
@@ -104,7 +111,23 @@ type ConversationMembersChangeResponseBody struct {
 	Creator        string   `json:"creator"`
 	Name           string   `json:"name,omitempty"`
 	Recipients     []string `json:"recipients"`
+
+	// Skipped is the members of the change event's recipient set (old ∪ new) the
+	// event was NOT delivered to because they have left the bus
+	// (CONV-DOCS-FU-DEPARTED-MEMBER). Absent when none were skipped, and on a
+	// replay (a replay delivers nothing, so there is nothing to report).
+	Skipped []string `json:"skipped,omitempty"`
 }
+
+// conversationEventPublishError marks an error that came from publishing the
+// membership-change event through the hub, so writeConversationError can map it
+// with writeHubError instead of falling through to a 500. Before
+// CONV-DOCS-FU-DEPARTED-MEMBER every hub refusal on this path — including the
+// unknown-recipient refusal a departed member caused — was answered 500.
+type conversationEventPublishError struct{ err error }
+
+func (e *conversationEventPublishError) Error() string { return e.err.Error() }
+func (e *conversationEventPublishError) Unwrap() error { return e.err }
 
 // handleConversationMembersMint serves POST /v1/conversations/members/mint:
 // resolve the conversation, check the caller is the CREATOR, and hand back the
@@ -137,6 +160,10 @@ func (s *Server) handleConversationMembersMint(w http.ResponseWriter, r *http.Re
 		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: "the membership change event would need to reach more than " + strconv.Itoa(store.MaxRecipients) + " members (old plus new) and cannot be delivered as a single message"})
 		return
 	}
+	// Departed members are left out of the set to sign; the change event skips
+	// them (CONV-DOCS-FU-DEPARTED-MEMBER). Never refused for having no other live
+	// member: removing the last departed member must stay possible.
+	deliver, skipped := s.hub.PartitionConversationMembers(sender, union)
 
 	m, err := s.hub.Mint(hub.MintRequest{
 		Sender:         sender,
@@ -164,6 +191,7 @@ func (s *Server) handleConversationMembersMint(w http.ResponseWriter, r *http.Re
 			"message_id", m.MessageID,
 			"seq", m.Seq,
 			"union", len(union),
+			"skipped", len(skipped),
 		)
 	}
 
@@ -173,7 +201,8 @@ func (s *Server) handleConversationMembersMint(w http.ResponseWriter, r *http.Re
 		Sender:         m.Sender,
 		Op:             m.Op,
 		ConversationID: body.ConversationID,
-		Recipients:     union,
+		Recipients:     deliver,
+		Skipped:        nonNilStrings(skipped),
 		ExpiresAt:      formatInstant(m.ExpiresAt),
 	})
 }
@@ -225,21 +254,50 @@ func (s *Server) handleConversationMembersChange(w http.ResponseWriter, r *http.
 	// calls this. The hub's own idempotency (keyed on body.IdempotencyKey) replays
 	// the ORIGINAL change event on a retry rather than delivering a second, so a
 	// removed member gets exactly one final message (CONV-IDEM case 3).
+	//
+	// Departed members of the union are SKIPPED by the hub, and the event is
+	// published even when no member other than the creator remains
+	// (AllowSenderOnly): the change is a durable state change the creator must be
+	// able to make, including removing the last departed member
+	// (CONV-DOCS-FU-DEPARTED-MEMBER).
+	var skipped []string
 	publish := func(union []string) error {
-		_, perr := s.hub.SendConversation(hub.ConversationSendRequest{
-			Sender:         sender,
-			Recipients:     union,
-			Body:           payload,
-			IdempotencyKey: body.IdempotencyKey,
-			SignedMint:     signed,
+		res, perr := s.hub.SendConversation(hub.ConversationSendRequest{
+			Sender:           sender,
+			Recipients:       union,
+			Body:             payload,
+			IdempotencyKey:   body.IdempotencyKey,
+			SignedMint:       signed,
+			SignedRecipients: body.SignedRecipients,
+			AllowSenderOnly:  true,
 		})
-		return perr
+		if perr != nil {
+			return &conversationEventPublishError{err: perr}
+		}
+		skipped = res.Skipped
+		return nil
 	}
 
 	rec, replayed, err := s.conversationMembers.ChangeMembership(sender, body.ConversationID, body.Recipients, body.IdempotencyKey, publish)
 	if err != nil {
+		var pe *conversationEventPublishError
+		if errors.As(err, &pe) {
+			// A hub refusal of the change event (membership changed since the
+			// mint, a reused key, an unspent reservation, capacity, durability).
+			// Nothing was applied; map it as the send route would.
+			s.writeHubError(w, r, "conversation membership change event", pe.err)
+			return
+		}
 		s.writeConversationError(w, r, err)
 		return
+	}
+	if len(skipped) > 0 {
+		s.log.Info("conversation membership change event skipped members that have left the bus",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", sender,
+			"conversation_id", rec.ID,
+			"skipped", skipped,
+		)
 	}
 
 	if replayed {
@@ -267,6 +325,7 @@ func (s *Server) handleConversationMembersChange(w http.ResponseWriter, r *http.
 		Creator:        rec.Creator,
 		Name:           rec.Name,
 		Recipients:     to,
+		Skipped:        skipped,
 	})
 }
 

@@ -556,6 +556,10 @@ func emitSendResult(env *cliEnv, res client.SendResult) error {
 		} else {
 			fmt.Fprintf(w, "  to         %s\n", strings.Join(res.To, ", "))
 		}
+		if len(res.Skipped) > 0 {
+			// Conversation sends only: members that have left the bus.
+			fmt.Fprintf(w, "  skipped    %s (left the bus; not delivered)\n", strings.Join(res.Skipped, ", "))
+		}
 		fmt.Fprintf(w, "  sent_at    %s\n", res.SentAt)
 		if res.ContentSHA256 != "" {
 			fmt.Fprintf(w, "  sha256     %s\n", res.ContentSHA256)

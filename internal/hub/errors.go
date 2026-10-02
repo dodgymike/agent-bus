@@ -24,6 +24,24 @@ var (
 	// know. The HTTP layer answers 404.
 	ErrUnknownRecipient = errors.New("hub: unknown recipient")
 
+	// ErrNoDeliverableRecipients reports a conversation send whose every member
+	// other than the sender has left the bus (CONV-DOCS-FU-DEPARTED-MEMBER). A
+	// conversation send SKIPS departed members, but a send that would skip ALL of
+	// them reaches nobody; it is refused rather than acknowledged as delivered.
+	// Nothing is written. The HTTP layer answers 409 with the stable code
+	// "conversation_no_deliverable_members".
+	ErrNoDeliverableRecipients = errors.New("hub: every other member of the conversation has left the bus; there is no recipient to deliver to")
+
+	// ErrConversationMembershipChanged reports a conversation send whose
+	// deliverable member set is not the set the client signed: a member left (or
+	// the membership was changed) between the mint and the send. The signature
+	// covers the recipient set, so delivering to a different set would hand every
+	// recipient a message whose signature does not verify. Nothing is written and
+	// the reservation is NOT spent; the remedy is to re-mint under the SAME key,
+	// re-sign and re-send. The HTTP layer answers 409 with the stable code
+	// "conversation_membership_changed".
+	ErrConversationMembershipChanged = errors.New("hub: the conversation's deliverable membership changed since the reservation was minted")
+
 	// ErrRelayedSender reports the sender of a RELAYED message that is either
 	// malformed or claims THIS bus's namespace.
 	//

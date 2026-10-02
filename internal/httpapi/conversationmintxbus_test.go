@@ -61,6 +61,13 @@ func newConversationMintXBusServer(t *testing.T, query httpapi.CrossBusConversat
 		NextIndex: walLog.Recovered().NextIndex,
 		Roster:    authRosterView{roster},
 		Logger:    logger,
+		// The peer's members must be ROUTABLE for the mint to hand them back to
+		// sign: since CONV-DOCS-FU-DEPARTED-MEMBER the mint leaves out members no
+		// authority can reach (they have left), exactly as the send skips them. A
+		// federated bus has a router, and hub.Open requires its Egress beside it;
+		// these mint-only tests never send, so the egress is a no-op.
+		RemoteRouter: xbusRouter{homeBus: msgTestBusID},
+		Egress:       mintOnlyEgress{},
 	})
 	if err != nil {
 		t.Fatalf("opening the hub: %v", err)
@@ -123,7 +130,7 @@ func TestConversationMintTrackedResolves(t *testing.T) {
 		query := httpapi.CrossBusConversationMembersQuery(func(_ context.Context, peerBusID, conversationID string) ([]string, error) {
 			atomic.AddInt32(&calls, 1)
 			gotPeer, gotConv = peerBusID, conversationID
-			return []string{trackedPeerBusID + ".creator", aliceID, trackedPeerBusID + ".other"}, nil
+			return []string{trackedPeerBusID + ".creator-1", aliceID, trackedPeerBusID + ".other-1"}, nil
 		})
 
 		srv, tracker := newConversationMintXBusServer(t, query)
@@ -148,7 +155,7 @@ func TestConversationMintTrackedResolves(t *testing.T) {
 
 		body := decodeBody(t, rec)
 		recipients := toStringSlice(body["recipients"])
-		if len(recipients) != 3 || !containsID(recipients, aliceID) || !containsID(recipients, trackedPeerBusID+".creator") || !containsID(recipients, trackedPeerBusID+".other") {
+		if len(recipients) != 3 || !containsID(recipients, aliceID) || !containsID(recipients, trackedPeerBusID+".creator-1") || !containsID(recipients, trackedPeerBusID+".other-1") {
 			t.Fatalf("mint returned recipients %v, want the origin's resolved set {%s.creator, alice, %s.other}", recipients, trackedPeerBusID, trackedPeerBusID)
 		}
 
@@ -173,7 +180,7 @@ func TestConversationMintTrackedResolves(t *testing.T) {
 		// non-member must be refused with the same 404 a nonexistent conversation
 		// gets — never handed a reservation or the membership list.
 		query := httpapi.CrossBusConversationMembersQuery(func(_ context.Context, _, _ string) ([]string, error) {
-			return []string{trackedPeerBusID + ".creator", trackedPeerBusID + ".other"}, nil
+			return []string{trackedPeerBusID + ".creator-1", trackedPeerBusID + ".other-1"}, nil
 		})
 		srv, tracker := newConversationMintXBusServer(t, query)
 		trackFromPeer(t, tracker, trackedConvID)
@@ -250,3 +257,9 @@ func TestConversationMintTrackedNoQuerySeamStays501(t *testing.T) {
 		t.Fatalf("tracked mint with no query seam = %d, want 501; body %s", rec.Code, rec.Body.String())
 	}
 }
+
+// mintOnlyEgress satisfies hub.Open's router-needs-egress rule for the
+// mint-only tests above, which never commit a message and so never forward one.
+type mintOnlyEgress struct{}
+
+func (mintOnlyEgress) Forward(store.Message) {}

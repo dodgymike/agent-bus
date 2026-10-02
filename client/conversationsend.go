@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"net/http"
 )
 
@@ -34,6 +35,13 @@ type conversationMintResponseBody struct {
 	ConversationID string   `json:"conversation_id"`
 	Recipients     []string `json:"recipients"`
 	ExpiresAt      string   `json:"expires_at"`
+
+	// Skipped is the members the bus left out of Recipients because they have
+	// left it. A POINTER so its PRESENCE can be told from its absence: a bus that
+	// sends it (even as []) accepts signed_recipients on the send leg; an older
+	// bus does not send it and would reject that field with a 400
+	// (CONV-DOCS-FU-DEPARTED-MEMBER).
+	Skipped *[]string `json:"skipped"`
 }
 
 // conversationSendRequestBody is the body of POST /v1/conversations/send, matching
@@ -49,7 +57,21 @@ type conversationSendRequestBody struct {
 	Seq            uint64 `json:"seq"`
 	TimestampMS    int64  `json:"timestamp_ms"`
 	Signature      string `json:"signature"`
+
+	// SignedRecipients echoes the set this client signed (the mint's
+	// recipients) so the bus can refuse with conversation_membership_changed
+	// rather than deliver a message whose signature does not cover the set it
+	// reaches. Validation input only; the bus still resolves delivery itself.
+	// Sent only to a bus whose mint advertised support (see
+	// conversationReservation.echoRecipients); omitted otherwise.
+	SignedRecipients []string `json:"signed_recipients,omitempty"`
 }
+
+// maxMembershipChangedAttempts bounds the re-mint/re-sign/re-send loop a
+// conversation_membership_changed refusal triggers. A member leaving is rare and
+// monotone, so a second attempt almost always succeeds; the bound stops a loop
+// against a bus whose membership keeps moving.
+const maxMembershipChangedAttempts = 3
 
 // ConversationSendOptions is the input to SendToConversation.
 type ConversationSendOptions struct {
@@ -73,6 +95,19 @@ type ConversationSendOptions struct {
 type conversationReservation struct {
 	reservation
 	recipients []string
+
+	// echoRecipients reports that the bus's mint response carried "skipped",
+	// which means it accepts signed_recipients on the send leg.
+	echoRecipients bool
+}
+
+// signedRecipientsEcho is the signed_recipients value to send: the signed set
+// when the bus accepts it, nil (omitted) otherwise.
+func (r conversationReservation) signedRecipientsEcho() []string {
+	if !r.echoRecipients {
+		return nil
+	}
+	return r.recipients
 }
 
 // SendToConversation sends one signed message to a conversation's CURRENT
@@ -114,26 +149,54 @@ func (c *Client) SendToConversation(ctx context.Context, opts ConversationSendOp
 	defer cancel()
 
 	// RESERVE (and resolve membership), then SIGN, then SEND — all under the one
-	// key, exactly as Send does.
-	res, err := c.conversationReserve(ctx, op, opts.ConversationID, key)
-	if err != nil {
-		return SendResult{IdempotencyKey: key}, err
-	}
-	sig, timestampMS, err := c.signOutgoing(op, res.reservation, res.recipients, opts.Body)
-	if err != nil {
-		return SendResult{IdempotencyKey: key}, err
-	}
+	// key, exactly as Send does. A conversation_membership_changed refusal (a
+	// member left between the mint and the send) wrote nothing and left the
+	// reservation unspent, so the whole three-step is repeated under the SAME key:
+	// the re-mint returns the same reservation with the current members to sign.
+	var lastErr error
+	for attempt := 0; attempt < maxMembershipChangedAttempts; attempt++ {
+		res, err := c.conversationReserve(ctx, op, opts.ConversationID, key)
+		if err != nil {
+			return SendResult{IdempotencyKey: key}, err
+		}
+		sig, timestampMS, err := c.signOutgoing(op, res.reservation, res.recipients, opts.Body)
+		if err != nil {
+			return SendResult{IdempotencyKey: key}, err
+		}
 
-	return c.submit(ctx, op, routeConversationSend, conversationSendRequestBody{
-		ConversationID: opts.ConversationID,
-		Body:           opts.Body,
-		IdempotencyKey: key,
-		Sender:         res.reservation.Sender,
-		MessageID:      res.reservation.MessageID,
-		Seq:            res.reservation.Seq,
-		TimestampMS:    timestampMS,
-		Signature:      sig,
-	}, key)
+		out, err := c.submit(ctx, op, routeConversationSend, conversationSendRequestBody{
+			ConversationID:   opts.ConversationID,
+			Body:             opts.Body,
+			IdempotencyKey:   key,
+			Sender:           res.reservation.Sender,
+			MessageID:        res.reservation.MessageID,
+			Seq:              res.reservation.Seq,
+			TimestampMS:      timestampMS,
+			Signature:        sig,
+			SignedRecipients: res.signedRecipientsEcho(),
+		}, key)
+		if err == nil {
+			return out, nil
+		}
+		switch errorCode(err) {
+		case ErrorCodeConversationMembershipChanged:
+			lastErr = err
+			continue
+		case ErrorCodeConversationNoDeliverableMembers:
+			annotateRemedy(err, "every other member of this conversation has left the bus; nothing was sent. Create a new conversation with `agent-busctl conversation create`, or (as its creator) add members with `agent-busctl conversation members set`")
+		}
+		return out, err
+	}
+	annotateRemedy(lastErr, "the conversation's membership kept changing while sending; nothing was sent. Retry with the same --idempotency-key")
+	return SendResult{IdempotencyKey: key}, lastErr
+}
+
+// annotateRemedy replaces the Remedy of the *Error inside err, if there is one.
+func annotateRemedy(err error, remedy string) {
+	var e *Error
+	if errors.As(err, &e) {
+		e.Remedy = remedy
+	}
 }
 
 // conversationReserve performs the first leg: it asks the bus to mint the id and
@@ -179,8 +242,9 @@ func (c *Client) conversationReserve(ctx context.Context, op, conversationID, ke
 		}
 	}
 	return conversationReservation{
-		reservation: reservation{MessageID: out.MessageID, Seq: out.Seq, Sender: out.Sender},
-		recipients:  out.Recipients,
+		reservation:    reservation{MessageID: out.MessageID, Seq: out.Seq, Sender: out.Sender},
+		recipients:     out.Recipients,
+		echoRecipients: out.Skipped != nil,
 	}, nil
 }
 

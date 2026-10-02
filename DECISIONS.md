@@ -10252,3 +10252,104 @@ conversation: the message is durable and delivered, then the conversation is col
 means re-checking idleness under the WAL transaction lock (the `writeAdmitted` seam), which also
 changes the eviction crash-test wrappers; it is filed as a follow-up rather than widened into this
 change.
+
+## 2026-10-02 — CONV-DOCS-FU-DEPARTED-MEMBER: conversation sends skip departed members
+
+Operator ruling, 2026-10-02 (verbatim in substance): **skip departed members** rather than block a
+conversation on them. A member is departed when it is not addressable now — a local id no longer on
+the roster (`agent-busctl leave`), or a foreign id no peer bus advertises any more. This replaces the
+prior behaviour (documented as open defects `CONV-DOCS-FU-DEPARTED-MEMBER`): a send to a conversation
+with any departed member answered `404 unknown recipient` outright, and `members set` answered `500
+internal error` when the removal itself required delivering to the departed id.
+
+**The mechanism.** `POST /v1/conversations/mint` and `POST /v1/conversations/members/mint` now return
+`recipients` as the DELIVERABLE set — the full membership minus every departed member — plus a new
+field `skipped` (the departed ids, **always present**, `[]` when none). The client signs the
+deliverable set. `POST /v1/conversations/send` and `POST /v1/conversations/members` accept an
+optional `signed_recipients` (the set the client signed) and re-partition the membership at send/
+change time; the durable message record and `to`/`recipients` name only the delivered set. The send
+response gains `skipped` (`omitempty`); the members-change response gains `skipped` (`omitempty`,
+absent on a replay — a replay delivers nothing).
+
+**Every-other-member-departed: 409, not a silent 201, and the mint does not refuse it.** If every
+member other than the sender has departed, `send` answers `409` with `code`
+`"conversation_no_deliverable_members"` and writes nothing — a message that reaches nobody is refused
+rather than silently accepted. The MINT does **not** apply this refusal: it always returns a reservation (even one whose
+`recipients` would end up empty-but-sender), so a RETRY of an already-accepted send still reaches the
+replay path before the partition can refuse it (invariant 10) — refusing at mint time would turn a
+legitimate retry of an old, already-delivered send into a new, unnecessary 409 once membership has
+since drifted. `members set` is deliberately NOT subject to this refusal (`AllowSenderOnly`):
+removing the last departed member is exactly the repair a creator needs to make, so the change event
+is delivered to the creator alone when that is everyone left.
+
+**The signed-set echo, and why.** The signature covers the recipient set (SIGN-6,
+`signing.Canonicalize`); recipients cannot yet verify it, but a future verifier — and any
+operator inspecting the wire — must find the signed set and the delivered set in agreement, or a
+message's signature would not cover the audience it actually reached. `signed_recipients` is
+VALIDATION INPUT ONLY, never a delivery target: delivery is always the server-resolved set minus the
+departed. When present and not set-equal to the deliverable set at send/change time, the bus answers
+`409 {"code":"conversation_membership_changed"}` — nothing written, the reservation NOT spent; the
+remedy is to re-mint under the SAME idempotency key (returns the same `message_id`/`seq` with current
+members), re-sign, re-send. `agent-busctl` does this automatically, up to 3 attempts, before
+surfacing it to the caller. The SAME code and remedy apply to the other way this can happen: a member
+departs in the race window between the server-side partition and the durable write (this was
+previously a bare `hub.ErrUnknownRecipient` 404; it is now converted to
+`ErrConversationMembershipChanged` before it reaches the client).
+
+**Replay-before-partition (invariant 10).** A retry of an already-applied conversation send must
+return the ORIGINAL result even if a member has departed since — otherwise a legitimate retry would
+see a smaller deliverable set, a different fingerprint, and a spurious 409. `hub.replayConversationSend`
+looks up the applied-key table FIRST, against the recipients the original send was recorded with,
+before the departed-member partition runs; a hit returns the original result with `skipped` recomputed
+as the conversation's CURRENT membership minus the original's recorded recipients. Only a miss falls
+through to the ordinary partition-then-publish path.
+
+**`members set` gains `AllowSenderOnly`.** `hub.SendConversation` is the one write path both the send
+route and the membership-change route use (there is no second delivery mechanism). The membership
+route sets `AllowSenderOnly: true` on its call so the change event is never refused by the
+no-deliverable-members case — the whole point of the route is to let a creator repair a conversation
+whose other members are all gone. An ordinary conversation send leaves it false.
+
+**Foreign-unadvertised members are classified identically to a local leave.**
+`hub.PartitionConversationMembers` treats "not on this bus's roster and not advertised by any peer" the
+same as "ran `agent-busctl leave`" — both are simply not addressable now. A consequence worth stating
+explicitly: a transient peer outage that temporarily withdraws an advertisement makes that foreign
+member look departed for the duration of the outage, and it is skipped and reported exactly as a
+genuinely-departed member would be. This is not distinguished from a permanent departure anywhere on
+this path; an operator reading the logs sees "skipped", not "why".
+
+**Known edge, recorded rather than fixed.** `hub.replayConversationSend`'s applied-key lookup is keyed
+on `(sender, OpSend, idempotency_key)` — the SAME scope a direct `/v1/send` uses. If an agent sent a
+direct message to itself (`/v1/send` with `to` = itself) under some key, and later issues a
+conversation send under that SAME key with a body that happens to match, the stored direct-send
+result could be returned as the conversation send's replay (the sender-inclusion and subset checks in
+`replayConversationSend` do not distinguish the two routes). This requires the agent to reuse its own
+key across routes with a matching body, which is already a case invariant 10 treats as "the caller's
+own mistake, not an attack" elsewhere on this path (see invariant 10's reused-key clause); it is
+recorded here rather than closed, because closing it would mean scoping idempotency keys per-route,
+which no other route on this bus does today.
+
+**Replay is refused when it would leave out a live member (gate fix, same day).** The reviewer and
+security gates both found that the first version replayed whenever the stored recipients were a
+subset of the current membership, so the same key and body sent to a DIFFERENT conversation with
+more live members came back `replayed:true`, delivered nothing to the extra members, and listed them
+as departed. `replayConversationSend` now replays only when every member the original left out is
+NOT deliverable now; otherwise `publish` answers `ErrIdempotencyKeyReused` (409), as it did before
+this task. Consequences: a retry after the creator ADDED a member is a 409 key reuse (the same
+answer as before this task, since the fingerprint covered the full membership); and because the
+applied-key record carries no conversation id, the same key and body sent to a different
+conversation whose only extra members have all left is still answered as a replay. Both stay inside
+the sender's own key scope and neither delivers to a live member less than the stored message did.
+Regression test: `internal/hub/conversationsend_test.go`, subtest "same key and body to a larger
+live membership is ErrIdempotencyKeyReused, not a replay".
+
+**Older clients and the signed set.** A client that does not send `signed_recipients` (a CLI built
+before this change) and races a member leaving between its mint and its send gets a durable
+recipient set smaller than the set it signed: the bus cannot detect the mismatch without the echo.
+Accepted: recipients cannot yet rely on bus-side verification of the recipient set, and every
+client built from this change sends the echo whenever the bus advertises support.
+
+Invariants read: 1 (server-authoritative membership and ids), 2 (fully-qualified ids on every
+partition check), 4 (nothing acknowledged before durable — the cross-bus and partition resolves run
+before any write), 9 (the signed set must agree with the delivered set), 10 (the three
+retry/violation/replay cases, and the new "do not disconnect" refusals).

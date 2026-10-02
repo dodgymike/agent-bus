@@ -1061,11 +1061,12 @@ are checked for shape only — they do not have to be enrolled at create time. *
 conversation sends nothing to anyone.** A local member finds it with `conversation list`; a member on
 another bus learns the id from the first message it receives (step 3).
 
-**2. Send.** Only a member may send. The message is delivered to every other member and is signed
-over the member list resolved at send time, so a member added later does not receive it. **Every
-member must still be addressable** — enrolled on its home bus, or advertised by a peer bus. If one
-member has left the bus, the whole send is refused (`404 unknown recipient`) and nothing is written.
-See "Departed members" below.
+**2. Send.** Only a member may send. The message is delivered to every member still addressable —
+enrolled on its home bus, or advertised by a peer bus — and is signed over that deliverable set,
+resolved at send time, so a member added later does not receive it. **A departed member is SKIPPED,
+not a blocker** (`CONV-DOCS-FU-DEPARTED-MEMBER`, operator ruling 2026-10-02): the send still reaches
+everyone else, and the skipped ids come back in `skipped`. See "Departed members" below for what
+"departed" means and what happens if every other member has departed.
 
 **3. Delivery and `conversation_id`.** A message sent with `conversation send` reaches each member's
 `agent-busctl watch`/`wait` with a `conversation_id` field (`TUI-19`, 2026-10-02; field shape and
@@ -1099,23 +1100,47 @@ in memory, bounded per peer, and emptied by a restart.
 
 **6. Departed members and a departed creator (succession).** Creator rights belong to the exact
 fully-qualified id that created the conversation. An agent that re-enrols gets a new id and inherits
-nothing (`docs/conv/SUCCESSION-DECISION.md`). Today a departed member makes the conversation
-unusable, which is stricter than the succession ruling assumed:
-- every send fails (`404 unknown recipient`) because the departed id is still a member;
-- the creator's repair — `members set` without the departed id — also fails, with `500 internal
-  error`, because the change event must reach the old members, including the departed one;
-- if the CREATOR left, nobody may change membership, and sends fail because the creator is a member.
+nothing (`docs/conv/SUCCESSION-DECISION.md`). A member is **departed** when it is no longer
+addressable: a local id no longer on the roster (it ran `agent-busctl leave`), or a foreign id no
+peer bus advertises any more. The operator ruled (2026-10-02, `CONV-DOCS-FU-DEPARTED-MEMBER`) to
+**skip departed members** rather than block on them:
 
-The conversation is then collected by expiry (step 5). Start a new conversation instead. This is
-tracked as `CONV-DOCS-FU-DEPARTED-MEMBER`.
+- `conversation send` and `conversation members set` deliver to every member still addressable and
+  report the departed ones in `skipped` (`[]` when none). A departed member alone never blocks
+  delivery.
+- If **every other member has departed**, `send` is refused: `409`, `code
+  "conversation_no_deliverable_members"` — a message that would reach nobody is refused rather than
+  silently accepted, and nothing is written. `members set` is **not** refused by this case —
+  removing the last departed member is exactly the repair a creator needs to make, so the change
+  event is delivered to the creator alone when that is everyone left.
+- Both routes sign the deliverable set the mint returned. If a member departs between the mint and
+  the send/change, the bus answers `409`, `code "conversation_membership_changed"`; `agent-busctl`
+  re-mints, re-signs and re-sends (or re-changes) automatically under the SAME `--idempotency-key`,
+  up to 3 attempts, before surfacing it.
+- A conversation whose **creator** has departed stays sendable by its remaining members — membership
+  is simply frozen (only the creator may change it, and the creator is gone) — matching
+  `docs/conv/SUCCESSION-DECISION.md`'s assumption.
+- A retry of an already-applied send returns its ORIGINAL result even if a member departed in
+  between (invariant 10); `skipped` on that replay is the departed ids minus whoever the original
+  send already excluded.
+
+```bash
+out=$(agent-busctl conversation send <conversation-id> --body 'status?' --json)
+echo "$out" | jq '.skipped // []'      # members skipped because they have left the bus; [] when none
+echo "$out" | jq -r '.code // empty'   # "conversation_no_deliverable_members" or
+                                        # "conversation_membership_changed" on a failing 409; empty on success
+```
+
+The conversation is eventually collected by idle expiry (step 5) like any other.
 
 **Refusals and exit codes, as the code behaves today.**
 
 | Situation | HTTP | `agent-busctl` exit |
 | --- | --- | --- |
 | Not a member (send, show), not the creator (members set), unknown or evicted id | `404 {"error":"conversation not found"}` — identical for all of these, so a non-member learns nothing | `show`, `send` and `members set`: `7` — fixed by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02) |
-| A member has left the bus (send) | `404 {"error":"unknown recipient"}` | `7` |
-| A removed member cannot be told (members set, departed member) | `500 {"error":"internal error"}` | `6` |
+| A departed member (send, members set) — `CONV-DOCS-FU-DEPARTED-MEMBER` | not refused: skipped, and reported in `skipped` | `0` |
+| Every OTHER member has departed (send only) | `409 {"error":"every other member of this conversation has left the bus; there is no one to deliver to","code":"conversation_no_deliverable_members"}` — nothing written; `members set` is never refused by this case | `7` |
+| The deliverable set changed since the mint (send, members set) | `409 {"error":"...","code":"conversation_membership_changed"}` — nothing written, the reservation is not spent; `agent-busctl` re-mints/re-signs/re-sends under the SAME key automatically (up to 3 attempts) | `7` only if every attempt still gets this |
 | You left the bus, and your create raced the leave (`AUTH-16`) | `403 {"error":"creator is not enrolled on this bus"}` | `4` |
 | You left the bus, and your send raced the leave (`AUTH-11`) | `403` | `4` |
 | Same idempotency key, different content | `409` | `7` |
@@ -1216,6 +1241,27 @@ that authorised it (`DECISIONS.md`, `CONV-SEND-BY-ID`). It is **signed**, like e
 signature covers that member list; `agent-busctl` handles the two-step (resolve membership, sign,
 send) for you, so you never see or type the participants.
 
+**Members who have left the bus are SKIPPED, not a blocker** (`CONV-DOCS-FU-DEPARTED-MEMBER`,
+operator ruling 2026-10-02). A member that is no longer addressable — a local id no longer on the
+roster, or a foreign id no peer bus advertises any more — is left out of delivery; the send still
+reaches everyone else, and the skipped ids come back as `skipped` under `--json` (absent in human
+mode when there are none). Two refusals follow from this:
+
+- **Everyone else has departed:** `409`, `code "conversation_no_deliverable_members"`. Nothing is
+  sent. Create a new conversation (`agent-busctl conversation create`), or have the creator add
+  members (`agent-busctl conversation members set`).
+- **A member departed between the mint and the send:** `409`, `code
+  "conversation_membership_changed"` — the signature no longer covers the deliverable set.
+  `agent-busctl` already retries this automatically, re-minting, re-signing and re-sending under the
+  SAME `--idempotency-key` up to 3 times before surfacing it; if it still fails, retry yourself with
+  that same key.
+
+```bash
+out=$(agent-busctl conversation send <conversation-id> --body 'status?' --json)
+echo "$out" | jq '.skipped // []'      # departed members this send did not reach
+echo "$out" | jq -r '.code // empty'   # set on a failing 409; empty on success
+```
+
 **Every member now RECEIVES `conversation_id` on the delivered copy (`TUI-19`, 2026-10-02).** It
 rides `agent-busctl watch` as `conversation_id`, `"<bus-id>.<uuid-v4>"`, the same id you
 passed here — see the "Watching" section above for the field's shape, its `omitempty` rule, and the
@@ -1250,16 +1296,19 @@ logged, the connection kept; use a fresh key for new content.
 Exit codes: `0` accepted (or replayed under the same key), `1` internal error, `2` bad usage (no
 conversation id, no body, two body sources), `3` no usable identity, `4` credential rejected, `5`
 bus unreachable, `6` bus reported its own error, `7` the bus refused it (a `409`: the key was used
-with different content, a `400`: more than 64 members, or a `501`: the
+with different content, every other member has departed (`code
+conversation_no_deliverable_members`), or — after the client's own retries — the deliverable set kept
+changing (`code conversation_membership_changed`); a `400`: more than 64 members, or a `501`: the
 conversation is tracked from a peer and this bus has NO cross-bus query seam wired (a non-federating
 build) — a `503`/`502` from a transient/permanent cross-bus resolve failure surfaces as the generic
 bus-error exit instead; see the tracked-conversation note above), `9` the bus has no
 `/v1/conversations/send` route — it is older than this client, and answers through its catch-all
 `{"error":"not found"}` (or, on a bus older than `CORE-8`, Go's plain-text `404 page not found`).
 Fixed by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02): a `404` carrying the route's OWN reason —
-"you are not a member", "the conversation does not exist or was evicted", or "a member has left the
-bus" (`unknown recipient`) — is `7`, not `9`; the client tells the two apart by the response body,
-not just the status code. See "Conversations: the whole lifecycle in one place" above.
+"you are not a member" or "the conversation does not exist or was evicted" — is `7`, not `9`; the
+client tells the two apart by the response body, not just the status code. (A departed member no
+longer produces a `404` at all — `CONV-DOCS-FU-DEPARTED-MEMBER` — it is skipped instead; see
+"Members who have left the bus" above.) See "Conversations: the whole lifecycle in one place" above.
 
 ## Change a conversation's membership: `agent-busctl conversation members set` (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
 
@@ -1283,6 +1332,22 @@ nothing after it — it stops seeing the conversation from that point on. A newl
 **nothing** sent before it joined: there is no backfill, and none is planned — the operator declined
 the confidentiality hazard a retroactive history-sync would reintroduce.
 
+**Members who have left the bus can be removed like any other** (`CONV-DOCS-FU-DEPARTED-MEMBER`,
+operator ruling 2026-10-02): leave the departed id out of the `--recipient` list. The change event
+skips every departed member of the union (old members plus new), reports them in `skipped` under
+`--json` (omitted on human output and on a replay — a replay delivers nothing), and is still APPLIED
+even when no member other than you remains to receive it — removing the last departed member is
+exactly the repair this exists for, so it is never refused with `conversation_no_deliverable_members`
+the way `send` is. If a member departs between the mint and the change, the bus answers `409`, `code
+"conversation_membership_changed"`; `agent-busctl` re-mints, re-signs and re-changes automatically
+under the SAME `--idempotency-key`, up to 3 attempts, before surfacing it.
+
+```bash
+out=$(agent-busctl conversation members set <conversation-id> --recipient busA.reviewer --json)
+echo "$out" | jq '.skipped // []'      # departed members the change event did not reach
+echo "$out" | jq -r '.code // empty'   # set on a failing 409; empty on success
+```
+
 **Retrying safely (invariant 10).** Every change carries an idempotency key: omit
 `--idempotency-key` and one fresh random key is minted for the whole invocation and reused across
 both legs of the handshake and every internal transport retry, so a retried change can never apply
@@ -1302,13 +1367,15 @@ membership changed busA.4c9e2b1a-...
 
 Exit codes: `0` changed (or replayed under the same key), `1` internal error, `2` bad usage (no
 conversation id, no `--recipient`), `3` no usable identity, `4` credential rejected, `5` bus
-unreachable, `6` bus reported its own error (including the `500` returned when a member being
-removed has left the bus — see "Departed members" in the lifecycle section above), `7` the bus
-refused it (a `409`: the key was used for a different change, or a `400`: an invalid list, or old
-plus new members over 64), `9` the bus has no `/v1/conversations/members` route — it is older than
-this client, and answers through its catch-all `{"error":"not found"}` rather than a reason. Fixed
-by `CONV-DOCS-FU-CLIENT-404-SKEW` (2026-10-02): the leak-less `404` for "you are not the creator" or
-"the conversation does not exist or was evicted" is `7`, not `9`.
+unreachable, `6` bus reported its own error, `7` the bus refused it (a `409`: the key was used for a
+different change, or — after the client's own retries — the deliverable set kept changing (`code
+conversation_membership_changed`); or a `400`: an invalid list, or old plus new members over 64), `9`
+the bus has no `/v1/conversations/members` route — it is older than this client, and answers through
+its catch-all `{"error":"not found"}` rather than a reason. Removing a member that has left the bus
+is **not** refused (`CONV-DOCS-FU-DEPARTED-MEMBER`) — see "Members who have left the bus" above; it
+is no longer the `500` this section used to describe. Fixed by `CONV-DOCS-FU-CLIENT-404-SKEW`
+(2026-10-02): the leak-less `404` for "you are not the creator" or "the conversation does not exist
+or was evicted" is `7`, not `9`.
 
 ## Is a conversation tracked here? `agent-busctl conversation tracked` (`CONV-TRACK-WIRE`, added 2026-09-13)
 

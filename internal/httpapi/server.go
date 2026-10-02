@@ -1032,7 +1032,25 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 // ErrorResponse is the body of any non-2xx JSON reply.
 type ErrorResponse struct {
 	Error string `json:"error"`
+
+	// Code is a STABLE machine-readable reason, set only where a client must
+	// branch on WHICH refusal this is and the status alone cannot say (two
+	// different 409s on the conversation send). Absent everywhere else. The
+	// values are a contract (CONTRACTS-HTTP.md): never renamed, never reused.
+	Code string `json:"code,omitempty"`
 }
+
+// Stable ErrorResponse.Code values (CONV-DOCS-FU-DEPARTED-MEMBER).
+const (
+	// CodeConversationNoDeliverableMembers: every member of the conversation
+	// other than the sender has left the bus, so a send would reach nobody.
+	CodeConversationNoDeliverableMembers = "conversation_no_deliverable_members"
+
+	// CodeConversationMembershipChanged: the conversation's deliverable members
+	// are no longer the set the client signed. Re-mint under the same key,
+	// re-sign and re-send.
+	CodeConversationMembershipChanged = "conversation_membership_changed"
+)
 
 // AllowGET is the Allow header a GET route sends with its 405. It names HEAD
 // as well because requireGET accepts HEAD -- an Allow header that omitted a

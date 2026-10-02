@@ -658,6 +658,14 @@ type Result struct {
 	// surfaces it as a header, leaving the body identical between the original
 	// and the replay.
 	Replayed bool
+
+	// Skipped is set ONLY by SendConversation: the conversation members that were
+	// NOT delivered to because they have left the bus (local id no longer on the
+	// roster, or foreign id no longer advertised by any peer). Nil for every
+	// other send. It is not stored in the applied-key record; on a replay
+	// SendConversation recomputes it as the conversation's membership minus the
+	// recipients the original send was recorded with (CONV-DOCS-FU-DEPARTED-MEMBER).
+	Skipped []string
 }
 
 // Open builds a Hub and rebuilds its serving copy from the durable log.
