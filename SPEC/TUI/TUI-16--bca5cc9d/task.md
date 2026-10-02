@@ -5,19 +5,19 @@
 | Public id | `bca5cc9d-5d66-4dac-a321-f43f8dbbf065` |
 | Key | TUI-16 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:22:58.833151+00:00 |
-| Updated | 2026-10-01T22:22:58.833151+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T07:34:43.375054+00:00 |
+| Completed | 2026-10-02T07:34:16.771865+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestTerminalSafe' ./client/...
+go test -race -count=1 -run '^TestTerminalSafeNeutralisesFormatControls$' ./client/
 ```
 
 ## Description
@@ -31,6 +31,8 @@ Security finding on TUI-5 (LOW, both audit rounds, pre-existing and not introduc
 > task's own field.
 
 
+- **follow-up** [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md)
+- **follow-up** [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md)
 - **follow-up of** [TUI-5](../TUI-5--b2a44ce9/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +43,16 @@ Security finding on TUI-5 (LOW, both audit rounds, pre-existing and not introduc
 
 
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md) — TUI-16-FU-CRTEXT: watch.go plainText lets CR into the NDJSON text field, letting jq -r .t… (todo)
+- [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md) — TUI-16-FU-VSANDDOCS: variation-selector smuggling + missing watch-omission test + three d… (todo)
 
 ---
 

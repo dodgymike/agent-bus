@@ -5,13 +5,13 @@
 | Public id | `7f62eeee-ce23-4a50-908e-d6f4210c720e` |
 | Key | LIVE-5 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:09.553500+00:00 |
-| Updated | 2026-08-09T08:59:09.553500+00:00 |
+| Updated | 2026-10-02T07:30:10.072839+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -33,11 +33,10 @@ Persist authenticated observation facts and reconstruct conservative status acro
 
 - **blocked by** [AUTH-3](../../AUTH/AUTH-3--d53e3b21/task.md)
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
-- **blocked by** [LIVE-2](../LIVE-2--c0f4db11/task.md)
 - **blocked by** [LIVE-3](../LIVE-3--c5c0a210/task.md)
 - **blocks** [LIVE-10](../LIVE-10--e06af8b7/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
 - **blocks** [LIVE-8](../LIVE-8--742dd0ec/task.md)
+- **superseded by** [LIVE-1](../LIVE-1--354e378c/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -47,6 +46,15 @@ Persist authenticated observation facts and reconstruct conservative status acro
 
 
 - [AUTH-3](../../AUTH/AUTH-3--d53e3b21/task.md) — AUTH-3: Roster persistence & recovery (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
 
 ---
 

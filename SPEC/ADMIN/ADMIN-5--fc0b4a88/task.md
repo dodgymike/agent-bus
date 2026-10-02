@@ -71,7 +71,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
+- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---
 

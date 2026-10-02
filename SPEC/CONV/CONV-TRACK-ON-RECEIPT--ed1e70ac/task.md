@@ -86,7 +86,7 @@ Parallel-safety: internal/relay + internal/hub, heavily contended by RELAY. Coor
 
 - [CONV-PEERQUOTA](../CONV-PEERQUOTA--35cb7dc6/task.md) — CONV-PEERQUOTA: bound conversation tracking per PEER on DISTINCT CONVERSATION IDS -- the… (done)
 - [CONV-TRACK-WIRE](../CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (done)
-- [TUI-19](../../TUI/TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (todo)
+- [TUI-19](../../TUI/TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (done)
 
 ---
 

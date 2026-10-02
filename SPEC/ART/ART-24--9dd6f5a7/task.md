@@ -34,8 +34,8 @@ Split from ART-15 (b88c1c59-489b-44ba-9499-e8b276909def) on 2026-10-01 by the or
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
-- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (todo)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (done)
+- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -44,7 +44,7 @@ Split from ART-15 (b88c1c59-489b-44ba-9499-e8b276909def) on 2026-10-01 by the or
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (done)
 
 ---
 

@@ -60,7 +60,7 @@ PROOF: go test -race -run "^TestReceiveRejectsBadSignature$" ./client -- RED TOD
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ART-18](../../ART/ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (todo)
+- [ART-18](../../ART/ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (done)
 - [ART-2](../../ART/ART-2--d8b2b551/task.md) — ART-2: Versioned authenticated artifact manifest and canonical metadata (done)
 - [CONV-CREATE-CLI](../../CONV/CONV-CREATE-CLI--627d20e0/task.md) — CONV-CREATE-CLI: mint a conversation -- HTTP route + agent-busctl subcommand + AGENT_PROT… (done)
 - [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)

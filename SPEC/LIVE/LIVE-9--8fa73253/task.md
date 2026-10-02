@@ -5,13 +5,13 @@
 | Public id | `8fa73253-12c2-4ac6-8237-bf41ecae0185` |
 | Key | LIVE-9 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P1 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:10.593151+00:00 |
-| Updated | 2026-08-09T08:59:10.593151+00:00 |
+| Updated | 2026-10-02T07:30:10.632730+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -33,7 +33,16 @@ Implement explicit unsubscribe, session expiry and disconnect cleanup; prove rac
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
 - **blocked by** [LIVE-8](../LIVE-8--742dd0ec/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **superseded by** [LIVE-6](../LIVE-6--5825cf57/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 
 ---
 

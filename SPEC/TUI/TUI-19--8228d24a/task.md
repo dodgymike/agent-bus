@@ -5,19 +5,19 @@
 | Public id | `8228d24a-17a9-4cb8-ab9f-f89882cc5f85` |
 | Key | TUI-19 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:22:59.569466+00:00 |
-| Updated | 2026-10-01T22:22:59.569466+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T07:34:43.554924+00:00 |
+| Completed | 2026-10-02T07:34:35.134825+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestWatchDeliversConversationID' ./client/...
+go test -race -count=1 -run "TestWatchDeliversConversationID|TestWireMessageCarries|TestReadValidatesConversationID|TestCLIWatchSurfacesConversationID|TestTUIConversationGroupsByID" ./internal/httpapi/ ./client/ ./cmd/agent-busctl/ ./cmd/agent-bus-tui/
 ```
 
 ## Description
@@ -31,6 +31,8 @@ Checked first: CONV-TRACK-WIRE (done) carries conversation_id on the RELAYED MES
 > task's own field.
 
 
+- **follow-up** [TUI-19-DEPLOY](../TUI-19-DEPLOY--74a92b82/task.md)
+- **follow-up** [TUI-19-FU-NONMEMBERMARKER](../TUI-19-FU-NONMEMBERMARKER--cd25d32a/task.md)
 - **follow-up of** [TUI-5](../TUI-5--b2a44ce9/task.md)
 - **relates to** [CONV-TRACK-WIRE](../../CONV/CONV-TRACK-WIRE--8bf8d87f/task.md)
 
@@ -45,6 +47,16 @@ Checked first: CONV-TRACK-WIRE (done) carries conversation_id on the RELAYED MES
 - [CONV-TRACK-ON-RECEIPT](../../CONV/CONV-TRACK-ON-RECEIPT--ed1e70ac/task.md) — CONV-TRACK-ON-RECEIPT: a bus starts tracking a conversation on first receipt -- gated by… (done)
 - [CONV-TRACK-WIRE](../../CONV/CONV-TRACK-WIRE--8bf8d87f/task.md) — CONV-TRACK-WIRE: carry conversation_id on the relayed message envelope and call Conversat… (done)
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-19-DEPLOY](../TUI-19-DEPLOY--74a92b82/task.md) — TUI-19-DEPLOY: rebuild + redeploy bus and every agent's CLI/TUI, then verify conversation… (todo)
+- [TUI-19-FU-NONMEMBERMARKER](../TUI-19-FU-NONMEMBERMARKER--cd25d32a/task.md) — TUI-19-FU-NONMEMBERMARKER: mark TUI conversation messages from a non-member sender; fix w… (todo)
 
 ---
 

@@ -5,14 +5,14 @@
 | Public id | `c5032eb8-b2aa-4370-b96f-ef45ac2066fa` |
 | Key | ART-21 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T21:09:06.262591+00:00 |
-| Updated | 2026-10-01T21:09:06.262591+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T07:22:25.797775+00:00 |
+| Completed | 2026-10-02T07:22:09.418890+00:00 |
 
 ## Proof command
 
@@ -31,6 +31,8 @@ Follow-up from ART-13 security review (LOW-2). client/artifact.WriteFile accepts
 > task's own field.
 
 
+- **follow-up** [ART-28](../ART-28--781544ea/task.md)
+- **follow-up** [a54d9ab7-44ea-446d-b5b9-fabf5d44a9d8](../../TOOLING/GOOS-windows-go-vet-.-client-fails-at-inviteclient_test--a54d9ab7/task.md)
 - **follow-up of** [ART-13](../ART-13--7ffa42c5/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +43,17 @@ Follow-up from ART-13 security review (LOW-2). client/artifact.WriteFile accepts
 
 
 - [ART-13](../ART-13--7ffa42c5/task.md) — ART-13: Artifact filesystem and content-safety boundary (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-26](../ART-26--5632f001/task.md) — ART-26: Inject WriteFile's own post-write read-back failure in client/artifact/fs_test.go (todo)
+- [ART-28](../ART-28--781544ea/task.md) — ART-28: checkArtifactDir should apply the WriteFile owner/mode rule up front; fix stale -… (todo)
+- [a54d9ab7-44ea-446d-b5b9-fabf5d44a9d8](../../TOOLING/GOOS-windows-go-vet-.-client-fails-at-inviteclient_test--a54d9ab7/task.md) — GOOS=windows go vet ./client fails at inviteclient_test.go:1014 (syscall.Mkfifo not decla… (todo)
 
 ---
 

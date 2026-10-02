@@ -125,9 +125,9 @@ template and refuses.
 - [ORCH-3](../../ORCH/ORCH-3--d75a3b68/task.md) — ORCH-3: first-boot ordering — a bus's first-ever boot can enrol NOBODY, and an orchestrat… (todo)
 - [ORCH-4](../../ORCH/ORCH-4--282a2e9c/task.md) — ORCH-4: restart semantics under an orchestrator — sessions are IN-MEMORY, so every pod re… (todo)
 - [TUI-3](../../TUI/TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
-- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
+- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 - [TUI-5](../../TUI/TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
-- [TUI-6](../../TUI/TUI-6--cb4e3fd7/task.md) — TUI-6: "and other people" — multiple humans as distinct enrolled identities, DMs between… (todo)
+- [TUI-6](../../TUI/TUI-6--cb4e3fd7/task.md) — TUI-6: "and other people" — multiple humans as distinct enrolled identities, DMs between… (done)
 
 ---
 

@@ -51,6 +51,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > task's own field.
 
 
+- **blocks** [TUI-22](../../TUI/TUI-22--01d7b2ec/task.md)
 - **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 - **supersedes** [CORE-5](../../CORE/CORE-5--06c5b1f5/task.md)
 
@@ -74,8 +75,11 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 
 - [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (todo)
 - [CORE-5](../../CORE/CORE-5--06c5b1f5/task.md) — CORE-5: Observability: metrics/inspect endpoint (follow-up) (superseded)
+- [LIVE-12](../../LIVE/LIVE-12--26b77c70/task.md) — LIVE-12: Liveness observability, metrics and audit (deferred)
+- [LIVE-7](../../LIVE/LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (done)
 - [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
-- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
+- [TUI-22](../../TUI/TUI-22--01d7b2ec/task.md) — TUI-22: TUI monitor: render bus status counters once ADMIN-8 lands (todo)
+- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---
 

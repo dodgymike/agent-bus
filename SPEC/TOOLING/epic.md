@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**12 open / 17 total.** Full records live in `SPEC/TOOLING/<task>/task.md`.
+**13 open / 18 total.** Full records live in `SPEC/TOOLING/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (12)
+## Open tasks (13)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | fe0d9030-f95f-49b9-ab3b-68c96860df8a | proof-check.sh cannot authenticate go test evidence against adversarial TestMain output | todo | P2 | [task.md](proof-check.sh-cannot-authenticate-go-test-evidence-agai--fe0d9030/task.md) | — | [cea09b96-72db-40f1-84b4-c2e227eae1cf](proof-check.sh-subtest-SKIP-PASS-lines-invisible-to-plai--cea09b96/task.md) |
 | 3dbbd034-d699-4184-aec8-7efe59dd5c67 | Reconcile derived prose references against real blocks edges and report the ranked gap | todo | P3 | [task.md](Reconcile-derived-prose-references-against-real-blocks-e--3dbbd034/task.md) | — | [CONTEXT-SPEC-DEPS](../CONTEXT/CONTEXT-SPEC-DEPS--8280358d/task.md) |
 | 637fca2f-0fa6-439a-b6eb-361b681cdf80 | ENV: docker CLI needs an explicit socket+binary shim for agent shells (workaround known,… | todo | P3 | [task.md](ENV-docker-CLI-needs-an-explicit-socket-binary-shim-for--637fca2f/task.md) | — | [DEPLOY-2-FU-CONTAINERNAME](../DEPLOY/DEPLOY-2-FU-CONTAINERNAME--e9dd20b4/task.md) [DEPLOY-2](../DEPLOY/DEPLOY-2--14f8ec3b/task.md) [DEPLOY-3](../DEPLOY/DEPLOY-3--9eaf2d19/task.md) |
+| a54d9ab7-44ea-446d-b5b9-fabf5d44a9d8 | GOOS=windows go vet ./client fails at inviteclient_test.go:1014 (syscall.Mkfifo not decla… | todo | P3 | [task.md](GOOS-windows-go-vet-.-client-fails-at-inviteclient_test--a54d9ab7/task.md) | follow-up of [ART-21](../ART/ART-21--c5032eb8/task.md) | [ART-21](../ART/ART-21--c5032eb8/task.md) [ART-22](../ART/ART-22--3bf42f3d/task.md) |
 | de0fc1df-a948-4b44-95a4-4b9d01cab267 | DECISIONS.md HTML-comment section fences are imbalanced (6 BEGIN / 8 END) -- introduced b… | todo | P3 | [task.md](DECISIONS.md-HTML-comment-section-fences-are-imbalanced--de0fc1df/task.md) | — | [MTLS-CLIENTAUTH](../MTLS/MTLS-CLIENTAUTH--cc9558a8/task.md) [RELAY-24-BLOCKER-HUBINGEST](../RELAY/RELAY-24-BLOCKER-HUBINGEST--9ee98866/task.md) [CLI-11](../UNASSIGNED/CLI-11--bf966c07/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [RELAY-45](../RELAY/RELAY-45--4be32336/task.md) |
 
 ## Closed tasks (5) — done, cancelled, superseded

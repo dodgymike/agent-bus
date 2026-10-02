@@ -67,7 +67,7 @@ CORRECTION (spec-keeper, 2026-08-02, from ID-3 security+reviewer gate findings):
 - [ID-3](../../ID/ID-3--745cce13/task.md) — ID-3: Agent id minting \`&lt;bus-id&gt;.&lt;name&gt;-&lt;n&gt;\` (done)
 - [IDEM-13](../../IDEM/IDEM-13--a869264d/task.md) — IDEM-13: Idempotent enrol / leave / peer-enrol (todo)
 - [IDEM-6](../../IDEM/IDEM-6--208c4fb5/task.md) — IDEM-6: Idempotent enrol, leave, and peer-enrol (superseded)
-- [LIVE-5](../../LIVE/LIVE-5--7f62eeee/task.md) — LIVE-5: Durable last-observation and restart liveness reconstruction (todo)
+- [LIVE-5](../../LIVE/LIVE-5--7f62eeee/task.md) — LIVE-5: Durable last-observation and restart liveness reconstruction (superseded)
 - [MSG-FU-ROSTERSOURCE](../MSG-FU-ROSTERSOURCE--fa26036c/task.md) — MSG-FU-ROSTERSOURCE: the hub must read the AUTHORITATIVE roster the moment AUTH-3 makes e… (done)
 - [MSG-FU-SUFFIXFLOOR](../../ID/MSG-FU-SUFFIXFLOOR--94159d93/task.md) — MSG-FU-SUFFIXFLOOR: resume per-name agent-id suffix counters from disk (agent ids are now… (in_progress)
 - [MSG-FU-SUFFIXFLOOR-FU-ENROLRECORDS](../../ID/MSG-FU-SUFFIXFLOOR-FU-ENROLRECORDS--477b8eeb/task.md) — MSG-FU-SUFFIXFLOOR-FU-ENROLRECORDS: fold ENROLMENT records into the legacy-dir suffix bac… (todo)

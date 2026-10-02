@@ -1,28 +1,43 @@
-# LIVE-15: Single- and multi-bus liveness subscription acceptance
+# LIVE-15: Single-bus liveness subscription acceptance (Phase 1)
 
 | Field | Value |
 | --- | --- |
 | Public id | `c9e65431-1e3d-47e2-ac79-76d23660977d` |
 | Key | LIVE-15 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:12.091246+00:00 |
-| Updated | 2026-08-09T08:59:12.091246+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T10:14:24.862516+00:00 |
+| Completed | 2026-10-02T10:14:19.986035+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestLivenessEndToEndSingleAndMultiBus$ ./tests/e2e'
+bash scripts/proof-check.sh 'go test -race -run "^TestLivenessEndToEndSingleBus$" ./tests/e2e'
 ```
 
 ## Description
 
-Exercise real authenticated single-bus and multi-bus topology: strict boundary, response replay rejection, restart, status subscription/resume/unsubscribe, roster removal, partition/recovery, backpressure and privacy. Reuse DEPLOY-3 rather than parallel harness. Invariants: 1,2,3,4,5,6,7,10,11. Prospective files: docker-compose.yml, tests/e2e/, cmd/agent-busctl/, AGENT_PROTOCOL.md.
+Exercise real authenticated single-bus liveness end to end: strict boundary (age == N is not
+alive), restart -> every agent unknown, watch resume across restart (cursor reset:true on boot_id
+mismatch), self-leave -> removed event (never read as stale), the exact LIVE-7 privacy field set
+(agent_id/state/age_s, no reason field, id set == /v1/agents id set), through the compiled CLI
+(agent-busctl liveness / --watch), never curl. Reuses the existing tests/e2e harness (bus-serve.sh-
+based, as ART-18 did) -- single bus only, no compose/multi-bus topology. Invariants: 1,2,3,4,5,6,7,
+10,11. Prospective files: tests/e2e/, cmd/agent-busctl/, AGENT_PROTOCOL.md.
+
+SPLIT 2026-10-02 per LIVE-1's ruling (Q4=a: single bus first). This task is the PHASE-1,
+SINGLE-BUS acceptance test only -- the DEPLOY-3 edge is DROPPED (that compose-acceptance
+dependency belongs to the Phase-2 multi-bus successor, LIVE-16, not here). Depends on LIVE-6 only
+(LIVE-6 already depends on LIVE-2 and LIVE-7, so this remains at Phase-1 critical-path depth 3 from
+LIVE-1). Title and opening corrected on re-review (2026-10-02) to remove residual
+multi-bus/DEPLOY-3 wording left over from the pre-split scope; the multi-bus/partition/federation
+half of the original scope moved to LIVE-16 (Phase-2 successor, follow_up edge recorded), which
+keeps the DEPLOY-3 dependency.
 
 ## Relations (authoritative)
 
@@ -31,20 +46,11 @@ Exercise real authenticated single-bus and multi-bus topology: strict boundary, 
 > task's own field.
 
 
-- **blocked by** [DEPLOY-3](../../DEPLOY/DEPLOY-3--9eaf2d19/task.md)
-- **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
-- **blocked by** [LIVE-10](../LIVE-10--e06af8b7/task.md)
-- **blocked by** [LIVE-11](../LIVE-11--3662e698/task.md)
-- **blocked by** [LIVE-12](../LIVE-12--26b77c70/task.md)
-- **blocked by** [LIVE-13](../LIVE-13--f24219e0/task.md)
-- **blocked by** [LIVE-14](../LIVE-14--d4e8063c/task.md)
-- **blocked by** [LIVE-3](../LIVE-3--c5c0a210/task.md)
-- **blocked by** [LIVE-4](../LIVE-4--6376660b/task.md)
-- **blocked by** [LIVE-5](../LIVE-5--7f62eeee/task.md)
 - **blocked by** [LIVE-6](../LIVE-6--5825cf57/task.md)
-- **blocked by** [LIVE-7](../LIVE-7--09bc72d0/task.md)
-- **blocked by** [LIVE-8](../LIVE-8--742dd0ec/task.md)
-- **blocked by** [LIVE-9](../LIVE-9--8fa73253/task.md)
+- **follow-up** [LIVE-16](../LIVE-16--51ba89b6/task.md)
+- **follow-up of** [LIVE-18](../LIVE-18--abd76072/task.md)
+- **follow-up of** [LIVE-19](../LIVE-19--adb43548/task.md)
+- **follow-up of** [LIVE-20](../LIVE-20--92eccb15/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -53,7 +59,26 @@ Exercise real authenticated single-bus and multi-bus topology: strict boundary, 
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ART-18](../../ART/ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (done)
 - [DEPLOY-3](../../DEPLOY/DEPLOY-3--9eaf2d19/task.md) — DEPLOY-3: multi-bus Compose profile (2+ peered buses) for RELAY end-to-end testing (todo)
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-16](../LIVE-16--51ba89b6/task.md) — LIVE-16: Multi-bus liveness subscription acceptance (Phase 2) (deferred)
+- [LIVE-2](../LIVE-2--c0f4db11/task.md) — LIVE-2: Monotonic timing, threshold boundary and clock-skew contract (done)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+- [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-16](../LIVE-16--51ba89b6/task.md) — LIVE-16: Multi-bus liveness subscription acceptance (Phase 2) (deferred)
+- [LIVE-18](../LIVE-18--abd76072/task.md) — LIVE-18: bus-serve.sh needs an AGENT_BUS_LIVENESS_THRESHOLD passthrough (todo)
+- [LIVE-19](../LIVE-19--adb43548/task.md) — LIVE-19: tests/e2e run() passes the whole os.Environ(), leaking AGENT_BUS_* overrides int… (todo)
+- [LIVE-20](../LIVE-20--92eccb15/task.md) — LIVE-20: client/session.go left-agent remedy wording is misleading (says 'enrolled with a… (todo)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
 
 ---
 

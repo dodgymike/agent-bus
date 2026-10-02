@@ -32,6 +32,7 @@ Security re-verify finding on TUI-5 (LOW, non-blocking): render(reserved)'s list
 
 
 - **follow-up of** [TUI-5](../TUI-5--b2a44ce9/task.md)
+- **relates to** [TUI-26](../TUI-26--c9ebc34b/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +42,15 @@ Security re-verify finding on TUI-5 (LOW, non-blocking): render(reserved)'s list
 
 
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (todo)
 
 ---
 

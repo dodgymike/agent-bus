@@ -11,13 +11,13 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T21:25:55.584357+00:00 |
-| Updated | 2026-10-01T22:05:03.479292+00:00 |
+| Updated | 2026-10-02T06:13:09.949598+00:00 |
 | Completed | 2026-10-01T22:04:54.622118+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n "path assembled by concatenation" cmd/agent-busctl/noprompt_guard_test.go && echo TUI10_BLINDSPOT_DOCUMENTED
+grep -n "comes from run-time data" cmd/agent-busctl/noprompt_guard_test.go && echo TUI10_BLINDSPOT_DOCUMENTED
 ```
 
 ## Description
@@ -55,9 +55,9 @@ RED baseline observed by spec-keeper at filing (2026-10-01): `grep -n "path asse
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-12](../TUI-12--b216b490/task.md) — TUI-12: GUARD follow-up — ban syscall.Pread/Exec/ForkExec/Splice/Tee/Sendfile/Open on fd 0 (in_progress)
-- [TUI-13](../TUI-13--87bb8d54/task.md) — TUI-13: GUARD follow-up — ban unsafe.Pointer / reflect.FieldByName bypass of check 5 (std… (in_progress)
-- [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (in_progress)
+- [TUI-12](../TUI-12--b216b490/task.md) — TUI-12: GUARD follow-up — ban syscall.Pread/Exec/ForkExec/Splice/Tee/Sendfile/Open on fd 0 (done)
+- [TUI-13](../TUI-13--87bb8d54/task.md) — TUI-13: GUARD follow-up — ban unsafe.Pointer / reflect.FieldByName bypass of check 5 (std… (done)
+- [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (done)
 
 ---
 

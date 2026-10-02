@@ -59,7 +59,7 @@ A broadcast/DM whose target is (or might be, for broadcast) on a peer bus is for
 - [CRYPTO-9](../../CRYPTO/CRYPTO-9--0a4562fc/task.md) — CRYPTO-9: Cross-bus relay of encrypted messages -- what an intermediate bus can and canno… (deferred)
 - [IDEM-15](../../IDEM/IDEM-15--ab3f48b0/task.md) — IDEM-15: Relay duplicate suppression via idempotency keys (todo)
 - [IDEM-7](../../IDEM/IDEM-7--1c490a08/task.md) — IDEM-7: Exactly-once application on the relay path -- dedupe on the ORIGIN's identity, co… (superseded)
-- [LIVE-11](../../LIVE/LIVE-11--3662e698/task.md) — LIVE-11: Federation ownership, multi-hop liveness and partition semantics (todo)
+- [LIVE-11](../../LIVE/LIVE-11--3662e698/task.md) — LIVE-11: Federation ownership, multi-hop liveness and partition semantics (deferred)
 - [MTLS-RELAYGUARD](../../MTLS/MTLS-RELAYGUARD--8192c3c7/task.md) — MTLS-RELAYGUARD: bus-to-bus relay links are mutually authenticated too -- acceptance crit… (todo)
 - [RATCHET-2](../../RATCHET/RATCHET-2--ade31a62/task.md) — RATCHET-2: Threat model -- what Ed25519 signing defends against, and explicitly what it d… (todo)
 - [RELAY-2-FU-IDEM-ROSTEROP](../../IDEM/RELAY-2-FU-IDEM-ROSTEROP--083eddd6/task.md) — RELAY-2-FU-IDEM-ROSTEROP: internal/idem has no OpRosterSync, so roster pushes borrow OpPe… (todo)

@@ -46,7 +46,7 @@ _None recorded._
 
 - [521d68b5-4181-4df6-b3c2-ef660ff5461d](../../TOOLING/proof-check.sh-cannot-tell-executed-from-asserted-adopt--521d68b5/task.md) — proof-check.sh cannot tell "executed" from "asserted" -- adopt a zero-probe guard convent… (todo)
 - [AUTH-1](../AUTH-1--54fa94c0/task.md) — AUTH-1: POST /v1/enroll -- signed credential issuance (done)
-- [AUTH-2-FU-POLLEXPIRY](../AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (done)
+- [AUTH-2-FU-POLLEXPIRY](../AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (todo)
 - [AUTH-2-FU-RATELIMIT](../AUTH-2-FU-RATELIMIT--504caef3/task.md) — AUTH-2-FU-RATELIMIT: Rate-limit the unauthenticated routes and the 401 path (superseded)
 - [AUTH-2-FU-SESSMU](../AUTH-2-FU-SESSMU--160b765b/task.md) — AUTH-2-FU-SESSMU: auth.Service.Authenticate now takes an exclusive mutex on every request… (todo)
 - [AUTH-6](../AUTH-6--1640e0b4/task.md) — AUTH-6: Auth FAIL-OPEN risk -- wrap the mux with auth + an explicit unauthenticated allow… (superseded)

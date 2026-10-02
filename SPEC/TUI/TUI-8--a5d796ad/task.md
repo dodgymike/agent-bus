@@ -57,9 +57,9 @@ RED baseline observed by spec-keeper at filing (2026-10-01): `go test -race -run
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-12](../TUI-12--b216b490/task.md) — TUI-12: GUARD follow-up — ban syscall.Pread/Exec/ForkExec/Splice/Tee/Sendfile/Open on fd 0 (in_progress)
-- [TUI-13](../TUI-13--87bb8d54/task.md) — TUI-13: GUARD follow-up — ban unsafe.Pointer / reflect.FieldByName bypass of check 5 (std… (in_progress)
-- [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (in_progress)
+- [TUI-12](../TUI-12--b216b490/task.md) — TUI-12: GUARD follow-up — ban syscall.Pread/Exec/ForkExec/Splice/Tee/Sendfile/Open on fd 0 (done)
+- [TUI-13](../TUI-13--87bb8d54/task.md) — TUI-13: GUARD follow-up — ban unsafe.Pointer / reflect.FieldByName bypass of check 5 (std… (done)
+- [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (done)
 
 ---
 

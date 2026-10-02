@@ -5,24 +5,20 @@
 | Public id | `b216b490-f5d1-4f5d-aa3a-fdfa32a31ead` |
 | Key | TUI-12 |
 | Epic | [TUI](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:06:30.743802+00:00 |
-| Updated | 2026-10-01T22:09:23.725041+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T06:29:16.297876+00:00 |
+| Completed | 2026-10-02T06:29:01.294319+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run 'TestBusctlNeverPromptsBansFdZeroSyscalls' ./cmd/agent-busctl/... && echo TUI12_FDZERO_BANNED_OK
 ```
-
-## Status note
-
-feature-runner: combined change in cmd/agent-busctl/noprompt_guard_test.go (all three edit the same guard file); worktree agent-aee599bf83b24742e @ 482a6fc
 
 ## Description
 
@@ -43,6 +39,8 @@ RED/VACUOUS baseline observed by spec-keeper at filing (2026-10-01): `go test -r
 > task's own field.
 
 
+- **follow-up** [TUI-24](../TUI-24--b8e3f669/task.md)
+- **follow-up** [TUI-25](../TUI-25--1b487f23/task.md)
 - **follow-up of** [TUI-7](../TUI-7--61bd48db/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -55,6 +53,17 @@ RED/VACUOUS baseline observed by spec-keeper at filing (2026-10-01): `go test -r
 - [TUI-10](../TUI-10--a568fab2/task.md) — TUI-10: doc follow-up — no-prompt guard comment must state the concatenated-path blind sp… (done)
 - [TUI-7](../TUI-7--61bd48db/task.md) — TUI-7: GUARD follow-up — TestBusctlNeverPrompts must ban syscall.Read/Dup/Dup2/Dup3 (toda… (done)
 - [TUI-8](../TUI-8--a5d796ad/task.md) — TUI-8: GUARD follow-up — exempt send.go's .stdin bool field by receiver TYPE (bodySource)… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (done)
+- [TUI-24](../TUI-24--b8e3f669/task.md) — TUI-24: GUARD follow-ups (F2/F5/F6/F7) — module-internal scope, /dev/input, type-based ch… (todo)
+- [TUI-25](../TUI-25--1b487f23/task.md) — TUI-25: client/artifact/gitadapter should Setsid, not Setpgid, so git has no controlling… (done)
 
 ---
 

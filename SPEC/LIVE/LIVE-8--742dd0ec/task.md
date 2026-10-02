@@ -5,13 +5,13 @@
 | Public id | `742dd0ec-a57b-4c77-8322-274b1b08830a` |
 | Key | LIVE-8 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:10.386312+00:00 |
-| Updated | 2026-08-09T08:59:10.386312+00:00 |
+| Updated | 2026-10-02T07:30:10.320859+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -32,14 +32,11 @@ Persist status transitions/notification cursor facts before acknowledgement. Spe
 
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
-- **blocked by** [LIVE-2](../LIVE-2--c0f4db11/task.md)
 - **blocked by** [LIVE-3](../LIVE-3--c5c0a210/task.md)
 - **blocked by** [LIVE-4](../LIVE-4--6376660b/task.md)
 - **blocked by** [LIVE-5](../LIVE-5--7f62eeee/task.md)
-- **blocked by** [LIVE-7](../LIVE-7--09bc72d0/task.md)
-- **blocks** [LIVE-14](../LIVE-14--d4e8063c/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
 - **blocks** [LIVE-9](../LIVE-9--8fa73253/task.md)
+- **superseded by** [LIVE-6](../LIVE-6--5825cf57/task.md)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -48,7 +45,9 @@ Persist status transitions/notification cursor facts before acknowledgement. Spe
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (todo)
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
+- [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---
 

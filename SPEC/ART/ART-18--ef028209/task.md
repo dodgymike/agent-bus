@@ -5,19 +5,19 @@
 | Public id | `ef028209-2744-46ec-bdeb-daff7d4e54b2` |
 | Key | ART-18 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:02.530166+00:00 |
-| Updated | 2026-10-01T20:24:37.741995+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T23:35:55.614498+00:00 |
+| Completed | 2026-10-01T23:35:51.765003+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestArtifactInlineSingleAndThreeBusAcceptance$ ./tests/e2e'
+bash scripts/proof-check.sh 'go test -race -run "^TestArtifactInlineSingleAndThreeBusAcceptance$" ./tests/e2e'
 ```
 
 ## Description
@@ -38,7 +38,9 @@ SPLIT 2026-10-01 per the operator's ART-1 Q1 ruling ('Inline now, chunked later'
 - **blocked by** [ART-15](../ART-15--b88c1c59/task.md)
 - **blocked by** [ART-17](../ART-17--0495302c/task.md)
 - **blocks** [ART-20](../ART-20--cbc4bc76/task.md)
+- **follow-up** [DOCS-31](../../DOCS/DOCS-31--24c1a931/task.md)
 - **relates to** [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md)
+- **relates to** [AUTH-9](../../AUTH/AUTH-9--483ee09b/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -61,6 +63,8 @@ SPLIT 2026-10-01 per the operator's ART-1 Q1 ruling ('Inline now, chunked later'
 - [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
 - [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 - [ART-24](../ART-24--9dd6f5a7/task.md) — ART-24: Artifact status/watch/list/download CLI observability (split from ART-15) (deferred)
+- [DOCS-31](../../DOCS/DOCS-31--24c1a931/task.md) — DOCS-31: name the artifact-oversize exit code, fix the exit-6 'survived retries' claim, a… (todo)
+- [LIVE-15](../../LIVE/LIVE-15--c9e65431/task.md) — LIVE-15: Single-bus liveness subscription acceptance (Phase 1) (done)
 
 ---
 

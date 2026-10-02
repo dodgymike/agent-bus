@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**43 open / 53 total.** Full records live in `SPEC/PROCESS/<task>/task.md`.
+**44 open / 54 total.** Full records live in `SPEC/PROCESS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (43)
+## Open tasks (44)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -51,6 +51,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | fc8cd234-d275-43a1-9cb0-d10bca4a4086 | Backfill non-vacuous proof_cmd across the 14 actionable tasks that have none (CLI-1..9 +… | todo | P2 | [task.md](Backfill-non-vacuous-proof_cmd-across-the-14-actionable--fc8cd234/task.md) | — | [ZZ-LOCKTEST](../UNASSIGNED/ZZ-LOCKTEST--e091e451/task.md) [CLI-1](../CLI/CLI-1--0495d133/task.md) [CLI-2](../CLI/CLI-2--39318208/task.md) [CLI-3](../CLI/CLI-3--6e70abe5/task.md) [CLI-4](../CLI/CLI-4--137465b9/task.md) [CLI-5](../CLI/CLI-5--86dea094/task.md) +15 more |
 | 0f8c5332-1236-4e22-a249-72119401003f | Spec Server API gap: no relation-delete endpoint -- wrong blocks/relates/supersedes/follo… | todo | P3 | [task.md](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) | relates to [RELAY-24-BLOCKER-EGRESS](../RELAY/RELAY-24-BLOCKER-EGRESS--85ae8b32/task.md)<br>relates to [ed3537a8-9c5f-489e-8aa8-8d3f61514d5f](Correct-0f8c5332-the-relation-delete-endpoint-EXISTS--ed3537a8/task.md) | [RELAY-24-BLOCKER-EGRESS-ATTEST](../RELAY/RELAY-24-BLOCKER-EGRESS-ATTEST--3334677e/task.md) [RELAY-24-BLOCKER-EGRESS-HANDSHAKE](../RELAY/RELAY-24-BLOCKER-EGRESS-HANDSHAKE--0ab31d26/task.md) [RELAY-24-BLOCKER-EGRESS](../RELAY/RELAY-24-BLOCKER-EGRESS--85ae8b32/task.md) |
 | 445b17af-98c6-4013-8a4c-9faff3774dd1 | Detect and record estimate-vs-measure tier drift | todo | P3 | [task.md](Detect-and-record-estimate-vs-measure-tier-drift--445b17af/task.md) | blocked by [016508f4-b57b-4bf1-8a7d-186e1fe82a7f](claude-agents-implementer.md-require-a-measured-tier-rep--016508f4/task.md)<br>blocked by [24d3e2b5-0d12-484b-8430-6f421a10c275](spec-keeper-and-planner-record-the-ESTIMATED-tier-when-a--24d3e2b5/task.md)<br>blocked by [4d990ef4-23ee-4971-ab00-84eb5ec137ae](Write-docs-CHANGE-TIERS.md-the-normative-tier-and-signal--4d990ef4/task.md) | [ed6853d4-b5de-437a-a3dc-430e1d38243f](Establish-a-periodic-repo-wide-security-sweep-additive-t--ed6853d4/task.md) |
+| a1b59f8e-57f6-42f1-8b2d-187efdbf3575 | Spec Server: fresh-namespace reservation auto-seed missed existing AUTH-9/AUTH-10 keys | todo | P3 | [task.md](Spec-Server-fresh-namespace-reservation-auto-seed-missed--a1b59f8e/task.md) | — | [LIVE-1](../LIVE/LIVE-1--354e378c/task.md) [AUTH-9](../AUTH/AUTH-9--483ee09b/task.md) [AUTH-10](../AUTH/AUTH-10--37993b49/task.md) |
 | ac674a01-a471-4231-892b-caaff5d4146e | 97a315af-FU-COSMETIC-NITS: clean up three post-landing doc nits in the docs-and-tests sec… | todo | P3 | [task.md](97a315af-FU-COSMETIC-NITS-clean-up-three-post-landing-do--ac674a01/task.md) | — | [97a315af-70b3-4a64-8456-92335d8c9631](Make-security-skip-the-default-for-docs-and-tests-only-c--97a315af/task.md) |
 | ed3537a8-9c5f-489e-8aa8-8d3f61514d5f | Correct 0f8c5332: the relation-delete endpoint EXISTS | todo | P3 | [task.md](Correct-0f8c5332-the-relation-delete-endpoint-EXISTS--ed3537a8/task.md) | relates to [0f8c5332-1236-4e22-a249-72119401003f](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) | [0f8c5332-1236-4e22-a249-72119401003f](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) [c65a5051-678c-487c-bdae-37183e01f049](scripts-spec-cloud.sh-a-caller-supplied-w-breaks-status--c65a5051/task.md) |
 

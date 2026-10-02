@@ -5,14 +5,14 @@
 | Public id | `05583716-5ab1-48bd-abda-d3975c4a8996` |
 | Key | _(null in the export)_ |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T21:52:37.451979+00:00 |
-| Updated | 2026-10-01T21:52:37.451979+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T06:29:55.395497+00:00 |
+| Completed | 2026-10-02T06:29:50.270840+00:00 |
 
 ## Proof command
 
@@ -24,6 +24,13 @@ bash scripts/proof-check.sh 'go test -race -run "^TestGitAdapterLazyFetchBlocked
 
 proof_cmd for ART-14 was checked VACUOUS today (2026-10-01) before completion — the stored proof only runs TestArtifactGitAdapterApplyCheckOnly, which exercises apply-check/bundle-verify, not the lazy-fetch refusal. ART-14 sets GIT_NO_LAZY_FETCH=1 and passes -c protocol.allow=never as defence-in-depth against the git promisor remote lazy-fetch path, but no test bypasses the adapter's own refusal to prove each control independently blocks a lazy fetch on its own (i.e. with the other control disabled). Add a white-box test in client/artifact/gitadapter that: (1) constructs a promisor/partial-clone fixture that WOULD lazy-fetch objects on access; (2) runs the underlying git invocation with only GIT_NO_LAZY_FETCH set (protocol.allow not forced to never) and confirms the fetch is blocked; (3) runs with only -c protocol.allow=never set (GIT_NO_LAZY_FETCH unset) and confirms the fetch is blocked; (4) detects the installed git version and, when it is older than 2.45.1 (the GIT_NO_LAZY_FETCH env var is silently ignored by older git per upstream changelog), skips/marks that sub-case and states the version reason explicitly rather than passing or failing silently. Invariants: 7 (CLI/client correctness), 10 (do not change idempotency behaviour). Files: client/artifact/gitadapter/*.go, client/artifact/gitadapter/*_test.go.
 
+---
+WORDING CORRECTION 2026-10-02 (spec-keeper, per reviewer kind=response note #1 on this task): item (3) above says "runs with only -c protocol.allow=never set". That is imprecise. As shipped, the per-transport case (test case (b), per_transport_protocol_keys_alone_block) uses the per-transport keys -- protocol.<name>.allow=never (e.g. protocol.ext.allow=never) -- not the single generic -c protocol.allow=never flag, because the fixture's repo-level config sets protocol.ext.allow=always, which outranks the generic key; only the specific per-transport key can override that per-repo allow. The shipped test is correct; this task's wording was not.
+
+Also recorded: item (4)'s GIT_NO_LAZY_FETCH-alone case (test case (a)) is SKIPPED, and therefore VACUOUS, on this box's git (2.43.0), which is older than the 2.45.1 version gate the test checks for -- even though Ubuntu backports GIT_NO_LAZY_FETCH support into its 2.43.0 package (confirmed by feature-runner: with the version gate manually lowered in a scratch overlay, case (a) passes 100/100 on this box's actual git binary). So the shipped test's own honesty is correct (it skips rather than silently passing), but the task's success criteria should not be read as "case (4) is proven on this box" -- it is proven only in whichever CI/container environment runs upstream git >= 2.45.1.
+
+See ART-27 (task-key-ART reservation) for the follow-up that replaces the version gate with a behaviour probe so case (a) can run on a distro build that backports the feature, and that also carries the matching PROTOCOL.md wording fix.
+
 ## Relations (authoritative)
 
 > Authoritative, from the Spec Server's relations resource. `blocks` is inert
@@ -31,6 +38,7 @@ proof_cmd for ART-14 was checked VACUOUS today (2026-10-01) before completion �
 > task's own field.
 
 
+- **follow-up** [ART-27](../ART-27--9735846d/task.md)
 - **follow-up of** [ART-14](../ART-14--46b4219e/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +49,16 @@ proof_cmd for ART-14 was checked VACUOUS today (2026-10-01) before completion �
 
 
 - [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
+- [ART-27](../ART-27--9735846d/task.md) — ART-27: replace GIT_NO_LAZY_FETCH-alone version gate with a behaviour probe; fix PROTOCOL… (todo)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-27](../ART-27--9735846d/task.md) — ART-27: replace GIT_NO_LAZY_FETCH-alone version gate with a behaviour probe; fix PROTOCOL… (todo)
 
 ---
 

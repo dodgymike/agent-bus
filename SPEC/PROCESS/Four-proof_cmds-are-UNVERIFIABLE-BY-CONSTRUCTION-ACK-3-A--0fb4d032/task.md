@@ -57,7 +57,7 @@ Do NOT touch any other field on these four tasks -- title, priority, description
 - [ACK-3](../../ACK/ACK-3--263c47fe/task.md) — ACK-3: Authenticated peer-hop ACK/NACK wire semantics and correlation (done)
 - [ACK-4](../../ACK/ACK-4--aeb32123/task.md) — ACK-4: ACK/NACK authorization, anti-forgery and privacy review implementation (done)
 - [AGENTIF-10](../../AGENTIF/AGENTIF-10--1e837ac9/task.md) — AGENTIF-10: bus-serve pidfile process identity and PID-reuse-safe final stop (todo)
-- [LIVE-3](../../LIVE/LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (todo)
+- [LIVE-3](../../LIVE/LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
 - [RELAY-24-BLOCKER-EGRESS](../../RELAY/RELAY-24-BLOCKER-EGRESS--85ae8b32/task.md) — RELAY-24-BLOCKER-EGRESS: a bus SENDING a relayed message has no wiring at all -- relay.Ne… (done)
 
 ---

@@ -93,7 +93,7 @@ errored; the "0 handshakes" doc claim was impossible from a cold store.
 > task's own field.
 
 
-_None recorded._
+- **relates to** [ART-18](../../ART/ART-18--ef028209/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -112,6 +112,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [a1b59f8e-57f6-42f1-8b2d-187efdbf3575](../../PROCESS/Spec-Server-fresh-namespace-reservation-auto-seed-missed--a1b59f8e/task.md) — Spec Server: fresh-namespace reservation auto-seed missed existing AUTH-9/AUTH-10 keys (todo)
 - [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](../../UNASSIGNED/Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) — Reservation counters silently drift stale and hand out COLLIDING task keys (RELAY, DOCS,… (todo)
 
 ---

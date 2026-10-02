@@ -5,24 +5,20 @@
 | Public id | `87bb8d54-bed4-4b5c-afd1-d8e83c2cc75b` |
 | Key | TUI-13 |
 | Epic | [TUI](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:06:31.040069+00:00 |
-| Updated | 2026-10-01T22:09:28.881907+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T06:29:16.525915+00:00 |
+| Completed | 2026-10-02T06:29:01.644342+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run 'TestBusctlNeverPromptsBansUnsafeReflectBypass' ./cmd/agent-busctl/... && echo TUI13_UNSAFEREFLECT_BANNED_OK
 ```
-
-## Status note
-
-feature-runner: combined change in cmd/agent-busctl/noprompt_guard_test.go (all three edit the same guard file); worktree agent-aee599bf83b24742e @ 482a6fc
 
 ## Description
 
@@ -55,6 +51,15 @@ RED/VACUOUS baseline observed by spec-keeper at filing (2026-10-01): `go test -r
 - [TUI-10](../TUI-10--a568fab2/task.md) — TUI-10: doc follow-up — no-prompt guard comment must state the concatenated-path blind sp… (done)
 - [TUI-7](../TUI-7--61bd48db/task.md) — TUI-7: GUARD follow-up — TestBusctlNeverPrompts must ban syscall.Read/Dup/Dup2/Dup3 (toda… (done)
 - [TUI-8](../TUI-8--a5d796ad/task.md) — TUI-8: GUARD follow-up — exempt send.go's .stdin bool field by receiver TYPE (bodySource)… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (done)
 
 ---
 

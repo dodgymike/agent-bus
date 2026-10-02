@@ -50,7 +50,7 @@ AMENDED 2026-10-01 (orchestrator, option A): implemented as package client/artif
 
 - [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
 - [ART-13](../ART-13--7ffa42c5/task.md) — ART-13: Artifact filesystem and content-safety boundary (done)
-- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (done)
 - [ART-2](../ART-2--d8b2b551/task.md) — ART-2: Versioned authenticated artifact manifest and canonical metadata (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -60,8 +60,8 @@ AMENDED 2026-10-01 (orchestrator, option A): implemented as package client/artif
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
-- [ART-23](../ART-23--05583716/task.md) — ART-23: white-box test proving GIT_NO_LAZY_FETCH and protocol.allow=never each independen… (todo)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (done)
+- [ART-23](../ART-23--05583716/task.md) — ART-23: white-box test proving GIT_NO_LAZY_FETCH and protocol.allow=never each independen… (done)
 
 ---
 

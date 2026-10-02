@@ -5,14 +5,14 @@
 | Public id | `3bf42f3d-ac66-4b31-8c00-4a7256dbc64f` |
 | Key | ART-22 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T21:09:16.044859+00:00 |
-| Updated | 2026-10-01T21:09:16.044859+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T07:22:34.537352+00:00 |
+| Completed | 2026-10-02T07:22:17.637635+00:00 |
 
 ## Proof command
 
@@ -41,6 +41,16 @@ Follow-up from ART-13 security review (LOW-4). client/artifact/fs_test.go's test
 
 
 - [ART-13](../ART-13--7ffa42c5/task.md) — ART-13: Artifact filesystem and content-safety boundary (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ART-28](../ART-28--781544ea/task.md) — ART-28: checkArtifactDir should apply the WriteFile owner/mode rule up front; fix stale -… (todo)
+- [a54d9ab7-44ea-446d-b5b9-fabf5d44a9d8](../../TOOLING/GOOS-windows-go-vet-.-client-fails-at-inviteclient_test--a54d9ab7/task.md) — GOOS=windows go vet ./client fails at inviteclient_test.go:1014 (syscall.Mkfifo not decla… (todo)
 
 ---
 

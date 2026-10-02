@@ -2,17 +2,19 @@
 
 [← all epics](../../SPEC.md)
 
-**17 open / 39 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
+**20 open / 41 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (17)
+## Open tasks (20)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-1-FU-ACTIVECAP-DOCS | AUTH-1-FU-ACTIVECAP-DOCS: document the per-agent ACTIVE-session cap in CONTRACTS-HTTP.md… | todo | P1 | [task.md](AUTH-1-FU-ACTIVECAP-DOCS--27a811c9/task.md) | — | [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) [AUTH-1-FU-RATELIMIT](AUTH-1-FU-RATELIMIT--42670f8b/task.md) [AUTH-1-FU-PENDINGCAP](AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) [0b43393e-556b-409a-938a-846be2fb4a75](../INVITE/EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) |
 | AUTH-1-FU-ACTIVECAP-RETRYAFTER | AUTH-1-FU-ACTIVECAP-RETRYAFTER: a per-agent cap 503 tells the client the wrong thing and… | todo | P1 | [task.md](AUTH-1-FU-ACTIVECAP-RETRYAFTER--03a8512b/task.md) | — | [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) |
 | AUTH-1-FU-POPKEY | AUTH-1-FU-POPKEY: enrolment does not prove possession of the enrolling private key | todo | P1 | [task.md](AUTH-1-FU-POPKEY--6e3083b0/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) |
+| AUTH-11 | AUTH-11: a send racing a self-leave can be durably accepted after the leave (roster check… | todo | P1 | [task.md](AUTH-11--6161c139/task.md) | — | [LIVE-1](../LIVE/LIVE-1--354e378c/task.md) [AUTH-4](AUTH-4--a853261d/task.md) |
+| AUTH-2-FU-POLLEXPIRY | AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… | todo | P1 | [task.md](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | blocks [AUTH-4](AUTH-4--a853261d/task.md)<br>relates to [POLL-4](../POLL/POLL-4--4492affb/task.md)<br>supersedes [MTLS-CROSSCHECK-FU-POLLRECHECK](../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md)<br>supersedes [POLL-4](../POLL/POLL-4--4492affb/task.md) | [AUTH-2](AUTH-2--4b45a6d8/task.md) [AUTH-4](AUTH-4--a853261d/task.md) [MTLS-CROSSCHECK](../MTLS/MTLS-CROSSCHECK--2b2af075/task.md) [MTLS-CROSSCHECK-FU-POLLRECHECK](../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md) [LIVE-1](../LIVE/LIVE-1--354e378c/task.md) [POLL-4](../POLL/POLL-4--4492affb/task.md) |
 | AUTH-3-FU-ROSTERDOS-DOCS | AUTH-3-FU-ROSTERDOS-DOCS: extend session.go availability analysis (untargeted/unamplified… | todo | P1 | [task.md](AUTH-3-FU-ROSTERDOS-DOCS--d5197abb/task.md) | — | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) |
 | AUTH-7 | AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus | todo | P1 | [task.md](AUTH-7--4ba67a7b/task.md) | blocked by [AUTH-10](AUTH-10--37993b49/task.md)<br>blocked by [AUTH-10-WIRING](AUTH-10-WIRING--b11ef24c/task.md) | [AUTH-4](AUTH-4--a853261d/task.md) [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) |
 | AUTH-8-FU-RATELIMIT-SHAREDSRC | AUTH-8-FU-RATELIMIT-SHAREDSRC: co-located honest agents share one rate-limit bucket behin… | todo | P1 | [task.md](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) |
@@ -26,9 +28,10 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-8-FU-MSGKEY-POP | AUTH-8-FU-MSGKEY-POP: enrolment does not prove possession of the MESSAGING private key (A… | todo | P2 | [task.md](AUTH-8-FU-MSGKEY-POP--576a794d/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-1-FU-POPKEY](AUTH-1-FU-POPKEY--6e3083b0/task.md) [ENROL-SHAPE](../INVITE/ENROL-SHAPE--8942c8c8/task.md) |
 | 855dd855-2017-43eb-8d22-d1127387a8f3 | Rate limiter GC sweep (maybeGCLocked) is O(n) under the mutex once per 60s -- revisit onl… | todo | P3 | [task.md](Rate-limiter-GC-sweep-maybeGCLocked-is-O-n-under-the-mut--855dd855/task.md) | — | [AUTH-1-FU-RATELIMIT](AUTH-1-FU-RATELIMIT--42670f8b/task.md) |
 | AUTH-10-FU-LABELAGREE | AUTH-10-FU-LABELAGREE: no test asserts the label-differs-still-silent path that two docum… | todo | P3 | [task.md](AUTH-10-FU-LABELAGREE--7336077e/task.md) | follow-up [AUTH-10](AUTH-10--37993b49/task.md) | [AUTH-10](AUTH-10--37993b49/task.md) |
+| AUTH-12 | AUTH-12: stale comment overstates MaxWaitersPerAgent as 32 (actual 1) | todo | P3 | [task.md](AUTH-12--1b4f2162/task.md) | — | [LIVE-1](../LIVE/LIVE-1--354e378c/task.md) [AUTH-2-FU-POLLEXPIRY](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) |
 | AUTH-8-FU-POSTURE-DOCS | AUTH-8-FU-POSTURE-DOCS: document the composed anonymous-surface abuse posture (what each… | todo | P3 | [task.md](AUTH-8-FU-POSTURE-DOCS--46ede035/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-8-FU-RATELIMIT-SHAREDSRC](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) |
 
-## Closed tasks (22) — done, cancelled, superseded
+## Closed tasks (21) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -44,11 +47,10 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-1-FU-RATELIMIT | AUTH-1-FU-RATELIMIT: per-source rate limiting on the three unauthenticated auth routes | done | P1 | [task.md](AUTH-1-FU-RATELIMIT--42670f8b/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) |
 | AUTH-1-FU-SESSIONSCALE | AUTH-1-FU-SESSIONSCALE: session-table O(n) scans and refuse-not-evict policy cause CPU/lo… | done | P1 | [task.md](AUTH-1-FU-SESSIONSCALE--067b80cf/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) [AUTH-1-FU-PENDINGCAP](AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) |
 | AUTH-10-WIRING-DOCS | AUTH-10-WIRING-DOCS: six published sites still say the operator plane is unwired - correc… | done | P1 | [task.md](AUTH-10-WIRING-DOCS--82724d91/task.md) | — | [AUTH-10-WIRING](AUTH-10-WIRING--b11ef24c/task.md) [AUTH-7](AUTH-7--4ba67a7b/task.md) [CONV-AUTHZ-ADMIN](../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) |
-| AUTH-2-FU-POLLEXPIRY | AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… | done | P1 | [task.md](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | blocks [AUTH-4](AUTH-4--a853261d/task.md)<br>supersedes [MTLS-CROSSCHECK-FU-POLLRECHECK](../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md) | [AUTH-2](AUTH-2--4b45a6d8/task.md) [AUTH-4](AUTH-4--a853261d/task.md) [MTLS-CROSSCHECK](../MTLS/MTLS-CROSSCHECK--2b2af075/task.md) [MTLS-CROSSCHECK-FU-POLLRECHECK](../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md) |
 | AUTH-4 | AUTH-4: POST /v1/leave -- leave / revocation | done | P1 | [task.md](AUTH-4--a853261d/task.md) | blocked by [AUTH-2-FU-POLLEXPIRY](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md)<br>blocked by [f505fb57-25ab-46e1-a7a1-2ca5787529ab](Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md)<br>blocks [AUTH-5-FU-REVOCATION](AUTH-5-FU-REVOCATION--fa579717/task.md) | [ID-3](../ID/ID-3--745cce13/task.md) [AUTH-1](AUTH-1--54fa94c0/task.md) |
 | AUTH-5 | AUTH-5: Auth crash/recovery test | done | P1 | [task.md](AUTH-5--2b0791d4/task.md) | — | — |
 | AUTH-6 | AUTH-6: Auth FAIL-OPEN risk -- wrap the mux with auth + an explicit unauthenticated allow… | superseded | P1 | [task.md](AUTH-6--1640e0b4/task.md) | — | [CORE-1](../CORE/CORE-1--eea035e4/task.md) [CORE-4](../CORE/CORE-4--d9ffbf08/task.md) [AUTH-2](AUTH-2--4b45a6d8/task.md) [CORE-8](../CORE/CORE-8--1e9dae04/task.md) |
-| AUTH-9 | AUTH-9: Opt-in session persistence (--persist-session) + agent-busctl session logout | done | P1 | [task.md](AUTH-9--483ee09b/task.md) | — | [AUTH-7](AUTH-7--4ba67a7b/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) |
+| AUTH-9 | AUTH-9: Opt-in session persistence (--persist-session) + agent-busctl session logout | done | P1 | [task.md](AUTH-9--483ee09b/task.md) | relates to [ART-18](../ART/ART-18--ef028209/task.md) | [AUTH-7](AUTH-7--4ba67a7b/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) |
 | MSG-FU-ROSTERSOURCE | MSG-FU-ROSTERSOURCE: the hub must read the AUTHORITATIVE roster the moment AUTH-3 makes e… | done | P1 | [task.md](MSG-FU-ROSTERSOURCE--fa26036c/task.md) | — | [AUTH-3](AUTH-3--d53e3b21/task.md) |
 | AUTH-2-FU-RATELIMIT | AUTH-2-FU-RATELIMIT: Rate-limit the unauthenticated routes and the 401 path | superseded | P2 | [task.md](AUTH-2-FU-RATELIMIT--504caef3/task.md) | — | [AUTH-2](AUTH-2--4b45a6d8/task.md) [AUTH-1-FU-RATELIMIT](AUTH-1-FU-RATELIMIT--42670f8b/task.md) |
 | AUTH-8 | AUTH-8: DEEP DIVE — the balance between usability and security / abuse protection | done | P2 | [task.md](AUTH-8--b65948b7/task.md) | — | [AUTH-1-FU-RATELIMIT](AUTH-1-FU-RATELIMIT--42670f8b/task.md) |

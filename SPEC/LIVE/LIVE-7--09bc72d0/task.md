@@ -5,28 +5,26 @@
 | Public id | `09bc72d0-02af-44fb-b0e4-eb2986522d02` |
 | Key | LIVE-7 |
 | Epic | [LIVE](../epic.md) |
-| Status | blocked |
+| Status | done |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:10.110351+00:00 |
-| Updated | 2026-09-08T06:40:21.573617+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T08:32:23.042543+00:00 |
+| Completed | 2026-10-02T08:32:17.879757+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run ^TestLivenessSubscriptionAuthorizationAndPrivacy$ ./internal/httpapi'
+bash scripts/proof-check.sh 'go test -race -count=1 -run "^(TestLivenessSubscriptionAuthorizationAndPrivacy|TestLivenessRouteIsNeverUnauthenticated)$" ./internal/httpapi'
 ```
-
-## Status note
-
-Blocked by LIVE-1 and LIVE-3, both still todo; stored proof_cmd is VACUOUS because TestLivenessSubscriptionAuthorizationAndPrivacy matched zero tests.
 
 ## Description
 
 Authorize who may view/subscribe to each agent status; prevent roster/status enumeration, cross-tenant leakage, forged subscription and subscriber identity confusion. Define privacy-minimal state/reason fields. Invariants: 2,3,6,9,10,11. Prospective files: internal/auth/, internal/httpapi/, client/, PROTOCOL.md, DECISIONS.md.
+
+RE-POINTED 2026-10-02 per LIVE-1's ruling (Q2=a): depends on LIVE-1 ONLY now -- the LIVE-3 edge is dropped (LIVE-3 is deferred to Phase 2 as an opt-in heartbeat and is no longer on the Phase-1 critical path; this task needs the liveness CONTRACT from LIVE-1, not the heartbeat). UNBLOCKED (was status=blocked on the LIVE-1+LIVE-3 edges; LIVE-1 is the only remaining dependency, and this task may proceed in parallel with LIVE-2). Scope per the ruling: any enrolled agent on the bus sees state + age_s of every agent on THIS bus's roster -- exactly the /v1/agents audience, no wider and no narrower. No reason field (no "left"/"revoked"/"expired"/"TLS reset"). No per-id lookup route, so there is no oracle distinguishing unknown/foreign/left ids -- foreign agents are simply absent. Pin the exact wire field set (agent_id, state, age_s [absent for unknown]) the way ADMIN-8 pins its field set. Runs in parallel with LIVE-2; both feed LIVE-6.
 
 ## Relations (authoritative)
 
@@ -36,10 +34,7 @@ Authorize who may view/subscribe to each agent status; prevent roster/status enu
 
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
-- **blocked by** [LIVE-3](../LIVE-3--c5c0a210/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
 - **blocks** [LIVE-6](../LIVE-6--5825cf57/task.md)
-- **blocks** [LIVE-8](../LIVE-8--742dd0ec/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -48,8 +43,11 @@ Authorize who may view/subscribe to each agent status; prevent roster/status enu
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (todo)
-- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (todo)
+- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-2](../LIVE-2--c0f4db11/task.md) — LIVE-2: Monotonic timing, threshold boundary and clock-skew contract (done)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -58,7 +56,11 @@ Authorize who may view/subscribe to each agent status; prevent roster/status enu
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-6](../../TUI/TUI-6--cb4e3fd7/task.md) — TUI-6: "and other people" — multiple humans as distinct enrolled identities, DMs between… (todo)
+- [LIVE-14](../LIVE-14--d4e8063c/task.md) — LIVE-14: Document liveness and status-subscription contract (done)
+- [LIVE-15](../LIVE-15--c9e65431/task.md) — LIVE-15: Single-bus liveness subscription acceptance (Phase 1) (done)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+- [TUI-6](../../TUI/TUI-6--cb4e3fd7/task.md) — TUI-6: "and other people" — multiple humans as distinct enrolled identities, DMs between… (done)
 
 ---
 

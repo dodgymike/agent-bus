@@ -5,24 +5,28 @@
 | Public id | `d4e8063c-063f-489c-a705-11ae04a21238` |
 | Key | LIVE-14 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:11.890750+00:00 |
-| Updated | 2026-08-09T08:59:11.890750+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T10:32:09.099214+00:00 |
+| Completed | 2026-10-02T10:32:09.099195+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'test -f PROTOCOL.md && grep -q strictly
+bash scripts/doc-check.sh section AGENT_PROTOCOL.md '## Checking liveness: `agent-busctl liveness`' 'age_s' 'boot_id' 'persist-session' 'removed' 'reset'
 ```
 
 ## Description
 
 Document strict <N rule, states/transitions, auth/privacy, watch/cursor/resume, restart/partition behavior, thresholds/caps, compatibility and CLI examples after decisions land. Invariants: 6,7,10,11. Prospective files: AGENT_PROTOCOL.md, PROTOCOL.md, CONTRACTS-CLI.md, CONTRACTS-HTTP.md, CONTRACTS-ONDISK.md, DECISIONS.md.
+
+WORDING UPDATED 2026-10-02 per LIVE-1's ruling (Q1=a): write "authenticated activity" / "observed", not "heartbeat" -- Phase 1 has no bus-initiated heartbeat. Document: the strict age<N rule and the default/min/max threshold (90s/10s/3600s); unknown/alive/stale states and the terminal removed event; the LIVE-7 visibility rule (same audience as /v1/agents, no reason field); the GET /v1/liveness snapshot and GET /v1/liveness/wait long-poll, their (boot_id,version) cursor and reset:true on mismatch; restart behaviour (everything unknown); self-leave -> removed; agent-busctl liveness [--watch] [--json] with worked examples. Runs in parallel with LIVE-2/LIVE-6/LIVE-7; closes LAST (after LIVE-6 ships, since it documents LIVE-6's shipped surface).
+
+PROOF_CMD FIXED 2026-10-02: the stored command had an unterminated quote (`test -f PROTOCOL.md && grep -q strictly`, missing the close) and could not run. Retargeted to a doc-check pinned to the AGENT_PROTOCOL.md section this task must add (confirmed RED today, not vacuous: scripts/proof-check.sh reports FAIL, heading not found, rather than a false pass).
 
 ## Relations (authoritative)
 
@@ -33,8 +37,30 @@ Document strict <N rule, states/transitions, auth/privacy, watch/cursor/resume, 
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
 - **blocked by** [LIVE-6](../LIVE-6--5825cf57/task.md)
-- **blocked by** [LIVE-8](../LIVE-8--742dd0ec/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **follow-up** [DOCS-32](../../DOCS/DOCS-32--5ee07ae9/task.md)
+- **follow-up** [LIVE-21](../LIVE-21--51d10d36/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-2](../LIVE-2--c0f4db11/task.md) — LIVE-2: Monotonic timing, threshold boundary and clock-skew contract (done)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+- [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [DOCS-32](../../DOCS/DOCS-32--5ee07ae9/task.md) — DOCS-32: CONTRACTS-CLI.md exit-9 paragraph omits artifact (todo)
+- [LIVE-21](../LIVE-21--51d10d36/task.md) — LIVE-21: --poll-timeout error text claims a 1s floor the code does not enforce (todo)
 
 ---
 

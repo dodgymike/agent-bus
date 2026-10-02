@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**0 open / 4 total.** Full records live in `SPEC/POLL/<task>/task.md`.
+**0 open / 5 total.** Full records live in `SPEC/POLL/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -10,7 +10,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 
 _None._
 
-## Closed tasks (4) — done, cancelled, superseded
+## Closed tasks (5) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -18,6 +18,7 @@ _None._
 | POLL-2 | POLL-2: Wake-on-new-message wiring | done | P1 | [task.md](POLL-2--e558fd69/task.md) | — | — |
 | POLL-3 | POLL-3: Poll concurrency test suite (goroutine leak + thundering herd) | done | P1 | [task.md](POLL-3--9b634f75/task.md) | — | — |
 | POLL-CONCURRENT-WAITERS | POLL-CONCURRENT-WAITERS: two long-polls on ONE agent id can split delivery non-determinis… | done | P1 | [task.md](POLL-CONCURRENT-WAITERS--f6268dab/task.md) | — | [RELAY-FU-IDEM-METER-BY-PEER](../RELAY/RELAY-FU-IDEM-METER-BY-PEER--8774f265/task.md) [POLL-1](POLL-1--1b0635b9/task.md) [SIGN-1-FU-REORDER-WATERMARK](../SIGN/SIGN-1-FU-REORDER-WATERMARK--c829af9a/task.md) [SIGN-1-FU-REORDER-WATERMARK](../SIGN/SIGN-1-FU-REORDER-WATERMARK--86c7d368/task.md) |
+| POLL-4 | POLL-4: a parked GET /v1/wait is not re-checked after self-leave drops the session | superseded | P2 | [task.md](POLL-4--4492affb/task.md) | relates to [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md)<br>superseded by [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | [LIVE-1](../LIVE/LIVE-1--354e378c/task.md) [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) |
 
 ## Epic description
 

@@ -5,13 +5,13 @@
 | Public id | `f24219e0-f7a7-44e1-b4ae-b1ac1d5e09ed` |
 | Key | LIVE-13 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P1 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:11.630124+00:00 |
-| Updated | 2026-08-09T08:59:11.630124+00:00 |
+| Updated | 2026-10-02T07:29:51.832782+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -33,7 +33,17 @@ Reserve version resources before use; define legacy peers/clients, mixed-version
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
 - **blocked by** [LIVE-11](../LIVE-11--3662e698/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **superseded by** [LIVE-11](../LIVE-11--3662e698/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-11](../LIVE-11--3662e698/task.md) — LIVE-11: Federation ownership, multi-hop liveness and partition semantics (deferred)
+- [LIVE-16](../LIVE-16--51ba89b6/task.md) — LIVE-16: Multi-bus liveness subscription acceptance (Phase 2) (deferred)
 
 ---
 

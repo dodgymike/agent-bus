@@ -62,8 +62,8 @@ CORRECTED 2026-10-01 per ART-1 ruling: Files: client/artifact/fs.go, client/arti
 
 - [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
 - [ART-2](../ART-2--d8b2b551/task.md) — ART-2: Versioned authenticated artifact manifest and canonical metadata (done)
-- [ART-21](../ART-21--c5032eb8/task.md) — ART-21: WriteFile refuse group/world-writable non-sticky destination dir (todo)
-- [ART-22](../ART-22--3bf42f3d/task.md) — ART-22: no-extraction guard should cover transitive deps and exec/StartProcess (todo)
+- [ART-21](../ART-21--c5032eb8/task.md) — ART-21: WriteFile refuse group/world-writable non-sticky destination dir (done)
+- [ART-22](../ART-22--3bf42f3d/task.md) — ART-22: no-extraction guard should cover transitive deps and exec/StartProcess (done)
 
 ---
 

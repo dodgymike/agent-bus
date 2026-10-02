@@ -5,13 +5,13 @@
 | Public id | `3662e698-ed1f-4f6f-bb6d-adff0bf87f13` |
 | Key | LIVE-11 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:11.090093+00:00 |
-| Updated | 2026-08-09T08:59:11.090093+00:00 |
+| Updated | 2026-10-02T07:29:51.558386+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,17 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestFederatedLivenessPartitionOwnership$ ./internal/relay'
 ```
 
+## Status note
+
+Deferred to Phase 2, 2026-10-02 (LIVE-1 ruling Q4=a: single bus first). Absorbs LIVE-13 (merged, supersedes edge recorded).
+
 ## Description
 
 Define owner of liveness truth across buses, whether foreign agents are locally inferred or owner-reported, route/authenticate status events, and partition behavior. Avoid claiming remote dead from absent local traffic; prevent loops/spoofing. Reuse RELAY-2/RELAY-19 federation work. Invariants: 2,3,4,5,6,10,11. Prospective files: internal/relay/, internal/hub/, client/, PROTOCOL.md, CONTRACTS-HTTP.md.
+
+DEFERRED TO PHASE 2, 2026-10-02 (operator ruling, Q4=a; see LIVE-1). Phase 1 is single-bus only (LIVE-1/2/6/7/15); federation ships after. Rules for Phase 2, recorded now so Phase 1 does not foreclose them: only the home bus (agent-id prefix, invariant 2) reports an agent's liveness -- a bus never infers a foreign agent's state from relayed traffic it happened to see; a remote entry is shown only while the peer link is healthy, and when the peer is unreachable every agent of that bus is unknown, never stale (partition is not evidence about the agent); remote state arrives over the peer plane under RequirePeerPrincipal, idempotent per (peer, version) like the existing roster sync (peermount.go, invariant 10), never on the unauthenticated allow-list. Its RELAY-2 dependency is already done.
+
+MERGED 2026-10-02: LIVE-13 (protocol compatibility / version negotiation) is absorbed here (supersedes edge recorded) -- a wire version for the federated-liveness frame is reserved (relay-wire-version namespace) when this task's frame is designed, at the same time as everything else about that frame, rather than as a separate task.
 
 ## Relations (authoritative)
 
@@ -32,10 +40,10 @@ Define owner of liveness truth across buses, whether foreign agents are locally 
 
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
-- **blocked by** [LIVE-3](../LIVE-3--c5c0a210/task.md)
 - **blocked by** [RELAY-2](../../RELAY/RELAY-2--654140d7/task.md)
 - **blocks** [LIVE-13](../LIVE-13--f24219e0/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **blocks** [LIVE-16](../LIVE-16--51ba89b6/task.md)
+- **supersedes** [LIVE-13](../LIVE-13--f24219e0/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -44,8 +52,19 @@ Define owner of liveness truth across buses, whether foreign agents are locally 
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-13](../LIVE-13--f24219e0/task.md) — LIVE-13: Liveness protocol compatibility and version negotiation (superseded)
 - [RELAY-19](../../RELAY/RELAY-19--24e0bd11/task.md) — RELAY-19: Forwarder writes and settles outbox records (part 2 of 2) (done)
 - [RELAY-2](../../RELAY/RELAY-2--654140d7/task.md) — RELAY-2: Message relay + ongoing roster sync across peers (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-16](../LIVE-16--51ba89b6/task.md) — LIVE-16: Multi-bus liveness subscription acceptance (Phase 2) (deferred)
 
 ---
 

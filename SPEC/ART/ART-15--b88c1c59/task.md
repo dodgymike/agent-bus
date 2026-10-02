@@ -5,14 +5,14 @@
 | Public id | `b88c1c59-489b-44ba-9499-e8b276909def` |
 | Key | ART-15 |
 | Epic | [ART](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P1 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:01.851131+00:00 |
-| Updated | 2026-10-01T21:59:27.078917+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T22:49:25.304259+00:00 |
+| Completed | 2026-10-01T22:49:18.324199+00:00 |
 
 ## Proof command
 
@@ -22,7 +22,7 @@ bash scripts/proof-check.sh 'go test -race -run "^TestCLIArtifactSendReceiveAck$
 
 ## Status note
 
-feature-runner (2026-10-01): scope = Phase 1 agent-facing CLI: agent-busctl artifact send/receive (file + git patch/bundle), ACK correlation, AGENT_PROTOCOL.md + CONTRACTS-CLI.md. BLOCKED pending boundary widening: distinct artifact exit codes need new client.Exit* constants in client/errors.go and the closed-set update in cmd/agent-busctl/cli_test.go (TestHelpExitCodeTablesAgreeWithClientExitCodes rejects any help-table code outside client.Exit*). Status/watch/list/download from the original description are NOT in this pass. Boundary widened 2026-10-01 to client/errors.go + cmd/agent-busctl/cli_test.go; status/watch/list/download split to ART-24.
+Done 2026-10-01: committed at f9522a6 (busctl artifact send/receive with delivered/refused ACK and exit codes 10-14). Reviewer PASS, security PASS (final delta). Boundary widening (client/errors.go exit codes 10-14) and status/watch/list/download split to ART-24 are both resolved/applied; no longer blocked.
 
 ## Description
 
@@ -43,6 +43,7 @@ ADDED 2026-10-01 (from ART-14, orchestrator): ART-15 also owns the Git CLI half 
 - **blocked by** [ART-14](../ART-14--46b4219e/task.md)
 - **blocks** [ART-18](../ART-18--ef028209/task.md)
 - **follow-up** [ART-24](../ART-24--9dd6f5a7/task.md)
+- **follow-up** [ART-25](../ART-25--7274ea34/task.md)
 - **supersedes** [ART-11](../ART-11--756fdfa2/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -66,6 +67,9 @@ ADDED 2026-10-01 (from ART-14, orchestrator): ART-15 also owns the Git CLI half 
 
 - [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
 - [ART-24](../ART-24--9dd6f5a7/task.md) — ART-24: Artifact status/watch/list/download CLI observability (split from ART-15) (deferred)
+- [ART-25](../ART-25--7274ea34/task.md) — ART-25: Inject WriteFile read-back failure and assert artifact receive stops without acki… (done)
+- [TUI-14](../../TUI/TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (done)
+- [TUI-25](../../TUI/TUI-25--1b487f23/task.md) — TUI-25: client/artifact/gitadapter should Setsid, not Setpgid, so git has no controlling… (done)
 
 ---
 

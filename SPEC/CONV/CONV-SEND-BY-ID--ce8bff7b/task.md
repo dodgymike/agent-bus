@@ -91,7 +91,7 @@ Blocked by CONV-CREATE-CLI.
 - [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md) — CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE (done)
 - [CONV-LIST-CLI](../CONV-LIST-CLI--aafefd8a/task.md) — CONV-LIST-CLI: list and show the conversations the caller participates in (agent surface) (done)
 - [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) — CONV-TRACK-WIRE-FU-SENDROUTING: cross-bus conversation-send routing: let a local client s… (done)
-- [TUI-19](../../TUI/TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (todo)
+- [TUI-19](../../TUI/TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (done)
 
 ---
 

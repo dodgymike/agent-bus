@@ -53,7 +53,7 @@ Phase 2 successor to ART-18, split off 2026-10-01 per the operator's ART-1 Q1 ru
 - [ART-1](../ART-1--55490a33/task.md) — ART-1: Artifact-transfer semantics, threat model and lifecycle (done)
 - [ART-10](../ART-10--39a7d2e3/task.md) — ART-10: Resume, cancel, expiry, retention and cleanup (deferred)
 - [ART-16](../ART-16--a311e367/task.md) — ART-16: Artifact audit and metrics (deferred)
-- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (todo)
+- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (done)
 - [ART-4](../ART-4--3e01fc93/task.md) — ART-4: Artifact quotas, fairness and backpressure accounting (superseded)
 - [ART-5](../ART-5--7c470cb1/task.md) — ART-5: Artifact wire protocol and compatibility negotiation (superseded)
 - [ART-6](../ART-6--62a0a213/task.md) — ART-6: Durable sender and receiver transfer state (deferred)
@@ -69,7 +69,7 @@ Phase 2 successor to ART-18, split off 2026-10-01 per the operator's ART-1 Q1 ru
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (todo)
+- [ART-18](../ART-18--ef028209/task.md) — ART-18: Single-bus and three-bus inline artifact acceptance (Phase 1) (done)
 
 ---
 

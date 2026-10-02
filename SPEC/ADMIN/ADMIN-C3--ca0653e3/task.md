@@ -53,6 +53,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > task's own field.
 
 
+- **blocks** [TUI-23](../../TUI/TUI-23--677db9a9/task.md)
 - **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -76,6 +77,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 
 
 - [ADMIN-11](../ADMIN-11--07926508/task.md) — ADMIN-11: remove an agent from the console (BLOCKED on AUTH-4) (blocked)
+- [TUI-23](../../TUI/TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (todo)
 
 ---
 

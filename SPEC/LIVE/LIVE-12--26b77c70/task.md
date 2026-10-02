@@ -5,13 +5,13 @@
 | Public id | `26b77c70-50ab-4de6-9d56-15c36f71efc0` |
 | Key | LIVE-12 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P2 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:11.346233+00:00 |
-| Updated | 2026-08-09T08:59:11.346233+00:00 |
+| Updated | 2026-10-02T07:30:00.896501+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,15 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestLivenessMetricsAndAuditRedaction$ ./internal/hub'
 ```
 
+## Status note
+
+Deferred to Phase 2, 2026-10-02, alongside LIVE-3/4/11.
+
 ## Description
 
 Expose safe metrics/audit for heartbeat attempts, state transitions, subscriptions, drops/backpressure and recovery; never log secrets, full tokens or private status detail. Invariants: 6,7,9,11. Prospective files: internal/logging/, internal/httpapi/, cmd/agent-busctl/, CONTRACTS-CLI.md.
+
+DEFERRED TO PHASE 2, 2026-10-02 (operator ruling; see LIVE-1). Phase 1 logging is the existing request logging; an alive_agents-style count belongs in ADMIN-8's /v1/status field set if still wanted, not a second endpoint. "Heartbeat attempts" in the original scope line is now read as "observation hook invocations" -- Phase 1 has no bus-initiated heartbeat (LIVE-1 ruling Q1=a).
 
 ## Relations (authoritative)
 
@@ -32,7 +38,17 @@ Expose safe metrics/audit for heartbeat attempts, state transitions, subscriptio
 
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
 
 ---
 

@@ -5,13 +5,13 @@
 | Public id | `e06af8b7-4e0f-478e-8c26-905ec9371532` |
 | Key | LIVE-10 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P1 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:10.833201+00:00 |
-| Updated | 2026-08-09T08:59:10.833201+00:00 |
+| Updated | 2026-10-02T07:30:10.917846+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -33,7 +33,16 @@ Define and implement status behavior when an agent is revoked/leaves/roster remo
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
 - **blocked by** [LIVE-5](../LIVE-5--7f62eeee/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **superseded by** [LIVE-6](../LIVE-6--5825cf57/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 
 ---
 

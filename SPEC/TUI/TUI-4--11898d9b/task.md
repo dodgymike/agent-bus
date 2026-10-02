@@ -5,14 +5,14 @@
 | Public id | `11898d9b-5baf-4a24-9d33-d22f2d4a8961` |
 | Key | TUI-4 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:00:49.432358+00:00 |
-| Updated | 2026-08-15T08:00:49.432358+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T06:30:15.707800+00:00 |
+| Completed | 2026-10-02T06:30:10.167746+00:00 |
 
 ## Proof command
 
@@ -76,6 +76,11 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 
 - **blocked by** [TUI-1](../TUI-1--3ea68265/task.md)
 - **blocked by** [TUI-3](../TUI-3--140aadf7/task.md)
+- **follow-up** [TUI-20](../TUI-20--9ea0162c/task.md)
+- **follow-up** [TUI-21](../TUI-21--e443884a/task.md)
+- **follow-up** [TUI-22](../TUI-22--01d7b2ec/task.md)
+- **follow-up** [TUI-23](../TUI-23--677db9a9/task.md)
+- **follow-up** [TUI-26](../TUI-26--c9ebc34b/task.md)
 - **relates to** [ADMIN-10](../../ADMIN/ADMIN-10--958d66e8/task.md)
 - **relates to** [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md)
 - **relates to** [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md)
@@ -102,9 +107,9 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 - [ADMIN-5](../../ADMIN/ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (todo)
 - [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
 - [INVMINT-6](../../INVMINT/INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
-- [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (todo)
-- [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (todo)
-- [LIVE-8](../../LIVE/LIVE-8--742dd0ec/task.md) — LIVE-8: Durable status-change notifications, cursors and idempotency (todo)
+- [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+- [LIVE-8](../../LIVE/LIVE-8--742dd0ec/task.md) — LIVE-8: Durable status-change notifications, cursors and idempotency (superseded)
 - [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 - [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
@@ -117,6 +122,11 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 
 
 - [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
+- [TUI-20](../TUI-20--9ea0162c/task.md) — TUI-20: TUI monitor: render bus info/health once ADMIN-2 lands (todo)
+- [TUI-21](../TUI-21--e443884a/task.md) — TUI-21: TUI monitor: render per-agent liveness once LIVE-6 lands (done)
+- [TUI-22](../TUI-22--01d7b2ec/task.md) — TUI-22: TUI monitor: render bus status counters once ADMIN-8 lands (todo)
+- [TUI-23](../TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (todo)
+- [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (todo)
 - [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 

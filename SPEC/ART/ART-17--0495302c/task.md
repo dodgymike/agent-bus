@@ -5,19 +5,19 @@
 | Public id | `0495302c-008d-4734-bd8f-64abdefaeaf7` |
 | Key | ART-17 |
 | Epic | [ART](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T09:15:02.327061+00:00 |
-| Updated | 2026-08-09T09:15:02.327061+00:00 |
-| Completed | — |
+| Updated | 2026-10-01T23:02:13.855009+00:00 |
+| Completed | 2026-10-01T23:02:08.635229+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'test -f PROTOCOL.md && grep -q artifact PROTOCOL.md'
+bash scripts/doc-check.sh section AGENT_PROTOCOL.md "## Artifacts: limits, consent, retention and what is not protected" "64512" "enc=none" "not scanned" "ART-24"
 ```
 
 ## Description

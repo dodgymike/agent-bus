@@ -5,13 +5,13 @@
 | Public id | `c5c0a210-b3b0-4323-bec7-0318a7005105` |
 | Key | LIVE-3 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P0 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:09.010406+00:00 |
-| Updated | 2026-08-09T08:59:09.010406+00:00 |
+| Updated | 2026-10-02T07:29:12.732923+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,15 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestHeartbeat(Authentication|Replay)$ ./internal/auth'
 ```
 
+## Status note
+
+Deferred to Phase 2, 2026-10-02: LIVE-1 ruling Q1=a builds Phase 1 on derived activity, not a bus-initiated heartbeat. This becomes an opt-in key-possession heartbeat if still wanted post-Phase-1.
+
 ## Description
 
 Implement authenticated heartbeat challenge/response bound to agent identity/session/certificate and freshness; no unauthenticated request or replay can make an agent alive. Use existing auth/mTLS/session surfaces; do not invent crypto. Invariants: 2,3,7,9,10,11. Prospective files: internal/auth/, internal/httpapi/, client/, cmd/agent-busctl/, CONTRACTS-HTTP.md, AGENT_PROTOCOL.md.
+
+DEFERRED TO PHASE 2, 2026-10-02 (operator ruling, Q1=a; see LIVE-1, DECISIONS.md "## 2026-10-02 -- LIVE-1 ..."). Phase 1 liveness (LIVE-2/LIVE-6/LIVE-7/LIVE-15) ships on DERIVED activity -- an open long-poll or any authenticated request observed <N seconds ago -- with NO bus-initiated heartbeat. This task becomes an OPT-IN key-possession heartbeat, built only if the operator still wants per-beat proof of private-key possession for agents with no client-certificate binding (every agent WITH a cert binding already gets that proof on each new TLS connection, invariant 11). Not on the Phase-1 critical path: it no longer blocks LIVE-6, LIVE-7, LIVE-8 or LIVE-15. Revisit after Phase 1 ships.
 
 ## Relations (authoritative)
 
@@ -33,13 +39,23 @@ Implement authenticated heartbeat challenge/response bound to agent identity/ses
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
 - **blocked by** [LIVE-2](../LIVE-2--c0f4db11/task.md)
-- **blocks** [LIVE-11](../LIVE-11--3662e698/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
 - **blocks** [LIVE-4](../LIVE-4--6376660b/task.md)
 - **blocks** [LIVE-5](../LIVE-5--7f62eeee/task.md)
-- **blocks** [LIVE-6](../LIVE-6--5825cf57/task.md)
-- **blocks** [LIVE-7](../LIVE-7--09bc72d0/task.md)
 - **blocks** [LIVE-8](../LIVE-8--742dd0ec/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-15](../LIVE-15--c9e65431/task.md) — LIVE-15: Single-bus liveness subscription acceptance (Phase 1) (done)
+- [LIVE-2](../LIVE-2--c0f4db11/task.md) — LIVE-2: Monotonic timing, threshold boundary and clock-skew contract (done)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+- [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (done)
+- [LIVE-8](../LIVE-8--742dd0ec/task.md) — LIVE-8: Durable status-change notifications, cursors and idempotency (superseded)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -49,7 +65,11 @@ Implement authenticated heartbeat challenge/response bound to agent identity/ses
 
 
 - [0fb4d032-efff-4815-ac2b-4b8f1682ba08](../../PROCESS/Four-proof_cmds-are-UNVERIFIABLE-BY-CONSTRUCTION-ACK-3-A--0fb4d032/task.md) — Four proof_cmds are UNVERIFIABLE BY CONSTRUCTION (ACK-3, ACK-4, LIVE-3, AGENTIF-10) -- un… (todo)
-- [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (blocked)
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-12](../LIVE-12--26b77c70/task.md) — LIVE-12: Liveness observability, metrics and audit (deferred)
+- [LIVE-4](../LIVE-4--6376660b/task.md) — LIVE-4: Heartbeat scheduler, jitter, backpressure and fanout limits (deferred)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+- [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (done)
 
 ---
 

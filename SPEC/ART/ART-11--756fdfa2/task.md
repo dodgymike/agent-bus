@@ -41,7 +41,7 @@ Integrate sender-visible accepted/received/verified/complete/cancelled outcomes 
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (in_progress)
+- [ART-15](../ART-15--b88c1c59/task.md) — ART-15: Artifact CLI/API/watch observability (done)
 
 ---
 

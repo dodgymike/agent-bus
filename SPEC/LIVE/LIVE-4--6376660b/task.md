@@ -5,13 +5,13 @@
 | Public id | `6376660b-406d-4ca8-83ee-0b140045128f` |
 | Key | LIVE-4 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | deferred |
 | Priority | P1 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-09T08:59:09.326381+00:00 |
-| Updated | 2026-08-09T08:59:09.326381+00:00 |
+| Updated | 2026-10-02T07:29:13.176066+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -20,9 +20,15 @@
 bash scripts/proof-check.sh 'go test -race -run ^TestHeartbeatSchedulerBoundedUnderLoad$ ./internal/hub'
 ```
 
+## Status note
+
+Deferred to Phase 2, 2026-10-02, alongside LIVE-3: no bus-initiated heartbeat scheduler is needed until/unless LIVE-3's opt-in heartbeat is built.
+
 ## Description
 
 Schedule bounded heartbeat work with jitter and per-agent/global limits. Slow/dead agents or subscriber pressure cannot exhaust goroutines, sockets or queues; no heartbeat storm at threshold boundaries. Invariants: 4,5,8,10,11. Prospective files: internal/hub/, internal/httpapi/, internal/relay/, metrics docs.
+
+DEFERRED TO PHASE 2, 2026-10-02 (operator ruling, Q1=a; see LIVE-1). With no bus-initiated heartbeat in Phase 1 there is no scheduler to build yet -- Phase 1's subscriber caps (one parked liveness poll per agent, poll timeout capped at hub.MaxPollTimeout, non-blocking fanout) live in LIVE-6 instead. This task is only needed if LIVE-3's opt-in heartbeat is built. Not on the Phase-1 critical path.
 
 ## Relations (authoritative)
 
@@ -33,8 +39,27 @@ Schedule bounded heartbeat work with jitter and per-agent/global limits. Slow/de
 
 - **blocked by** [LIVE-1](../LIVE-1--354e378c/task.md)
 - **blocked by** [LIVE-3](../LIVE-3--c5c0a210/task.md)
-- **blocks** [LIVE-15](../LIVE-15--c9e65431/task.md)
 - **blocks** [LIVE-8](../LIVE-8--742dd0ec/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+- [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
+- [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
 
 ---
 
