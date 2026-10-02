@@ -8592,3 +8592,127 @@ feature-runner (opus). `client/artifact/gitadapter/procgroup_unix.go`: `SysProcA
 ## 2026-10-02 — TUI-16 + TUI-19: terminal neutraliser by Unicode property; conversation id on delivered messages (one commit)
 
 Two feature-runners; one commit because both edit CONTRACTS-CLI.md (three-way merged by the orchestrator, base d4967a5, no conflicts; AGENT_PROTOCOL.md also three-way merged against ART-21's edits, no conflicts). TUI-16 (opus): `client.IsBidiOrInvisible`/`TerminalSafe` now neutralise every rune in Unicode Cf, Zl, Zp and Other_Default_Ignorable_Code_Point from the stdlib tables (adds U+2028/2029, U+061C, U+FFF9–FFFB, soft hyphen, tag characters and more); variation selectors deliberately allowed; ZWJ still neutralised; U+2028/2029 become a space even with keepNewlines. `agent-busctl watch --json` therefore omits `text` for more bodies (documented). Proof `TestTerminalSafeNeutralisesFormatControls`: FAIL 25/53 before, PASS 53 after. Gates: reviewer PASS, security PASS, documentation done. TUI-19 (opus): operator ruled "Ship together now" (DECISIONS.md 2026-10-02). `conversation_id` (omitempty) added to the read-path `<message>` on /v1/messages and /v1/wait from `store.Message.ConversationID`; `client.Message.ConversationID` validated (length, character set, `<bus-id>.<rest>`; malformed refuses the batch), documented as unsigned and asserted by the bus — a grouping label, never an authorisation identity; `agent-busctl watch` NDJSON field and human line; the TUI groups conversations by id with a marked membership fallback. Compatibility break accepted: older clients refuse batches containing conversation messages until rebuilt. Proof (17 tests across httpapi, client, agent-busctl, TUI incl. a two-bus relayed case and the real client against the real server): PASS. Gates: reviewer PASS, security PASS (LOW: a relayed message from a non-member under a conversation id is unmarked — follow-up), documentation done (CONTRACTS-HTTP.md, CONTRACTS-CLI.md, AGENT_PROTOCOL.md).
+## 2026-10-02 — Operator ruling recorded: LIVE-1; LIVE backlog restructured (spec-keeper); reviewer CHANGES-REQUESTED addressed
+
+LIVE-1 (liveness contract and status state machine) ruled by the operator via `AskUserQuestion` on
+2026-10-02, against the draft at `docs/live/LIVE-1-DECISION-DRAFT.md` (prepared by `deep-diver`).
+Four questions: Q1 "Activity now, heartbeat later" (derive Phase-1 liveness from authenticated
+activity the bus already observes; defer the signed bus-initiated heartbeat, LIVE-3+LIVE-4, to
+Phase 2 as opt-in); Q2 "All enrolled, with last-seen" (same audience as `/v1/agents`, state + age,
+no reason field); Q3 "Nothing stored" (in-memory, monotonic clock; `unknown` after restart; latest-
+state watch with an opaque `(boot_id, version)` cursor; cancels LIVE-5 and LIVE-8); Q4 "Single bus
+first" (federation deferred to Phase 2, LIVE-11, absorbing LIVE-13; partition reads `unknown`, never
+`stale`).
+
+- `DECISIONS.md` carries "2026-10-02 — LIVE-1: liveness from authenticated activity, in memory,
+  single bus first", with RULING_ACTIVITY, RULING_VISIBILITY, RULING_DURABILITY and
+  RULING_FEDERATION as labels, naming invariants 1, 2, 3, 4, 5, 6, 10, and stating plainly that
+  "nothing stored" means liveness state is NOT durable and is not covered by invariants 4/5 (it is
+  derived from already-authenticated activity, not acknowledged data this bus promised to keep).
+  Reviewer CHANGES-REQUESTED on the first pass (2026-10-02, see below) because the entry presented
+  several of the draft's unput-to-the-operator DEFAULTS as if they had been ruled; the entry now
+  separates "Operator rulings" (the four verbatim answers only) from "Defaults adopted from the
+  draft (not ruled; open to operator veto)" — threshold N=90s/range 10-3600s/one flag (draft §D2),
+  the definition of "observed" (§D1/§D2), no per-id lookup route (§D8), and the CLI name
+  `agent-busctl liveness` (§D11) — and adds an explicit bounding rule that liveness state is never
+  an input to anything acknowledged or durable (send/relay/ACK/delivery acceptance, id or sequence
+  allocation, WAL/audit-log records), with invariant 6 (no log record) stated directly rather than
+  left implicit.
+- `docs/live/LIVE-1-DECISION-DRAFT.md` -> `docs/live/LIVE-1-DECISION.md`; each of the four questions
+  marked RULED with the operator's verbatim choice; §§0-6 (evidence/reasoning) left exactly as
+  drafted. Header corrected on re-review: it no longer claims the `DECISIONS.md` text is staged in a
+  scratchpad (it lands in this same commit), and an erratum line fixes the cert-binding citation to
+  `authmw.go:431` (`enforceCertBinding`), not `:432` (the return), in all three places that cited it.
+- Spec Server (API only, no code): LIVE-1's proof_cmd repointed from a Go test
+  (`TestLivenessStateMachine ./internal/hub`, which does not fit a decision task) to a pinned
+  `scripts/doc-check.sh section DECISIONS.md "## 2026-10-02 — LIVE-1: ..." RULING_ACTIVITY
+  RULING_VISIBILITY RULING_DURABILITY RULING_FEDERATION` check, strengthened on re-review with the
+  four verbatim operator phrases as extra needles ("Activity now, heartbeat later", "All enrolled,
+  with last-seen", "Nothing stored", "Single bus first") — confirmed PASS via
+  `scripts/proof-check.sh` against the landed text. LIVE-2's proof_cmd widened to also run
+  `TestLivenessStateMachine` (moved there, since LIVE-2's scope — monotonic timing, threshold
+  boundary, state derivation at read time — is where that test belongs). LIVE-14's proof_cmd FIXED:
+  the stored command had an unterminated quote and could not run; retargeted to a pinned
+  `doc-check.sh section AGENT_PROTOCOL.md` check against a liveness section LIVE-14 must add —
+  confirmed RED (FAIL, not vacuous).
+- LIVE backlog restructured per the draft's §5, as ruled: superseded LIVE-5 (by LIVE-1 — no
+  absorbing task, Q3 cancels it outright), LIVE-8 (by LIVE-6 — its weaker latest-state guarantee is
+  built there), LIVE-9 and the roster-removal half of LIVE-10 (into LIVE-6; LIVE-10's broadcast half
+  has no subject, `POST /v1/broadcast` answers 501, so nothing splits out), and LIVE-13 (into
+  LIVE-11) — FIVE superseded in total (LIVE-5, LIVE-8, LIVE-9, LIVE-10, LIVE-13), corrected on
+  re-review from an earlier miscount of four; deferred LIVE-3, LIVE-4, LIVE-11, LIVE-12 to Phase 2
+  (`status=deferred`); split LIVE-15 into a Phase-1 single-bus acceptance (its own task, DEPLOY-3
+  edge dropped, proof retargeted to `TestLivenessEndToEndSingleBus`, title and opening corrected on
+  re-review to drop residual multi-bus/DEPLOY-3 wording) and a new Phase-2 successor LIVE-16
+  (reservation `task-key-LIVE` -> 16; multi-bus/partition acceptance, keeps the DEPLOY-3 dependency
+  plus a new dependency on LIVE-11; `follow_up` edge LIVE-15->LIVE-16; status corrected to
+  `deferred` on re-review, it had been left `todo`); re-pointed LIVE-7 to depend on LIVE-1 only
+  (LIVE-3 edge dropped) and unblocked it (`blocked`->`todo`); dropped the LIVE-3 edge on LIVE-6 as
+  well (same reasoning: LIVE-6 needs the LIVE-1 contract and LIVE-2/LIVE-7's work, not a heartbeat)
+  and added LIVE-2->LIVE-6 (LIVE-2 was never wired to LIVE-6 in the original graph, and the
+  resulting critical path needs it); added `relates` LIVE-6<->TUI-21 (in addition to the
+  pre-existing `blocks` edge, per instruction); dropped LIVE-11's remaining `blocked by LIVE-3` edge
+  on re-review (draft §5.2 said drop it; it was gating Phase-2 federation on an opt-in heartbeat
+  that Q1 deferred, not cancelled, and should not block LIVE-11). LIVE-2 itself started
+  (`in_progress`, feature-runner) on the strength of the operator's ruling before this commit landed
+  — an orchestrator scheduling decision, same precedent as ART-2, noted on LIVE-2's own task record
+  rather than treated as an error here. Resulting Phase-1 critical path: `LIVE-1 -> LIVE-2 -> LIVE-6
+  -> LIVE-15` (4 deep), LIVE-7 parallel to LIVE-2 (feeding LIVE-6), LIVE-14 parallel throughout
+  (closes last, documents LIVE-6's shipped surface). Phase 2: `LIVE-6 -> LIVE-11(+LIVE-13) ->
+  LIVE-16`, plus LIVE-3(+LIVE-4) and LIVE-12, all `deferred`. Task count: 15 before, 16 after (one
+  created: LIVE-16; five superseded: LIVE-5, LIVE-8, LIVE-9, LIVE-10, LIVE-13; the merged-away ones
+  do not reduce the open count further since they remain as closed/superseded rows). "Heartbeat"
+  wording corrected to "authenticated activity"/"observed" in LIVE-1, LIVE-2, LIVE-3, LIVE-4,
+  LIVE-6, LIVE-14's descriptions. Full relation-edge deletions/additions and per-task notes are on
+  each task's journal (`GET /tasks/<id>/notes`); not repeated here. One relation-direction
+  correction mid-pass: a `DELETE .../relations?target=X&kind=blocks` must be called on the EDGE'S
+  SOURCE task, not on either endpoint interchangeably — several early deletes against the wrong
+  endpoint 204'd (idempotent no-op) without removing anything; caught by re-reading each
+  `GET .../relations` after the delete, not by the 204 itself, and corrected.
+- Two new follow-up tasks filed from code read during this pass (not from the LIVE-1 draft):
+  `AUTH-11` (P1, epic AUTH, reservation `task-key-AUTH` -> 11 after burning two collisions — see
+  below) for a send-vs-self-leave admission race (`internal/hub/roster.go:276-282`'s TOCTOU note is
+  live: `Enrolled()` is checked before `writeMu` in the publish path, and AUTH-4 self-leave can now
+  race it); `POLL-4` (P2, epic POLL, reservation `task-key-POLL` -> 4) for a parked `/v1/wait` not
+  being re-checked after leave drops the session — VERIFIED live and unfixed by reading
+  `internal/hub/wait.go` and `internal/httpapi/messages.go`: neither re-authenticates nor re-checks
+  cert binding before delivering off a parked poll.
+- **`AUTH-2-FU-POLLEXPIRY` (`03d7ca66-110e-4560-803e-1a7825d1accc`) correction, 2026-10-02.** The
+  spec-keeper note written during the LIVE-1 pass mis-stated this task's defect as "its description
+  claims the fix landed" — reviewer correction: the description does NOT claim that; it explicitly
+  says the behaviour half is UNTOUCHED and the task should stay `todo`. The actual defect is that
+  the task was nonetheless flipped to `status=done` on 2026-09-05 with `completed_at=null`,
+  `commits=[]`, and a `status_note` ("Step 7 completed... No commit was made") that is unrelated to
+  this task's subject — the three test names
+  (`TestWaitCapsAtSessionExpiryNotJustPollTimeout`/`TestWaitReAuthenticatesBeforeDelivering`/
+  `TestWaitReChecksCertBindingBeforeDelivering`) that would prove the fix appear ONLY in its
+  `proof_cmd` and exist nowhere in the tree (`grep -rl`, confirmed on re-review). Reopened to `todo`
+  on re-review (see its own task notes for the correcting note and the decision on its relationship
+  to `POLL-4`).
+- **Reservation-system finding**: the first `POST /reservations` on a FRESH `task-key-AUTH`
+  namespace auto-seeded to 8 and returned 9, even though tasks keyed `AUTH-9` and `AUTH-10` already
+  existed — a collision the auto-seed scan is supposed to prevent (CLAUDE.md/AGENTS_API.md say it
+  scans existing `<PREFIX>-<digits>` keys). Caught before use by checking `GET
+  /tasks?q=AUTH-9`/`AUTH-10` and burning two further reservations (now at 11, confirmed free) rather
+  than using the colliding value. Filed as its own PROCESS task on re-review (see Spec Server) since
+  this is upstream Spec Server behaviour, not something this repo can fix.
+- Invariants read in full for this pass: 1, 2, 3, 4, 5, 6, 10 (ids/sequence for the cursor's
+  non-reuse and the explicit invariant-1 non-narrowing statement, auth/sessions for the
+  activity-observation definition and the two new follow-ups' subject matter, durability/recovery
+  for the invariant-4/5 "not durable, not acknowledged data" statement and the new bounding rule,
+  idempotency for the latest-state/coalescing guarantee and the parked-poll re-check requirement).
+  Invariants 7, 9, 11 touched only by reference (CLI naming, boot_id as identifier not construction,
+  the existing cross-check) — not re-derived here since this pass is backlog/decision bookkeeping,
+  not code.
+- **Review cycle**: reviewer ran on the uncommitted batch and returned CHANGES-REQUESTED (R1-R4,
+  2026-10-02) — DEFAULTS presented as rulings, the 4/5 statement left unbounded with invariant 6
+  unaddressed, the AUTH-2-FU-POLLEXPIRY mis-statement and a superseded-count error in this file, and
+  the stale header/citation in `docs/live/LIVE-1-DECISION.md`. This entry and the linked files
+  reflect the re-review pass that addressed all four.
+- **Gate skip, carve-out tier**: docs-and-tests-only, no GUARD file and no CONTROL-PLANE file
+  touched — security SKIPPED. Paths this pass touched: `DECISIONS.md`, `AGENT_LOG.md`,
+  `docs/live/LIVE-1-DECISION.md`, and Spec Server task state via the API (no other files). The two
+  new follow-up tasks (AUTH-11, POLL-4) carry their own future implementer/reviewer/security chain
+  when claimed.
+- No mirror regen by this agent; no commit by this agent (per protocol, only `integrator` commits —
+  these edits land in a future commit once the gates below are recorded as COMPLETED).

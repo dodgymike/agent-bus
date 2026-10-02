@@ -10024,3 +10024,108 @@ people'"), this reaffirms rather than changes design: a human is an ordinary enr
 ## 2026-10-02 — TUI-19: conversation_id on the read path, shipped with the clients in one change
 
 The operator ruled "Ship together now" over a two-step rollout and over leaving it out. `conversation_id` (`store.Message.ConversationID`: already durable, unsigned, asserted by the origin bus on relayed messages) is added `omitempty` to the read-path `<message>` on /v1/messages and /v1/wait, with no wire-version or record-type reservation, following the `correlation_key` precedent (ACK-12-FU-WATCH-CORRELATION-KEY). It is a grouping label for display, never an identity to authorise on. Accepted compatibility break: `client.decodeStrict` rejects unknown fields, so an agent-busctl, TUI or embedder built before this change refuses any batch containing a conversation message until rebuilt; nothing is lost (the cursor does not advance). Rollout: when the updated bus is deployed, rebuild agent-busctl and agent-bus-tui for every agent, remote ones included.
+## 2026-10-02 — LIVE-1: liveness from authenticated activity, in memory, single bus first
+
+Operator ruling via `AskUserQuestion`, 2026-10-02, on the draft at `docs/live/LIVE-1-DECISION.md`
+(prepared by `deep-diver`, task `354e378c-4bd1-426f-8793-099a6ea88b89`). Four questions, verbatim
+operator choices below. Invariants read and applied: 1, 2, 3, 4, 5, 6, 10.
+
+This entry is split in two, per reviewer CHANGES-REQUESTED (2026-10-02): what the operator actually
+ruled on (the four questions below, verbatim), and a separate list of implementation defaults the
+draft recommended that the operator was never asked about — those are NOT ruled and remain open to
+veto without reopening Q1-Q4.
+
+### Operator rulings
+
+**Q1 — RULING_ACTIVITY (verbatim: "Activity now, heartbeat later").** Phase 1 liveness is derived
+from authenticated activity the bus already observes: an agent is `alive` iff an open authenticated
+request (long-poll) is in progress, or an authenticated request from it was observed recently. A
+signed, bus-initiated heartbeat (LIVE-3 + LIVE-4) is DEFERRED to Phase 2 as opt-in, not built now
+and not cancelled: the bus has no server-to-agent channel, so a challenge can only ride a request
+the agent already holds open, which is itself an authenticated observation already covered by the
+activity rule. The only thing a heartbeat would add is per-beat proof of private-key possession for
+an agent with no client-certificate binding — agents WITH a binding already get that proof on every
+new TLS connection (invariant 11) — so the gap is narrow enough to defer.
+
+**Q2 — RULING_VISIBILITY (verbatim: "All enrolled, with last-seen").** Any enrolled agent on the
+bus sees the state and age (seconds since last seen) of every agent on THIS bus's roster — exactly
+the audience that can already list the roster via `GET /v1/agents` (invariant 2, fully-qualified
+ids; invariant 3, authenticated only). No reason field (no "left"/"revoked"/"expired"/"TLS reset").
+
+**Q3 — RULING_DURABILITY (verbatim: "Nothing stored").** Liveness state is held IN MEMORY ONLY, on
+the monotonic clock (`time.Now`/`Sub`, never a wall-clock timestamp on the wire). After a restart
+every agent reads `unknown` until it authenticates again — there is no persisted observation to
+reconstruct from, and none is attempted. Watchers subscribe to a long-poll that returns the LATEST
+state per agent, addressed by an opaque `(boot_id, version)` cursor (`boot_id` = 16 bytes from
+`crypto/rand`, chosen at process start — an identifier, not a cryptographic construction, so
+invariant 9 is not engaged; it never repeats, so no cursor value is ever reused, which is why this
+is not a narrowing of invariant 1). A boot_id mismatch or malformed cursor returns a full snapshot
+with `reset:true`. Two transitions inside one poll gap may be coalesced into one entry — that is
+the stated guarantee (latest-state, not an event log), not a defect. This cancels LIVE-5 (durable
+last-observation) and LIVE-8 (durable notification cursors), both superseded on the Spec Server
+2026-10-02 (LIVE-5 by LIVE-1 itself, since nothing replaces it; LIVE-8 by LIVE-6, which implements
+the weaker latest-state guarantee directly).
+
+Said plainly, because a reviewer must not read this as touching invariants 4 or 5: "nothing stored"
+means liveness state is NOT durable, and invariants 4 and 5 do not apply to it. Invariant 4
+("nothing is acknowledged before it is durable") guards WRITES this bus acknowledges to a caller —
+a liveness read acknowledges no mutation, so there is nothing here for invariant 4 to make durable
+before acknowledging. Invariant 5 ("memory is the serving copy; disk is the truth") describes
+durable server state that must survive a crash to a consistent prefix — liveness has no disk copy
+at all, by this ruling, so there is no disk truth for the memory copy to diverge from. Liveness is
+DERIVED, moment-to-moment, from activity the bus is already authenticating for other reasons
+(invariant 3); it is not accepted data the bus promised to keep. Losing it on restart is not data
+loss in the sense either invariant protects against — it is the designed behaviour.
+
+**Q4 — RULING_FEDERATION (verbatim: "Single bus first").** Phase 1 is single-bus only. Phase 2
+(deferred, LIVE-11, which absorbs LIVE-13's version-negotiation scope) adds federation: only the
+home bus (the agent id's bus-id prefix, invariant 2) reports an agent's liveness; a bus never
+infers a foreign agent's state from relayed traffic it happened to see; when a peer link is
+unreachable, every agent of that bus reads `unknown`, never `stale` — a partition is not evidence
+about the agent. Remote state will arrive over the existing peer roster-sync plane under
+`RequirePeerPrincipal`, idempotent per `(peer, version)` (invariant 10), never on the
+unauthenticated allow-list (invariant 3).
+
+### Bounding rule: liveness is never an input to anything acknowledged or durable (invariant 6, and 4/5 above)
+
+None of the four rulings above licenses liveness state to influence any acknowledged or durable
+outcome. Liveness state MUST NOT be read by send, relay, ACK/delivery acceptance, id or sequence
+allocation, or any WAL or audit-log record — for example, no task may make `/v1/send` or relay
+delivery refuse, degrade or branch because a recipient's liveness reads `stale`; the durable message
+path answers only from the roster and the durable log, never from the in-memory liveness map.
+Invariant 6 applies directly and is stated explicitly here rather than left implicit in the 4/5
+paragraph above: the append-only log records metadata and routing only, and liveness produces NO
+log record of any kind — an observation, a state transition and a `removed` event are none of them
+ever written to the audit log (draft `docs/live/LIVE-1-DECISION.md` §4, invariant-6 row).
+
+### Defaults adopted from the draft (not ruled by the operator; open to veto)
+
+These are the draft's recommendations, not among the options actually put to the operator in Q1-Q4
+above. They stand as working defaults for LIVE-2/LIVE-6/LIVE-7 to implement, but the operator may
+veto any of them without reopening Q1-Q4.
+
+- **Threshold N** (draft §D2): default 90s, range 10s-3600s, one bus-wide server flag; out of range
+  refuses to start.
+- **Definition of "observed"** (draft §D1, §D2): any request that passes the session-token check
+  and the invariant-11 certificate cross-check, or a successful session-complete, counts as an
+  observation, regardless of what the handler then answers (a 409 or 400 still proves presence); an
+  unauthenticated or failed-auth request records nothing.
+- **No per-id liveness lookup route** (draft §D8): only a roster-wide snapshot/watch exists — there
+  is no route to ask about one agent id, so there is no oracle distinguishing an unknown id from a
+  foreign id from a departed one; all three are simply absent from the set.
+- **CLI name** (draft §D11): `agent-busctl liveness [--watch] [--json]`, not `status` (already owned
+  by ADMIN-2 for bus info/health).
+
+### Consequences
+
+The Phase-1 critical path shortens from 7 tasks deep (plus an external DEPLOY-3 dependency) to
+`LIVE-1 → LIVE-2 → LIVE-6 → LIVE-15` (4 deep), with LIVE-7 parallel to LIVE-2 and LIVE-14 parallel
+throughout (closing last). LIVE-9 and the roster-removal half of LIVE-10 merge into LIVE-6; LIVE-13
+merges into LIVE-11. LIVE-15 is split: the task itself becomes the Phase-1 single-bus acceptance
+test (its DEPLOY-3 edge dropped), and a new task, LIVE-16, carries the multi-bus/partition
+acceptance for Phase 2 (keeping the DEPLOY-3 dependency, plus a new dependency on LIVE-11). LIVE-3,
+LIVE-4, LIVE-11 and LIVE-12 are marked `deferred` (Phase 2); LIVE-5 and LIVE-8 are `superseded`
+(cancelled). If Phase 2 federation or an opt-in heartbeat is ever built, it must not silently
+promote liveness state to durable (reopening this ruling) without a new dated decision — the
+in-memory, derived-not-acknowledged framing above is the thing to re-examine explicitly, not drift
+past.
