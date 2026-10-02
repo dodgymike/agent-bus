@@ -65,6 +65,7 @@ PROOF CONFIRMED VACUOUS 2026-10-02 via `scripts/proof-check.sh` against the name
 - [AUTH-16](../AUTH-16--3edc835c/task.md) — AUTH-16: review other authenticated write routes for the leave-tombstone / session-revoca… (done)
 - [AUTH-19](../AUTH-19--26e0baab/task.md) — AUTH-19: AGENT_PROTOCOL.md exit code 4 ("credential rejected") is loose for the not-enrol… (todo)
 - [AUTH-20](../AUTH-20--a3ff4257/task.md) — AUTH-20: AUTH-14 cleanup - stale fallback wording, un-skip ordering test via DM, rename o… (todo)
+- [CONV-5](../../CONV/CONV-5--a139edcf/task.md) — CONV-5: CONV-DOCS-FU-DEPARTED-MEMBER reliability gaps bundle -- restart replay, event/con… (todo)
 - [DUR-13](../../DUR/DUR-13--06f045d0/task.md) — DUR-13: noteRecoveredIdentities' startup ERROR text says "enrolment records were lost" ev… (todo)
 - [RELAY-56](../../RELAY/RELAY-56--3686c319/task.md) — RELAY-56: relayhttp.go maps hub.ErrUnknownRecipient to retriable 503 instead of final 404 (done)
 

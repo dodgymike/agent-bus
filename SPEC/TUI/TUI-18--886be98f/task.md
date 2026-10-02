@@ -5,19 +5,19 @@
 | Public id | `886be98f-db05-455b-a656-7f99120fab56` |
 | Key | TUI-18 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:22:59.274881+00:00 |
-| Updated | 2026-10-01T22:22:59.274881+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T21:42:26.103174+00:00 |
+| Completed | 2026-10-02T21:42:26.103158+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestTUIParticipantStatusLine' ./cmd/agent-bus-tui/...
+go test -race -run "TestTUIParticipantStatusLine" ./cmd/agent-bus-tui/...
 ```
 
 ## Description

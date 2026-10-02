@@ -31,6 +31,7 @@ GATED on SIGN-1/SIGN-2. Replaces the encryption-specific scope of superseded CRY
 > task's own field.
 
 
+- **blocks** [4eef3dc6-32ac-45de-a84f-36149f2045db](../../TUI/TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md)
 - **blocks** [IDEM-12-FU-BROADCAST](../../IDEM/IDEM-12-FU-BROADCAST--facdd241/task.md)
 - **supersedes** [CRYPTO-8](../../CRYPTO/CRYPTO-8--2b1068eb/task.md)
 - **supersedes** [RATCHET-4](../../RATCHET/RATCHET-4--58fd8bc3/task.md)
@@ -56,6 +57,7 @@ GATED on SIGN-1/SIGN-2. Replaces the encryption-specific scope of superseded CRY
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [4eef3dc6-32ac-45de-a84f-36149f2045db](../../TUI/TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md) — TUI non-member marker skips broadcasts; revisit once SIGN-3 allows relayed broadcasts wit… (todo)
 - [ACK-BROADCAST-NO-LIFECYCLE-ROW](../../ACK/ACK-BROADCAST-NO-LIFECYCLE-ROW--e8510bb3/task.md) — ACK-BROADCAST-NO-LIFECYCLE-ROW: a same-bus BROADCAST opens no lifecycle row, so agent-bus… (todo)
 - [AUTH-20](../../AUTH/AUTH-20--a3ff4257/task.md) — AUTH-20: AUTH-14 cleanup - stale fallback wording, un-skip ordering test via DM, rename o… (todo)
 - [COMMS-MULTI-DESIGN](../../COMMS/COMMS-MULTI-DESIGN--8e56075b/task.md) — Design: widen /v1/send to true multi-recipient (Finding A) without touching SIGN-3 (cancelled)

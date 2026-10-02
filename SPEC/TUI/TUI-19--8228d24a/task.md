@@ -56,7 +56,7 @@ Checked first: CONV-TRACK-WIRE (done) carries conversation_id on the RELAYED MES
 
 
 - [TUI-19-DEPLOY](../TUI-19-DEPLOY--74a92b82/task.md) — TUI-19-DEPLOY: rebuild + redeploy bus and every agent's CLI/TUI, then verify conversation… (todo)
-- [TUI-19-FU-NONMEMBERMARKER](../TUI-19-FU-NONMEMBERMARKER--cd25d32a/task.md) — TUI-19-FU-NONMEMBERMARKER: mark TUI conversation messages from a non-member sender; fix w… (todo)
+- [TUI-19-FU-NONMEMBERMARKER](../TUI-19-FU-NONMEMBERMARKER--cd25d32a/task.md) — TUI-19-FU-NONMEMBERMARKER: mark TUI conversation messages from a non-member sender; fix w… (done)
 
 ---
 

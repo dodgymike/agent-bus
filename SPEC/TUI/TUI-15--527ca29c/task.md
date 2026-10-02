@@ -5,19 +5,19 @@
 | Public id | `527ca29c-4ad7-48af-8f67-e94027e8b52f` |
 | Key | TUI-15 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:22:58.555324+00:00 |
-| Updated | 2026-10-01T22:22:58.555324+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T21:42:10.629577+00:00 |
+| Completed | 2026-10-02T21:42:10.629561+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestTUIParticipantBroadcast' ./cmd/agent-bus-tui/...
+go test -race -run "TestTUIParticipantBroadcast" ./cmd/agent-bus-tui/...
 ```
 
 ## Description

@@ -1,0 +1,64 @@
+# TUI-28: artifact receive --json emits git.untrusted_output raw to jq -r, reaching the terminal unneutralised
+
+| Field | Value |
+| --- | --- |
+| Public id | `c2942376-37bd-43ac-bc4c-7c4db2ea5a86` |
+| Key | TUI-28 |
+| Epic | [TUI](../epic.md) |
+| Status | done |
+| Priority | P3 |
+| Component | client |
+| Section | backlog |
+| Tags | — |
+| Created | 2026-10-02T20:09:06.677887+00:00 |
+| Updated | 2026-10-02T23:06:55.961444+00:00 |
+| Completed | 2026-10-02T23:06:55.961429+00:00 |
+
+## Proof command
+
+```sh
+go test -race -count=1 -run '^TestArtifactReceiveJSONUntrustedOutputNeutralized$' ./cmd/agent-busctl/
+```
+
+## Description
+
+Security LOW (pre-existing, out of scope for TUI-16-FU-CRTEXT) from that task's security review: cmd/agent-busctl/artifact_receive.go's --json output includes git.untrusted_output (field defined ~line 156, set at ~line 484 for a patch check and ~line 496 for a bundle check) carrying raw git command output verbatim -- Output comes from running git against untrusted artifact content (a patch or bundle supplied by the sender), so it can contain terminal control sequences, bidi overrides, or other display-dangerous bytes. The human-rendered text path (artifact_receive.go:627-629) already calls client.TerminalSafe(g.UntrustedOutput, true) before printing it, specifically to neutralise this. The --json path has no equivalent: json.Marshal only escapes the JSON-syntax-mandatory control characters (quote, backslash, < 0x20), so the JSON on the wire is syntactically safe, but `jq -r .git.untrusted_output` decodes those escapes back to raw bytes and writes them straight to a terminal, unneutralised -- the exact same forgery class TUI-16/TUI-16-FU-CRTEXT closed for the message `text` field, reached via a different field in the same CLI.
+
+Fix options (pick one, document the choice in CONTRACTS-CLI.md's artifact-receive JSON section): (a) apply client.TerminalSafe (or an equivalent neutralising transform) to UntrustedOutput before it is placed in the JSON structure, so both the human and --json paths carry the same neutralised text; or (b) document explicitly in CONTRACTS-CLI.md and the artifact-receive --help text that git.untrusted_output is RAW, sender-influenced git command output, and that a caller piping it to a terminal (jq -r, cat, etc.) is responsible for neutralising it themselves. Either way needs a CONTRACTS-CLI.md update, since the existing artifact-receive JSON section does not currently say which it is.
+
+Add a table-driven test (new or extended artifact_receive JSON test) asserting the chosen behaviour for a git check whose Output contains a control/escape sequence: either the --json git.untrusted_output field is neutralised the same way the human path is, or (if the raw-and-documented route is chosen) the test asserts the field passes the raw bytes through unmodified AND the doc update exists -- whichever is picked, the test must distinguish the two, not just assert "something happens".
+
+Follow-up of TUI-16-FU-CRTEXT (236f31e7-4e8a-49c6-86d7-1218b1c09d78), filed from that task's security kind=report/kind=response notes (2026-10-02) and the reviewer's independent confirmation. Baseline confirmed at filing (2026-10-02, spec-keeper): no test in cmd/agent-busctl/*_test.go references untrusted_output or UntrustedOutput; `go test -race -count=1 -run '^TestArtifactReceiveJSONUntrustedOutputNeutralized$' ./cmd/agent-busctl/` -> proof-check.sh verdict=VACUOUS (test does not exist, 0 tests run). artifact_receive.go:627-629 (git.TerminalSafe call on the human path) and :484/:496 (UntrustedOutput assignment) confirmed present at filing.
+
+## Relations (authoritative)
+
+> Authoritative, from the Spec Server's relations resource. `blocks` is inert
+> metadata — it never changes a task's status, so the status shown is always the
+> task's own field.
+
+
+- **follow-up** [TUI-30](../TUI-30--9a2d72bd/task.md)
+- **follow-up of** [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-16](../TUI-16--bca5cc9d/task.md) — TUI-16: client.TerminalSafe does not neutralise U+2028/U+2029, U+061C, U+FFF9-FFFB (done)
+- [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md) — TUI-16-FU-CRTEXT: watch.go plainText lets CR into the NDJSON text field, letting jq -r .t… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-30](../TUI-30--9a2d72bd/task.md) — TUI-30: artifact receive --json entry.error and top-level error can carry multi-line git… (todo)
+
+---
+
+_Generated by `scripts/gen-spec-mirror.sh` from the Spec Server. Never hand-edit; the server is the source of truth._

@@ -5,19 +5,19 @@
 | Public id | `440a1a80-bcff-401e-b23f-e92c5fa5d451` |
 | Key | LIVE-24 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T12:38:17.968128+00:00 |
-| Updated | 2026-10-02T12:38:45.147338+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T20:18:35.431654+00:00 |
+| Completed | 2026-10-02T20:18:35.431637+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n -A2 "func setLivenessParkedHook" internal/httpapi/liveness_routes.go | grep -q "fn == nil" && echo MATCH
+go test -race -count=1 -run "TestSetLivenessParkedHookNilClears" ./internal/httpapi
 ```
 
 ## Description
@@ -32,6 +32,7 @@ Follow-up from LIVE-22 security response (2026-10-02, LOW/info finding): interna
 
 
 - **follow-up of** [LIVE-22](../LIVE-22--cb27f549/task.md)
+- **relates to** [LIVE-26](../LIVE-26--8165d02e/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +42,17 @@ Follow-up from LIVE-22 security response (2026-10-02, LOW/info finding): interna
 
 
 - [LIVE-22](../LIVE-22--cb27f549/task.md) — LIVE-22: GET /v1/liveness/wait does not re-run enforceCertBinding before answering a park… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [AUTH-22](../../AUTH/AUTH-22--109a4c79/task.md) — AUTH-22: tombstone liveness when a Leave's durable write fails after commit (todo)
+- [LIVE-26](../LIVE-26--8165d02e/task.md) — LIVE-26: hub.SetWaiterParkedHook(nil) stores a pointer to a nil func (done)
+- [LIVE-27](../LIVE-27--01cac66c/task.md) — LIVE-27: test the already-past-expiry-at-admission branch of the wait expiry cap (done)
 
 ---
 

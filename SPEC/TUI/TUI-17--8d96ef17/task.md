@@ -5,19 +5,19 @@
 | Public id | `8d96ef17-d392-404a-a16b-bd6993a1280f` |
 | Key | TUI-17 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T22:22:59.052590+00:00 |
-| Updated | 2026-10-01T22:22:59.052590+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T21:42:24.926457+00:00 |
+| Completed | 2026-10-02T21:42:24.926441+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestTUIParticipantShortTerminal' ./cmd/agent-bus-tui/...
+go test -race -run "TestTUIParticipantShortTerminal" ./cmd/agent-bus-tui/...
 ```
 
 ## Description
@@ -32,6 +32,7 @@ Security re-verify finding on TUI-5 (LOW, non-blocking): render(reserved)'s list
 
 
 - **follow-up of** [TUI-5](../TUI-5--b2a44ce9/task.md)
+- **follow-up of** [TUI-17-FU-MONITORBUDGET](../TUI-17-FU-MONITORBUDGET--e9af3f63/task.md)
 - **relates to** [TUI-26](../TUI-26--c9ebc34b/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -50,7 +51,8 @@ Security re-verify finding on TUI-5 (LOW, non-blocking): render(reserved)'s list
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (todo)
+- [TUI-17-FU-MONITORBUDGET](../TUI-17-FU-MONITORBUDGET--e9af3f63/task.md) — TUI-17-FU-MONITORBUDGET: monitor.go render budget can overflow a short terminal, same bug… (done)
+- [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (done)
 
 ---
 

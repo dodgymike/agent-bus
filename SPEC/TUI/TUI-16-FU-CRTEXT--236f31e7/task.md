@@ -5,19 +5,19 @@
 | Public id | `236f31e7-4e8a-49c6-86d7-1218b1c09d78` |
 | Key | TUI-16-FU-CRTEXT |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T07:37:58.094160+00:00 |
-| Updated | 2026-10-02T07:37:58.094160+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T20:07:49.518364+00:00 |
+| Completed | 2026-10-02T20:07:49.518348+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run '^TestWatchPlainTextDisqualifiesBareCR$' ./cmd/agent-busctl/
+go test -race -count=1 -run "^TestCLIWatchNDJSONTextOmittedForControls$" ./cmd/agent-busctl/
 ```
 
 ## Description
@@ -31,6 +31,7 @@ Security finding (MEDIUM, pre-existing, out of scope for TUI-16 itself) from TUI
 > task's own field.
 
 
+- **follow-up** [TUI-28](../TUI-28--c2942376/task.md)
 - **follow-up of** [TUI-16](../TUI-16--bca5cc9d/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +42,15 @@ Security finding (MEDIUM, pre-existing, out of scope for TUI-16 itself) from TUI
 
 
 - [TUI-16](../TUI-16--bca5cc9d/task.md) — TUI-16: client.TerminalSafe does not neutralise U+2028/U+2029, U+061C, U+FFF9-FFFB (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-28](../TUI-28--c2942376/task.md) — TUI-28: artifact receive --json emits git.untrusted_output raw to jq -r, reaching the ter… (done)
 
 ---
 

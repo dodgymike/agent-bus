@@ -53,7 +53,7 @@ Implement the CONV-LIFECYCLE ruling (RULING_END: EXPIRING). A server-side sweep 
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-EXPIRY-SWEEP-FU-SEND-TOUCH](../CONV-EXPIRY-SWEEP-FU-SEND-TOUCH--0e3774bf/task.md) — CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send durably resets a conversation's idle clock (todo)
+- [CONV-EXPIRY-SWEEP-FU-SEND-TOUCH](../CONV-EXPIRY-SWEEP-FU-SEND-TOUCH--0e3774bf/task.md) — CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send durably resets a conversation's idle clock (done)
 
 ---
 

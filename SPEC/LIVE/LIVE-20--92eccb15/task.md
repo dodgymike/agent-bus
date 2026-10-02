@@ -5,19 +5,19 @@
 | Public id | `92eccb15-59b3-4c54-a6c6-c3954ac60758` |
 | Key | LIVE-20 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T10:18:17.263842+00:00 |
-| Updated | 2026-10-02T10:18:17.263842+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:41:16.290836+00:00 |
+| Completed | 2026-10-02T22:41:16.290819+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run "^TestSessionErrorDistinguishesLeaveFromRestart$" ./client'
+go test -race -count=1 -run "^TestSessionNotFoundRemedyNamesLeave$" ./client
 ```
 
 ## Description
@@ -32,6 +32,7 @@ client/session.go:415, annotateSessionError on http.StatusNotFound, gives the re
 
 
 - **follow-up** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **follow-up of** [LIVE-20-FU-ENROL-REMEDY](../LIVE-20-FU-ENROL-REMEDY--63fad53e/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -42,6 +43,15 @@ client/session.go:415, annotateSessionError on http.StatusNotFound, gives the re
 
 - [AUTH-4](../../AUTH/AUTH-4--a853261d/task.md) — AUTH-4: POST /v1/leave -- leave / revocation (done)
 - [LIVE-15](../LIVE-15--c9e65431/task.md) — LIVE-15: Single-bus liveness subscription acceptance (Phase 1) (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-20-FU-ENROL-REMEDY](../LIVE-20-FU-ENROL-REMEDY--63fad53e/task.md) — LIVE-20-FU-ENROL-REMEDY: other client remedies still say agent-busctl enrol --bus url (todo)
 
 ---
 

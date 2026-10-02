@@ -50,7 +50,7 @@ bash scripts/doc-check.sh section CONTRACTS-CLI.md '## CLI flags (`cmd/agent-bus
 
 
 - [DOCS-32](../../DOCS/DOCS-32--5ee07ae9/task.md) — DOCS-32: CONTRACTS-CLI.md exit-9 paragraph omits artifact (todo)
-- [LIVE-21](../LIVE-21--51d10d36/task.md) — LIVE-21: --poll-timeout error text claims a 1s floor the code does not enforce (todo)
+- [LIVE-21](../LIVE-21--51d10d36/task.md) — LIVE-21: --poll-timeout error text claims a 1s floor the code does not enforce (done)
 
 ---
 

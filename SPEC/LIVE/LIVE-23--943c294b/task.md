@@ -5,19 +5,19 @@
 | Public id | `943c294b-55c9-451e-801f-64fa2fab42db` |
 | Key | LIVE-23 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T12:38:17.691472+00:00 |
-| Updated | 2026-10-02T12:38:17.691472+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T20:18:23.688274+00:00 |
+| Completed | 2026-10-02T20:18:23.688258+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n "session.*expir\|expir.*session" internal/httpapi/liveness_routes.go
+go test -race -count=1 -run "TestLivenessWaitCapsAtSessionExpiry" ./internal/httpapi
 ```
 
 ## Description
@@ -43,6 +43,16 @@ Follow-up from LIVE-22 reviewer+feature-runner notes (2026-10-02). /v1/wait caps
 - [AUTH-12](../../AUTH/AUTH-12--1b4f2162/task.md) — AUTH-12: stale comment overstates MaxWaitersPerAgent as 32 (actual 1) (done)
 - [AUTH-2-FU-POLLEXPIRY](../../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (done)
 - [LIVE-22](../LIVE-22--cb27f549/task.md) — LIVE-22: GET /v1/liveness/wait does not re-run enforceCertBinding before answering a park… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [AUTH-22](../../AUTH/AUTH-22--109a4c79/task.md) — AUTH-22: tombstone liveness when a Leave's durable write fails after commit (todo)
+- [LIVE-27](../LIVE-27--01cac66c/task.md) — LIVE-27: test the already-past-expiry-at-admission branch of the wait expiry cap (done)
 
 ---
 

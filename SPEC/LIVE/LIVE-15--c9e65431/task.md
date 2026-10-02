@@ -75,9 +75,10 @@ keeps the DEPLOY-3 dependency.
 
 
 - [LIVE-16](../LIVE-16--51ba89b6/task.md) — LIVE-16: Multi-bus liveness subscription acceptance (Phase 2) (deferred)
-- [LIVE-18](../LIVE-18--abd76072/task.md) — LIVE-18: bus-serve.sh needs an AGENT_BUS_LIVENESS_THRESHOLD passthrough (todo)
-- [LIVE-19](../LIVE-19--adb43548/task.md) — LIVE-19: tests/e2e run() passes the whole os.Environ(), leaking AGENT_BUS_* overrides int… (todo)
-- [LIVE-20](../LIVE-20--92eccb15/task.md) — LIVE-20: client/session.go left-agent remedy wording is misleading (says 'enrolled with a… (todo)
+- [LIVE-18](../LIVE-18--abd76072/task.md) — LIVE-18: bus-serve.sh needs an AGENT_BUS_LIVENESS_THRESHOLD passthrough (done)
+- [LIVE-18-FU-E2E-SERVE](../LIVE-18-FU-E2E-SERVE--3903224d/task.md) — LIVE-18-FU-E2E-SERVE: start tests/e2e/liveness_e2e_test.go bus through scripts/bus-serve.… (todo)
+- [LIVE-19](../LIVE-19--adb43548/task.md) — LIVE-19: tests/e2e run() passes the whole os.Environ(), leaking AGENT_BUS_* overrides int… (done)
+- [LIVE-20](../LIVE-20--92eccb15/task.md) — LIVE-20: client/session.go left-agent remedy wording is misleading (says 'enrolled with a… (done)
 - [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
 
 ---

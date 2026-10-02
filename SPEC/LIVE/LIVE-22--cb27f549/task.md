@@ -51,8 +51,8 @@ Follow-up from AUTH-2-FU-POLLEXPIRY's security gate (kind=response note, 2026-10
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [LIVE-23](../LIVE-23--943c294b/task.md) — LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) (todo)
-- [LIVE-24](../LIVE-24--440a1a80/task.md) — LIVE-24: setLivenessParkedHook(nil) stores a pointer to a nil func, Load().() panics (todo)
+- [LIVE-23](../LIVE-23--943c294b/task.md) — LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) (done)
+- [LIVE-24](../LIVE-24--440a1a80/task.md) — LIVE-24: setLivenessParkedHook(nil) stores a pointer to a nil func, Load().() panics (done)
 
 ---
 

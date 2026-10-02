@@ -126,7 +126,7 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 - [TUI-21](../TUI-21--e443884a/task.md) — TUI-21: TUI monitor: render per-agent liveness once LIVE-6 lands (done)
 - [TUI-22](../TUI-22--01d7b2ec/task.md) — TUI-22: TUI monitor: render bus status counters once ADMIN-8 lands (todo)
 - [TUI-23](../TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (todo)
-- [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (todo)
+- [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (done)
 - [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)
 

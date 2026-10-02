@@ -60,7 +60,7 @@ RED/VACUOUS baseline observed by spec-keeper at filing (2026-10-02): `go test -r
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-25-FU-BUSYBOXSKIP](../TUI-25-FU-BUSYBOXSKIP--87ccf71c/task.md) — TUI-25-FU-BUSYBOXSKIP: TestGitAdapterNoControllingTerminal should skip, not fail, when sc… (todo)
+- [TUI-25-FU-BUSYBOXSKIP](../TUI-25-FU-BUSYBOXSKIP--87ccf71c/task.md) — TUI-25-FU-BUSYBOXSKIP: TestGitAdapterNoControllingTerminal should skip, not fail, when sc… (done)
 
 ---
 

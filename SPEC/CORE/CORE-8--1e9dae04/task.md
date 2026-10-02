@@ -52,6 +52,7 @@ _None recorded._
 
 
 - [AUTH-6](../../AUTH/AUTH-6--1640e0b4/task.md) — AUTH-6: Auth FAIL-OPEN risk -- wrap the mux with auth + an explicit unauthenticated allow… (superseded)
+- [CONV-1](../../CONV/CONV-1--7a10d0e7/task.md) — CONV-1: CONTRACTS-HTTP exit-9 list omits non-JSON/empty-error 404 bodies; perResourceNotF… (todo)
 
 ---
 

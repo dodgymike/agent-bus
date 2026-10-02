@@ -62,7 +62,7 @@ RED/VACUOUS baseline observed by spec-keeper at filing (2026-10-01): `go test -r
 
 
 - [TUI-14](../TUI-14--ff752e04/task.md) — TUI-14: GUARD follow-up — runtime-built os.Open/os.OpenFile device paths, and os/exec inh… (done)
-- [TUI-24](../TUI-24--b8e3f669/task.md) — TUI-24: GUARD follow-ups (F2/F5/F6/F7) — module-internal scope, /dev/input, type-based ch… (todo)
+- [TUI-24](../TUI-24--b8e3f669/task.md) — TUI-24: GUARD follow-ups (F2/F5/F6/F7) — module-internal scope, /dev/input, type-based ch… (done)
 - [TUI-25](../TUI-25--1b487f23/task.md) — TUI-25: client/artifact/gitadapter should Setsid, not Setpgid, so git has no controlling… (done)
 
 ---

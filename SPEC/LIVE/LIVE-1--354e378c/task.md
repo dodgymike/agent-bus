@@ -101,7 +101,7 @@ STATUS: left in_progress, no commit sha -- the DECISIONS.md entry itself has not
 - [LIVE-3](../LIVE-3--c5c0a210/task.md) — LIVE-3: Authenticated heartbeat request/response and replay resistance (deferred)
 - [LIVE-4](../LIVE-4--6376660b/task.md) — LIVE-4: Heartbeat scheduler, jitter, backpressure and fanout limits (deferred)
 - [LIVE-6](../LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
-- [LIVE-6-FU-REMOVED-SCOPE](../LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) — LIVE-6-FU-REMOVED-SCOPE: limit liveness \`removed\` events to departures the caller could h… (todo)
+- [LIVE-6-FU-REMOVED-SCOPE](../LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) — LIVE-6-FU-REMOVED-SCOPE: limit liveness \`removed\` events to departures the caller could h… (done)
 - [LIVE-7](../LIVE-7--09bc72d0/task.md) — LIVE-7: Liveness subscription authorization, privacy and anti-enumeration (done)
 - [POLL-4](../../POLL/POLL-4--4492affb/task.md) — POLL-4: a parked GET /v1/wait is not re-checked after self-leave drops the session (superseded)
 - [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)

@@ -110,10 +110,10 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 
 
 - [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
-- [TUI-15](../TUI-15--527ca29c/task.md) — TUI-15: no broadcast affordance in the participant view (client.Broadcast exists but is u… (todo)
+- [TUI-15](../TUI-15--527ca29c/task.md) — TUI-15: no broadcast affordance in the participant view (client.Broadcast exists but is u… (done)
 - [TUI-16](../TUI-16--bca5cc9d/task.md) — TUI-16: client.TerminalSafe does not neutralise U+2028/U+2029, U+061C, U+FFF9-FFFB (done)
-- [TUI-17](../TUI-17--8d96ef17/task.md) — TUI-17: participant view can overflow on short terminals (&lt;~15 rows in compose, or before… (todo)
-- [TUI-18](../TUI-18--886be98f/task.md) — TUI-18: participant view prints the cosmetic "(key )" when the idempotency key is empty (todo)
+- [TUI-17](../TUI-17--8d96ef17/task.md) — TUI-17: participant view can overflow on short terminals (&lt;~15 rows in compose, or before… (done)
+- [TUI-18](../TUI-18--886be98f/task.md) — TUI-18: participant view prints the cosmetic "(key )" when the idempotency key is empty (done)
 - [TUI-19](../TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (done)
 - [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 

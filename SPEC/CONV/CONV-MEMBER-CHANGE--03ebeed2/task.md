@@ -96,7 +96,6 @@ Blocked by CONV-AUTHZ-CREATOR (who may make the change) and CONV-RECORD.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [CONV-EXPIRY-SWEEP-FU-SEND-TOUCH](../CONV-EXPIRY-SWEEP-FU-SEND-TOUCH--0e3774bf/task.md) — CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send durably resets a conversation's idle clock (todo)
 - [CONV-JOINPOINT](../CONV-JOINPOINT--b18c8710/task.md) — CONV-JOINPOINT: NO BACKFILL -- define the join point as a durable POSITION, atomic with t… (done)
 - [CONV-RECORD](../CONV-RECORD--cd3524c2/task.md) — CONV-RECORD: the durable conversation record -- wal.Entry.Kind "conversation" (reservatio… (done)
 

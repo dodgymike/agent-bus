@@ -66,7 +66,7 @@ _None recorded._
 
 
 - [DOCS-33](../../DOCS/DOCS-33--925165b2/task.md) — DOCS-33: CONTRACTS-HTTP.md still claims enrolment is NOT invite-gated, contradicting 3ced… (todo)
-- [LIVE-23](../../LIVE/LIVE-23--943c294b/task.md) — LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) (todo)
+- [LIVE-23](../../LIVE/LIVE-23--943c294b/task.md) — LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) (done)
 
 ---
 

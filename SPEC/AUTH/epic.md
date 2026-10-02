@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**23 open / 50 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
+**24 open / 51 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (23)
+## Open tasks (24)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -32,6 +32,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-19 | AUTH-19: AGENT_PROTOCOL.md exit code 4 ("credential rejected") is loose for the not-enrol… | todo | P3 | [task.md](AUTH-19--26e0baab/task.md) | follow-up of [AUTH-16](AUTH-16--3edc835c/task.md) | [AUTH-16](AUTH-16--3edc835c/task.md) [AUTH-11](AUTH-11--6161c139/task.md) |
 | AUTH-20 | AUTH-20: AUTH-14 cleanup - stale fallback wording, un-skip ordering test via DM, rename o… | todo | P3 | [task.md](AUTH-20--a3ff4257/task.md) | follow-up of [AUTH-14](AUTH-14--549c5a78/task.md) | [AUTH-14](AUTH-14--549c5a78/task.md) [SIGN-3](../SIGN/SIGN-3--f2daa6bc/task.md) [AUTH-11](AUTH-11--6161c139/task.md) |
 | AUTH-21 | AUTH-21: AUTH-17 non-blocking nits — assert the 503 body, store stays unattached after a… | todo | P3 | [task.md](AUTH-21--c5d161e4/task.md) | follow-up of [AUTH-17](AUTH-17--3b1ab527/task.md) | [AUTH-17](AUTH-17--3b1ab527/task.md) [AUTH-16](AUTH-16--3edc835c/task.md) |
+| AUTH-22 | AUTH-22: tombstone liveness when a Leave's durable write fails after commit | todo | P3 | [task.md](AUTH-22--109a4c79/task.md) | follow-up of [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) | [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) [LIVE-23](../LIVE/LIVE-23--943c294b/task.md) [LIVE-24](../LIVE/LIVE-24--440a1a80/task.md) |
 | AUTH-8-FU-POSTURE-DOCS | AUTH-8-FU-POSTURE-DOCS: document the composed anonymous-surface abuse posture (what each… | todo | P3 | [task.md](AUTH-8-FU-POSTURE-DOCS--46ede035/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-8-FU-RATELIMIT-SHAREDSRC](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) |
 
 ## Closed tasks (27) — done, cancelled, superseded

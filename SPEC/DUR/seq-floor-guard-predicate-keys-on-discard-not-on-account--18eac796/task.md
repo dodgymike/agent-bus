@@ -42,6 +42,7 @@ ORACLE FOR THE FIX: must refuse at all 22 record-boundary offsets on the referen
 
 
 - **blocked by** [9fd58deb-6fb8-4d4e-8bf1-6df01329c3b2](../Expose-on-wal.Recovered-the-highest-index-a-record-actua--9fd58deb/task.md)
+- **relates to** [435f63da-b9b7-4f12-a1c2-4d1bb0f09b34](../TestMissingSeqFloorWithADamagedLogRefusesToStart-fails-u--435f63da/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

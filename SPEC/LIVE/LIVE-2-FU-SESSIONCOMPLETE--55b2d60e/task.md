@@ -51,7 +51,7 @@ Follow-up from LIVE-2 (c0f4db11-86ea-4216-a997-2f56a31444ff). LIVE-1 RULING_DEFI
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [LIVE-17](../LIVE-17--71c74382/task.md) — LIVE-17: livenesshook_live2_test.go subtest no longer proves the HTTP handshake records l… (todo)
+- [LIVE-17](../LIVE-17--71c74382/task.md) — LIVE-17: livenesshook_live2_test.go subtest no longer proves the HTTP handshake records l… (done)
 - [LIVE-2](../LIVE-2--c0f4db11/task.md) — LIVE-2: Monotonic timing, threshold boundary and clock-skew contract (done)
 
 ---

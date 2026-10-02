@@ -5,19 +5,19 @@
 | Public id | `51d10d36-c667-4627-a5e0-ea31ded4b7a3` |
 | Key | LIVE-21 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T10:33:55.466907+00:00 |
-| Updated | 2026-10-02T10:33:55.466907+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:41:16.550218+00:00 |
+| Completed | 2026-10-02T22:41:16.550202+00:00 |
 
 ## Proof command
 
 ```sh
-go test -run "^TestLivenessPollTimeoutFloorMatchesErrorText$" ./cmd/agent-busctl -v
+go test -race -count=1 -run "^TestLivenessPollTimeoutFloorMatchesErrorText$" ./cmd/agent-busctl -v
 ```
 
 ## Description

@@ -25,6 +25,7 @@ Observed 2026-10-01 in worktree agent-aa662a8ff966db080 @ deaba90 (source byte-i
 > task's own field.
 
 
+- **relates to** [18eac796-d1fd-4619-94cb-1164bf989634](../seq-floor-guard-predicate-keys-on-discard-not-on-account--18eac796/task.md)
 - **relates to** [7bdf6c98-a1a5-488c-af70-4b2332b101df](../../MSG/Acceptance-criterion-for-the-first-durable-write-HTTP-ha--7bdf6c98/task.md)
 
 ## Referenced in description (derived, not authoritative)

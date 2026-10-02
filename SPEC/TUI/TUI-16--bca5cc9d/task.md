@@ -51,8 +51,9 @@ Security finding on TUI-5 (LOW, both audit rounds, pre-existing and not introduc
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md) — TUI-16-FU-CRTEXT: watch.go plainText lets CR into the NDJSON text field, letting jq -r .t… (todo)
-- [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md) — TUI-16-FU-VSANDDOCS: variation-selector smuggling + missing watch-omission test + three d… (todo)
+- [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md) — TUI-16-FU-CRTEXT: watch.go plainText lets CR into the NDJSON text field, letting jq -r .t… (done)
+- [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md) — TUI-16-FU-VSANDDOCS: variation-selector smuggling + missing watch-omission test + three d… (done)
+- [TUI-28](../TUI-28--c2942376/task.md) — TUI-28: artifact receive --json emits git.untrusted_output raw to jq -r, reaching the ter… (done)
 
 ---
 

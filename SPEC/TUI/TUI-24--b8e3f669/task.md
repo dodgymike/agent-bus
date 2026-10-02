@@ -5,19 +5,19 @@
 | Public id | `b8e3f669-fe79-4b5b-af84-3de66681c413` |
 | Key | TUI-24 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T06:14:43.180327+00:00 |
-| Updated | 2026-10-02T06:14:43.180327+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:32:19.271857+00:00 |
+| Completed | 2026-10-02T22:32:19.271839+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run '^TestBusctlNeverPromptsTUI24ModuleScopeAndWording$' ./cmd/agent-busctl/... && echo TUI24_FOLLOWUPS_OK
+bash scripts/proof-check.sh 'go test -race -run "^TestBusctlNeverPromptsTUI24" ./cmd/agent-busctl'
 ```
 
 ## Description

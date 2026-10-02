@@ -5,14 +5,20 @@
 | Public id | `c9ebc34b-fa97-423c-acf6-c273f93f45a2` |
 | Key | TUI-26 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | TUI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T06:32:57.668640+00:00 |
-| Updated | 2026-10-02T06:32:57.668640+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T21:43:23.972251+00:00 |
+| Completed | 2026-10-02T21:43:23.972236+00:00 |
+
+## Proof command
+
+```sh
+bash scripts/proof-check.sh 'go test -race -run "^TestTUIMonitorModel$|^TestTUIMonitorModelQuitKeys$|^TestTUIMonitorModelHungCall$" ./cmd/agent-bus-tui'
+```
 
 ## Description
 
@@ -49,8 +55,17 @@ Proof (to be set once the test additions land): extend TestTUIMonitorModelKeys a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-17](../TUI-17--8d96ef17/task.md) — TUI-17: participant view can overflow on short terminals (&lt;~15 rows in compose, or before… (todo)
+- [TUI-17](../TUI-17--8d96ef17/task.md) — TUI-17: participant view can overflow on short terminals (&lt;~15 rows in compose, or before… (done)
 - [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-17-FU-MONITORBUDGET](../TUI-17-FU-MONITORBUDGET--e9af3f63/task.md) — TUI-17-FU-MONITORBUDGET: monitor.go render budget can overflow a short terminal, same bug… (done)
 
 ---
 

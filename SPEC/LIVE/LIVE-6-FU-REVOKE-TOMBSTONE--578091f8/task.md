@@ -5,19 +5,19 @@
 | Public id | `578091f8-2808-4378-bd29-7e8448fff6c0` |
 | Key | LIVE-6-FU-REVOKE-TOMBSTONE |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T09:15:42.908110+00:00 |
-| Updated | 2026-10-02T09:15:42.908110+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T19:52:54.317969+00:00 |
+| Completed | 2026-10-02T19:52:49.762030+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestLivenessRevocationTombstone ./internal/httpapi
+go test -race -count=1 -run "TestConnectLivenessTombstones|TestLeaveAgentRemovedHook" ./cmd/agent-bus ./internal/auth
 ```
 
 ## Description
@@ -31,6 +31,7 @@ Reviewer follow-up: an agent enrolled but never observed, then removed by a futu
 > task's own field.
 
 
+- **follow-up of** [LIVE-25](../LIVE-25--1e46bda0/task.md)
 - **follow-up of** [LIVE-6](../LIVE-6--5825cf57/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -42,6 +43,15 @@ Reviewer follow-up: an agent enrolled but never observed, then removed by a futu
 
 - [AUTH-6](../../AUTH/AUTH-6--1640e0b4/task.md) — AUTH-6: Auth FAIL-OPEN risk -- wrap the mux with auth + an explicit unauthenticated allow… (superseded)
 - [AUTH-7](../../AUTH/AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (todo)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-25](../LIVE-25--1e46bda0/task.md) — LIVE-25: SetAgentRemovedHook doc comment omits the AlreadyLeft retry call (done)
 
 ---
 

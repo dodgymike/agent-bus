@@ -58,7 +58,7 @@ RED baseline observed by spec-keeper at filing (2026-10-01): `go test -race -run
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-11](../TUI-11--12a5ba96/task.md) — TUI-11: non-blocking review follow-ups on cmd/agent-busctl/deps_guard_test.go (TUI-9) (todo)
+- [TUI-11](../TUI-11--12a5ba96/task.md) — TUI-11: non-blocking review follow-ups on cmd/agent-busctl/deps_guard_test.go (TUI-9) (done)
 
 ---
 

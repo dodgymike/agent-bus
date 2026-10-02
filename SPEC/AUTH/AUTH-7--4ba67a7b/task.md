@@ -157,7 +157,7 @@ Decide, and record the decision.
 - [DOCS-8](../../DOCS/DOCS-8--1f955f09/task.md) — DOCS-8: Doc-truth sweep: relay is mounted, live and imported (17 passages) — incl. 3 \`MUS… (todo)
 - [DOCS-9](../../DOCS/DOCS-9--873417cb/task.md) — DOCS-9: P0-adjacent: reserve a relay wire-protocol version — the envelope is on the wire… (todo)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
-- [LIVE-6-FU-REVOKE-TOMBSTONE](../../LIVE/LIVE-6-FU-REVOKE-TOMBSTONE--578091f8/task.md) — LIVE-6-FU-REVOKE-TOMBSTONE: operator revocation must tombstone liveness (call Liveness().… (todo)
+- [LIVE-6-FU-REVOKE-TOMBSTONE](../../LIVE/LIVE-6-FU-REVOKE-TOMBSTONE--578091f8/task.md) — LIVE-6-FU-REVOKE-TOMBSTONE: operator revocation must tombstone liveness (call Liveness().… (done)
 
 ---
 

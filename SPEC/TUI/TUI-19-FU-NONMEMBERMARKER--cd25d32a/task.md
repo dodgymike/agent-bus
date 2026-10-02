@@ -5,19 +5,19 @@
 | Public id | `cd25d32a-eb41-46da-a33f-d845d59f37e8` |
 | Key | TUI-19-FU-NONMEMBERMARKER |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | tui |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T07:37:09.238349+00:00 |
-| Updated | 2026-10-02T07:37:09.238349+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T21:42:44.206655+00:00 |
+| Completed | 2026-10-02T21:42:44.206639+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run '^TestTUIConversationNonMemberSenderMarked$' ./cmd/agent-bus-tui/
+go test -race -run "^TestTUIConversationNonMemberSenderMarked$" ./cmd/agent-bus-tui/
 ```
 
 ## Description
@@ -31,6 +31,7 @@ Security LOW from TUI-19's security review (security kind=response on 8228d24a):
 > task's own field.
 
 
+- **follow-up of** [4eef3dc6-32ac-45de-a84f-36149f2045db](../TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md)
 - **follow-up of** [TUI-19](../TUI-19--8228d24a/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +42,15 @@ Security LOW from TUI-19's security review (security kind=response on 8228d24a):
 
 
 - [TUI-19](../TUI-19--8228d24a/task.md) — TUI-19: delivered messages carry no conversation id, so the TUI (and any other client) gr… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [4eef3dc6-32ac-45de-a84f-36149f2045db](../TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md) — TUI non-member marker skips broadcasts; revisit once SIGN-3 allows relayed broadcasts wit… (todo)
 
 ---
 

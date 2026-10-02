@@ -61,7 +61,7 @@ The proof_cmd passes today only by re-running the existing TestTUIMonitorModel u
 
 
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
-- [TUI-27](../TUI-27--986ef97e/task.md) — TUI-27: mon.liveness is never pruned against the roster -- unbounded growth from a hostil… (todo)
+- [TUI-27](../TUI-27--986ef97e/task.md) — TUI-27: mon.liveness is never pruned against the roster -- unbounded growth from a hostil… (done)
 
 ---
 

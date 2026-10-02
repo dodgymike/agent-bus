@@ -5,19 +5,19 @@
 | Public id | `4221f4e1-b932-4388-a9cc-5aa1a37e9838` |
 | Key | TUI-16-FU-VSANDDOCS |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T07:37:58.394321+00:00 |
-| Updated | 2026-10-02T07:37:58.394321+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T23:06:37.321440+00:00 |
+| Completed | 2026-10-02T23:06:37.321424+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run '^TestTerminalSafeLimitsVariationSelectorRuns$|^TestWatchJSONOmitsTextForInvisibleCodepoint$' ./client/... ./cmd/agent-busctl/...
+go test -race -count=1 -run '^(TestTerminalSafeVariationSelectorRun|TestTerminalSafeNeutralisesFormatControls|TestSafeTextIsTerminalSafe)$' ./client/ && go test -race -count=1 -run '^TestCLIWatchNDJSONTextOmittedForControls$' ./cmd/agent-busctl/
 ```
 
 ## Description
@@ -31,6 +31,7 @@ Grouped follow-up from TUI-16's security and reviewer rounds (both on bca5cc9d),
 > task's own field.
 
 
+- **follow-up** [TUI-29](../TUI-29--fb18e182/task.md)
 - **follow-up of** [TUI-16](../TUI-16--bca5cc9d/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +42,15 @@ Grouped follow-up from TUI-16's security and reviewer rounds (both on bca5cc9d),
 
 
 - [TUI-16](../TUI-16--bca5cc9d/task.md) — TUI-16: client.TerminalSafe does not neutralise U+2028/U+2029, U+061C, U+FFF9-FFFB (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-29](../TUI-29--fb18e182/task.md) — TUI-29: variation selector after a combining mark still passes TerminalSafe and watch pla… (todo)
 
 ---
 

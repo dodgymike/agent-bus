@@ -5,19 +5,19 @@
 | Public id | `986ef97e-9042-4520-84fc-b428b23ad84f` |
 | Key | TUI-27 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T10:19:19.799565+00:00 |
-| Updated | 2026-10-02T10:19:19.799565+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T21:43:24.286527+00:00 |
+| Completed | 2026-10-02T21:43:24.286511+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'go test -race -run "^TestTUIMonitorLivenessPrunedAgainstRoster$" ./cmd/agent-bus-tui'
+bash scripts/proof-check.sh 'go test -race -run "^TestTUIMonitorLiveness(PrunedAgainstRoster|PruneRaceAgainstEnrolment|HardBound)$" ./cmd/agent-bus-tui'
 ```
 
 ## Description

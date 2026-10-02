@@ -5,19 +5,19 @@
 | Public id | `0abb8f8d-84dc-4fe1-b4b9-6a5fb10a6545` |
 | Key | CONV-DOCS |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:56:21.071757+00:00 |
-| Updated | 2026-08-15T08:56:21.071757+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:51:11.747334+00:00 |
+| Completed | 2026-10-02T21:36:55.535040+00:00 |
 
 ## Proof command
 
 ```sh
-grep -q 'wal-entry-kind' CONTRACTS-ONDISK.md && grep -q 'conversation' PROTOCOL.md && grep -q 'conversation' AGENT_PROTOCOL.md && echo CONV_DOCS_OK
+bash scripts/doc-check.sh section PROTOCOL.md "16. Conversations — the wire object and the on-disk records (\`CONV-DOCS\`, 2026-10-02)" "conversation.membership_changed" "\`\"convevict\"\`" "excluded from the signed bytes" && bash scripts/doc-check.sh section AGENT_PROTOCOL.md "Conversations: the whole lifecycle in one place (\`CONV-DOCS\`, 2026-10-02)" "store.MaxConversationIdle" "CONV-DOCS-FU-CLIENT-404-SKEW" "CONV-DOCS-FU-DEPARTED-MEMBER" "creator is not enrolled on this bus" && bash scripts/doc-check.sh section CONTRACTS-HTTP.md "Conversation lifecycle on the routes: expiry, departed members, tracking bound (\`CONV-DOCS\`, 2026-10-02)" "store.MaxTrackedConversationsPerPeer" "store.MaxConversationIdle" && bash scripts/doc-check.sh section CONTRACTS-CLI.md "CLI flags (\`cmd/agent-bus\`)" "a send resets the idle clock" && bash scripts/doc-check.sh section CONTRACTS-ONDISK.md "Record types / wire protocol versions" "\`5\`=\`\"convevict\"\` (CONV-EXPIRY-SWEEP)" && bash scripts/doc-check.sh section CONTRACTS-ONDISK.md "\`wal.Entry.Kind = \"convevict\"\` — the durable conversation EVICTION tombstone (\`CONV-EXPIRY-SWEEP\`, 2026-09-16)" "CONV-EXPIRY-SWEEP-FU-SEND-TOUCH"
 ```
 
 ## Description
@@ -52,7 +52,19 @@ incidental match exists. A proof never observed failing is not evidence that it 
 > task's own field.
 
 
-_None recorded._
+- **follow-up** [CONV-DOCS-FU-CLIENT-404-SKEW](../CONV-DOCS-FU-CLIENT-404-SKEW--70376279/task.md)
+- **follow-up** [CONV-DOCS-FU-DEPARTED-MEMBER](../CONV-DOCS-FU-DEPARTED-MEMBER--02063953/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CONV-1](../CONV-1--7a10d0e7/task.md) — CONV-1: CONTRACTS-HTTP exit-9 list omits non-JSON/empty-error 404 bodies; perResourceNotF… (todo)
+- [CONV-2](../CONV-2--83a56125/task.md) — CONV-2: CLI --json omits skipped when empty; CONTRACTS-CLI.md/AGENT_PROTOCOL.md wrongly s… (todo)
+- [CONV-DOCS-FU-CLIENT-404-SKEW](../CONV-DOCS-FU-CLIENT-404-SKEW--70376279/task.md) — CONV-DOCS-FU-CLIENT-404-SKEW: the client reports a conversation send/members 404 as versi… (done)
 
 ---
 

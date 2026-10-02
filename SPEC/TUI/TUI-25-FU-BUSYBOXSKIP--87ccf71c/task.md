@@ -5,19 +5,19 @@
 | Public id | `87ccf71c-0e82-4c00-8390-bdb8c8c72081` |
 | Key | TUI-25-FU-BUSYBOXSKIP |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | artifact |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T07:37:58.614742+00:00 |
-| Updated | 2026-10-02T07:37:58.614742+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T23:16:24.472147+00:00 |
+| Completed | 2026-10-02T23:06:46.799955+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run '^TestGitAdapterNoControllingTerminal$' ./client/artifact/gitadapter/...
+go test -race -count=1 -run '^TestGitAdapterNoControllingTerminalSkipsOnBusyBoxScript$' ./client/artifact/gitadapter/
 ```
 
 ## Description

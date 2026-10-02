@@ -5,14 +5,14 @@
 | Public id | `71c74382-c246-4faf-a7bd-e07f0773c878` |
 | Key | LIVE-17 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | internal/httpapi |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T08:42:08.436824+00:00 |
-| Updated | 2026-10-02T08:42:08.436824+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:33:34.754438+00:00 |
+| Completed | 2026-10-02T22:33:34.754422+00:00 |
 
 ## Proof command
 

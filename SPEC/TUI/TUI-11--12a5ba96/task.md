@@ -5,19 +5,19 @@
 | Public id | `12a5ba96-8428-4ce0-9a50-c183df826e7c` |
 | Key | TUI-11 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T21:56:49.897381+00:00 |
-| Updated | 2026-10-01T21:56:49.897381+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:32:40.378225+00:00 |
+| Completed | 2026-10-02T22:32:40.378210+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestGoListDepsNoThirdPartyRefinements' ./cmd/agent-busctl/... && echo TUI11_REFINEMENTS_OK
+bash scripts/proof-check.sh 'go test -race -run "^TestGoListDepsNoThirdPartyRefinements" ./cmd/agent-busctl'
 ```
 
 ## Description

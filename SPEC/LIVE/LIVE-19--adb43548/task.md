@@ -5,14 +5,14 @@
 | Public id | `adb43548-3538-41a6-9970-38512b167729` |
 | Key | LIVE-19 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | tooling |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T10:17:58.102074+00:00 |
-| Updated | 2026-10-02T10:17:58.102074+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:33:02.233356+00:00 |
+| Completed | 2026-10-02T22:33:02.233341+00:00 |
 
 ## Proof command
 
@@ -32,6 +32,7 @@ tests/e2e/threebus_ack_test.go:42 (shared run() helper, reused by liveness_e2e_t
 
 
 - **follow-up** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **follow-up of** [LIVE-19-FU-DIRECTEXEC](../LIVE-19-FU-DIRECTEXEC--5bfcf630/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +42,15 @@ tests/e2e/threebus_ack_test.go:42 (shared run() helper, reused by liveness_e2e_t
 
 
 - [LIVE-15](../LIVE-15--c9e65431/task.md) — LIVE-15: Single-bus liveness subscription acceptance (Phase 1) (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-19-FU-DIRECTEXEC](../LIVE-19-FU-DIRECTEXEC--5bfcf630/task.md) — LIVE-19-FU-DIRECTEXEC: three tests/e2e launches bypass run() and inherit ambient AGENT_BU… (todo)
 
 ---
 

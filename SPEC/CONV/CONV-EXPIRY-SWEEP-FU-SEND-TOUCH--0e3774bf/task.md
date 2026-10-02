@@ -5,22 +5,26 @@
 | Public id | `0e3774bf-54bc-4147-8d37-9cf9eaa91ba1` |
 | Key | _(null in the export)_ |
 | Epic | [CONV](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-09-16T21:52:15.629634+00:00 |
-| Updated | 2026-09-16T21:52:15.629634+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T23:05:53.718904+00:00 |
+| Completed | 2026-10-02T23:05:53.718887+00:00 |
+
+## Proof command
+
+```sh
+go test -race -count=1 -run "TestConversationTouch" ./internal/store
+```
 
 ## Description
 
 Follow-up to CONV-EXPIRY-SWEEP (0761fcee-94ae-41b7-a614-9fb1ea85eca7). That task shipped idle-TTL eviction with last-activity = the last DURABLE record timestamp (today CreatedAt). A SEND to a conversation rides the message path (advisory conversation_id) and does NOT durably touch the conversation record, so a send-active conversation is still collected 720h after its CREATE, not 720h after its last send. This is a documented, deliberate limitation, not a defect.
 
-This task makes a SEND reset the idle clock durably. Design option (b) from CONV-EXPIRY-SWEEP: a lightweight durable activity-touch record on the send path that store.ConversationStore.lastActivity() folds in as max(CreatedAt, lastMembershipChange, lastSendTouch). Weigh the cost: a per-send durable write on the hot messaging path is heavy; consider batching/coalescing touches (e.g. at most one touch per conversation per coarse time bucket) so a burst of sends is one durable touch, and keep the write off the critical acknowledgement latency where possible without violating invariant 4. Requires a wal-entry-kind reservation via the reservations API (never hand-pick). Must stay crash-consistent (recover to a prefix) and must not let a client force PREMATURE eviction of someone else's conversation. Coordinate with CONV-MEMBER-CHANGE (03ebeed2), whose convmember records also feed lastActivity.
-
-Proof: a conversation kept alive only by SENDS within the TTL is RETAINED; one whose last send is past the TTL is EVICTED; injected clock, no 30-day sleep; crash-injection on the touch write.
+OPERATOR RULING 2026-10-02 (user's choice, relayed by the orchestrator): fold the touch into the EXISTING durable message record. No new WAL record kind, no new fsync, no reservation. ConversationStore is registered in cmd/agent-bus/main.go's auth.MultiplexApplier for store.RecordKind ("message"); ConversationStore.Apply, on a committed message record whose conversation_id names a RETAINED conversation and whose sender is a current member (creator or recipient) at that point in commit order, raises lastActivityAt to the record's sent_at (this bus's acceptance clock), monotonic max, never lowered. The touch is durable exactly when the message is, and replay at startup reconstructs it. A message from a non-member, or naming an unknown/evicted/peer-tracked conversation, does not touch. Proof: crash-injection (message committed then SIGKILL; recovery replays and the conversation is not evicted at the old idle deadline); non-member message does not touch; EvictIdle sees the new activity time.
 
 ## Relations (authoritative)
 
@@ -29,7 +33,8 @@ Proof: a conversation kept alive only by SENDS within the TTL is RETAINED; one w
 > task's own field.
 
 
-_None recorded._
+- **follow-up** [CONV-3](../CONV-3--be2e8aa9/task.md)
+- **follow-up** [CONV-4](../CONV-4--c8684ec5/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -39,7 +44,17 @@ _None recorded._
 
 
 - [CONV-EXPIRY-SWEEP](../CONV-EXPIRY-SWEEP--0761fcee/task.md) — CONV-EXPIRY-SWEEP: implement the idle-TTL conversation collector ruled by CONV-LIFECYCLE (done)
-- [CONV-MEMBER-CHANGE](../CONV-MEMBER-CHANGE--03ebeed2/task.md) — CONV-MEMBER-CHANGE: the change event -- a REMOVED participant gets exactly ONE final mess… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CONV-3](../CONV-3--be2e8aa9/task.md) — CONV-3: inviteenrol.go comment (lines 266-276) says the multiplexer never applies message… (todo)
+- [CONV-4](../CONV-4--c8684ec5/task.md) — CONV-4: EvictIdle snapshot-then-write races a send/membership-change committing in the wi… (todo)
+- [CONV-5](../CONV-5--a139edcf/task.md) — CONV-5: CONV-DOCS-FU-DEPARTED-MEMBER reliability gaps bundle -- restart replay, event/con… (todo)
 
 ---
 

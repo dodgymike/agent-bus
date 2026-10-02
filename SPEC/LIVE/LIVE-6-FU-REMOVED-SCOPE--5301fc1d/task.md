@@ -5,19 +5,19 @@
 | Public id | `5301fc1d-f543-4b3e-8c6e-39c874415c0f` |
 | Key | LIVE-6-FU-REMOVED-SCOPE |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | liveness |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T09:15:38.710520+00:00 |
-| Updated | 2026-10-02T09:15:38.710520+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T20:18:11.048221+00:00 |
+| Completed | 2026-10-02T20:18:11.048203+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestLivenessRemovedScope ./internal/httpapi
+go test -race -count=1 -run "TestLivenessWaitRemovedScopedToCaller|TestLivenessFirstObserved" ./internal/httpapi ./internal/hub
 ```
 
 ## Description
@@ -31,6 +31,8 @@ Security gate LOW (2026-10-02): GET /v1/liveness/wait with cursor=<current boot_
 > task's own field.
 
 
+- **follow-up** [AUTH-22](../../AUTH/AUTH-22--109a4c79/task.md)
+- **follow-up** [LIVE-27](../LIVE-27--01cac66c/task.md)
 - **follow-up of** [LIVE-6](../LIVE-6--5825cf57/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +43,16 @@ Security gate LOW (2026-10-02): GET /v1/liveness/wait with cursor=<current boot_
 
 
 - [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [AUTH-22](../../AUTH/AUTH-22--109a4c79/task.md) — AUTH-22: tombstone liveness when a Leave's durable write fails after commit (todo)
+- [LIVE-27](../LIVE-27--01cac66c/task.md) — LIVE-27: test the already-past-expiry-at-admission branch of the wait expiry cap (done)
 
 ---
 

@@ -70,7 +70,7 @@ Shipped as a combined change with TUI-12 and TUI-13 in one file, cmd/agent-busct
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-24](../TUI-24--b8e3f669/task.md) — TUI-24: GUARD follow-ups (F2/F5/F6/F7) — module-internal scope, /dev/input, type-based ch… (todo)
+- [TUI-24](../TUI-24--b8e3f669/task.md) — TUI-24: GUARD follow-ups (F2/F5/F6/F7) — module-internal scope, /dev/input, type-based ch… (done)
 - [TUI-25](../TUI-25--1b487f23/task.md) — TUI-25: client/artifact/gitadapter should Setsid, not Setpgid, so git has no controlling… (done)
 
 ---

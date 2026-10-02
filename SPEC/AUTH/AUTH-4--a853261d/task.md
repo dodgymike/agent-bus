@@ -73,7 +73,7 @@ ACCEPTANCE CRITERION ADDED (spec-keeper, 2026-08-02, from ID-3 reviewer F2 + sec
 - [IDEM-5](../../IDEM/IDEM-5--9631dfcb/task.md) — IDEM-5: Same key + DIFFERENT payload is a protocol violation -- reject, log, and disconne… (superseded)
 - [IDEM-6](../../IDEM/IDEM-6--208c4fb5/task.md) — IDEM-6: Idempotent enrol, leave, and peer-enrol (superseded)
 - [INVITE-REVOKE](../../INVITE/INVITE-REVOKE--d9def083/task.md) — INVITE-REVOKE: durably revoke an un-redeemed invite, and state what revocation does to an… (todo)
-- [LIVE-20](../../LIVE/LIVE-20--92eccb15/task.md) — LIVE-20: client/session.go left-agent remedy wording is misleading (says 'enrolled with a… (todo)
+- [LIVE-20](../../LIVE/LIVE-20--92eccb15/task.md) — LIVE-20: client/session.go left-agent remedy wording is misleading (says 'enrolled with a… (done)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 - [MSG-FU-SUFFIXFLOOR-FU-ROSTERASSERT](../../ID/MSG-FU-SUFFIXFLOOR-FU-ROSTERASSERT--6b0e561e/task.md) — MSG-FU-SUFFIXFLOOR-FU-ROSTERASSERT: assert a freshly-minted agent-suffix is not already i… (todo)
 - [POLL-4](../../POLL/POLL-4--4492affb/task.md) — POLL-4: a parked GET /v1/wait is not re-checked after self-leave drops the session (superseded)

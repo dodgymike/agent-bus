@@ -5,19 +5,19 @@
 | Public id | `abd76072-7714-4b51-ac38-2dafca960d15` |
 | Key | LIVE-18 |
 | Epic | [LIVE](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | tooling |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T10:17:37.564874+00:00 |
-| Updated | 2026-10-02T10:17:37.564874+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T22:41:16.014502+00:00 |
+| Completed | 2026-10-02T22:41:16.014486+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/bus-serve.sh --help 2>&1 | grep -q AGENT_BUS_LIVENESS_THRESHOLD
+bash scripts/bus-serve.sh --help 2>&1 | grep -q "AGENT_BUS_LIVENESS_THRESHOLD .*-liveness-threshold" && d=$(mktemp -d) && AGENT_BUS_RUN_DIR="$d" AGENT_BUS_LISTEN=127.0.0.1:18731 AGENT_BUS_LIVENESS_THRESHOLD=9s timeout 120 bash scripts/bus-serve.sh start --foreground 2>&1 | grep -q "invalid -liveness-threshold"
 ```
 
 ## Description
@@ -32,6 +32,7 @@ scripts/bus-serve.sh env-var list (AGENT_BUS_RUN_DIR/_DATA_DIR/_LISTEN/_LOG_LEVE
 
 
 - **follow-up** [LIVE-15](../LIVE-15--c9e65431/task.md)
+- **follow-up of** [LIVE-18-FU-E2E-SERVE](../LIVE-18-FU-E2E-SERVE--3903224d/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +42,16 @@ scripts/bus-serve.sh env-var list (AGENT_BUS_RUN_DIR/_DATA_DIR/_LISTEN/_LOG_LEVE
 
 
 - [LIVE-15](../LIVE-15--c9e65431/task.md) — LIVE-15: Single-bus liveness subscription acceptance (Phase 1) (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [LIVE-18-FU-E2E-SERVE](../LIVE-18-FU-E2E-SERVE--3903224d/task.md) — LIVE-18-FU-E2E-SERVE: start tests/e2e/liveness_e2e_test.go bus through scripts/bus-serve.… (todo)
+- [LIVE-20-FU-ENROL-REMEDY](../LIVE-20-FU-ENROL-REMEDY--63fad53e/task.md) — LIVE-20-FU-ENROL-REMEDY: other client remedies still say agent-busctl enrol --bus url (todo)
 
 ---
 
