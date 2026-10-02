@@ -137,12 +137,13 @@ type monitor struct {
 	active  bool
 	ticking bool
 
-	roster      []client.AgentSummary
-	rosterAt    time.Time // last successful fetch; zero = never
-	rosterErr   string
-	rosterErrAt time.Time
-	inFlight    time.Time // start of the outstanding fetch; zero = none
-	lastStart   time.Time
+	roster           []client.AgentSummary
+	rosterAt         time.Time // last successful fetch; zero = never
+	rosterErr        string
+	rosterErrAt      time.Time
+	inFlight         time.Time // start of the outstanding fetch; zero = none
+	lastStart        time.Time
+	refreshIgnoredAt time.Time // r pressed while a fetch was already outstanding; zero = none
 
 	// Liveness feed. livBus is nil when the bus does not offer
 	// WatchLiveness. livEvents carries the watch goroutine's messages to the
@@ -256,6 +257,19 @@ func (mon *monitor) listenLiveness() tea.Cmd {
 	}
 }
 
+// livenessMaxExtra bounds how many off-roster liveness entries mon.liveness
+// may hold beyond the known roster size before a NEW id is refused. This is
+// the hard bound TUI-27 needs independently of pruneLiveness: pruneLiveness
+// only runs after a SUCCESSFUL roster fetch, so a hostile or flaky bus that
+// keeps the monitor view inactive (fetches stop, invariant: the feed keeps
+// running regardless), or keeps a roster call failing or hung past its own
+// deadline (TUI-26 L2), could otherwise grow the map without bound between
+// successful refreshes — security's finding on the narrower per-refresh-only
+// fix. An id already tracked, or one the current roster lists, is never
+// refused by this bound; only a brand-new, off-roster id is, once the bound
+// is reached.
+const livenessMaxExtra = 1024
+
 // applyLiveness folds one feed update into the monitor: a reset replaces the
 // whole map, a delta upserts changed agents and drops removed ones.
 func (mon *monitor) applyLiveness(up client.LivenessUpdate) {
@@ -263,7 +277,15 @@ func (mon *monitor) applyLiveness(up client.LivenessUpdate) {
 	if mon.liveness == nil || up.Reset {
 		mon.liveness = make(map[string]livenessInfo, len(up.Agents))
 	}
+	known := make(map[string]bool, len(mon.roster))
+	for _, a := range mon.roster {
+		known[a.AgentID] = true
+	}
+	limit := len(mon.roster) + livenessMaxExtra
 	for _, e := range up.Agents {
+		if _, tracked := mon.liveness[e.AgentID]; !tracked && !known[e.AgentID] && len(mon.liveness) >= limit {
+			continue
+		}
 		mon.liveness[e.AgentID] = livenessInfo{entry: e, at: at}
 	}
 	for _, r := range up.Removed {
@@ -303,6 +325,7 @@ func (mon *monitor) fetch() tea.Cmd {
 	}
 	now := mon.clock()
 	mon.inFlight, mon.lastStart = now, now
+	mon.refreshIgnoredAt = time.Time{}
 	bus, parent, timeout := mon.bus, mon.ctx, mon.callTimeout
 	if parent == nil {
 		parent = context.Background()
@@ -323,6 +346,40 @@ func (mon *monitor) agentsDone(msg monitorAgentsMsg) {
 	}
 	mon.roster, mon.rosterAt = msg.list.Agents, mon.clock()
 	mon.rosterErr, mon.rosterErrAt = "", time.Time{}
+	// mon.lastStart still holds the start time of the call that just
+	// completed (fetch() set it when this call began, and nothing can
+	// overwrite it before inFlight clears, which just happened above).
+	mon.pruneLiveness(mon.lastStart)
+}
+
+// pruneLiveness drops liveness entries for agents no longer on the roster
+// (TUI-27), but ONLY entries observed strictly before startedAt — the start
+// of the roster call whose response mon.roster now holds. Without the
+// "observed before" guard, an agent that enrols WHILE a roster call is
+// in flight races ahead of it: its liveness delta can arrive before the
+// (now out-of-date) roster response does, and pruning against that stale
+// response would discard a liveness state the response simply predates
+// (reviewer finding). Without pruning at all, a flaky or hostile bus that
+// keeps emitting liveness deltas for an id that has left grows
+// mon.liveness without bound for the life of the process; monitorRows
+// already hides an off-roster entry from the view (it only renders a cell
+// per roster agent), but that is a display-time filter, not a memory
+// bound — applyLiveness's livenessMaxExtra cap is the actual bound when
+// this prune cannot run (view inactive, or the roster call itself failing
+// or hung indefinitely).
+func (mon *monitor) pruneLiveness(startedAt time.Time) {
+	if len(mon.liveness) == 0 {
+		return
+	}
+	known := make(map[string]bool, len(mon.roster))
+	for _, a := range mon.roster {
+		known[a.AgentID] = true
+	}
+	for id, info := range mon.liveness {
+		if !known[id] && info.at.Before(startedAt) {
+			delete(mon.liveness, id)
+		}
+	}
 }
 
 // updateMonitor routes the monitor's messages and keys. handled is false for
@@ -356,7 +413,15 @@ func (m *model) updateMonitor(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		switch msg.String() {
 		case "r":
-			cmds := []tea.Cmd{m.mon.fetch()}
+			var cmds []tea.Cmd
+			if !m.mon.inFlight.IsZero() {
+				// A call is already outstanding (possibly hung past its own
+				// deadline): fetch() would no-op here, so record that r was
+				// pressed rather than swallow it silently (TUI-26 L2).
+				m.mon.refreshIgnoredAt = m.mon.clock()
+			} else if c := m.mon.fetch(); c != nil {
+				cmds = append(cmds, c)
+			}
 			if m.mon.livBus != nil && m.mon.livStarted && !m.mon.livWatching {
 				m.mon.livWatching = true
 				m.mon.livEndedErr = ""
@@ -430,13 +495,14 @@ type monitorState struct {
 	self    client.Identity
 	hasSelf bool
 
-	roster      []client.AgentSummary
-	rosterAt    time.Time
-	rosterErr   string
-	rosterErrAt time.Time
-	inFlight    time.Time
-	callTimeout time.Duration
-	staleAfter  time.Duration
+	roster           []client.AgentSummary
+	rosterAt         time.Time
+	rosterErr        string
+	rosterErrAt      time.Time
+	inFlight         time.Time
+	callTimeout      time.Duration
+	staleAfter       time.Duration
+	refreshIgnoredAt time.Time
 
 	flow       []flowItem // oldest first
 	watching   bool
@@ -454,27 +520,28 @@ type monitorState struct {
 
 func (mon *monitor) state(p *participant) monitorState {
 	return monitorState{
-		now:         mon.clock(),
-		self:        p.self,
-		hasSelf:     p.hasSelf,
-		roster:      mon.roster,
-		rosterAt:    mon.rosterAt,
-		rosterErr:   mon.rosterErr,
-		rosterErrAt: mon.rosterErrAt,
-		inFlight:    mon.inFlight,
-		callTimeout: mon.callTimeout,
-		staleAfter:  mon.staleAfter,
-		flow:        flowFromInbox(p.inbox),
-		watching:    p.watching,
-		hasWatcher:  p.bus != nil,
-		liveness:    mon.liveness,
-		livThreshS:  mon.livThreshS,
-		livLoaded:   mon.livLoaded,
-		livHasBus:   mon.livBus != nil,
-		livWatching: mon.livWatching,
-		livErr:      mon.livErr,
-		livErrAt:    mon.livErrAt,
-		livEndedErr: mon.livEndedErr,
+		now:              mon.clock(),
+		self:             p.self,
+		hasSelf:          p.hasSelf,
+		roster:           mon.roster,
+		rosterAt:         mon.rosterAt,
+		rosterErr:        mon.rosterErr,
+		rosterErrAt:      mon.rosterErrAt,
+		inFlight:         mon.inFlight,
+		callTimeout:      mon.callTimeout,
+		staleAfter:       mon.staleAfter,
+		refreshIgnoredAt: mon.refreshIgnoredAt,
+		flow:             flowFromInbox(p.inbox),
+		watching:         p.watching,
+		hasWatcher:       p.bus != nil,
+		liveness:         mon.liveness,
+		livThreshS:       mon.livThreshS,
+		livLoaded:        mon.livLoaded,
+		livHasBus:        mon.livBus != nil,
+		livWatching:      mon.livWatching,
+		livErr:           mon.livErr,
+		livErrAt:         mon.livErrAt,
+		livEndedErr:      mon.livEndedErr,
 	}
 }
 
@@ -547,6 +614,9 @@ func rosterStatus(s monitorState) (string, bool) {
 			warn = true
 		} else {
 			parts = append(parts, "refreshing")
+		}
+		if !s.refreshIgnoredAt.IsZero() {
+			parts = append(parts, "r had no effect "+age(s.now.Sub(s.refreshIgnoredAt))+" ago: a request is already outstanding")
 		}
 	}
 	return strings.Join(parts, " · "), warn
@@ -651,19 +721,27 @@ func monitorRows(s monitorState, budget, width int) []monitorRow {
 	if warn {
 		rosterHead.kind = rowWarn
 	}
+	// Column order is a truncation PRIORITY, not just a layout choice:
+	// fitWidth cuts the right-hand tail of the line, so whatever is placed
+	// last is the first casualty at a narrow width. Id is never shortened
+	// (invariant 2) and goes first; liveness state/age and the "(you)"
+	// self-marker are the next most important (TUI-26: both were getting cut
+	// at 110 columns because the enrolled timestamp used to sit ahead of
+	// them); the display name follows; the enrolled timestamp is least
+	// essential and goes last, so it is truncated away first.
 	var rosterBody []monitorRow
 	for _, a := range agents {
 		line := "  " + safe(a.AgentID)
+		line += "  " + livenessCell(s, a.AgentID)
+		if s.hasSelf && a.AgentID == s.self.AgentID {
+			line += "  (you)"
+		}
 		if a.Name != "" {
 			line += "  " + safe(a.Name)
 		}
 		if a.EnrolledAt != "" {
 			line += "  enrolled " + safe(a.EnrolledAt)
 		}
-		if s.hasSelf && a.AgentID == s.self.AgentID {
-			line += "  (you)"
-		}
-		line += "  " + livenessCell(s, a.AgentID)
 		rosterBody = append(rosterBody, monitorRow{rowPlain, line})
 	}
 	if len(rosterBody) == 0 {
@@ -714,6 +792,7 @@ func monitorRows(s monitorState, budget, width int) []monitorRow {
 
 	// Height: the fixed rows, two headings and two separators always come
 	// first; the two lists share what is left.
+	nFixed := len(fixed)
 	rows := append(fixed, monitorRow{rowPlain, ""}, rosterHead)
 	rest := budget - len(rows) - 2 // blank + flow heading
 	nr, nf := split(rest, len(rosterBody), len(flowBody))
@@ -721,7 +800,20 @@ func monitorRows(s monitorState, budget, width int) []monitorRow {
 	rows = append(rows, monitorRow{rowPlain, ""}, flowHead)
 	rows = append(rows, clip(flowBody, nf, "older message(s)")...)
 	if len(rows) > budget {
-		rows = rows[:budget]
+		// The roster/flow skeleton (headings, separators, bodies) does not
+		// fit this budget at all. Silently slicing to budget would drop the
+		// roster heading with no trace it ever existed (TUI-26 L3: observed
+		// at 12 rows, where the fixed rows filled the terminal and the
+		// roster was pushed out with no indication agents exist off
+		// screen). If the fixed rows themselves fit, sacrifice the LAST row
+		// we would have kept for a continuation note; below that point
+		// there is no room to say anything.
+		if budget > nFixed {
+			rows = append(rows[:budget-1], monitorRow{rowDim,
+				fmt.Sprintf("  … %d agent(s) and %d message(s) not shown: terminal too short", len(agents), len(s.flow))})
+		} else {
+			rows = rows[:budget]
+		}
 	}
 	for i := range rows {
 		rows[i].text = fitWidth(rows[i].text, width)

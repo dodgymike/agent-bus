@@ -24,14 +24,18 @@ Three binaries live here:
   `q` or `Esc` quits; `Ctrl-C` always quits, from any view or mode. In the composer, `Esc` leaves the
   composer without discarding the draft (`c` resumes it) and `q` is typed text, not a quit key.
   `Enter` replies to the selected message's sender, DMs the selected agent, or sends to the selected
-  conversation; `d` DMs a typed id, which must be fully qualified `<bus-id>.<agent-id>`; `r` refreshes
-  the roster and conversations and restarts a stopped inbox. The inbox persists its read cursor per
-  identity and bus exactly as `agent-busctl watch` does by default. Sends go through `client.Send` /
-  `client.SendToConversation`; a failed draft keeps its idempotency key so `Enter` retries the SAME
-  message, and any edit to the text discards the key (invariant 10). Opening another recipient parks
-  the current draft with its key; re-opening that recipient restores both. Every bus-sourced string
-  is rendered through `client.TerminalSafe`; the view is kept within the terminal height and draws at
-  most 6 lines of any one body. Bus errors go to a status line and do not exit the UI. `TUI-4`
+  conversation; `d` DMs a typed id, which must be fully qualified `<bus-id>.<agent-id>`; `b` opens a
+  broadcast draft to every agent on the bus (`TUI-15`, 2026-10-02 — `client.Broadcast` existed but had
+  no affordance; a broadcast has no recipient, so its composer footer reads `broadcast (everyone):`
+  instead of `to <id>:`); `r` refreshes the roster and conversations and restarts a stopped inbox. The
+  inbox persists its read cursor per identity and bus exactly as `agent-busctl watch` does by default.
+  Sends go through `client.Send` / `client.SendToConversation` / `client.Broadcast`; a failed draft
+  keeps its idempotency key so `Enter` retries the SAME message, and any edit to the text discards the
+  key (invariant 10) — a broadcast draft follows the identical discipline, it is just another target.
+  Opening another recipient parks the current draft with its key; re-opening that recipient restores
+  both. Every bus-sourced string is rendered through `client.TerminalSafe`; the view is kept within the
+  terminal height and draws at most 6 lines of any one body. Bus errors go to a status line and do not
+  exit the UI. `TUI-4`
   (2026-10-01) added the monitor view: a read-only page of what `client/` can tell this principal
   about its bus today. From the browse view only, `4` opens it (in a composer `4` is typed text);
   `1`/`2`/`3` return to the browse view on that tab, `Tab` returns to the inbox view, `Shift-Tab`
@@ -67,10 +71,19 @@ Three binaries live here:
   MODEL carries (an inbox entry's sender, a draft's recipient, the string `View()` returns) is the
   full server-minted `<bus-id>.<agent-id>` with no shortening, including one enrolled with the
   longest requested name `AgentNamePattern` allows (64 bytes) — `render()`'s header and footer are
-  never height-clamped, only the scrollable list is, so a long id cannot push the identity header
-  off a short terminal. This is a claim about the MODEL layer only: `View()`'s raw string is not
-  what a real terminal paints — bubbletea's own renderer line-truncates to the terminal's column
-  count at paint time, same as it would for any other long line, and this task did not change that.
+  drawn in full, only the scrollable list is clamped, so a long id cannot push the identity header
+  off a terminal with enough rows for header+footer. **On a terminal too short even for header+footer
+  (`TUI-17`, 2026-10-02), `render()` no longer forces the list budget to a minimum of 1 and overflows
+  — it collapses to a single status line instead**, which is the one case the header is not drawn in
+  full; that line is always at most `max(height-reserved, 1)` lines — `render()`'s own
+  `maxTotal := height-reserved`, clamped to a minimum of 1 — because the collapsed fallback is
+  always exactly one line, and one line never exceeds that clamped `maxTotal`, where `height` (real
+  or the pre-`WindowSizeMsg` default, lowered from 40 to 24) is always `>= 1`. (It is NOT always
+  `<= height-reserved` itself: once `reserved >= height`, `height-reserved` is zero or negative
+  while the fallback still draws its one line.) This is a claim about the MODEL layer only:
+  `View()`'s raw string is not what a real terminal paints — bubbletea's own renderer line-truncates
+  to the terminal's column count at paint time, same as it would for any other long line, and this
+  task did not change that.
   No new principal type, record kind or wire field: a human is an ordinary enrolled agent id (DECISIONS.md 2026-10-01,
   "Scope of 'other people'"), so getting several people onto one bus is several invites, documented
   in `AGENT_PROTOCOL.md`'s "Getting the binary" section. No local nickname map was added — judged not
@@ -83,8 +96,46 @@ Three binaries live here:
   delivered message carries no conversation id on the wire** — it now can. Only a message with NO id
   (predates `TUI-19`, or a bus that predates the field) still falls back to the old membership match
   (sender and every recipient are members), and that line is marked "(matched by membership, no
-  conversation id)" so it reads as a guess, not a thread. See `AGENT_PROTOCOL.md`'s conversations
-  section and `CONTRACTS-HTTP.md`'s read-path section for `conversation_id` itself.
+  conversation id)" so it reads as a guess, not a thread. **`TUI-19-FU-NONMEMBERMARKER` (2026-10-02,
+  a security finding on `TUI-19`):** `conversation_id` is unsigned and bus-asserted — relay ingest
+  shape-checks it but never verifies the sender is a tracked member of the conversation it names
+  (`internal/relay/message.go`, `internal/hub/relayingest.go`) — so a delivered message can carry a matching id
+  from a sender who is NOT a current member (e.g. since removed, or never a member at all). That
+  message is never hidden (a removed member's earlier messages legitimately carry the id) but is
+  marked "(sender is not a current member; conversation id is set by the bus, unsigned)", distinct
+  from the no-id membership-match marker above. The view's header above the message list was reworded
+  to say the grouping id is bus-asserted and unsigned, not a verified identity. See
+  `AGENT_PROTOCOL.md`'s conversations section and `CONTRACTS-HTTP.md`'s read-path section for
+  `conversation_id` itself.
+  `TUI-26`/`TUI-27` (2026-10-02) polished the monitor view: `q`/`Esc` quit the whole program while
+  the monitor is the active view (not just while a participant view is shown — `updateMonitor`
+  defers to the same global handling `main.go` uses elsewhere). Pressing `r` while a roster call is
+  still outstanding (including one that has ignored its own deadline) is no longer a silent no-op:
+  the roster header now also shows `"r had no effect <age> ago: a request is already outstanding"`
+  until the hung call finally returns. A terminal too short to fit the roster/flow skeleton (headings,
+  separators, bodies) after the fixed bus/unavailable/liveness rows now shows a one-line
+  `"… N agent(s) and N message(s) not shown: terminal too short"` instead of silently losing the
+  roster with no trace it exists; below that — when even the fixed rows do not fit — there is no room
+  to say anything and the view still clips silently. Each roster row's column order is now a
+  truncation PRIORITY, not just layout: agent id (never shortened, invariant 2), then the liveness
+  cell, then the `(you)` self-marker, then the display name, then the enrolled timestamp last — so a
+  narrow terminal drops the least essential column first instead of losing `(you)` or the liveness
+  cell to the enrolled timestamp. The participant view's own tab line now also shows `4 monitor`
+  (discoverability only; `4` is unchanged — it is a key, not a fourth tab, since the monitor replaces
+  the whole body rather than sharing the inbox/agents/conversations selection state). `TUI-27`: a
+  liveness entry for an id the roster no longer carries is now dropped from the monitor's own
+  `liveness` map (not just hidden at render time) the next time the roster successfully refreshes —
+  but ONLY an entry observed strictly before that roster call started, so an agent that enrols while
+  the call is still outstanding is never pruned against a response that simply predates it
+  (reviewer finding: the race is real because the liveness feed and the roster fetch are independent
+  and the feed can win). Pruning alone cannot bound growth while the monitor view is inactive (roster
+  fetches stop, but the feed keeps applying deltas regardless) or while a roster call keeps failing or
+  is hung past its own deadline (TUI-26 L2's exact case — no call ever completes to trigger a prune),
+  so `applyLiveness` also enforces a hard cap independent of refresh timing: a brand-new, off-roster
+  id is refused once the map already holds `len(roster) + 1024` entries; an id already tracked, or one
+  the current roster lists, is never refused regardless of the count (security finding: the
+  per-refresh-only prune did not close the growth gap in those two windows). No new flag, env var,
+  route or on-disk file.
 
 ---
 

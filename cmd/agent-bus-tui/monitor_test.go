@@ -231,6 +231,70 @@ func TestTUIMonitorModel(t *testing.T) {
 		}
 	})
 
+	// TUI-26 L3 + orchestrator PTY finding (12x60): a terminal too short for
+	// the roster/flow skeleton (headings, separators, bodies) must still say
+	// agents exist, not silently drop the roster with no trace. Budget 6 is
+	// exactly the 12-row terminal case: 5 fixed rows (bus + 3 unavailable +
+	// liveness) leave 1 spare row, not enough for even the roster heading.
+	t.Run("short terminal: roster pushed out gets a continuation, not silence", func(t *testing.T) {
+		s := baseState()
+		s.rosterAt = monNow
+		s.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}, {AgentID: "bus-a.bob"}}
+		s.flow = []flowItem{{from: "bus-a.alice", to: []string{selfID}, sentAt: "T1"}}
+		const budget = 6 // len(fixed) == 5, so budget > len(fixed): the degraded branch fires.
+		rows := monitorRows(s, budget, 0)
+		if len(rows) != budget {
+			t.Fatalf("budget %d: %d rows\n%s", budget, len(rows), joined(rows))
+		}
+		if j := joined(rows); !strings.Contains(j, "not shown") {
+			t.Errorf("roster pushed out with no continuation indicator:\n%s", j)
+		}
+		if strings.Contains(joined(rows), "roster ") {
+			t.Errorf("roster heading should not fit at budget %d, but one rendered:\n%s", budget, joined(rows))
+		}
+
+		// Below the fixed rows' own footprint there is no room to say
+		// anything at all; the old silent truncation is the only option.
+		s2 := baseState()
+		s2.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}}
+		if j := joined(monitorRows(s2, 3, 0)); strings.Contains(j, "not shown") {
+			t.Errorf("budget below len(fixed) should not claim a continuation it has no room for:\n%s", j)
+		}
+	})
+
+	// TUI-26 (110-column orchestrator PTY finding, compounded by TUI-21's
+	// liveness column): column order is a truncation PRIORITY. Id is never
+	// shortened (invariant 2); liveness state/age and the "(you)" marker are
+	// next; the display name follows; the enrolled timestamp — least
+	// essential — goes last and is the first thing fitWidth cuts.
+	t.Run("column priority: id, liveness and (you) outlive the enrolled timestamp at width", func(t *testing.T) {
+		three := int64(3)
+		s := baseState()
+		s.roster = []client.AgentSummary{{
+			AgentID:    selfID,
+			Name:       strings.Repeat("display-name-", 4),
+			EnrolledAt: "2026-10-02T00:00:00.000000000Z",
+		}}
+		s.liveness = map[string]livenessInfo{
+			selfID: {entry: client.LivenessEntry{AgentID: selfID, State: client.LivenessAlive, AgeS: &three}, at: monNow},
+		}
+		s.livHasBus, s.livLoaded, s.livThreshS = true, true, 90
+		for _, width := range []int{60, 80, 110, 160} {
+			// "  "+selfID: the roster row, not the bus-identity line (which
+			// also names selfID as "you: ...").
+			row := rowWith(t, monitorRows(s, 100, width), "  "+selfID)
+			if !strings.Contains(row.text, selfID) {
+				t.Errorf("width %d: id truncated away: %q", width, row.text)
+			}
+			if !strings.Contains(row.text, "alive 3s") {
+				t.Errorf("width %d: liveness cell lost before less important columns: %q", width, row.text)
+			}
+			if !strings.Contains(row.text, "(you)") {
+				t.Errorf("width %d: (you) marker lost before less important columns: %q", width, row.text)
+			}
+		}
+	})
+
 	t.Run("bus text is terminal-safe", func(t *testing.T) {
 		evil := "bus-a.x\x1b[2J\x1b]0;pwned\x07‮evil\r\nforged"
 		s := baseState()
@@ -370,6 +434,17 @@ func TestTUIMonitorModelHungCall(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("View blocked behind a hung call")
 		}
+		// Pressing r while the call is still hung is not a silent no-op
+		// (TUI-26 L2): fetch() itself stays a no-op while one call is
+		// already outstanding, but the attempt now leaves a trace.
+		nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+		m = nm.(model)
+		if m.mon.refreshIgnoredAt.IsZero() {
+			t.Fatal("r while hung: refreshIgnoredAt not recorded")
+		}
+		if v := m.View(); !strings.Contains(v, "r had no effect") {
+			t.Errorf("r while hung: view does not say r had no effect:\n%s", v)
+		}
 		// Ticks keep running and do not stack calls.
 		for i := 0; i < 5; i++ {
 			nm, _ := m.Update(monitorTickMsg{})
@@ -464,6 +539,37 @@ func TestTUIMonitorModelKeys(t *testing.T) {
 	m = nm.(model)
 	if cmd != nil || m.mon.ticking {
 		t.Error("tick chain kept running after the monitor was left")
+	}
+}
+
+// TestTUIMonitorModelQuitKeys proves q and Esc quit the WHOLE program while
+// the monitor (key 4) is the active view, not just while a participant view
+// is shown (TestTUIQuitKeys in main_test.go already covers that case).
+// updateMonitor deliberately returns (nil, false) for these two keys so the
+// global q/Esc handling in model.Update (main.go) applies uniformly; this is
+// the reviewer L1 test gap closed by TUI-26.
+func TestTUIMonitorModelQuitKeys(t *testing.T) {
+	for _, k := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("q")},
+		{Type: tea.KeyEsc},
+	} {
+		f := &monFake{agents: func(context.Context) (client.AgentList, error) {
+			return client.AgentList{}, nil
+		}}
+		m := model{p: newParticipant(context.Background(), nil), mon: newMonitor(context.Background(), f)}
+		m.p.mode = modeBrowse
+		nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+		m = nm.(model)
+		if !m.mon.active {
+			t.Fatalf("key %q: monitor did not open", k.String())
+		}
+		_, cmd := m.Update(k)
+		if cmd == nil {
+			t.Fatalf("key %q while monitor active: no command returned, want tea.Quit", k.String())
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Errorf("key %q while monitor active: command did not produce tea.QuitMsg", k.String())
+		}
 	}
 }
 
@@ -634,6 +740,135 @@ func TestTUIMonitorLiveness(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestTUIMonitorLivenessPrunedAgainstRoster is TUI-27's proof: a liveness
+// entry for an id the roster no longer carries is dropped from mon.liveness
+// itself (not just hidden at render time) the next time the roster
+// successfully refreshes, so a flaky or hostile bus that keeps emitting
+// deltas for a departed id cannot grow the map without bound.
+func TestTUIMonitorLivenessPrunedAgainstRoster(t *testing.T) {
+	a1 := int64(1)
+	f := &monFake{agents: func(context.Context) (client.AgentList, error) {
+		return client.AgentList{Agents: []client.AgentSummary{{AgentID: "bus-a.alice"}}}, nil
+	}}
+	mon := newMonitor(context.Background(), f)
+	clock := monNow
+	mon.now = func() time.Time { return clock }
+	mon.applyLiveness(client.LivenessUpdate{
+		Reset: true,
+		Agents: []client.LivenessEntry{
+			{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &a1},
+			{AgentID: "bus-a.ghost", State: client.LivenessAlive, AgeS: &a1},
+		},
+	})
+	if len(mon.liveness) != 2 {
+		t.Fatalf("setup: liveness has %d entries, want 2", len(mon.liveness))
+	}
+
+	// The roster call below must start AFTER both entries above were
+	// observed, or pruneLiveness's "observed before this call started"
+	// guard (added for the race below) would refuse to prune either.
+	clock = clock.Add(time.Second)
+	msg := mon.fetch()().(monitorAgentsMsg)
+	mon.agentsDone(msg)
+
+	if _, ok := mon.liveness["bus-a.ghost"]; ok {
+		t.Error("bus-a.ghost still present after a roster refresh that no longer lists it")
+	}
+	if _, ok := mon.liveness["bus-a.alice"]; !ok {
+		t.Error("bus-a.alice pruned even though the roster still lists it")
+	}
+	if len(mon.liveness) != 1 {
+		t.Errorf("liveness has %d entries after pruning, want 1", len(mon.liveness))
+	}
+}
+
+// TestTUIMonitorLivenessPruneRaceAgainstEnrolment is the reviewer's TUI-27
+// regression: an agent that enrols WHILE a roster call is already in flight
+// must not be pruned just because the roster response that call carries —
+// taken BEFORE the agent enrolled — says nothing about it. The agent's
+// liveness delta can race ahead of that stale response.
+func TestTUIMonitorLivenessPruneRaceAgainstEnrolment(t *testing.T) {
+	f := &monFake{agents: func(context.Context) (client.AgentList, error) {
+		return client.AgentList{Agents: []client.AgentSummary{{AgentID: "bus-a.alice"}}}, nil
+	}}
+	mon := newMonitor(context.Background(), f)
+	clock := monNow
+	mon.now = func() time.Time { return clock }
+
+	a1 := int64(1)
+	// A ghost entry observed BEFORE the roster call starts: this one SHOULD
+	// be pruned below, proving the guard still prunes when it is supposed
+	// to (not just that nothing is ever pruned, which would also make bob
+	// "survive" for the wrong reason).
+	mon.applyLiveness(client.LivenessUpdate{
+		Reset:  true,
+		Agents: []client.LivenessEntry{{AgentID: "bus-a.ghost", State: client.LivenessAlive, AgeS: &a1}},
+	})
+
+	clock = clock.Add(time.Second)
+	cmd := mon.fetch() // starts the call: sets mon.lastStart = clock, mon.inFlight = clock
+	if cmd == nil || mon.lastStart.IsZero() {
+		t.Fatalf("setup: fetch() did not start a call (cmd=%v lastStart=%v)", cmd != nil, mon.lastStart)
+	}
+
+	clock = clock.Add(time.Second)
+	// bob enrols and the feed reports him alive WHILE the call above is
+	// still outstanding (cmd has not been invoked yet).
+	mon.applyLiveness(client.LivenessUpdate{
+		Agents: []client.LivenessEntry{{AgentID: "bus-a.bob", State: client.LivenessAlive, AgeS: &a1}},
+	})
+
+	clock = clock.Add(time.Second)
+	// The call finally returns with a roster taken before bob enrolled
+	// (it only lists alice, from the monFake above).
+	mon.agentsDone(cmd().(monitorAgentsMsg))
+
+	if _, ok := mon.liveness["bus-a.bob"]; !ok {
+		t.Error("bob pruned even though his liveness delta arrived after this roster call started")
+	}
+	if _, ok := mon.liveness["bus-a.ghost"]; ok {
+		t.Error("ghost (observed before the call started) was not pruned — the guard is not pruning anything")
+	}
+}
+
+// TestTUIMonitorLivenessHardBound is TUI-27's bound for the cases
+// pruneLiveness cannot reach: the monitor view inactive (roster fetches
+// stop, but the feed keeps applying deltas) or a roster call that keeps
+// failing or never returns (TUI-26 L2) — security's finding that the
+// per-refresh-only prune does not close the growth gap. applyLiveness
+// itself refuses a brand-new, off-roster id once the bound is reached.
+func TestTUIMonitorLivenessHardBound(t *testing.T) {
+	mon := newMonitor(context.Background(), nil)
+	mon.now = func() time.Time { return monNow }
+	one := int64(1)
+	for i := 0; i < livenessMaxExtra+50; i++ {
+		mon.applyLiveness(client.LivenessUpdate{
+			Agents: []client.LivenessEntry{{AgentID: fmt.Sprintf("bus-a.ghost-%d", i), State: client.LivenessAlive, AgeS: &one}},
+		})
+	}
+	if len(mon.liveness) != livenessMaxExtra {
+		t.Fatalf("liveness grew to %d entries, want capped at %d", len(mon.liveness), livenessMaxExtra)
+	}
+
+	// An existing tracked id still updates after the bound is reached.
+	two := int64(2)
+	mon.applyLiveness(client.LivenessUpdate{
+		Agents: []client.LivenessEntry{{AgentID: "bus-a.ghost-0", State: client.LivenessStale, AgeS: &two}},
+	})
+	if got := mon.liveness["bus-a.ghost-0"].entry.State; got != client.LivenessStale {
+		t.Errorf("an already-tracked id did not update once the bound was reached: state=%q", got)
+	}
+
+	// A roster member is never refused, even over the bound.
+	mon.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}}
+	mon.applyLiveness(client.LivenessUpdate{
+		Agents: []client.LivenessEntry{{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &one}},
+	})
+	if _, ok := mon.liveness["bus-a.alice"]; !ok {
+		t.Error("a roster member was refused by the hard bound")
+	}
 }
 
 // TestTUIMonitorLivenessAsync proves the liveness feed is started at most

@@ -1190,7 +1190,7 @@ creator or one of the recipients. A conversation you are not a member of, and on
 exist, both answer the **same** way (`404`), so a non-member cannot even tell whether the
 conversation exists. You do **not** receive your own message back — the bus excludes a sender from
 its own copy, exactly as a direct `send` does — but every OTHER member receives it on
-`agent-busctl wait`/`watch`. A conversation has at most **64 members** (the creator plus its
+`agent-busctl watch`. A conversation has at most **64 members** (the creator plus its
 recipients, deduplicated); a send to a larger conversation is refused.
 
 The message rides the ordinary durable message path: it is delivered to each member and recorded with
@@ -1200,9 +1200,12 @@ signature covers that member list; `agent-busctl` handles the two-step (resolve 
 send) for you, so you never see or type the participants.
 
 **Every member now RECEIVES `conversation_id` on the delivered copy (`TUI-19`, 2026-10-02).** It
-rides `agent-busctl watch`/`wait` as `conversation_id`, `"<bus-id>.<uuid-v4>"`, the same id you
+rides `agent-busctl watch` as `conversation_id`, `"<bus-id>.<uuid-v4>"`, the same id you
 passed here — see the "Watching" section above for the field's shape, its `omitempty` rule, and the
-compatibility note about rebuilding `agent-busctl`.
+compatibility note about rebuilding `agent-busctl`. The field is unsigned and asserted by the bus
+(relay ingest checks its shape, not that the sender is a tracked member of the conversation it
+names) — fine for grouping a display, never for authorising on
+(`TUI-19-FU-NONMEMBERMARKER`, 2026-10-02).
 
 **Sending into a PEER-ORIGINATED (tracked) conversation now works end to end on a federated bus
 (`CONV-XBUS-SEND`, 2026-09-16).**

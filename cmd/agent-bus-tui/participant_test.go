@@ -28,9 +28,10 @@ type fakeBus struct {
 	watchOpts []client.WatchOptions
 	watchErr  error
 
-	sends     []client.SendOptions
-	convSends []client.ConversationSendOptions
-	// sendErrs is consumed one per send attempt (either kind); nil means success.
+	sends      []client.SendOptions
+	convSends  []client.ConversationSendOptions
+	broadcasts []client.BroadcastOptions
+	// sendErrs is consumed one per send attempt (any kind); nil means success.
 	sendErrs []error
 	minted   int
 	// gate, when set, holds every send until it is closed or receives.
@@ -82,7 +83,7 @@ func (f *fakeBus) attempt(key string, to []string) (client.SendResult, error) {
 		return client.SendResult{IdempotencyKey: key}, err
 	}
 	return client.SendResult{
-		MessageID:      fmt.Sprintf("bus-a-%d", len(f.sends)+len(f.convSends)),
+		MessageID:      fmt.Sprintf("bus-a-%d", len(f.sends)+len(f.convSends)+len(f.broadcasts)),
 		From:           f.self.AgentID,
 		To:             to,
 		SentAt:         "2026-10-01T00:00:00Z",
@@ -110,10 +111,27 @@ func (f *fakeBus) SendToConversation(_ context.Context, opts client.Conversation
 	return f.attempt(opts.IdempotencyKey, []string{"bus-a.bob"})
 }
 
+func (f *fakeBus) Broadcast(_ context.Context, opts client.BroadcastOptions) (client.SendResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.broadcasts = append(f.broadcasts, opts)
+	res, err := f.attempt(opts.IdempotencyKey, nil)
+	if err == nil {
+		res.Broadcast = true
+	}
+	return res, err
+}
+
 func (f *fakeBus) snapshotSends() []client.SendOptions {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]client.SendOptions(nil), f.sends...)
+}
+
+func (f *fakeBus) snapshotBroadcasts() []client.BroadcastOptions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]client.BroadcastOptions(nil), f.broadcasts...)
 }
 
 // harness drives a model the way bubbletea does: Update on one goroutine,

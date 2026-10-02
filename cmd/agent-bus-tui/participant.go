@@ -37,7 +37,8 @@ package main
 // recipient; opening another recipient parks it (text and key) rather than
 // discarding it, and a send result attaches its key only to the draft whose
 // target AND body match what was sent. A successful send clears the draft and
-// its key.
+// its key. A broadcast draft (`b`, TUI-15) follows exactly the same
+// discipline as a DM or conversation send — it is just another target.
 
 import (
 	"context"
@@ -61,6 +62,7 @@ type busClient interface {
 	ListConversations(ctx context.Context) (client.ConversationList, error)
 	Send(ctx context.Context, opts client.SendOptions) (client.SendResult, error)
 	SendToConversation(ctx context.Context, opts client.ConversationSendOptions) (client.SendResult, error)
+	Broadcast(ctx context.Context, opts client.BroadcastOptions) (client.SendResult, error)
 	Watch(ctx context.Context, opts client.WatchOptions, handle func(client.Message) error) (client.WatchStats, error)
 	Warnings() []string
 }
@@ -93,10 +95,14 @@ const (
 	modeComposeBody
 )
 
-// target is where a draft goes: a fully qualified agent id, or a
-// conversation id.
+// target is where a draft goes: a fully qualified agent id, a conversation
+// id, or every agent on the bus (broadcast, TUI-15 — id is always "" for
+// this case). The zero value target{} is never a real target (a DM's id is
+// never empty, and a broadcast always has broadcast=true), so it doubles as
+// the "no draft open" sentinel compared against below.
 type target struct {
 	conversation bool
+	broadcast    bool
 	id           string
 }
 
@@ -444,8 +450,10 @@ func (p *participant) key(k tea.KeyMsg) (tea.Cmd, bool) {
 	case "d":
 		p.mode = modeComposeTo
 		p.toInput = nil
+	case "b":
+		p.startDraft(target{broadcast: true})
 	case "c":
-		if p.draft.to.id != "" {
+		if p.draft.to != (target{}) {
 			p.mode = modeComposeBody
 		}
 	case "r":
@@ -503,7 +511,7 @@ func (p *participant) openSelected() {
 // SAME message, and the TUI has no way to type one back in.
 func (p *participant) startDraft(t target) {
 	if p.draft.to != t {
-		if p.draft.to.id != "" && (len(p.draft.body) > 0 || p.draft.key != "") {
+		if p.draft.to != (target{}) && (len(p.draft.body) > 0 || p.draft.key != "") {
 			if p.parked == nil {
 				p.parked = map[target]draft{}
 			}
@@ -616,9 +624,12 @@ func (p *participant) send() tea.Cmd {
 	return func() tea.Msg {
 		var res client.SendResult
 		var err error
-		if to.conversation {
+		switch {
+		case to.broadcast:
+			res, err = bus.Broadcast(ctx, client.BroadcastOptions{Body: body, IdempotencyKey: key})
+		case to.conversation:
 			res, err = bus.SendToConversation(ctx, client.ConversationSendOptions{ConversationID: to.id, Body: body, IdempotencyKey: key})
-		} else {
+		default:
 			res, err = bus.Send(ctx, client.SendOptions{To: to.id, Body: body, IdempotencyKey: key})
 		}
 		return sendDoneMsg{to: to, body: body, res: res, err: err}
@@ -668,13 +679,20 @@ func (p *participant) sendDone(msg sendDoneMsg) tea.Cmd {
 		p.parked[msg.to] = d
 	}
 	p.status = "send failed: " + msg.err.Error()
+	// keyNote is "" when no key came back at all (TUI-18): the old code
+	// always printed "(key <key>)", which read as the cosmetic "(key )"
+	// when key was empty.
+	keyNote := ""
+	if key != "" {
+		keyNote = " (key " + key + ")"
+	}
 	switch {
 	case client.IsFatalUnavailable(msg.err):
 		p.status = "send failed — the message MAY OR MAY NOT have been delivered, and the bus cannot durably accept messages now. " +
-			"Do NOT retry until it can; then Enter retries the SAME message (key " + key + "). " + msg.err.Error()
+			"Do NOT retry until it can; then Enter retries the SAME message" + keyNote + ". " + msg.err.Error()
 	case client.KindOf(msg.err) == client.KindNetwork, client.KindOf(msg.err) == client.KindServer:
-		p.status = "send failed — the message MAY OR MAY NOT have been delivered. Enter retries the SAME message (key " +
-			key + "); editing makes it a new one. " + msg.err.Error()
+		p.status = "send failed — the message MAY OR MAY NOT have been delivered. Enter retries the SAME message" +
+			keyNote + "; editing makes it a new one. " + msg.err.Error()
 	}
 	return nil
 }
@@ -700,8 +718,16 @@ const maxBodyLines = 6
 // maxDraftLines bounds the composer's echo of a (pasted) multi-line draft.
 const maxDraftLines = 4
 
-// defaultHeight is used until the terminal reports its size.
-const defaultHeight = 40
+// defaultHeight is used until the terminal reports its size: bubbletea's
+// first frame can be drawn before the initial WindowSizeMsg arrives. 24 is a
+// deliberately conservative guess (the traditional VT100 default) rather
+// than the old 40 (TUI-17) — the render() budget-exhaustion fallback above
+// still bounds any single frame to the HEIGHT GIVEN, real or guessed, but a
+// guess that is too large does not catch a real terminal that is smaller
+// than the guess. Narrowing the guess narrows that window; it does not close
+// it — only a synchronous terminal-size query at startup (outside this
+// file's boundary) would.
+const defaultHeight = 24
 
 // bodyLines renders a body as terminal-safe lines, each prefixed with indent
 // so a continuation line cannot read as a new message header, capped at max
@@ -755,6 +781,7 @@ func (p *participant) render(reserved int) string {
 		}
 		tabs += label + " "
 	}
+	tabs += " 4 monitor " // TUI-26: discoverability — monitor is a key, not a view/tab, so it is not in viewNames
 	header := []string{first, tabs, ""}
 
 	footer := []string{""}
@@ -764,11 +791,14 @@ func (p *participant) render(reserved int) string {
 			"to (fully qualified <bus-id>.<agent-id>): "+safe(string(p.toInput))+"▏",
 			dimStyle.Render("Enter confirm · Esc cancel · Ctrl-U clear"))
 	case modeComposeBody:
-		kind := "to"
-		if p.draft.to.conversation {
+		kind, label := "to", safe(p.draft.to.id)
+		switch {
+		case p.draft.to.broadcast:
+			kind, label = "broadcast", "(everyone)"
+		case p.draft.to.conversation:
 			kind = "to conversation"
 		}
-		footer = append(footer, kind+" "+safe(p.draft.to.id)+":")
+		footer = append(footer, kind+" "+label+":")
 		ls := strings.Split(client.TerminalSafe(string(p.draft.body), true), "\n")
 		if len(ls) > maxDraftLines {
 			footer = append(footer, fmt.Sprintf("  … (%d earlier lines)", len(ls)-maxDraftLines))
@@ -784,7 +814,7 @@ func (p *participant) render(reserved int) string {
 		footer[len(footer)-1] += "▏"
 		footer = append(footer, dimStyle.Render("Enter send · Esc leave (draft kept, c resumes) · Ctrl-U clear · Ctrl-C quit"))
 	default:
-		footer = append(footer, dimStyle.Render("Tab/1-3 views · ↑↓ select · Enter reply/compose · d DM by id · c resume draft · r refresh · q quit"))
+		footer = append(footer, dimStyle.Render("Tab/1-3 views · ↑↓ select · Enter reply/compose · d DM by id · b broadcast · c resume draft · r refresh · q quit"))
 	}
 	if p.status != "" {
 		footer = append(footer, truncate(safe(p.status), maxStatus))
@@ -794,9 +824,25 @@ func (p *participant) render(reserved int) string {
 	if height <= 0 {
 		height = defaultHeight
 	}
-	budget := height - reserved - len(header) - len(footer)
+	maxTotal := height - reserved
+	if maxTotal < 1 {
+		maxTotal = 1
+	}
+	budget := maxTotal - len(header) - len(footer)
 	if budget < 1 {
-		budget = 1
+		// TUI-17: header+footer alone meet or exceed the terminal's height.
+		// The old code still forced budget to a minimum of 1 and drew
+		// header+list+footer anyway, which overflowed the real terminal —
+		// on a terminal that short, the overflow pushes the identity line
+		// (header[0]) off screen, the one thing the module doc promises
+		// stays visible. Collapse to a single line that always fits
+		// (maxTotal is always >= 1) instead of drawing a frame guaranteed
+		// to overflow.
+		line := first
+		if p.status != "" {
+			line += "  " + truncate(safe(p.status), maxStatus)
+		}
+		return line
 	}
 	var list []string
 	switch p.view {
@@ -845,6 +891,8 @@ func (p *participant) entryLines(i int) []string {
 	switch {
 	case e.outgoing && e.conv != "":
 		head = "you -> conversation " + safe(e.conv)
+	case e.outgoing && e.broadcast:
+		head = "you -> (broadcast)"
 	case e.outgoing:
 		head = "you -> " + safeIDs(e.to)
 	case e.broadcast:
@@ -917,33 +965,45 @@ func conversationMembers(c client.ConversationSummary) map[string]bool {
 	return m
 }
 
-// inConversation reports whether an inbox entry belongs under c, and whether
-// that was decided by MEMBERSHIP rather than by id.
+// inConversation reports whether an inbox entry belongs under c, and a
+// non-empty marker naming why the match is not a verified membership
+// relationship.
 //
 // An entry carrying a conversation id — an outgoing conversation send, or a
 // delivered message whose bus set conversation_id (TUI-19) — belongs under c
 // exactly when the ids are equal. That is an identity match: two
 // conversations with the same members stay apart, and a message keeps its
-// conversation after the membership changes. The id is unsigned and asserted
-// by the bus, which is acceptable for grouping a display and nothing more.
+// conversation after the membership changes. The id is unsigned and
+// asserted by the bus — relay ingest shape-checks it but does not verify the
+// sender is a tracked member (TUI-19-FU-NONMEMBERMARKER) — which is
+// acceptable for grouping a display and nothing more. A delivered message
+// (never an outgoing one — this principal sent it) whose sender is no
+// longer, or never was, a member of c is still shown here, NEVER hidden (a
+// removed member's earlier messages legitimately carry the id), but marked.
 //
 // Only a delivered message with NO id falls back to the old membership match
 // (sender and every recipient are members): a bus that predates the field
-// sends none. The view marks those lines, because a membership match is a
-// guess, not a thread.
-func inConversation(e entry, c client.ConversationSummary, members map[string]bool) (in, byMembership bool) {
+// sends none. The view marks those lines too, because a membership match is
+// a guess, not a thread.
+func inConversation(e entry, c client.ConversationSummary, members map[string]bool) (in bool, marker string) {
 	if e.conv != "" {
-		return e.conv == c.ConversationID, false
+		if e.conv != c.ConversationID {
+			return false, ""
+		}
+		if !e.outgoing && !e.broadcast && !members[e.from] {
+			return true, "sender is not a current member; conversation id is set by the bus, unsigned"
+		}
+		return true, ""
 	}
 	if e.outgoing || e.broadcast || !members[e.from] {
-		return false, false
+		return false, ""
 	}
 	for _, to := range e.to {
 		if !members[to] {
-			return false, false
+			return false, ""
 		}
 	}
-	return true, true
+	return true, "matched by membership, no conversation id"
 }
 
 func (p *participant) conversationLines(budget int) []string {
@@ -976,13 +1036,14 @@ func (p *participant) conversationLines(budget int) []string {
 	}
 	sort.Strings(names)
 	lines = append(lines, "", "members: "+safeIDs(names),
-		dimStyle.Render("messages in this conversation (by conversation id; a message without one is matched by membership and marked):"))
+		dimStyle.Render("messages in this conversation (grouped by the bus-asserted, unsigned conversation id, not a verified identity; "+
+			"a message without one is matched by membership instead, and either way a marked line is a guess, not a verified thread membership):"))
 	// Newest last; whole messages only, each starting with its sender.
 	var msgs []string
 	room := budget - len(lines)
 	for j := len(p.inbox) - 1; j >= 0; j-- {
 		e := p.inbox[j]
-		in, byMembership := inConversation(e, c, members)
+		in, marker := inConversation(e, c, members)
 		if !in {
 			continue
 		}
@@ -991,8 +1052,8 @@ func (p *participant) conversationLines(budget int) []string {
 			from = "you"
 		}
 		head := "  " + from + ":"
-		if byMembership {
-			head += dimStyle.Render(" (matched by membership, no conversation id)")
+		if marker != "" {
+			head += dimStyle.Render(" (" + marker + ")")
 		}
 		el := append([]string{head}, bodyLines(e.body, "    ", maxBodyLines)...)
 		if len(msgs)+len(el) > room {
