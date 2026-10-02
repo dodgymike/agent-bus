@@ -4,7 +4,8 @@ package gitadapter
 
 import "os/exec"
 
-// setProcessGroup is a no-op where process groups are not available.
+// setProcessGroup is a no-op where process groups and sessions are not
+// available. git is not detached from a controlling terminal here.
 func setProcessGroup(cmd *exec.Cmd) {}
 
 // killProcessGroup kills git only. On these platforms a child of git that

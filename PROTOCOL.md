@@ -1639,8 +1639,13 @@ Mutation-checked 2026-10-01.
    - A repository with `extensions.partialClone`, or with any `remote.<name>.promisor` or
      `remote.<name>.partialCloneFilter` key, is refused with `ErrGitRepo` before any object is
      read. This check is read through `git config`, which follows `include.path` and `includeIf`.
-10. **Process-group kill.** git runs in its own process group (Unix). When output passes the cap
-    or the context ends, the whole group is killed with SIGKILL. Otherwise a child such as
+10. **New session, process-group kill.** On Unix git runs in a new session (`Setsid`), which also
+    makes it the leader of a new process group. The session has no controlling terminal, so git
+    and its children (credential helpers, ssh) cannot open the terminal device to prompt; the open
+    fails with ENXIO (TUI-25, 2026-10-02). A new process group alone (`Setpgid`, used before
+    TUI-25) kept the terminal and only stopped a background read with SIGTTIN. `Setpgid` is not
+    also set: after `setsid` the kernel refuses it with EPERM. When output passes the cap or the
+    context ends, the whole group is killed with SIGKILL. Otherwise a child such as
     `git pack-objects` under `git bundle create` would keep the pipes open, and the call would not
     return (security finding F2, 2026-10-01).
 
