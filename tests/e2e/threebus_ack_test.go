@@ -33,13 +33,42 @@ type runResult struct {
 	code   int
 }
 
+// agentBusEnvPrefix is the prefix of every variable the CLI, the server and
+// bus-serve.sh read as configuration (client/config.go, cmd/agent-bus).
+const agentBusEnvPrefix = "AGENT_BUS_"
+
+// childEnv is the environment run() gives a child: the invoking process's
+// environment with every AGENT_BUS_* entry removed, then extraEnv appended.
+//
+// The strip is what keeps the harness hermetic (LIVE-19). The CLI gives an
+// AGENT_BUS_* variable precedence over its defaults (client/config.go), so an
+// AGENT_BUS_URL or AGENT_BUS_IDENTITY left set in the invoking shell would
+// point a CLI call at a different bus or identity than the one the test built,
+// and AGENT_BUS_LISTEN / AGENT_BUS_DATA_DIR would do the same to a server the
+// test starts. After the strip, the only AGENT_BUS_* values a child sees are
+// the ones the test passes in extraEnv.
+func childEnv(extraEnv []string) []string {
+	ambient := os.Environ()
+	env := make([]string, 0, len(ambient)+len(extraEnv))
+	for _, kv := range ambient {
+		if strings.HasPrefix(kv, agentBusEnvPrefix) {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, extraEnv...)
+}
+
 // run executes a command and returns its streams and exit status. It NEVER
 // fails the test by itself: the exit status is DATA here, because several
 // assertions below are precisely about which non-zero code the CLI returns.
+//
+// The child's environment is childEnv(extraEnv): no ambient AGENT_BUS_* entry
+// reaches it.
 func run(t *testing.T, extraEnv []string, name string, args ...string) runResult {
 	t.Helper()
 	cmd := exec.Command(name, args...)
-	cmd.Env = append(os.Environ(), extraEnv...)
+	cmd.Env = childEnv(extraEnv)
 	var out, errb strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errb

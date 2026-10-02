@@ -81,10 +81,10 @@ var terminalImportPrefixes = []string{
 // matches), so a false positive is a loud failure, never a silent pass.
 var terminalImportWords = []string{"term", "tty", "readline", "prompt", "curses", "isatty", "pty"}
 
-// terminalDeviceStrings name a terminal device, or the process's stdin, by
-// path. Opening /dev/tty reads the controlling terminal even when stdin is a
-// pipe; opening /dev/stdin and its aliases reads the process stdin without
-// naming os.Stdin. Both bypass the checks below. On an interactive terminal
+// terminalDeviceStrings name a terminal device, or one of the process's stdio
+// streams (fd 0, 1 or 2), by path. Opening /dev/tty reads the controlling
+// terminal even when stdin is a pipe; opening /dev/stdin and its aliases reads
+// the process stdin without naming os.Stdin. Both bypass the checks below. On an interactive terminal
 // fd 1 and fd 2 are the terminal opened read-write, so /dev/stdout,
 // /dev/stderr and every /dev/fd/N or /proc/.../fd/N path reach it too (TUI-14
 // security review): the fd entries are prefixes, and "/fd/" covers
@@ -212,8 +212,8 @@ var childStdinReaders = map[string]map[string]bool{
 	"strings": {"NewReader": true},
 }
 
-// terminalPathElements are path elements that only a terminal or stdin path
-// needs, matched case-insensitively against the WHOLE literal after trimming
+// terminalPathElements are path elements that only a terminal or process
+// stdio path needs, matched case-insensitively against the WHOLE literal after trimming
 // separators: filepath.Join("/", "dev", "tty") (TUI-14). Only the whole
 // literal, so prose such as "stdout is a TTY" is not a match.
 var terminalPathElements = map[string]bool{
@@ -227,7 +227,9 @@ var terminalPathElements = map[string]bool{
 var literalPieceSep = regexp.MustCompile(`%[-+# 0-9.*\[\]]*[a-zA-Z%]|[\s=:,;'"<>()|&]+`)
 
 // terminalPathFragment reports the piece of literal v that is a fragment of a
-// terminal device or stdin path (check 2b), or "". It is a fragment when the
+// terminal device or process stdio path (check 2b), or "". Process stdio means
+// fd 0, 1 and 2, and every terminalDeviceStrings entry counts, /dev/char
+// included (TUI-14, TUI-24 F7). It is a fragment when the
 // whole literal is a terminalPathElements word, or when one of its pieces is
 // at least 3 bytes, contains a path separator, and is a substring of a
 // terminalDeviceStrings entry ("/dev/", "ev/tty", "/proc/self/fd/").
@@ -412,7 +414,14 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 //
 //  1. Only the standard library and this module are imported
 //     (thirdPartyImportAllowList is empty). A terminal library is named as
-//     such in the message (terminalImportPrefixes / terminalImportWords).
+//     such in the message (terminalImportPrefixes / terminalImportWords); the
+//     word check applies to this module's own import paths too.
+//     1b. A NON-TEST file imports this module only from client/..., the one
+//     importable tree this guard scans (moduleImportOutsideRoots). Any other
+//     module package (internal/x) is never checked for prompts, so importing
+//     it is a design change for review (TUI-24 F2). Test files may import
+//     internal/ packages; agent-busctl's tests use internal/buscert and
+//     internal/signing to stand up a server, and a test binary is not shipped.
 //  2. No string literal names a terminal device or a process stdio stream by
 //     path (/dev/tty, /dev/stdin, /dev/stderr, /dev/fd/N, /proc/self/fd/N and
 //     friends), as written or after path.Clean ("/dev//tty").
@@ -443,10 +452,23 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 //     bytes.NewReader/NewBuffer/NewBufferString or strings.NewReader call
 //     (in a _test.go file, any value but a process stream), and the same
 //     holds for a Stdin: composite-literal key. A child's .Stdout or .Stderr
-//     is never set directly to os.Stdout/Stderr/Stdin or env.stdout/stderr/
-//     stdin. .Setctty, .Foreground, .Ctty and .ExtraFiles are not used
-//     (TUI-14). Leaving exec.Cmd.Stdin unset is legal: os/exec documents that
-//     a nil Stdin reads the null device, so it is not an inherited terminal.
+//     (by `=`, tuple `=` or composite-literal key) is never given a value that
+//     can be os.Stdout/Stderr/Stdin or a .stdout/.stderr/.stdin field. In a
+//     non-test file this is decided by stdioFlow, a go/types provenance
+//     analysis of the file's package: it follows the stream through aliases,
+//     var declarations, conversions, type assertions, *(&x), pointers, slice
+//     and map elements, range variables, struct fields, closures, and the
+//     parameters and results (multi-value included) of the package's own
+//     functions and methods (TUI-24 F6). A process stream stored through a
+//     pointer (*p = env.stderr) is reported, because where p points is not
+//     tracked. A type switch whose operand go/types could not type (an
+//     imported type such as io.Writer, whose switch body the checker skips)
+//     is reported as a statement, and so is a .Stdout/.Stderr value rooted at
+//     an identifier go/types gave no object. A test file keeps the direct
+//     os.Std* check. .Setctty,
+//     .Foreground, .Ctty and .ExtraFiles are not used (TUI-14). Leaving
+//     exec.Cmd.Stdin unset is legal: os/exec documents that a nil Stdin reads
+//     the null device, so it is not an inherited terminal.
 //
 // Non-test files only (tests legitimately set these to drive both branches):
 //
@@ -460,6 +482,10 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 //  7. Each of os.Stdin, .stdin and .stdinIsTTY is seen at least once. If a
 //     rename made any of them zero, this guard would pass on names that no
 //     longer exist; it fails instead and must be updated with the rename.
+//     Likewise check 9's stdioFlow must find at least one variable in
+//     cmd/agent-busctl that can hold a process stream (runWithTTY's
+//     parameters, which main.go passes os.Stdout to); zero means the type
+//     check resolved nothing.
 //
 // It is an AST walk, not a grep: a comment mentioning os.Stdin is not a use,
 // and an aliased import of os or syscall is still seen. It sees SHAPE: a value
@@ -468,15 +494,18 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 // tell a notice followed by a read from a prompt followed by a read; that
 // residue is confined to the stdinConsumers calls in stdinReaderFiles.
 //
-// # What it does not see (blind spots, current as of TUI-12/13/14)
+// # What it does not see (blind spots, current as of TUI-24)
 //
 // Checks 2 and 2b see string LITERALS. A device path whose every literal piece
 // is under 3 bytes or has no separator ("/" + "d" + "ev" + "/" + "t" + "ty"),
 // is built from byte or rune values (string([]byte{47, 100, ...})), is cut
 // out of a longer literal (strings.TrimSuffix("/dev/null", "null") + "t" +
 // "ty"), or comes from run-time data (an environment variable, a flag, a
-// file) passes. os.Open, os.OpenFile
-// and os.ReadFile themselves are NOT policed: the non-test calls in client/
+// file) passes. /dev/input/event* (raw keyboard input) is not on the device
+// list and is not reported: reading it needs root or membership of the input
+// group, so it is listed here rather than banned (TUI-24 F5). Neither are
+// syscall.Recvfrom on fd 0 nor syscall.Mknod (creating a device node) banned.
+// os.Open, os.OpenFile and os.ReadFile themselves are NOT policed: the non-test calls in client/
 // and send.go open run-time paths for legitimate reasons, and a path the
 // CALLER supplies (--body-file /dev/tty) is the caller's input, not a prompt.
 // syscall.Open is banned by name (check 3). Deliberately obfuscated code is
@@ -487,22 +516,36 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 // direct value of a child's Stdin, Stdout or Stderr (check 4 exempts it as
 // the reviewed process entry point; check 9 still applies there).
 //
-// Check 9 sees a process stream only when it is the DIRECT value of the
-// field (parentheses allowed; equal-length tuples are checked pairwise).
-// These pass, and each keeps the *os.File underneath, so os/exec would hand
-// the child fd 1 or 2 directly: an alias (w := env.stdout; cmd.Stdout = w),
-// a conversion (io.Writer(env.stderr)), a type assertion
-// (env.stdout.(io.Writer)), *(&env.stderr), a write through a pointer
-// (p := &cmd.Stderr; *p = env.stderr), and a multi-value call
-// (cmd.Stdout, _ = f()). It controls what a child is handed, not what it does. A child started
+// Check 9's stdioFlow analyses one package at a time and does not follow a
+// stream through a call into another package (a client/... function that
+// sets a child's Stdout from its parameter, called with env.stdout), through
+// a function value, a method value or an interface method, through a
+// channel, out of a function literal's return value, or through
+// reflect.Value.Set (reflect.ValueOf(&cmd.Stdout).Elem().Set(...); check 8
+// bans reflect's field access but not Set). An imported call is treated as a
+// stream when it yields one value and any argument is a stream
+// (io.Writer(x), bufio.NewWriter(x), tabwriter.NewWriter(x, ...)), because
+// without loading the import a conversion cannot be told from a call; an
+// imported call that yields several values (w, err := f(env.stdout)) is not
+// followed. Imports are not loaded, so a value of an imported type cannot be
+// fully typed: a generic type instantiated with an imported type argument
+// (box[io.Writer]{v: env.stdout}) is not followed (with a type of this package
+// it is). go/types skips the whole body of a type switch whose operand has an
+// imported type, so such a switch is reported as a statement in a non-test
+// file, whatever its body does; a .Stdout/.Stderr value rooted at an
+// identifier with no type object is also reported.
+// A test file is not type-checked, so there only a direct os.Stdout/Stderr/
+// Stdin value is seen; check 4 reports os.Std* in any test file anyway. It
+// controls what a child is handed, not what it does. A child started
 // with a nil Stdin still has the controlling terminal and can open /dev/tty
 // itself (git's credential prompt does). client/artifact/gitadapter sets
 // GIT_TERMINAL_PROMPT=0 and Setpgid, so git runs in a background process
 // group and a terminal read stops it (SIGTTIN) rather than reading input; a
 // static check cannot see what an arbitrary child program does.
 //
-// Check 8's names and check 9's .Stdin and SysProcAttr names are matched by
-// selector name, not by go/types (imports are not loaded): a field with one
+// Check 8's names and check 9's .Stdin, .Stdout, .Stderr and SysProcAttr
+// field names are matched by selector name, not by go/types (imports are not
+// loaded, so exec.Cmd is not resolved): a field with one
 // of those names on an unrelated type is reported too, which fails loudly.
 // A method value of reflect's Field (f := v.Field; f(0)) is not seen, because
 // without types it cannot be told from a struct field named Field; it still
@@ -519,18 +562,49 @@ func TestBusctlNeverPrompts(t *testing.T) {
 	if seen.stdin == 0 || seen.stdinTTY == 0 {
 		t.Errorf("no non-test file references .stdin (%d) or .stdinIsTTY (%d). They were renamed or removed; update this guard to the new names rather than letting it pass on names nobody uses.", seen.stdin, seen.stdinTTY)
 	}
+	// main.go hands os.Stdin/Stdout/Stderr to runWithTTY, so its parameters
+	// and cliEnv's fields must come out tainted. Zero means the type check
+	// resolved nothing and check 9's type-based half is vacuous (TUI-24 F6).
+	if seen.streamVars == 0 {
+		t.Errorf("check 9's stdioFlow found no variable in cmd/agent-busctl that can hold a process stream. main.go passes os.Stdout to runWithTTY, so at least its parameters should be; the type-based analysis is not running and check 9 is name-based only.")
+	}
 }
 
 // noPromptSeen counts the uses check 7 requires to be non-zero.
-type noPromptSeen struct{ osStdin, stdin, stdinTTY int }
+// streamVars is the number of variables, parameters and fields in
+// cmd/agent-busctl that check 9's stdioFlow found can hold a process stream;
+// zero means the type-based analysis resolved nothing and check 9 has fallen
+// back to names alone.
+type noPromptSeen struct{ osStdin, stdin, stdinTTY, streamVars int }
 
 // scanNoPrompt runs checks 1-6, 2b, 8 and 9 over files and sends every
 // violation to report.
 // It is separate from TestBusctlNeverPrompts so the mutation tests below can
 // run the same checks over the real tree plus one planted file.
 func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string, ...interface{})) noPromptSeen {
+	seen, _ := scanNoPromptWith(files, fset, report, nil)
+	return seen
+}
+
+// scanNoPromptWith is scanNoPrompt reusing base's type-checked packages where
+// their files are unchanged (see typeCheckPackages). It returns the packages
+// it used, for the next call.
+func scanNoPromptWith(files []noPromptFile, fset *token.FileSet, report func(string, ...interface{}), base map[string]*typedPkg) (noPromptSeen, map[string]*typedPkg) {
 	var osStdinSeen, stdinSeen, stdinTTYSeen int
-	info := typeCheckBusctl(files, fset)
+	typed := typeCheckPackages(files, fset, base)
+	var info *types.Info
+	if tp := typed["."]; tp != nil {
+		info = tp.info
+	}
+	// 9. Provenance of the process's stdio, per package (TUI-24 F6).
+	flows := map[string]*stdioFlow{}
+	for d, tp := range typed {
+		flows[d] = tp.flow
+	}
+	var streamVars int
+	if fl := flows["."]; fl != nil {
+		streamVars = len(fl.vars)
+	}
 
 	for _, nf := range files {
 		inPkg := nf.rel == filepath.Base(nf.rel)
@@ -555,6 +629,13 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 			if isThirdParty(p) && !thirdPartyImportAllowList[p] {
 				report("%s imports %s. agent-busctl and client/ import only the standard library and this module (thirdPartyImportAllowList is empty); a third-party import here is a design change that needs a DECISIONS.md entry and review (TUI-3, invariant 8).", nf.path, p)
 			}
+			// 1b. A non-test file imports this module only from client/...,
+			// the tree this guard scans. Test files are exempt: a test
+			// binary is not shipped, and agent-busctl's tests use
+			// internal/buscert and internal/signing to stand up a server.
+			if !nf.isTest && moduleImportOutsideRoots(p) {
+				report("%s imports %s, a package of this module outside client/. This guard scans only cmd/agent-busctl and client/, so that package is never checked for prompts or terminal reads; importing it from a non-test file is a design change that needs review (TUI-24, invariant 7).", nf.path, p)
+			}
 		}
 
 		osNames := importNames(report, nf, "os")
@@ -577,30 +658,71 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 		stdinValueOK := func(e ast.Expr) bool {
 			return allowedChildStdin(e, readerNames) || (nf.isTest && !isProcessStream(e, true))
 		}
+		// 9. Whether the i-th of n values produced by rhs can be a process
+		// stream. In a non-test file this is the package's stdioFlow, which
+		// follows aliases, conversions, type assertions, pointers, calls and
+		// fields (TUI-24 F6) on top of the name-based isProcessStream. A test
+		// file is not type-checked and keeps the direct os.Std* check; its
+		// lower-case harness buffers are not streams (see processStreamNames).
+		var flow *stdioFlow
+		if !nf.isTest {
+			flow = flows[filepath.Dir(nf.rel)]
+		}
+		streamAt := func(rhs []ast.Expr, i, n int) bool {
+			if nf.isTest {
+				return len(rhs) == n && isProcessStream(rhs[i], true)
+			}
+			if len(rhs) == n && isProcessStream(rhs[i], false) {
+				return true
+			}
+			return flow != nil && flow.assignedStream(rhs, i, n)
+		}
+		// 9. Fail-closed for what go/types did not check. Imports are not
+		// loaded, so a statement whose operand has an imported type (switch
+		// w := x.(type) with x an io.Writer) can be skipped by the checker,
+		// and the identifiers inside it get no object. stdioFlow cannot say
+		// what such a value holds, so a child's .Stdout/.Stderr set from one
+		// is reported (TUI-24 round 2).
+		unresolvedAt := func(rhs []ast.Expr, i, n int) bool {
+			if nf.isTest || flow == nil || len(rhs) != n {
+				return false
+			}
+			return flow.unresolvedRoot(rhs[i])
+		}
+		unresolvedMsg := "%s sets a child process's .%s from a value whose type this guard could not resolve (a statement go/types skipped, such as a type switch on a value of an imported type). It cannot rule out the process's own stdio; give the child a buffer or a pipe assigned directly (TUI-24)."
 		// 9. .Stdin selectors that are the direct target of an `=` whose
 		// paired value is stdinValueOK. Every other .Stdin selector (other
 		// than os.Stdin, which check 4 owns) is reported below: a different
-		// value, a read, &x.Stdin, or a tuple assignment. And a child's
-		// .Stdout/.Stderr set directly to a process stream is reported here.
+		// value, a read, &x.Stdin, or a tuple assignment. A child's
+		// .Stdout/.Stderr assigned a value that can be a process stream, and
+		// a process stream stored through a pointer, are reported here.
 		okStdin := map[*ast.SelectorExpr]bool{}
 		ast.Inspect(nf.f, func(n ast.Node) bool {
 			as, ok := n.(*ast.AssignStmt)
-			if !ok || as.Tok != token.ASSIGN || len(as.Lhs) != len(as.Rhs) {
+			if !ok || as.Tok != token.ASSIGN {
 				return true
 			}
 			for i, l := range as.Lhs {
-				sel, ok := l.(*ast.SelectorExpr)
-				if !ok {
-					continue
-				}
-				switch sel.Sel.Name {
-				case "Stdin":
-					if stdinValueOK(as.Rhs[i]) {
-						okStdin[sel] = true
+				switch lhs := unparen(l).(type) {
+				case *ast.SelectorExpr:
+					switch lhs.Sel.Name {
+					case "Stdin":
+						if len(as.Lhs) == len(as.Rhs) && stdinValueOK(as.Rhs[i]) {
+							okStdin[lhs] = true
+						}
+					case "Stdout", "Stderr":
+						if streamAt(as.Rhs, i, len(as.Lhs)) {
+							report("%s sets a child process's .%s to the process's own stdio. On a terminal fd 1 and fd 2 are the terminal opened read-write, so the child can read input from them; give it a buffer or a pipe (TUI-14).", nf.path, lhs.Sel.Name)
+						} else if unresolvedAt(as.Rhs, i, len(as.Lhs)) {
+							report(unresolvedMsg, nf.path, lhs.Sel.Name)
+						}
 					}
-				case "Stdout", "Stderr":
-					if isProcessStream(as.Rhs[i], nf.isTest) {
-						report("%s sets a child process's .%s to the process's own stdio. On a terminal fd 1 and fd 2 are the terminal opened read-write, so the child can read input from them; give it a buffer or a pipe (TUI-14).", nf.path, sel.Sel.Name)
+				case *ast.StarExpr:
+					// p := &cmd.Stderr; *p = env.stderr. Where p points is
+					// not tracked, so a stream stored through any pointer
+					// is reported (TUI-24 F6).
+					if !nf.isTest && streamAt(as.Rhs, i, len(as.Lhs)) {
+						report("%s stores the process's own stdio through a pointer. This guard cannot see what the pointer addresses, which may be a child process's .Stdout or .Stderr; assign the field directly from a buffer or a pipe (TUI-24).", nf.path)
 					}
 				}
 			}
@@ -650,7 +772,7 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 				}
 				// 2b. A piece of such a path, to be assembled at run time.
 				if frag := terminalPathFragment(v); frag != "" && !named {
-					report("%s: string literal %q is a fragment of a terminal device or stdin path (piece %q). Concatenation, filepath.Join or Sprintf would assemble the path check 2 bans as a whole literal (TUI-14).", nf.path, v, frag)
+					report("%s: string literal %q is a fragment of a terminal device or process stdio path (piece %q). Concatenation, filepath.Join or Sprintf would assemble the path check 2 bans as a whole literal (TUI-14).", nf.path, v, frag)
 				}
 			case *ast.CallExpr:
 				// 4b. isTerminal is called only from main.go.
@@ -675,8 +797,10 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 				if key.Name == "Stdin" && !stdinValueOK(x.Value) {
 					report("%s: .Stdin is set, read or addressed other than by `= nil` or `= bytes.NewReader/NewBuffer/NewBufferString or strings.NewReader(...)`. With Stdin nil os/exec gives the child the null device; any other reader can be the terminal or the process stdin (TUI-14).", nf.path)
 				}
-				if (key.Name == "Stdout" || key.Name == "Stderr") && isProcessStream(x.Value, nf.isTest) {
+				if (key.Name == "Stdout" || key.Name == "Stderr") && streamAt([]ast.Expr{x.Value}, 0, 1) {
 					report("%s sets a child process's .%s to the process's own stdio. On a terminal fd 1 and fd 2 are the terminal opened read-write, so the child can read input from them; give it a buffer or a pipe (TUI-14).", nf.path, key.Name)
+				} else if (key.Name == "Stdout" || key.Name == "Stderr") && unresolvedAt([]ast.Expr{x.Value}, 0, 1) {
+					report(unresolvedMsg, nf.path, key.Name)
 				}
 			case *ast.SelectorExpr:
 				pkg, _ := x.X.(*ast.Ident)
@@ -729,6 +853,20 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 						stdinTTYSeen++
 					}
 				}
+			case *ast.TypeSwitchStmt:
+				// 9. Fail-closed on a type switch go/types could not check.
+				// Imports are not loaded, so when the operand has an
+				// imported type (x io.Writer) the checker skips the whole
+				// body, and stdioFlow sees nothing written inside it: an
+				// outer variable, a field, a pointer or a call can carry a
+				// stream out to a child's .Stdout/.Stderr. Reported for the
+				// statement itself (TUI-24 round 2). Non-test files only.
+				if nf.isTest || flow == nil {
+					return true
+				}
+				if op := typeSwitchOperand(x); op != nil && !flow.hasType(op) {
+					report("%s has a type switch on a value whose type this guard could not resolve (an imported type such as io.Writer). go/types skips the body of such a switch, so check 9 cannot see whether it hands the process's own stdio to a child process. Switch on a value of a type declared in this package, or restructure without a type switch (TUI-24).", nf.path)
+				}
 			case *ast.IfStmt:
 				// 6. A terminal never causes a read.
 				if !inPkg || nf.isTest || !mentions(x.Cond, "stdinIsTTY") {
@@ -741,34 +879,551 @@ func scanNoPrompt(files []noPromptFile, fset *token.FileSet, report func(string,
 			return true
 		})
 	}
-	return noPromptSeen{osStdin: osStdinSeen, stdin: stdinSeen, stdinTTY: stdinTTYSeen}
+	return noPromptSeen{osStdin: osStdinSeen, stdin: stdinSeen, stdinTTY: stdinTTYSeen, streamVars: streamVars}, typed
 }
 
-// typeCheckBusctl type-checks the non-test files of package main in
-// cmd/agent-busctl, for isStdinBoolField. Every import is deliberately left
-// unresolved (the importer always fails and errors are discarded): the only
-// type the exemption needs, bodySource, is declared in this package, and
-// loading the standard library and client/ from source would make the guard
-// slow and dependent on the build environment. Fail-closed: an expression
-// whose type cannot be resolved is not exempt.
-func typeCheckBusctl(files []noPromptFile, fset *token.FileSet) *types.Info {
-	var asts []*ast.File
+// typedPkg is one package directory under the roots, type-checked from its
+// non-test files.
+type typedPkg struct {
+	pkg   *types.Package
+	info  *types.Info
+	files []*ast.File
+	flow  *stdioFlow // check 9's provenance analysis of this package
+}
+
+// typeCheckPackages type-checks the non-test files of every package directory
+// under the roots, keyed by directory as walked ("." is cmd/agent-busctl).
+// isStdinBoolField uses the "." entry; check 9's stdioFlow uses all of them.
+// Every import is deliberately left unresolved (the importer always fails and
+// errors are discarded): the types both checks need (bodySource, cliEnv,
+// output, and each package's own functions and variables) are declared in the
+// package being checked, and loading the standard library and client/ from
+// source would make the guard slow and dependent on the build environment.
+// Fail-closed: an expression whose type cannot be resolved is not exempt from
+// check 5, and check 9 keeps its name-based floor (isProcessStream) for it.
+//
+// base, when non-nil, holds a previous result for the same FileSet: a
+// directory whose file list is unchanged (the same *ast.File values in the
+// same order) reuses it. The mutation tests plant one file at a time, so this
+// re-checks only the planted file's package.
+func typeCheckPackages(files []noPromptFile, fset *token.FileSet, base map[string]*typedPkg) map[string]*typedPkg {
+	byDir := map[string][]*ast.File{}
+	var dirs []string
 	for _, nf := range files {
-		if nf.rel == filepath.Base(nf.rel) && !nf.isTest {
-			asts = append(asts, nf.f)
+		if nf.isTest {
+			continue
+		}
+		d := filepath.Dir(nf.rel)
+		if _, ok := byDir[d]; !ok {
+			dirs = append(dirs, d)
+		}
+		byDir[d] = append(byDir[d], nf.f)
+	}
+	out := map[string]*typedPkg{}
+	for _, d := range dirs {
+		if prev := base[d]; prev != nil && sameASTFiles(prev.files, byDir[d]) {
+			out[d] = prev
+			continue
+		}
+		info := &types.Info{
+			Types:      map[ast.Expr]types.TypeAndValue{},
+			Defs:       map[*ast.Ident]types.Object{},
+			Uses:       map[*ast.Ident]types.Object{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Implicits:  map[ast.Node]types.Object{},
+		}
+		conf := types.Config{
+			Importer: noImporter{},
+			Error:    func(error) {}, // keep going past the unresolved imports
+		}
+		pkg, _ := conf.Check(noPromptPkgPath(d), fset, byDir[d], info)
+		tp := &typedPkg{pkg: pkg, info: info, files: byDir[d]}
+		tp.flow = newStdioFlow(tp)
+		out[d] = tp
+	}
+	return out
+}
+
+func sameASTFiles(a, b []*ast.File) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
 		}
 	}
-	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	conf := types.Config{
-		Importer: noImporter{},
-		Error:    func(error) {}, // keep going past the unresolved imports
-	}
-	_, _ = conf.Check(busctlPkgPath, fset, asts, info)
-	return info
+	return true
 }
 
-// busctlPkgPath is the import path typeCheckBusctl gives this package.
+// noPromptPkgPath is the import path typeCheckPackages gives the package in
+// walked directory dir.
+func noPromptPkgPath(dir string) string {
+	if dir == "." {
+		return busctlPkgPath
+	}
+	rel := filepath.ToSlash(dir)
+	for strings.HasPrefix(rel, "../") {
+		rel = strings.TrimPrefix(rel, "../")
+	}
+	return noPromptModulePath + "/" + rel
+}
+
+// busctlPkgPath is the import path typeCheckPackages gives this package.
 const busctlPkgPath = "github.com/dodgymike/agent-bus/cmd/agent-busctl"
+
+// stdioFlow is check 9's provenance analysis for one package (TUI-24 F6). It
+// records which variables, parameters, struct fields and function results can
+// hold one of the process's own stdio streams, so that a stream reaching a
+// child's .Stdout or .Stderr is reported however it got there: through a
+// local alias, a conversion, a type assertion, a type switch, *(&x), a
+// function parameter, a function result (including a multi-value call), a
+// struct field (generic types included), a slice or map element, copy(), or a
+// range variable.
+//
+// The seeds are the name-based isProcessStream selectors: os.Stdin/Stdout/
+// Stderr and any .stdin/.stdout/.stderr selector (cliEnv's and output's
+// fields). Taint then spreads over assignments, var declarations, composite
+// literals, type-switch bindings, the builtin copy, calls to this package's
+// own functions and methods and to function literals called in place
+// (argument to parameter, receiver included for a method expression; return
+// value to call result) and range statements, to a fixed point. Variables are
+// keyed by their generic origin, so a field or parameter of an instantiated
+// generic type is the same entry as its declaration. It is a may-analysis:
+// one path that can carry a stream taints the variable on every path.
+//
+// What it does not follow (listed in TestBusctlNeverPrompts's blind spots):
+// a call through a function value or an interface method, a call into
+// another package (client/... included; each package is analysed alone), a
+// channel send, a function literal's return value, reflect.Value.Set, and an
+// imported call that yields more than one value (w, err := f(env.stdout)).
+// An imported call that yields one value is treated as a stream when any
+// argument is one (bufio.NewWriter, tabwriter.NewWriter, io.MultiWriter).
+type stdioFlow struct {
+	pkg     *types.Package
+	info    *types.Info
+	vars    map[*types.Var]bool
+	results map[*types.Func]map[int]bool
+}
+
+// newStdioFlow runs the analysis to a fixed point over tp's non-test files.
+func newStdioFlow(tp *typedPkg) *stdioFlow {
+	s := &stdioFlow{pkg: tp.pkg, info: tp.info, vars: map[*types.Var]bool{}, results: map[*types.Func]map[int]bool{}}
+	for changed := true; changed; {
+		changed = false
+		taint := func(v *types.Var) {
+			if v == nil {
+				return
+			}
+			v = v.Origin()
+			if !s.vars[v] {
+				s.vars[v] = true
+				changed = true
+			}
+		}
+		taintResult := func(fn *types.Func, i int) {
+			if fn == nil {
+				return
+			}
+			fn = fn.Origin()
+			if s.results[fn] == nil {
+				s.results[fn] = map[int]bool{}
+			}
+			if !s.results[fn][i] {
+				s.results[fn][i] = true
+				changed = true
+			}
+		}
+		for _, f := range tp.files {
+			for _, d := range f.Decls {
+				var fn *types.Func
+				if fd, ok := d.(*ast.FuncDecl); ok {
+					fn, _ = s.info.Defs[fd.Name].(*types.Func)
+				}
+				s.propagate(d, fn, taint, taintResult)
+			}
+		}
+	}
+	return s
+}
+
+// propagate walks n, whose enclosing function is fn (nil at package level
+// and inside a function literal, whose returns are not attributed).
+func (s *stdioFlow) propagate(n ast.Node, fn *types.Func, taint func(*types.Var), taintResult func(*types.Func, int)) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			s.propagate(x.Body, nil, taint, taintResult)
+			return false
+		case *ast.AssignStmt:
+			for i, l := range x.Lhs {
+				if s.assignedStream(x.Rhs, i, len(x.Lhs)) {
+					taint(s.target(l))
+				}
+			}
+		case *ast.ValueSpec:
+			for i, name := range x.Names {
+				if s.assignedStream(x.Values, i, len(x.Names)) {
+					v, _ := s.info.Defs[name].(*types.Var)
+					taint(v)
+				}
+			}
+		case *ast.RangeStmt:
+			if x.Value != nil && s.isStream(x.X) {
+				taint(s.target(x.Value))
+			}
+		case *ast.TypeSwitchStmt:
+			// switch w := X.(type): each clause declares its own w.
+			as, ok := x.Assign.(*ast.AssignStmt)
+			if !ok || len(as.Rhs) != 1 {
+				return true
+			}
+			ta, ok := unparen(as.Rhs[0]).(*ast.TypeAssertExpr)
+			if !ok || !s.isStream(ta.X) {
+				return true
+			}
+			for _, c := range x.Body.List {
+				v, _ := s.info.Implicits[c].(*types.Var)
+				taint(v)
+			}
+		case *ast.CompositeLit:
+			st := s.structOf(x)
+			if st == nil {
+				return true
+			}
+			for i, elt := range x.Elts {
+				if kv, ok := elt.(*ast.KeyValueExpr); ok {
+					if key, ok := kv.Key.(*ast.Ident); ok && s.isStream(kv.Value) {
+						v, _ := s.info.Uses[key].(*types.Var)
+						taint(v)
+					}
+					continue
+				}
+				if i < st.NumFields() && s.isStream(elt) {
+					taint(st.Field(i))
+				}
+			}
+		case *ast.CallExpr:
+			// The builtin copy(dst, src) moves src's elements into dst.
+			if id, ok := unparen(x.Fun).(*ast.Ident); ok && len(x.Args) == 2 {
+				if b, ok := s.info.Uses[id].(*types.Builtin); ok && b.Name() == "copy" {
+					if s.isStream(x.Args[1]) {
+						taint(s.target(x.Args[0]))
+					}
+					return true
+				}
+			}
+			var sig *types.Signature
+			if callee := s.calledFunc(x); callee != nil {
+				sig, _ = callee.Type().(*types.Signature)
+			} else if lit, ok := unparen(x.Fun).(*ast.FuncLit); ok {
+				// A function literal called in place, including by go or
+				// defer: its parameters are the literal's own variables.
+				if tv, ok := s.info.Types[lit]; ok {
+					sig, _ = tv.Type.(*types.Signature)
+				}
+			}
+			if sig == nil {
+				return true
+			}
+			args := x.Args
+			if s.isMethodExpr(x) && len(args) > 0 {
+				// (*T).m(recv, a...): the first argument is the receiver.
+				if sig.Recv() != nil && s.isStream(args[0]) {
+					taint(sig.Recv())
+				}
+				args = args[1:]
+			}
+			if sig.Params().Len() == 0 {
+				return true
+			}
+			for i, a := range args {
+				if !s.isStream(a) {
+					continue
+				}
+				j := i
+				if j >= sig.Params().Len() {
+					if !sig.Variadic() {
+						continue
+					}
+					j = sig.Params().Len() - 1
+				}
+				taint(sig.Params().At(j))
+			}
+		case *ast.ReturnStmt:
+			if fn == nil {
+				return true
+			}
+			sig, _ := fn.Type().(*types.Signature)
+			if sig == nil {
+				return true
+			}
+			for i := 0; i < sig.Results().Len(); i++ {
+				if s.assignedStream(x.Results, i, sig.Results().Len()) {
+					taintResult(fn, i)
+				}
+			}
+		}
+		return true
+	})
+}
+
+// assignedStream reports whether the i-th of n values produced by rhs can be
+// a stream: rhs[i] when the counts match, else result i of a single
+// multi-value expression (a call, or a comma-ok type assertion or index).
+func (s *stdioFlow) assignedStream(rhs []ast.Expr, i, n int) bool {
+	if len(rhs) == n {
+		return s.isStream(rhs[i])
+	}
+	if len(rhs) != 1 {
+		return false
+	}
+	switch r := unparen(rhs[0]).(type) {
+	case *ast.CallExpr:
+		return s.callStream(r, i, n)
+	case *ast.TypeAssertExpr, *ast.IndexExpr:
+		return i == 0 && s.isStream(r)
+	}
+	return false
+}
+
+// isStream reports whether e can evaluate to a process stream, or to a
+// pointer to or container of one.
+func (s *stdioFlow) isStream(e ast.Expr) bool {
+	if isProcessStream(e, false) {
+		return true
+	}
+	if s == nil || s.info == nil {
+		return false
+	}
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return s.isStream(x.X)
+	case *ast.StarExpr:
+		return s.isStream(x.X)
+	case *ast.UnaryExpr:
+		return x.Op == token.AND && s.isStream(x.X)
+	case *ast.TypeAssertExpr:
+		return s.isStream(x.X)
+	case *ast.IndexExpr:
+		return s.isStream(x.X)
+	case *ast.SliceExpr:
+		return s.isStream(x.X)
+	case *ast.Ident:
+		v, ok := s.info.Uses[x].(*types.Var)
+		return ok && s.vars[v.Origin()]
+	case *ast.SelectorExpr:
+		if sel, ok := s.info.Selections[x]; ok && sel.Kind() == types.FieldVal {
+			v, _ := sel.Obj().(*types.Var)
+			return v != nil && s.vars[v.Origin()]
+		}
+	case *ast.CompositeLit:
+		// A slice, array or map literal holding a stream. A struct literal
+		// taints its fields instead (propagate).
+		if s.structOf(x) != nil {
+			return false
+		}
+		for _, elt := range x.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				elt = kv.Value
+			}
+			if s.isStream(elt) {
+				return true
+			}
+		}
+	case *ast.CallExpr:
+		return s.callStream(x, 0, 1)
+	}
+	return false
+}
+
+// callStream reports whether result i of the n results of call can be a
+// stream. A conversion carries its operand. A call to this package's own
+// function or method carries what its returns carry. Any other call (an
+// imported function, which may be a conversion to an imported type such as
+// io.Writer, or a function value) is a stream when it yields one value and
+// has a stream argument: fail-closed, since the guard cannot see inside it.
+func (s *stdioFlow) callStream(call *ast.CallExpr, i, n int) bool {
+	if s.isConversion(call) {
+		return len(call.Args) == 1 && s.isStream(call.Args[0])
+	}
+	if fn := s.calledFunc(call); fn != nil {
+		if s.results[fn.Origin()][i] {
+			return true
+		}
+		// A named result assigned a stream and returned by a bare return.
+		if sig, ok := fn.Type().(*types.Signature); ok && i < sig.Results().Len() {
+			return s.vars[sig.Results().At(i).Origin()]
+		}
+		return false
+	}
+	if n != 1 {
+		return false
+	}
+	for _, a := range call.Args {
+		if s.isStream(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// isConversion reports whether call is a type conversion go/types can see,
+// or one whose type is written as a type literal.
+func (s *stdioFlow) isConversion(call *ast.CallExpr) bool {
+	fun := unparen(call.Fun)
+	switch fun.(type) {
+	case *ast.InterfaceType, *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.StructType, *ast.StarExpr:
+		return true
+	}
+	tv, ok := s.info.Types[call.Fun]
+	return ok && tv.IsType()
+}
+
+// calledFunc returns the function or concrete method of this package that
+// call invokes, or nil (an imported function, a function value, a builtin,
+// an interface method).
+func (s *stdioFlow) calledFunc(call *ast.CallExpr) *types.Func {
+	var obj types.Object
+	switch f := unparen(call.Fun).(type) {
+	case *ast.Ident:
+		obj = s.info.Uses[f]
+	case *ast.SelectorExpr:
+		if sel, ok := s.info.Selections[f]; ok && (sel.Kind() == types.MethodVal || sel.Kind() == types.MethodExpr) {
+			obj = sel.Obj()
+		} else {
+			obj = s.info.Uses[f.Sel]
+		}
+	}
+	fn, ok := obj.(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg() != s.pkg {
+		return nil
+	}
+	if sig, ok := fn.Type().(*types.Signature); ok && sig.Recv() != nil {
+		if _, isIface := sig.Recv().Type().Underlying().(*types.Interface); isIface {
+			return nil
+		}
+	}
+	return fn
+}
+
+// typeSwitchOperand returns X in `switch X.(type)` or `switch v := X.(type)`.
+func typeSwitchOperand(ts *ast.TypeSwitchStmt) ast.Expr {
+	var e ast.Expr
+	switch a := ts.Assign.(type) {
+	case *ast.ExprStmt:
+		e = a.X
+	case *ast.AssignStmt:
+		if len(a.Rhs) == 1 {
+			e = a.Rhs[0]
+		}
+	}
+	if ta, ok := unparen(e).(*ast.TypeAssertExpr); ok {
+		return ta.X
+	}
+	return nil
+}
+
+// hasType reports whether go/types recorded a valid type for e.
+func (s *stdioFlow) hasType(e ast.Expr) bool {
+	tv, ok := s.info.Types[e]
+	if !ok || tv.Type == nil {
+		return false
+	}
+	b, isBasic := tv.Type.(*types.Basic)
+	return !isBasic || b.Kind() != types.Invalid
+}
+
+// unresolvedRoot reports whether e is rooted (through parentheses, *, &,
+// selectors, indexing, slicing and type assertions) at an identifier that
+// go/types gave no object: one inside a statement the checker skipped.
+func (s *stdioFlow) unresolvedRoot(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.UnaryExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		case *ast.TypeAssertExpr:
+			e = x.X
+		case *ast.Ident:
+			if x.Name == "_" {
+				return false
+			}
+			return s.info.Uses[x] == nil && s.info.Defs[x] == nil
+		default:
+			return false
+		}
+	}
+}
+
+// isMethodExpr reports whether call invokes a method expression, (*T).m or
+// T.m, whose first argument is the receiver.
+func (s *stdioFlow) isMethodExpr(call *ast.CallExpr) bool {
+	f, ok := unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := s.info.Selections[f]
+	return ok && sel.Kind() == types.MethodExpr
+}
+
+// target returns the variable an assignment to e taints: the variable itself,
+// the selected field, the container written into (ws[0] = ...), or the
+// pointer written through (*p = ...).
+func (s *stdioFlow) target(e ast.Expr) *types.Var {
+	switch x := unparen(e).(type) {
+	case *ast.Ident:
+		if v, ok := s.info.Defs[x].(*types.Var); ok {
+			return v
+		}
+		v, _ := s.info.Uses[x].(*types.Var)
+		return v
+	case *ast.SelectorExpr:
+		if sel, ok := s.info.Selections[x]; ok && sel.Kind() == types.FieldVal {
+			v, _ := sel.Obj().(*types.Var)
+			return v
+		}
+	case *ast.IndexExpr:
+		return s.target(x.X)
+	case *ast.StarExpr:
+		return s.target(x.X)
+	}
+	return nil
+}
+
+// structOf returns the struct type a composite literal builds, or nil.
+func (s *stdioFlow) structOf(lit *ast.CompositeLit) *types.Struct {
+	tv, ok := s.info.Types[lit]
+	if !ok || tv.Type == nil {
+		return nil
+	}
+	t := tv.Type
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	st, _ := t.Underlying().(*types.Struct)
+	return st
+}
+
+// unparen strips any parentheses around e.
+func unparen(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return e
+		}
+		e = p.X
+	}
+}
 
 type noImporter struct{}
 
@@ -811,9 +1466,9 @@ func terminalImport(p string) string {
 	if !strings.Contains(first, ".") {
 		return "" // stdlib
 	}
-	if strings.HasPrefix(p, "github.com/dodgymike/agent-bus/") {
-		return "" // this module; its own guards cover it
-	}
+	// This module's own packages get the word check too: no other guard
+	// covers a module package outside the walked roots (TUI-24 F2), and
+	// moduleImportOutsideRoots reports any non-test import of one.
 	for _, elem := range strings.Split(p, "/")[1:] {
 		e := strings.ToLower(elem)
 		for _, w := range terminalImportWords {
@@ -832,7 +1487,28 @@ func isThirdParty(p string) bool {
 	if !strings.Contains(first, ".") {
 		return false
 	}
-	return p != "github.com/dodgymike/agent-bus" && !strings.HasPrefix(p, "github.com/dodgymike/agent-bus/")
+	return p != noPromptModulePath && !strings.HasPrefix(p, noPromptModulePath+"/")
+}
+
+// noPromptModulePath is this module's path.
+const noPromptModulePath = "github.com/dodgymike/agent-bus"
+
+// noPromptImportableRoot is the one importable package tree this guard walks:
+// client/... (cmd/agent-busctl is package main and cannot be imported). A
+// module package outside it is not scanned by any no-prompt check.
+const noPromptImportableRoot = noPromptModulePath + "/client"
+
+// moduleImportOutsideRoots reports whether p is a package of this module that
+// this guard does not scan: anything in the module other than client/...
+// (TUI-24 F2). Before TUI-24 every module import was exempt on the grounds
+// that "its own guards cover it", but no other module package has a
+// no-prompt guard: an internal/x package that reads os.Stdin, imported by
+// agent-busctl, passed.
+func moduleImportOutsideRoots(p string) bool {
+	if p != noPromptModulePath && !strings.HasPrefix(p, noPromptModulePath+"/") {
+		return false
+	}
+	return p != noPromptImportableRoot && !strings.HasPrefix(p, noPromptImportableRoot+"/")
 }
 
 // mentions reports whether n contains an identifier or selector named name.
@@ -871,17 +1547,18 @@ func sortedKeys(m map[string]bool) []string {
 type noPromptPlanter struct {
 	files []noPromptFile
 	fset  *token.FileSet
+	typed map[string]*typedPkg // the unmodified tree's packages, reused by scan
 }
 
 func newNoPromptPlanter(t *testing.T) noPromptPlanter {
 	t.Helper()
 	files, fset := walkNoPromptFiles(t)
 	var base []string
-	scanNoPrompt(files, fset, func(f string, a ...interface{}) { base = append(base, fmt.Sprintf(f, a...)) })
+	_, typed := scanNoPromptWith(files, fset, func(f string, a ...interface{}) { base = append(base, fmt.Sprintf(f, a...)) }, nil)
 	if len(base) != 0 {
 		t.Fatalf("the unmodified tree already fails the no-prompt guard, so a planted violation proves nothing: %q", base)
 	}
-	return noPromptPlanter{files: files, fset: fset}
+	return noPromptPlanter{files: files, fset: fset, typed: typed}
 }
 
 // scan runs scanNoPrompt over the real tree with one file planted: src is
@@ -911,7 +1588,7 @@ func (p noPromptPlanter) scan(t *testing.T, path, src string) []string {
 		out = append(out, planted)
 	}
 	var msgs []string
-	scanNoPrompt(out, fset, func(f string, a ...interface{}) { msgs = append(msgs, fmt.Sprintf(f, a...)) })
+	scanNoPromptWith(out, fset, func(f string, a ...interface{}) { msgs = append(msgs, fmt.Sprintf(f, a...)) }, p.typed)
 	return msgs
 }
 
@@ -1138,7 +1815,7 @@ func TestBusctlNeverPromptsBansRuntimePathsAndExecInherit(t *testing.T) {
 		return "package main\nimport (\n\t\"os/exec\"\n" + imports + ")\nfunc zzProbe(r interface{ Read([]byte) (int, error) }, b []byte) {\n\tcmd := exec.Command(\"git\")\n" + body + "\n\t_ = cmd.Run()\n}\n"
 	}
 	frag := func(path, lit string) string {
-		return fmt.Sprintf("%s: string literal %q is a fragment of a terminal device or stdin path", path, lit)
+		return fmt.Sprintf("%s: string literal %q is a fragment of a terminal device or process stdio path", path, lit)
 	}
 	named := func(path, lit string) string {
 		return fmt.Sprintf("%s: string literal %q names a terminal device or a process stdio stream by path", path, lit)
@@ -1208,4 +1885,137 @@ func TestBusctlNeverPromptsBansRuntimePathsAndExecInherit(t *testing.T) {
 		{"test_stderr_harness_buffer_allowed", "zz_probe_test.go", "package main\nimport (\n\t\"bytes\"\n\t\"os/exec\"\n)\ntype zzBus struct{ stderr *bytes.Buffer }\nfunc zzProbe(b *zzBus) { srv := exec.Command(\"x\"); srv.Stderr = b.stderr; _ = srv.Run() }\n", ""},
 	}
 	runPlantedCases(t, "check 2b / check 9 (TUI-14)", cases)
+}
+
+// TestBusctlNeverPromptsTUI24ModuleScope is TUI-24 F2: a non-test file in
+// cmd/agent-busctl or client/ may import this module only from client/...,
+// the tree this guard scans, and the terminal-word check now applies to this
+// module's own import paths too. Before TUI-24 every module import was exempt
+// ("its own guards cover it"), so every banned case below reported nothing.
+func TestBusctlNeverPromptsTUI24ModuleScope(t *testing.T) {
+	mod := noPromptModulePath
+	clientPath := filepath.Join("..", "..", "client", "zz_probe.go")
+	imp := func(pkg, p string) string { return "package " + pkg + "\nimport _ \"" + p + "\"\n" }
+	outside := func(path, p string) string {
+		return fmt.Sprintf("%s imports %s, a package of this module outside client/.", path, p)
+	}
+	cases := []plantedCase{
+		{"internal_from_busctl", "zz_probe.go", imp("main", mod+"/internal/x"), outside("zz_probe.go", mod+"/internal/x")},
+		{"internal_from_client", clientPath, imp("client", mod+"/internal/x"), outside(clientPath, mod+"/internal/x")},
+		{"module_root", "zz_probe.go", imp("main", mod), outside("zz_probe.go", mod)},
+		{"client_prefix_lookalike", "zz_probe.go", imp("main", mod+"/clientx"), outside("zz_probe.go", mod+"/clientx")},
+		{"other_cmd", "zz_probe.go", imp("main", mod+"/cmd/agent-bus-tui"), outside("zz_probe.go", mod+"/cmd/agent-bus-tui")},
+		{"terminal_word_in_module_path_test_file", "zz_probe_test.go", imp("main", mod+"/internal/terminal"), "zz_probe_test.go imports " + mod + "/internal/terminal (path element \"terminal\" looks like a terminal library)."},
+		{"terminal_word_in_client_subpackage", "zz_probe.go", imp("main", mod+"/client/ttyutil"), "zz_probe.go imports " + mod + "/client/ttyutil (path element \"ttyutil\" looks like a terminal library)."},
+		// Controls: client/... from a non-test file, and the internal
+		// packages agent-busctl's tests use to stand up a server.
+		{"client_root_allowed", "zz_probe.go", imp("main", mod+"/client"), ""},
+		{"client_subpackage_allowed", "zz_probe.go", imp("main", mod+"/client/artifact"), ""},
+		{"client_internal_from_client_allowed", clientPath, imp("client", mod+"/client/artifact/gitadapter"), ""},
+		{"internal_from_test_allowed", "zz_probe_test.go", imp("main", mod+"/internal/buscert"), ""},
+	}
+	runPlantedCases(t, "check 1 (TUI-24 F2)", cases)
+}
+
+// TestBusctlNeverPromptsTUI24StdioByType is TUI-24 F6: check 9 follows a
+// process stream to a child's .Stdout or .Stderr through go/types
+// (stdioFlow), not only as the field's direct value. Before TUI-24 every
+// banned case below reported nothing; the first six are the shapes the
+// TUI-14 blind-spot list named.
+func TestBusctlNeverPromptsTUI24StdioByType(t *testing.T) {
+	mainSrc, err := os.ReadFile(processEntryFile)
+	if err != nil {
+		t.Fatalf("reading %s: %v", processEntryFile, err)
+	}
+	ex := func(imports, decls, body string) string {
+		return "package main\nimport (\n\t\"os/exec\"\n" + imports + ")\n" + decls +
+			"\nfunc zzProbe(env *cliEnv) {\n\tcmd := exec.Command(\"git\")\n" + body + "\n\t_ = cmd.Run()\n}\n"
+	}
+	io := "\t\"io\"\n"
+	sets := func(path, field string) string {
+		return path + " sets a child process's ." + field + " to the process's own stdio"
+	}
+	const p = "zz_probe.go"
+	// zzW is a writer interface declared in the planted file, so go/types can
+	// resolve it without loading package io.
+	const zzW = "type zzW interface{ Write([]byte) (int, error) }\n"
+	clientPath := filepath.Join("..", "..", "client", "zz_probe.go")
+	cases := []plantedCase{
+		// The six TUI-14 blind-spot shapes.
+		{"alias", p, ex("", "", `w := env.stdout; cmd.Stdout = w`), sets(p, "Stdout")},
+		{"conversion", p, ex(io, "", `cmd.Stderr = io.Writer(env.stderr)`), sets(p, "Stderr")},
+		{"type_assertion", p, ex(io, "", `cmd.Stdout = env.stdout.(io.Writer)`), sets(p, "Stdout")},
+		{"star_amp", p, ex("", "", `cmd.Stderr = *(&env.stderr)`), sets(p, "Stderr")},
+		{"pointer_write", p, ex("", "", `ptr := &cmd.Stderr; *ptr = env.stderr`), p + " stores the process's own stdio through a pointer"},
+		{"tuple_call", p, ex(io, "func zzW(env *cliEnv) (io.Writer, error) { return env.stdout, nil }\n", `var err error; cmd.Stdout, err = zzW(env); _ = err`), sets(p, "Stdout")},
+		// Further shapes the same analysis covers.
+		{"alias_chain", p, ex("", "", `a := env.stderr; b := a; cmd.Stderr = b`), sets(p, "Stderr")},
+		{"var_decl", p, ex(io, "", `var w io.Writer = env.stderr; cmd.Stderr = w`), sets(p, "Stderr")},
+		{"conversion_type_literal", p, ex("", "", `cmd.Stdout = interface{ Write([]byte) (int, error) }(env.stdout)`), sets(p, "Stdout")},
+		{"comma_ok_assertion", p, ex(io, "", `w, _ := env.stdout.(io.Writer); cmd.Stdout = w`), sets(p, "Stdout")},
+		{"pointer_to_stream", p, ex("", "", `ptr := &env.stderr; cmd.Stderr = *ptr`), sets(p, "Stderr")},
+		{"single_result_call", p, ex(io, "func zzW(env *cliEnv) io.Writer { return env.stderr }\n", `cmd.Stderr = zzW(env)`), sets(p, "Stderr")},
+		{"named_result_bare_return", p, ex(io, "func zzW(env *cliEnv) (w io.Writer) { w = env.stdout; return }\n", `cmd.Stdout = zzW(env)`), sets(p, "Stdout")},
+		{"param_flow", p, ex(io, "func zzSet(cmd *exec.Cmd, w io.Writer) { cmd.Stdout = w }\n", `zzSet(cmd, env.stdout)`), sets(p, "Stdout")},
+		{"variadic_param_flow", p, ex(io, "func zzSet(cmd *exec.Cmd, ws ...io.Writer) { cmd.Stderr = ws[0] }\n", `zzSet(cmd, env.stderr)`), sets(p, "Stderr")},
+		{"method_param_flow", p, ex(io, "type zzRunner struct{ cmd *exec.Cmd }\nfunc (r *zzRunner) set(w io.Writer) { r.cmd.Stderr = w }\n", `(&zzRunner{cmd: cmd}).set(env.stderr)`), sets(p, "Stderr")},
+		{"field_keyed", p, ex(io, "type zzOut struct{ w io.Writer }\n", `o := zzOut{w: env.stdout}; cmd.Stdout = o.w`), sets(p, "Stdout")},
+		{"field_positional", p, ex(io, "type zzOut struct{ w io.Writer }\n", `o := &zzOut{env.stderr}; cmd.Stderr = o.w`), sets(p, "Stderr")},
+		{"field_assigned", p, ex(io, "type zzOut struct{ w io.Writer }\n", `var o zzOut; o.w = env.stdout; cmd.Stdout = o.w`), sets(p, "Stdout")},
+		{"slice_element", p, ex(io, "", `ws := []io.Writer{env.stdout}; cmd.Stdout = ws[0]`), sets(p, "Stdout")},
+		{"range_value", p, ex(io, "", `for _, w := range []io.Writer{env.stderr} { cmd.Stderr = w }`), sets(p, "Stderr")},
+		{"inside_closure", p, ex("", "", `f := func() { w := env.stdout; cmd.Stdout = w }; f()`), sets(p, "Stdout")},
+		{"composite_key_alias", p, ex("", "", `w := env.stderr; _ = (&exec.Cmd{Path: "git", Stderr: w}).Run()`), sets(p, "Stderr")},
+		{"imported_wrapper_fail_closed", p, ex("\t\"bufio\"\n", "", `cmd.Stdout = bufio.NewWriter(env.stdout)`), sets(p, "Stdout")},
+		{"main_alias_os_Stdout", processEntryFile, string(mainSrc) + "\nfunc zzProbe() { w := os.Stdout; cmd := exec.Command(\"git\"); cmd.Stdout = w; _ = cmd.Run() }\n", sets(processEntryFile, "Stdout")},
+		{"main_param_flow_os_Stderr", processEntryFile, string(mainSrc) + "\nfunc zzSet(w interface{ Write([]byte) (int, error) }) { cmd := exec.Command(\"git\"); cmd.Stderr = w; _ = cmd.Run() }\nfunc zzCall() { zzSet(os.Stderr) }\n", sets(processEntryFile, "Stderr")},
+		{"client_alias_named_stream_field", clientPath, "package client\nimport (\n\t\"io\"\n\t\"os/exec\"\n)\ntype zzT struct{ stdout io.Writer }\nfunc zzProbe(t *zzT) { w := t.stdout; cmd := exec.Command(\"git\"); cmd.Stdout = w; _ = cmd.Run() }\n", sets(clientPath, "Stdout")},
+		// Round 2 (reviewer and security findings on TUI-24).
+		{"type_switch_bound", p, ex(io, "", `switch w := interface{}(env.stdout).(type) { case io.Writer: cmd.Stdout = w }`), sets(p, "Stdout")},
+		{"type_switch_default", p, ex(io, zzW, `var x zzW = env.stderr; switch w := x.(type) { default: cmd.Stderr = w }`), sets(p, "Stderr")},
+		{"type_switch_imported_type_fail_closed", p, ex(io, "", `var x io.Writer = env.stderr; switch w := x.(type) { default: cmd.Stderr = w }`), p + " sets a child process's .Stderr from a value whose type this guard could not resolve"},
+		{"type_switch_imported_outer_var", p, ex(io, "", `var x io.Writer = env.stdout; var o io.Writer; switch w := x.(type) { default: o = w }; cmd.Stdout = o`), p + " has a type switch on a value whose type this guard could not resolve"},
+		{"type_switch_imported_no_binding", p, ex(io, "", `var x io.Reader; var o io.Writer; switch x.(type) { default: o = env.stdout }; cmd.Stdout = o`), p + " has a type switch on a value whose type this guard could not resolve"},
+		{"type_switch_imported_call_wrap", p, ex(io+"\t\"bufio\"\n", "", `var x io.Writer = env.stdout; switch w := x.(type) { default: cmd.Stdout = bufio.NewWriter(w) }`), p + " has a type switch on a value whose type this guard could not resolve"},
+		{"type_switch_imported_pointer", p, ex(io, "", `var x io.Writer = env.stdout; ptr := &cmd.Stdout; switch w := x.(type) { default: *ptr = w }`), p + " has a type switch on a value whose type this guard could not resolve"},
+		{"method_expression", p, ex(io, "type zzRunner struct{ cmd *exec.Cmd }\nfunc (r *zzRunner) set(w io.Writer) { r.cmd.Stderr = w }\n", `(*zzRunner).set(&zzRunner{cmd: cmd}, env.stderr)`), sets(p, "Stderr")},
+		{"builtin_copy", p, ex(io, "", `ws := make([]io.Writer, 1); copy(ws, []io.Writer{env.stdout}); cmd.Stdout = ws[0]`), sets(p, "Stdout")},
+		{"generic_field_keyed", p, ex(io, zzW+"type zzBox[T any] struct{ v T }\n", `b := zzBox[zzW]{v: env.stdout}; cmd.Stdout = b.v`), sets(p, "Stdout")},
+		{"generic_field_positional", p, ex(io, zzW+"type zzBox[T any] struct{ v T }\n", `b := zzBox[zzW]{env.stderr}; cmd.Stderr = b.v`), sets(p, "Stderr")},
+		{"generic_method_sets_field", p, ex(io, zzW+"type zzBox[T any] struct{ v T }\nfunc (b *zzBox[T]) put(v T) { b.v = v }\n", `var b zzBox[zzW]; b.put(env.stdout); cmd.Stdout = b.v`), sets(p, "Stdout")},
+		{"funclit_called_in_place", p, ex(io, "", `func(w io.Writer) { cmd.Stdout = w }(env.stdout)`), sets(p, "Stdout")},
+		{"funclit_go", p, ex(io, "", `go func(w io.Writer) { cmd.Stderr = w }(env.stderr)`), sets(p, "Stderr")},
+		{"funclit_defer", p, ex(io, "", `defer func(w io.Writer) { cmd.Stdout = w }(env.stdout)`), sets(p, "Stdout")},
+		{"imported_multi_arg_alias", p, ex("\t\"text/tabwriter\"\n", "", `w := tabwriter.NewWriter(env.stdout, 0, 8, 1, ' ', 0); cmd.Stdout = w`), sets(p, "Stdout")},
+		// Controls: buffers, pipes and local writers, which a child may be
+		// given, and ordinary writes to the streams.
+		{"buffer_allowed", p, ex("\t\"bytes\"\n", "", `var out bytes.Buffer; cmd.Stdout = &out`), ""},
+		{"type_switch_local_type_allowed", p, ex("", zzW+"type zzBuf struct{}\nfunc (zzBuf) Write(b []byte) (int, error) { return len(b), nil }\n", `var x zzW = zzBuf{}; switch w := x.(type) { case zzBuf: cmd.Stdout = w }`), ""},
+		{"local_writer_allowed", p, ex("", "type zzCap struct{ n int }\nfunc (c *zzCap) Write(b []byte) (int, error) { c.n += len(b); return len(b), nil }\n", `w := &zzCap{}; cmd.Stdout, cmd.Stderr = w, w`), ""},
+		{"param_flow_buffer_allowed", p, ex(io+"\t\"bytes\"\n", "func zzSet(cmd *exec.Cmd, w io.Writer) { cmd.Stdout = w }\n", `var b bytes.Buffer; zzSet(cmd, &b)`), ""},
+		{"pipe_allowed", p, ex(io, "", `pr, pw := io.Pipe(); _ = pr; cmd.Stdout = pw`), ""},
+		{"pointer_write_buffer_allowed", p, ex("\t\"bytes\"\n", "", `var b bytes.Buffer; ptr := &cmd.Stderr; *ptr = &b`), ""},
+		{"fprintf_error_is_not_a_stream", p, ex("\t\"fmt\"\n", "func zzE(env *cliEnv, errp *error) { _, err := fmt.Fprintf(env.stderr, \"x\"); *errp = err }\n", `var e error; zzE(env, &e); _ = e`), ""},
+		{"writes_to_streams_allowed", p, ex("\t\"fmt\"\n", "", `_, _ = env.stdout.Write(nil); fmt.Fprintln(env.stderr, "x")`), ""},
+	}
+	runPlantedCases(t, "check 9 (TUI-24 F6)", cases)
+}
+
+// TestBusctlNeverPromptsTUI24FragmentWording is TUI-24 F7: check 2b's message
+// names a terminal device or PROCESS STDIO path, because the device list
+// covers fd 1 and fd 2 and /dev/char too (TUI-14). It used to say "stdin
+// path". The fd 1 and /dev/char fragments below are reported with the new
+// wording.
+func TestBusctlNeverPromptsTUI24FragmentWording(t *testing.T) {
+	frag := func(lit string) string {
+		return fmt.Sprintf("zz_probe.go: string literal %q is a fragment of a terminal device or process stdio path", lit)
+	}
+	open := func(expr string) string {
+		return "package main\nimport \"os\"\nfunc zzProbe() { _, _ = os.Open(" + expr + ") }\n"
+	}
+	cases := []plantedCase{
+		{"dev_stdout_fragment", "zz_probe.go", open(`"/dev/std" + "out"`), frag("/dev/std")},
+		{"dev_char_fragment", "zz_probe.go", open(`"/dev/ch" + "ar/5:0"`), frag("/dev/ch")},
+	}
+	runPlantedCases(t, "check 2b (TUI-24 F7)", cases)
 }

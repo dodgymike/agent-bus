@@ -163,8 +163,17 @@ var waiterParkedHook atomic.Pointer[func()]
 // the hook nil. It is exported only because the tests that need it live in
 // package hub_test; see waiterParkedHook for why an external observation point
 // cannot do this job.
+//
+// SetWaiterParkedHook(nil) clears the hook (LIVE-26, the same fix LIVE-24 made
+// to httpapi's setLivenessParkedHook): it stores a nil pointer, not a pointer to
+// a nil func, so Load() returns nil and a reader that checks only the pointer
+// cannot call a nil func. restore reinstalls the previous hook, nil included.
 func SetWaiterParkedHook(fn func()) (restore func()) {
-	prev := waiterParkedHook.Swap(&fn)
+	var p *func()
+	if fn != nil {
+		p = &fn
+	}
+	prev := waiterParkedHook.Swap(p)
 	return func() { waiterParkedHook.Store(prev) }
 }
 

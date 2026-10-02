@@ -53,12 +53,38 @@ func TestAuthMiddlewareRecordsLiveness(t *testing.T) {
 	})
 
 	t.Run("an authenticated request records the agent", func(t *testing.T) {
+		// alpha is already alive from its handshake, so "alive after the
+		// request" holds with or without the middleware hook (LIVE-17). What
+		// only the hook changes is alpha's last-observed time: the request must
+		// move it to at or after the request's start.
+		//
+		// First let alpha's handshake observation age by a clear margin, so the
+		// handshake time and the request time cannot be confused.
+		const gap = 50 * time.Millisecond
+		deadline := time.Now().Add(5 * time.Second)
+		for lv.State(alpha.id).Age < gap {
+			if time.Now().After(deadline) {
+				t.Fatalf("alpha's observation age never reached %v: %+v", gap, lv.State(alpha.id))
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		reqStart := time.Now()
 		if rec := authed(t, srv, alpha, http.MethodGet, httpapi.RouteAgents, ""); rec.Code != http.StatusOK {
 			t.Fatalf("GET %s: status %d, want 200", httpapi.RouteAgents, rec.Code)
 		}
 		e := lv.State(alpha.id)
+		sinceStart := time.Since(reqStart)
 		if e.State != hub.LivenessAlive || e.InFlight != 0 {
 			t.Fatalf("after one completed request alpha is %+v, want alive with nothing in flight", e)
+		}
+		// If the request was observed, alpha's last observation is at or after
+		// reqStart, so its age at the read is at most the time since reqStart.
+		// Without the hook the last observation is still the handshake, at
+		// least gap before reqStart, so the age exceeds that bound unless the
+		// single State call above took longer than gap.
+		if e.Age > sinceStart {
+			t.Fatalf("after an authenticated request alpha's age is %v, more than the %v since the request started: the request was not recorded, so alpha's last observation is still its handshake", e.Age, sinceStart)
 		}
 	})
 
