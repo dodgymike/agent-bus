@@ -332,6 +332,15 @@ type artifactReceiver struct {
 	verifyRepo string
 }
 
+// artifactWriteFile is artifact.WriteFile. handle calls it through this var
+// rather than the package function directly so a test can inject a WriteFile
+// failure (ART-25) — specifically the post-write read-back mismatch branch
+// (fs.go verifyFile), which cannot be forced from here without a real disk
+// fault, and client/artifact is owned by another task (ART-21/22). Swapping
+// this var exercises the SAME code below that a real failure would reach;
+// production code never reassigns it.
+var artifactWriteFile = artifact.WriteFile
+
 // handle processes one message. isArtifact is false for a message receive
 // leaves alone. stop is true when the artifact was NOT acknowledged and
 // receive must stop before moving the cursor past it.
@@ -380,7 +389,7 @@ func (r *artifactReceiver) handle(m client.Message) (entry artifactReceiveEntry,
 		}
 	}
 
-	path, werr := artifact.WriteFile(r.dir, h.Name, content, int64(h.Size), h.SHA256)
+	path, werr := artifactWriteFile(r.dir, h.Name, content, int64(h.Size), h.SHA256)
 	switch {
 	case werr == nil:
 		entry.Path = path
