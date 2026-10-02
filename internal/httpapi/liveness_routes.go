@@ -32,11 +32,17 @@ package httpapi
 //
 // # Re-check before every answer (LIVE-1 §D9)
 //
-// The poll can park for minutes. Before it answers, it re-reads the roster
-// (through LivenessView) and re-authenticates the bearer token it arrived with.
-// A caller that left, was revoked, or whose session ended while parked gets the
-// ordinary 401 instead of fresh data. The roster is read live each time; the
-// principal attached by authMiddleware is never trusted as still current.
+// The poll can park for minutes. Before it answers, it re-runs authMiddleware's
+// decision for this request through reauthorizeInFlight (authmw.go, the helper
+// GET /v1/wait uses, LIVE-22): the bearer token it arrived with must still
+// authenticate, still name the same agent, and the connection's client
+// certificate must still satisfy invariant 11's cross-check (enforceCertBinding).
+// It then re-reads the roster through LivenessView. A caller that left, was
+// revoked, or whose session ended while parked gets the middleware's 401; a
+// token now presented over another agent's certificate gets the cross-check's
+// 403. Either way no liveness data is returned and the connection is kept
+// (invariant 10). The principal attached by authMiddleware is never trusted as
+// still current.
 //
 // # Bounding rule (DECISIONS.md 2026-10-02)
 //
@@ -49,6 +55,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dodgymike/agent-bus/internal/hub"
@@ -253,9 +260,10 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 	defer timer.Stop()
 	timedOut := false
 	for {
-		// The re-check runs before EVERY answer, the first included.
-		if !s.livenessSessionStillValid(r, caller) {
-			s.writeLivenessRefused(w, r, caller)
+		// The re-check runs before EVERY answer, the first included and every
+		// answer after a wake or a timeout. reauthorizeInFlight writes the
+		// middleware's own refusal (401, or the cross-check's 403) itself.
+		if !s.reauthorizeInFlight(w, r, caller) {
 			return
 		}
 		rd, err := s.readLiveness(caller)
@@ -304,6 +312,9 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 		// they are not re-examined, and park.
 		after = rd.version
 
+		if fn := livenessParkedHook.Load(); fn != nil {
+			(*fn)()
+		}
 		select {
 		case <-r.Context().Done():
 			// The client hung up or the server is shutting down; there is
@@ -316,20 +327,18 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// livenessSessionStillValid re-authenticates the bearer token the request
-// arrived with and checks it still names caller. authMiddleware did this when
-// the request started; a parked poll does it again because the session can end
-// (logout, leave, expiry, revocation) while the poll is parked.
-func (s *Server) livenessSessionStillValid(r *http.Request, caller string) bool {
-	if s.auth == nil {
-		return false
-	}
-	token, err := bearerToken(r)
-	if err != nil {
-		return false
-	}
-	p, err := s.auth.Authenticate(token)
-	return err == nil && p.AgentID == caller
+// livenessParkedHook is a TEST-ONLY observation point, nil in production. The
+// long poll calls it after its watcher is registered and its read found nothing
+// to report, immediately before it parks. A test that holds the poll inside the
+// hook can change the caller's authorisation state while the poll is parked and
+// know the poll will take the wake path afterwards, without sleeping. Installed
+// only through setLivenessParkedHook (export_liveness_test.go), which exists
+// only in the test binary.
+var livenessParkedHook atomic.Pointer[func()]
+
+func setLivenessParkedHook(fn func()) (restore func()) {
+	prev := livenessParkedHook.Swap(&fn)
+	return func() { livenessParkedHook.Store(prev) }
 }
 
 // writeLivenessRefused answers a liveness refusal with exactly the 401
