@@ -3030,11 +3030,15 @@ the WAL index advances past the burned index rather than rewinding (invariant 1)
 whose body fails the bounds on replay is DISCARDED and logged at ERROR (invariant 6 — the silent
 discard is the defect), never trusted. `store.MaxConversations` (65536) hard-caps the serving copy,
 enforced fail-closed on the live create path only (evicting nothing); replay never refuses a durable
-record for a memory cap. **`ConversationStore` is not yet wired into `cmd/agent-bus` — there is no
-production writer until `CONV-CREATE-CLI` adds the route, so no `"conversation"` record reaches a
-live WAL yet; the record format, write path and recovery are proven by
+record for a memory cap. `cmd/agent-bus/main.go` registers `ConversationStore` for this kind in the
+WAL applier map, and `POST /v1/conversations` (`CONV-CREATE-CLI`) is its production writer. (This
+paragraph said the store was not yet wired; that was true at `CONV-RECORD` and is corrected by
+`CONV-DOCS`, 2026-10-02.) The record format, write path and recovery are proven by
 `internal/store/conversation_test.go` and the SIGKILL crash-injection tests in
-`internal/store/conversation_crash_test.go`.**
+`internal/store/conversation_crash_test.go`. Since `AUTH-16` the create is written through
+`wal.Log.Begin` with the creator's enrolment re-checked under the WAL transaction lock: a create that
+raced its creator's leave leaves a PREPARE followed by an ABORT, nothing committed
+(`internal/store/conversationadmission.go`).
 
 ## `wal.Entry.Kind = "convmember"` — the durable membership-change record (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
 
@@ -3112,7 +3116,8 @@ table and `CONTRACTS-HTTP.md`'s membership routes section.
 a peer relayed a message referencing them (`CONV-TRACK-ON-RECEIPT`), and BOUNDS that tracking per
 authenticated peer (`CONV-PEERQUOTA`). It is **in-memory only**: no `wal.Entry.Kind` is reserved and
 nothing reaches the log, so there is no on-disk record format and no recovery path — a restart starts
-the table empty. Durable retention is deferred to `CONV-LIFECYCLE`.
+the table empty. The idle sweep (`convevict`, below) does NOT apply to it: it collects only
+conversations this bus owns. The table is bounded by the per-peer and global caps below, not by age.
 
 Tracking is an **unbounded, peer-triggered state-creation primitive** — a peer asserting N distinct
 conversation ids would create N records — which is the exact shape this repo forged end-to-end on
@@ -3130,10 +3135,10 @@ A peer-asserted conversation id whose bus half case-folds to THIS bus's id is RE
 `store.ErrConversationTrackingCollision` (invariant 1): a peer may not track or impersonate a
 locally-minted conversation id — `store.ConversationStore` is the sole authority on our own namespace.
 A repeat reference to an already-tracked id is an idempotent no-op (first-writer-wins attribution, no
-second quota consumed, no disconnect). **Not yet wired to a live ingress:** no conversation id is
-carried on the message/relay wire today, so populating the table from real relay traffic is a paired
-follow-up (a `conversation_id` envelope field + peermount threading of the peer principal); the
-primitive and its bound are proven by `internal/store/conversationtracker_test.go`,
+second quota consumed, no disconnect). It is wired to the live relay ingress by `CONV-TRACK-WIRE`
+(2026-09-13): a relayed message carrying `conversation_id` is tracked under the authenticated peer.
+(This paragraph said it was not yet wired; corrected by `CONV-DOCS`, 2026-10-02.) The primitive and
+its bound are proven by `internal/store/conversationtracker_test.go`,
 `internal/relay/conversationtrack_relay_test.go` and `internal/hub/conversationtrack_hub_test.go`.
 
 ## `wal.Entry.Kind = "convevict"` — the durable conversation EVICTION tombstone (`CONV-EXPIRY-SWEEP`, 2026-09-16)
@@ -3179,7 +3184,11 @@ the idle measurement is identical before and after a restart (there is no in-mem
 lose). **SENDS deliberately do NOT reset the idle clock in this shipment** — a send rides the message
 path and does not durably touch the conversation record — so a send-active conversation with no
 membership change is still collected 720h after its last membership change (or its create). This is a
-documented limitation, carried by the follow-up `CONV-EXPIRY-SEND-TOUCH`. `MaxConversationIdle` (720h)
+documented limitation, and it falls short of the ruling: `docs/conv/LIFECYCLE-DECISION.md`
+RULING_EVICT says ANY send resets the idle clock. It is carried by the open follow-up
+`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH` (`0e3774bf-54bc-4147-8d37-9cf9eaa91ba1`; earlier text called it
+`CONV-EXPIRY-SEND-TOUCH`). The message record already carries `conversation_id` and `sent_at_unix_ns`
+durably, so no message data is missing — only the fold into `lastActivityAt`. `MaxConversationIdle` (720h)
 is deliberately far larger than `idem.RetentionWindow` (~50h): by the time a conversation is
 idle-evicted, its create idempotency key has long expired, so a retry of the original create after an
 eviction mints a fresh conversation rather than resolving to the collected id — which is why eviction
@@ -3201,9 +3210,9 @@ sweep is driven by a background goroutine (`store.ConversationSweeper`, interval
 `-conv-sweep-interval`, default 1h; ≤0 disables it), stopped before the WAL closes on shutdown. Proven
 by `internal/store/conversationevict_test.go`, `internal/store/conversationsweep_test.go` and the
 SIGKILL crash-injection tests in `internal/store/conversationevict_crash_test.go` (crash before-write /
-at PREPARE / at COMMIT). **This is the FIRST production writer of a conversation-plane record on this
-build** — the eviction sweep writes `"convevict"` records to the live WAL even before `CONV-CREATE-CLI`
-adds the create route.
+at PREPARE / at COMMIT). (This section said the sweep was the first production writer of a
+conversation-plane record, ahead of `CONV-CREATE-CLI`; the create route has since shipped, so all
+three conversation kinds have live writers. Corrected by `CONV-DOCS`, 2026-10-02.)
 
 ---
 

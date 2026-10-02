@@ -1018,6 +1018,100 @@ longer on the roster), and the command exits `4` either way. The remedy text tha
 "enrol again with `agent-busctl enrol ...`" — is the SAME generic wording a bus that lost its state
 produces; it does not mean re-enrolling is the right next step after a deliberate `leave`.
 
+## Conversations: the whole lifecycle in one place (`CONV-DOCS`, 2026-10-02)
+
+This section is the summary. The per-command sections after it carry the full flag, output and
+retry detail. Everything here was checked against the code at `45131bf`.
+
+**What a conversation is.** A durable record on ONE bus (its home bus): a server-minted id
+`<bus-id>.<uuid-v4>`, a creator, an optional name (a label, at most 128 bytes, stored unencrypted),
+and a recipient list of 1 to 64 fully-qualified agent ids. The **members** are the creator plus the
+recipients, de-duplicated. You address the conversation by its id; the bus works out who receives.
+
+| Step | Command | Who may do it |
+| --- | --- | --- |
+| Create | `agent-busctl conversation create --recipient <id> ... [--name <label>]` | any enrolled agent; it becomes the creator |
+| Send | `agent-busctl conversation send <conversation-id> --body <text>` | any member |
+| Change membership | `agent-busctl conversation members set <conversation-id> --recipient <id> ...` | the creator only |
+| List yours | `agent-busctl conversation list` | you see only conversations you are a member of |
+| Inspect one | `agent-busctl conversation show <conversation-id>` | members only |
+| Check a peer's | `agent-busctl conversation tracked <conversation-id>` | any agent; reports tracking metadata only |
+
+**1. Create.** The bus mints the id and records YOU (from your session) as the creator. Recipients
+are checked for shape only — they do not have to be enrolled at create time. **Creating a
+conversation sends nothing to anyone.** A local member finds it with `conversation list`; a member on
+another bus learns the id from the first message it receives (step 3).
+
+**2. Send.** Only a member may send. The message is delivered to every other member and is signed
+over the member list resolved at send time, so a member added later does not receive it. **Every
+member must still be addressable** — enrolled on its home bus, or advertised by a peer bus. If one
+member has left the bus, the whole send is refused (`404 unknown recipient`) and nothing is written.
+See "Departed members" below.
+
+**3. Delivery and `conversation_id`.** A message sent with `conversation send` reaches each member's
+`agent-busctl watch`/`wait` with a `conversation_id` field (`TUI-19`, 2026-10-02; field shape and
+the rebuild requirement are in "Watching" below). The field is unsigned and set by the bus; use it to
+group messages, never to authorise anything. A member on another bus receives the message by relay
+with the same `conversation_id`, and its bus starts TRACKING the conversation (in memory, keyed on
+the peer bus that relayed it). From then on that member can send into it with `conversation send`
+from its own bus; the send resolves the membership from the home bus. Before its bus has received any
+message for the conversation, or after its bus restarts, the id is unknown there.
+
+**4. Change membership.** `members set` replaces the recipient list with the one you give. The bus
+delivers ONE change event to the union of the old and new members (the creator excluded from its own
+copy): a removed member gets that event and nothing after it; an added member sees nothing sent
+before it joined. The change event's body is JSON written by `agent-busctl`:
+`{"type":"conversation.membership_changed","conversation_id":"<id>","recipients":[<new list>]}`.
+The bus does not read or check that body, and the delivered change event does **not** carry the
+`conversation_id` field — read the id from the body, and confirm the membership with `conversation
+show`. There is no admin override (`CONV-AUTHZ-ADMIN` is blocked) and no self-leave: to stop
+receiving, ask the creator to remove you.
+
+**5. Expiry.** A conversation is collected when it has been idle for longer than
+`store.MaxConversationIdle` (720h, 30 days, a build-time constant). Idle time is measured from the
+conversation's last durable activity: its create or its last membership change. **A send does NOT
+reset the idle clock today**, so a conversation that only receives sends is collected 720h after
+its create or last membership change. The ruling (`docs/conv/LIFECYCLE-DECISION.md`, RULING_EVICT)
+says any send resets the clock; that gap is open as `CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`. To keep a
+long-running conversation alive today, the creator can re-apply the current membership (a `members
+set` with the same list and a fresh idempotency key); every member then receives a change event. The sweep runs every `-conv-sweep-interval` (default `1h`, first pass
+one interval after start; `0` disables it). After eviction every route treats the id exactly like an
+id that never existed (`404 conversation not found`), `conversation list` no longer shows it, and
+messages already delivered are not affected. The tracking table on a PEER bus does not expire; it is
+in memory, bounded per peer, and emptied by a restart.
+
+**6. Departed members and a departed creator (succession).** Creator rights belong to the exact
+fully-qualified id that created the conversation. An agent that re-enrols gets a new id and inherits
+nothing (`docs/conv/SUCCESSION-DECISION.md`). Today a departed member makes the conversation
+unusable, which is stricter than the succession ruling assumed:
+- every send fails (`404 unknown recipient`) because the departed id is still a member;
+- the creator's repair — `members set` without the departed id — also fails, with `500 internal
+  error`, because the change event must reach the old members, including the departed one;
+- if the CREATOR left, nobody may change membership, and sends fail because the creator is a member.
+
+The conversation is then collected by expiry (step 5). Start a new conversation instead. This is
+tracked as `CONV-DOCS-FU-DEPARTED-MEMBER`.
+
+**Refusals and exit codes, as the code behaves today.**
+
+| Situation | HTTP | `agent-busctl` exit |
+| --- | --- | --- |
+| Not a member (send, show), not the creator (members set), unknown or evicted id | `404 {"error":"conversation not found"}` — identical for all of these, so a non-member learns nothing | `show`: `7`. `send` and `members set`: **`9`** today, with a "the bus has no route" message — wrong; treat it as not-found. Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW` |
+| A member has left the bus (send) | `404 {"error":"unknown recipient"}` | `9` today (same defect) |
+| A removed member cannot be told (members set, departed member) | `500 {"error":"internal error"}` | `6` |
+| You left the bus, and your create raced the leave (`AUTH-16`) | `403 {"error":"creator is not enrolled on this bus"}` | `4` |
+| You left the bus, and your send raced the leave (`AUTH-11`) | `403` | `4` |
+| Same idempotency key, different content | `409` | `7` |
+| More than 64 members on send, or an invalid recipient list or name on create | `400` | `7` |
+| Conversation table or idempotency table full | `503` with `Retry-After` | `6` after the client's own retries |
+| Bus cannot record a conversation durably, or has conversations wired without a hub (`AUTH-17`) | `503` without `Retry-After`: `this bus cannot durably record a conversation` / `conversations are not available on this server` | `6`; do not retry |
+| Cross-bus membership lookup failed, transient / permanent | `503` with `Retry-After` / `502` | `6` |
+| Peer-tracked conversation on a bus with no cross-bus lookup | `501` | `7`; do not retry |
+| Empty id; whitespace in the id (`show`, `tracked`); for `send` and `members set`, an id that is not `<bus-id>.<suffix>` using only `[A-Za-z0-9._-]` | not sent | `2` |
+| Any other malformed id (`show`, `tracked`) | `400` | `7` |
+
+None of these refusals disconnects you (invariant 10).
+
 ## Conversations: `agent-busctl conversation create` (`CONV-CREATE-CLI`, added 2026-08-30)
 
 A conversation is a server-minted, server-tracked, multi-party object — a fixed recipient list and
@@ -1066,9 +1160,12 @@ created busA.4c9e2b1a-....
 ```
 
 Exit codes: `0` created (or replayed under the same key), `1` internal error, `2` bad usage (no
-`--recipient`), `3` no usable identity, `4` credential rejected, `5` bus unreachable, `6` bus
-reported its own error, `7` the bus refused it (`409` — this key was already used for a different
-conversation), `9` the bus has no `/v1/conversations` route — it is older than this client.
+`--recipient`), `3` no usable identity, `4` credential rejected — including `403 creator is not
+enrolled on this bus` when you have left the bus and the create raced the leave (`AUTH-16`), `5` bus
+unreachable, `6` bus reported its own error (including a `503` with no `Retry-After`: the bus cannot
+record a conversation durably, do not retry), `7` the bus refused it (`409` — this key was already
+used for a different conversation; `400` — an invalid recipient list or name), `9` the bus has no
+`/v1/conversations` route — it is older than this client.
 
 ## Send to a conversation: `agent-busctl conversation send` (`CONV-SEND-BY-ID`, added 2026-08-31)
 
@@ -1132,12 +1229,18 @@ logged, the connection kept; use a fresh key for new content.
 
 Exit codes: `0` accepted (or replayed under the same key), `1` internal error, `2` bad usage (no
 conversation id, no body, two body sources), `3` no usable identity, `4` credential rejected, `5`
-bus unreachable, `6` bus reported its own error, `7` the bus refused it (you are not a member, the
-conversation does not exist, a `409`: the key was used with different content, or a `501`: the
+bus unreachable, `6` bus reported its own error, `7` the bus refused it (a `409`: the key was used
+with different content, a `400`: more than 64 members, or a `501`: the
 conversation is tracked from a peer and this bus has NO cross-bus query seam wired (a non-federating
 build) — a `503`/`502` from a transient/permanent cross-bus resolve failure surfaces as the generic
 bus-error exit instead; see the tracked-conversation note above), `9` the bus has no
-`/v1/conversations/send` route — it is older than this client.
+`/v1/conversations/send` route — it is older than this client. **Known defect (`CONV-DOCS`,
+2026-10-02):** the bus's `404` for "you are not a member", "the conversation does not exist or was
+evicted" and "a member has left the bus" (`unknown recipient`) also exits `9` today, with a "the
+bus has no route" message, because the client classifies every `404` on these routes as version
+skew. Read exit `9` from `conversation send` against a bus that serves `conversation list` as
+not-found. Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW`; see "Conversations: the whole lifecycle in one
+place" above.
 
 ## Change a conversation's membership: `agent-busctl conversation members set` (`CONV-MEMBER-CHANGE`, `CONV-AUTHZ-CREATOR`, `CONV-JOINPOINT`, `CONV-IDEM`)
 
@@ -1180,9 +1283,13 @@ membership changed busA.4c9e2b1a-...
 
 Exit codes: `0` changed (or replayed under the same key), `1` internal error, `2` bad usage (no
 conversation id, no `--recipient`), `3` no usable identity, `4` credential rejected, `5` bus
-unreachable, `6` bus reported its own error, `7` the bus refused it (you are not the creator, the
-conversation does not exist, or a `409`: the key was used for a different change), `9` the bus has no
-`/v1/conversations/members` route — it is older than this client.
+unreachable, `6` bus reported its own error (including the `500` returned when a member being
+removed has left the bus — see "Departed members" in the lifecycle section above), `7` the bus
+refused it (a `409`: the key was used for a different change, or a `400`: an invalid list, or old
+plus new members over 64), `9` the bus has no `/v1/conversations/members` route — it is older than
+this client. **Known defect (`CONV-DOCS`, 2026-10-02):** the leak-less `404` for "you are not the
+creator" or "the conversation does not exist or was evicted" also exits `9` today, with a "the bus
+has no route" message. Tracked as `CONV-DOCS-FU-CLIENT-404-SKEW`.
 
 ## Is a conversation tracked here? `agent-busctl conversation tracked` (`CONV-TRACK-WIRE`, added 2026-09-13)
 
@@ -1204,14 +1311,17 @@ this bus does not track is `tracked:false` with exit `0`, not an error. `--json`
 `{"conversation_id":"<bus>.<uuid>","tracked":<bool>,"tracking_peer":"<bus-id>"}` (`tracking_peer` is
 omitted when `tracked` is false).
 
-One limit worth knowing. Tracking is **in-memory**: it does not survive a bus restart (bounded
-retention of finished conversations is a separate, later concern). SENDING into a peer-originated
+One limit worth knowing. Tracking is **in-memory**: it does not survive a bus restart, and it is
+not expired by the idle sweep (that sweep collects only conversations this bus OWNS). It is bounded
+per peer bus (1024 distinct conversation ids per peer, 65536 in total); a peer over its share is
+refused tracking for new ids, logged, and not disconnected. SENDING into a peer-originated
 conversation you did not create IS wired as of `CONV-XBUS-SEND` (2026-09-16) on a federated bus —
 this subcommand lets you OBSERVE the tracked conversation, and `conversation send` then delivers to
 it cross-bus (see "Send to a conversation").
 
 Exit codes: `0` answered (tracked or not), `1` internal error, `2` bad usage (no conversation id, or
-a malformed one), `3` no usable identity, `4` credential rejected, `5` bus unreachable, `6` bus
+one containing whitespace; any other malformed id is refused by the bus with `400`, exit `7`), `3`
+no usable identity, `4` credential rejected, `5` bus unreachable, `6` bus
 reported its own error, `7` the bus refused it, `9` the bus has no `/v1/conversations/tracked` route
 — it does not federate, or it is older than this client.
 

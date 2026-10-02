@@ -864,6 +864,66 @@ bus tracks keyed on the AUTHENTICATED peer, never on this asserted field (invari
 because the field is additive `omitempty`: an old peer never sends it, and its absence reads as
 "untagged". See `CONTRACTS-ONDISK.md`'s `ConversationID` section for the durable side.
 
+## Conversation lifecycle on the routes: expiry, departed members, tracking bound (`CONV-DOCS`, 2026-10-02)
+
+Behaviour that spans the conversation routes above, checked against the code at `45131bf`. The
+agent-facing summary is `AGENT_PROTOCOL.md` "Conversations: the whole lifecycle in one place".
+
+**Expiry.** `store.ConversationSweeper` evicts a conversation idle longer than
+`store.MaxConversationIdle` (720h) by writing a `convevict` tombstone (`CONTRACTS-ONDISK.md`). Idle
+time runs from the create's `created_at` or the last membership change; a send through
+`/v1/conversations/send` does NOT reset it (open: `CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`). After eviction
+every route answers exactly as for an id that never existed: `{mint,send}`, `members{/mint,}` and
+`show` return the byte-identical `404 {"error":"conversation not found"}`, and `GET
+/v1/conversations` omits it (`TestConversationEvictedIdIsIndistinguishableFromUnknown`). Messages
+already delivered are not removed. The sweep interval is the server flag `-conv-sweep-interval`
+(`CONTRACTS-CLI.md`).
+
+**Departed members.** A member that has left the bus (`POST /v1/leave`) stays in the conversation
+record; leaving does not change any conversation. Consequences on these routes:
+- `POST /v1/conversations/mint` still returns `201` (the mint checks membership of the CALLER, not
+  the roster), but `POST /v1/conversations/send` answers `404 {"error":"unknown recipient"}`
+  (`hub.ErrUnknownRecipient`) because `hub.SendConversation` requires every member to be enrolled or
+  peer-advertised. Nothing is written.
+- `POST /v1/conversations/members` that removes the departed member answers `500
+  {"error":"internal error"}`: `store.ChangeMembership` publishes the change event to the union of
+  old and new members first, the publish returns `hub.ErrUnknownRecipient`, and
+  `writeConversationError` has no case for it. Nothing is applied. If the creator itself left, no
+  principal can change the membership (`CONV-AUTHZ-CREATOR`) and every send fails, because the creator
+  is a member.
+
+The conversation then remains until expiry. This contradicts the assumption in
+`docs/conv/SUCCESSION-DECISION.md` that a creator-gone conversation stays sendable with frozen
+membership; it is open as `CONV-DOCS-FU-DEPARTED-MEMBER`.
+
+**Leave races (`AUTH-16`, `AUTH-11`).** A create by a creator that has left is `403 {"error":"creator
+is not enrolled on this bus"}` (the `POST /v1/conversations` row above). A conversation send by a
+sender that has left is the hub's `403` for `hub.ErrUnknownSender`, re-checked under the WAL
+transaction lock exactly as on `/v1/send`.
+
+**The client maps three of these 404s to version skew.** `client/transport.go`'s `statusError`
+treats a `404` on every route except `/v1/send` and `/v1/conversations/show` as "the bus has no
+route" (`KindVersionSkew`, exit `9`). The leak-less `404` and the `unknown recipient` `404` on
+`/v1/conversations/{mint,send}` and `/v1/conversations/members{/mint,}` are per-resource refusals, so
+`agent-busctl conversation send` and `conversation members set` currently exit `9` for them instead
+of `7`. Open as `CONV-DOCS-FU-CLIENT-404-SKEW`.
+
+**Tracking bound (the receiving side of `CONV-TRACK-WIRE`).** A relayed message carrying
+`conversation_id` is tracked under the authenticated peer (`store.ConversationTracker.Track`,
+called from `cmd/agent-bus/relaywiring.go` `trackConversation`). The table is in memory, emptied by a
+restart, not subject to the idle sweep, and bounded:
+
+| bound | value | over it |
+| --- | --- | --- |
+| `store.MaxTrackedConversationsPerPeer` | 1024 distinct conversation ids per authenticated peer bus | `store.ErrConversationTrackingPeerQuota`, logged |
+| `store.MaxTrackedConversations` | 65536 in total (`1024 × relay.MaxPeers`) | `store.ErrConversationTrackingCapacity`, logged |
+| (collision) | a peer-asserted id whose bus half is THIS bus | `store.ErrConversationTrackingCollision`, logged |
+
+In every refused case the relayed message is STILL DELIVERED and the peer is not disconnected
+(invariant 10); only the tracking is skipped, so `GET /v1/conversations/tracked` reports
+`tracked:false` and a local send into that conversation answers the leak-less `404`. Full detail:
+`CONTRACTS-ONDISK.md` "Conversation tracking table".
+
 ## Liveness visibility and privacy rule (`LIVE-7`; served by `LIVE-6`)
 
 **Both liveness routes are served.** This section is the authorization and privacy rule that

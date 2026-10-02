@@ -1695,3 +1695,81 @@ has none.
   adapter also closes its end of the stdout pipe, so a surviving child gets a write error instead
   of blocking. On context cancellation without oversize, a child that keeps running can delay the
   return until it exits.
+
+## 16. Conversations — the wire object and the on-disk records (`CONV-DOCS`, 2026-10-02)
+
+A conversation is a durable, server-minted, multi-party addressing object owned by ONE bus (its home
+bus). The HTTP routes and status codes are in `CONTRACTS-HTTP.md`; the agent-facing narrative is in
+`AGENT_PROTOCOL.md` "Conversations: the whole lifecycle in one place". This section states the object
+and the bytes. Checked against the code at `45131bf`.
+
+### 16.1 The object
+
+| field | rule |
+| --- | --- |
+| `conversation_id` | `<bus-id>.<uuid-v4>`, at most 101 bytes (`store.MaxConversationIDLen`). Minted by the home bus (`store.NewConversationID`, invariant 1); the bus half is the home bus's id, the uuid half a lowercase canonical v4 UUID from `crypto/rand`. Never reissued, including after eviction. |
+| `creator` | the fully-qualified id of the authenticated caller that created it (invariant 2). Never a request field. Compared exactly; a re-enrolled agent has a different id and is not the creator. |
+| `name` | optional, at most 128 bytes, single printable line. Metadata, stored unencrypted (`CONV-NAME-INV6`). |
+| `recipients` | 1..64 fully-qualified agent ids, no duplicates. Shape-checked only; not checked against any roster. |
+| `created_at` | RFC3339Nano UTC, the home bus's clock. |
+
+The **member set** is `creator ∪ recipients`, de-duplicated. A send must fit in 64 members
+(`store.MaxRecipients`).
+
+### 16.2 On the wire
+
+- **A conversation send is an ordinary signed message.** `POST /v1/conversations/mint` returns the
+  member set; the client signs the message with that set as its recipient list in the §8 canonical
+  form; `POST /v1/conversations/send` re-resolves the set and publishes through the same write path
+  as `/v1/send`. The stored message's `recipients` is the member set at send time, so a member
+  added later is not a recipient (no backfill, `CONV-JOINPOINT`).
+- **`conversation_id` on a message is advisory and is excluded from the signed bytes.** It is
+  stamped by the bus on a conversation send, carried on the relay envelope as `conversation_id`
+  (`omitempty`; relay wire version unchanged at 1), and returned on `/v1/messages` and `/v1/wait`
+  (`omitempty`, `TUI-19`). `signing.Canonicalize` has no such field, so adding, dropping or changing
+  it changes no signature (`TestSigningMessageExcludesConversationID`). A receiver may group on it;
+  it authorises nothing.
+- **A membership change is also an ordinary signed message**, delivered to the union of the old and
+  new member sets, with no `conversation_id` field on the message. Its body is defined by the
+  client, not the bus; `agent-busctl` sends
+  `{"type":"conversation.membership_changed","conversation_id":"<id>","recipients":[<new list>]}`.
+  The bus does not read or check the body.
+- **Cross-bus.** A bus that receives a relayed message with a `conversation_id` tracks it in memory
+  under the authenticated peer (bounded per peer; `CONTRACTS-HTTP.md`). A send into a tracked
+  conversation resolves the member set from the home bus with the peer frame
+  `POST /v1/peer/conversation/members` (`relay-convquery-version = 1`, `CONTRACTS-ONDISK.md`).
+
+### 16.3 On disk
+
+Conversations use three `wal.Entry.Kind` strings, inside the ordinary `TypePrepare`/`TypeCommit`
+frames of §3 — no `record-type` number and no format-version change. Each string was reserved from
+the `wal-entry-kind` namespace (`CONTRACTS-ONDISK.md`, "Record types / wire protocol versions"):
+`1`=`"message"` and `2`=`"seqfloor"` were seeded retrospectively; `3`=`"conversation"`,
+`4`=`"convmember"` and `5`=`"convevict"` belong to conversations. Every body is compact JSON with
+`record_version` 1, decoded strictly (unknown fields and trailing data refused, every field
+re-validated):
+
+| kind | body fields |
+| --- | --- |
+| `"conversation"` | `record_version`, `conversation_id`, `creator`, `name` (omitempty), `recipients`, `created_at` |
+| `"convmember"` | `record_version`, `conversation_id`, `creator`, `recipients` (the new list), `changed_at` |
+| `"convevict"` | `record_version`, `conversation_id`, `evicted_at`, `reason` (`"idle-ttl"`) |
+
+The create and each membership change carry their idempotency record in the same `wal.Entry.Idem`,
+so the key is durable exactly when the change is. A `"message"` record for a conversation send has
+an extra `conversation_id` field (`omitempty`), validated on decode.
+
+**Replay.** `store.ConversationStore` owns all three kinds. Replay applies them in commit order:
+create, then changes (each replaces the recipient list), then an eviction (removes the record).
+The result is always a prefix of accepted history (invariant 5). A record that fails validation is
+discarded and logged at ERROR (invariant 6); a discarded eviction leaves the conversation present,
+to be collected again by the next sweep. The join point of a member added by a change is that
+change's commit index, derived by location, not stored.
+
+**Idle clock.** `lastActivityAt` is rebuilt on replay as the latest of `created_at` and every
+`changed_at`. The sweep evicts a conversation whose idle time exceeds `store.MaxConversationIdle`
+(720h). Message records are not folded in, so a send does not reset the clock; the lifecycle
+ruling says it should (`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`, open).
+
+**Not on disk:** the peer tracking table (`store.ConversationTracker`) is memory only and starts
+empty after a restart.
