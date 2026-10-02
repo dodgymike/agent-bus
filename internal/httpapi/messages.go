@@ -858,6 +858,31 @@ func (s *Server) handleWait(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// CAP THE PARK AT THE SESSION'S EXPIRY (AUTH-2-FU-POLLEXPIRY). The poll
+	// timeout alone would let a poll admitted near the end of its session stay
+	// parked past it. The timeout is resolved here (0 means the hub's default)
+	// so the cap is taken against the value hub.Wait would actually use.
+	if timeout <= 0 {
+		timeout = s.hub.PollTimeout()
+	}
+	if p, ok := PrincipalFromContext(r.Context()); ok && !p.ExpiresAt.IsZero() {
+		remaining := p.ExpiresAt.Sub(s.now())
+		switch {
+		case remaining <= 0:
+			// Already over by this server's clock. Never pass hub.Wait a
+			// timeout <= 0 (it reads that as "use the default"); ask the auth
+			// service, which owns expiry. It answers with the middleware's 401
+			// in the normal case. If its clock disagrees and the session is
+			// still live, the poll proceeds uncapped: the re-check below, not
+			// this cap, is what guarantees nothing reaches an expired session.
+			if !s.reauthorizeInFlight(w, r, agentID) {
+				return
+			}
+		case remaining < timeout:
+			timeout = remaining
+		}
+	}
+
 	batch, err := s.hub.Wait(r.Context(), agentID, after, limit, timeout)
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -874,6 +899,20 @@ func (s *Server) handleWait(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.writeHubError(w, r, "wait", err)
+		return
+	}
+
+	// RE-AUTHORISE BEFORE DELIVERING (AUTH-2-FU-POLLEXPIRY). authMiddleware
+	// checked this request once, at admission; the poll may have been parked
+	// for minutes since. The session may have ended (leave, expiry, revocation)
+	// or the connection's certificate may no longer satisfy the invariant-11
+	// cross-check. Either way the answer is the refusal authMiddleware would
+	// give now, and the batch is NOT written. The cursor lives with the client
+	// and only moves when a batch is delivered, so the messages remain in the
+	// store, visible only to agentID, for the next poll that authenticates.
+	// This runs on a timeout too: the response then carries no messages, but
+	// a 200 would tell a revoked caller its credential still works.
+	if !s.reauthorizeInFlight(w, r, agentID) {
 		return
 	}
 	s.writeBatch(w, r, agentID, batch)

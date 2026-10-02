@@ -239,13 +239,11 @@ const (
 //     are opaque server-side handles rather than signed claims PRECISELY so
 //     they can be revoked before they expire, and a cache would hand back a
 //     window of its own TTL in which a revoked credential still works.
-//     But note the scope: "every request" is not "every moment". The check
-//     runs at ADMISSION and is never re-run for a request already in flight,
-//     so revocation and expiry are immediate only for the NEXT request. Polls
-//     admitted the instant before a revoke run to the end of their poll
-//     timeout and still deliver -- late by at most hub.MaxPollTimeout
-//     (5 minutes), never indefinitely. See KNOWN COVERAGE BOUNDARIES (2)
-//     below for the exact path and bound.
+//     But note the scope: "every request" is not "every moment". This
+//     function runs at ADMISSION only. The one handler that parks for
+//     messages, handleWait, re-runs the same decision itself
+//     (reauthorizeInFlight) immediately before it answers; see KNOWN
+//     COVERAGE BOUNDARIES (2) below for what that does and does not cover.
 //   - It never logs, echoes or otherwise records the token -- not truncated,
 //     not hashed, not in an error string. The only value that ever leaves this
 //     function is the resulting agent id.
@@ -272,29 +270,34 @@ const (
 // the next person to audit the 401 surface does not spend an afternoon
 // rediscovering it.
 //
-// (2) TEMPORAL -- an admitted long poll outlives the check that admitted it
+// (2) TEMPORAL -- an admitted request outlives the check that admitted it
 // (external security review, 2026-08-08, F8/S8b). This function is a gate, not
-// a supervisor: it runs ONCE, at admission, and nothing re-evaluates the
-// credential while the handler runs. That is invisible for a handler returning
-// in microseconds and load-bearing for one that parks. handleWait
-// (GET /v1/wait, in messages.go) does NOT authenticate -- it reads the principal
-// THIS function already attached, via messagingPrincipal, which checks nothing --
-// and then blocks in hub.Wait for the poll timeout with no re-check. So a poll
-// admitted the instant before its session is revoked -- or before it expires --
-// serves to the end of that timeout and still delivers the messages that arrive
-// during it. Two bounds, both hard. TIME: one poll timeout. hub.Wait clamps to
-// hub.MaxPollTimeout (5 minutes) and hub.Open clamps the operator's
-// -poll-timeout flag to the same ceiling, so neither a client asking for more
-// (readTimeoutParam 400s it) nor a misconfigured flag can widen it. VOLUME: an
-// agent may hold up to hub.MaxWaitersPerAgent (32) polls at once, so the lag can
-// cover 32 batches, not one. Re-polling does NOT chain past a revoke: /v1/wait
-// is not on unauthenticatedRoutes, so the next poll is refused here.
-// Closing it is AUTH-2-FU-POLLEXPIRY
-// (03d7ca66-110e-4560-803e-1a7825d1accc), which caps the wait at
-// min(pollTimeout, time.Until(principal.ExpiresAt)) and re-authenticates before
-// delivering. Until that lands, "revocation is immediate" (DECISIONS.md,
-// 2026-08-02) should be read as immediate for the next request, and up to one
-// poll timeout late for a poll already parked.
+// a supervisor: it runs ONCE, at admission. That is invisible for a handler
+// returning in microseconds and matters for one that parks.
+//
+// For GET /v1/wait (handleWait, messages.go) this is CLOSED by
+// AUTH-2-FU-POLLEXPIRY (03d7ca66-110e-4560-803e-1a7825d1accc). handleWait does
+// two things this function cannot:
+//
+//   - It caps the park at min(poll timeout, time until principal.ExpiresAt),
+//     so a poll never stays parked past its session's end.
+//   - Immediately before it answers -- with messages or with a timeout -- it
+//     calls reauthorizeInFlight, which re-runs THIS function's decision against
+//     live state: the bearer token must still authenticate, must still name the
+//     same agent, and enforceCertBinding must still pass for the connection's
+//     certificate. A session dropped while parked (leave, expiry, revocation)
+//     gets the same 401 this function writes; a binding that changed under the
+//     connection gets the same 403. Nothing is delivered and the client's
+//     cursor is not advanced, so the messages stay in the store for a poll that
+//     re-authenticates.
+//
+// What remains. The re-check and the response write are not atomic, so a
+// revoke landing between them still delivers that one batch -- a window of
+// microseconds, not a poll timeout. GET /v1/liveness/wait re-authenticates the
+// session before every answer (LIVE-6) but does not re-run enforceCertBinding.
+// Re-polling never chains past a revoke: neither route is on
+// unauthenticatedRoutes, so the next poll is refused here. hub.MaxWaitersPerAgent
+// is 1, so an agent has at most one parked /v1/wait at a time.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if IsUnauthenticatedRoute(r.URL.Path) {
@@ -459,4 +462,65 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 func (s *Server) writeUnauthorized(w http.ResponseWriter, r *http.Request, challenge, reason string) {
 	w.Header().Set("WWW-Authenticate", challenge)
 	s.writeJSON(w, r, http.StatusUnauthorized, ErrorResponse{Error: reason})
+}
+
+// reauthorizeInFlight re-runs authMiddleware's decision for a request that was
+// admitted earlier and has been parked since (AUTH-2-FU-POLLEXPIRY). It returns
+// true when the request may still be answered for agentID. On false it has
+// already written the refusal, which is the response authMiddleware writes for
+// the same state:
+//
+//   - no auth service -> 401, invalid_token, "authentication required";
+//   - a token that no longer authenticates (unknown, expired, dropped by leave
+//     or revocation) -> 401, invalid_token, "invalid or expired credential";
+//   - a token that now names a different agent -> the same 401. Unreachable
+//     today (a token names one agent for its whole life) and refused anyway,
+//     because the alternative is answering one principal's poll for another;
+//   - a client certificate that no longer satisfies enforceCertBinding -> the
+//     403 enforceCertBinding writes at admission (invariant 11).
+//
+// It reads the token from the SAME request, so it re-checks the credential this
+// request was admitted on, never a new claim. It never disconnects (invariant
+// 10): a session ending mid-poll is ordinary, and a merely buggy client reaches
+// it. It is NOT a gate a route may use instead of authMiddleware; it repeats a
+// decision authMiddleware already made once for this request.
+func (s *Server) reauthorizeInFlight(w http.ResponseWriter, r *http.Request, agentID string) bool {
+	if s.auth == nil {
+		s.log.Warn("in-flight request refused: this server was built without an auth service",
+			"request_id", RequestIDFromContext(r.Context()),
+			"method", r.Method,
+			"path", r.URL.Path,
+		)
+		s.writeUnauthorized(w, r, wwwAuthenticateInvalidToken, "authentication required")
+		return false
+	}
+	token, err := bearerToken(r)
+	if err != nil {
+		// Unreachable: authMiddleware admitted this same request on this same
+		// header. Refused with the middleware's answer rather than assumed.
+		s.log.Warn("in-flight request refused: its bearer credential no longer parses",
+			"request_id", RequestIDFromContext(r.Context()),
+			"method", r.Method,
+			"path", r.URL.Path,
+			"err", err,
+		)
+		s.writeUnauthorized(w, r, wwwAuthenticateInvalidRequest, "authentication required")
+		return false
+	}
+	principal, err := s.auth.Authenticate(token)
+	if err == nil && principal.AgentID != agentID {
+		err = errors.New("the bearer token now names a different agent than the one this request was admitted for")
+	}
+	if err != nil {
+		s.log.Info("in-flight request refused: its bearer token no longer authenticates, so nothing is delivered",
+			"request_id", RequestIDFromContext(r.Context()),
+			"method", r.Method,
+			"path", r.URL.Path,
+			"agent_id", agentID,
+			"err", err,
+		)
+		s.writeUnauthorized(w, r, wwwAuthenticateInvalidToken, "invalid or expired credential")
+		return false
+	}
+	return s.enforceCertBinding(w, r, agentID)
 }

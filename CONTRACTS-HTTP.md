@@ -182,7 +182,7 @@ added to it.
 | `POST` | `/v1/send` | bearer | 405 / 413 / 415 | any method but `POST` (`Allow: POST`); body over `httpapi.MaxMessageRequestBytes` (128 KiB); `Content-Type` not `application/json` |
 | `POST` | `/v1/send` | bearer | 503 | applied-key table at `hub.MaxIdempotencyEntries` (65536) — `Retry-After: 5`; **or** the hub cannot durably accept messages (`hub.ErrNotDurable` / `hub.ErrPoisoned`) — **no** `Retry-After`, because that is not transient |
 | `GET` | `/v1/messages` | bearer | 200 | `{"messages":[<message>...],"cursor":"<opaque>","more":false,"timed_out":false}` — history from a cursor; never parks. Query: `?cursor=<opaque>&limit=<1..256>` |
-| `GET` | `/v1/wait` | bearer | 200 | Same body. Parks until a visible message arrives or the deadline passes. Query: `?cursor=<opaque>&limit=<1..256>&timeout=<1..300 seconds>` |
+| `GET` | `/v1/wait` | bearer | 200 | Same body. Parks until a visible message arrives or the deadline passes. **The park is capped at `min(timeout, time until the caller's session expires)`** (added 2026-10-02, `AUTH-2-FU-POLLEXPIRY`): a poll admitted near the end of its session stops parking at the expiry instant rather than at the full timeout, and the answer is then the `401` below, because the session no longer authenticates at that instant (a timed-out `200` only if the session still authenticates). Query: `?cursor=<opaque>&limit=<1..256>&timeout=<1..300 seconds>` |
 | `GET` | `/v1/messages`, `/v1/wait` | bearer | 200 | **A long-poll timeout is a 200**, with `"messages":[]`, `"timed_out":true` and the **same `cursor` that was sent**. It is never an error status: a quiet bus is the steady state. |
 | `GET` | `/v1/messages`, `/v1/wait` | bearer | 400 | `cursor` malformed, not base64url, or **bound to a different agent**; an **unknown cursor version is NOT a 400** — it is accepted and remapped to the start of the retained window (see below); `limit` not a positive integer or over 256; `timeout` not a positive whole number of seconds or over 300 |
 | `GET` | `/v1/messages`, `/v1/wait` | bearer | 403 | `{"error":"sender is not enrolled on this bus"}` — authenticated, but not on this bus's roster. The read paths **fail closed** rather than returning an empty batch; see the enrolment epoch below for why an unknown reader must never be read with no epoch. |
@@ -190,6 +190,8 @@ added to it.
 | `HEAD` | `/v1/agents`, `/v1/messages`, `/v1/wait` | bearer | 200 | **Added 2026-08-08 (CORE-7).** Accepted exactly as on the unauthenticated GET routes: same status, same headers, no body. Authentication is unchanged — `HEAD` goes through the same default-deny `authMiddleware` as `GET`, so an anonymous `HEAD` is 401. Safe because every `requireGET` route is a pure read: the cursor is the client-supplied `after`/`cursor` parameter, so a `HEAD` consumes and advances nothing a later `GET` needed. |
 | `GET` | `/v1/messages`, `/v1/wait` | bearer | 405 | any method but `GET` or `HEAD`; `Allow: GET, HEAD` (was `GET` before CORE-7) |
 | `GET` | `/v1/wait` | bearer | (none) | A **cancelled request context** (client hung up, or server shutting down) writes no response at all — there is nobody to write to. Distinct from a timeout, which is a 200. |
+| `GET` | `/v1/wait` | bearer | 401 | **NEW (`AUTH-2-FU-POLLEXPIRY`, 2026-10-02).** A parked poll re-authenticates immediately before every answer — a message batch or a timeout alike (`reauthorizeInFlight`, `internal/httpapi/authmw.go`). If the session ended while parked (self-leave, expiry, or revocation), this is byte-identical to the `401` `authMiddleware` gives a fresh request with that token: same body, same `WWW-Authenticate`, and **no `Connection: close`** (invariant 10). Nothing is delivered and the client's cursor does not advance, so the batch stays in the store, visible only to that agent, for a poll that re-authenticates at the same cursor. Residual: the re-check and the response write are not atomic, so a revoke landing between them still delivers that one batch — a window of microseconds, not a poll timeout. |
+| `GET` | `/v1/wait` | bearer | 403 | **NEW (`AUTH-2-FU-POLLEXPIRY`, 2026-10-02).** The same in-flight re-check, for the case where the connection's client certificate no longer satisfies invariant 11's cross-check (e.g. it was bound to a DIFFERENT agent while the poll was parked). Byte-identical to the cross-check's `403` for a fresh request over that certificate (`### Invariant 11's cross-check on the agent plane` below). Nothing is delivered, no disconnect. **Known gap:** `GET /v1/liveness/wait` re-authenticates the session before every answer (LIVE-6) but does NOT re-run this cross-check — see `## Liveness routes` below. |
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 200 | **NEW (`ACK-9`, 2026-08-16).** Sender-visible delivery status; `{"rows":[...]}`, never empty/null. **200 whatever the key is** — never existed, swept, somebody else's and malformed are one byte-identical answer, and there is no 400/403/404 branch **on the key**. (The 400 and 429 rows below are judgements about the caller's own `wait` parameter and its own parked-request count, not about the key.) See `## The SENDER-visible ack-status route` near the end of this file for the full oracle rule, the `?wait=` long-poll and the response shape. Registered only when `Options.AckStatus` is set; otherwise this path 404s through the catch-all. |
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 400 | `wait` present but not a positive whole number of seconds, or over `hub.MaxPollTimeout` (300s) — refused, never clamped |
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 429 | `wait` requested while this **principal** already has `maxParkedAckStatusPerAgent` (32) requests parked on this route. `Retry-After: 1`. Decided from the caller's own parked count and **nothing about the key**, so an unknown key and a live non-terminal one are refused identically. See the limits table below. |
@@ -1355,7 +1357,10 @@ get built):
 
 **Every other route requires `Authorization: Bearer <token>`**, where `<token>` is the opaque handle
 returned by a COMPLETED `/v1/session/complete` — not a signed claim, so every request re-checks live
-session state, which is what makes revocation and expiry immediate; nothing here is cached. The 401
+session state, which is what makes revocation and expiry immediate; nothing here is cached. (For a
+request that PARKS rather than returning immediately — `GET /v1/wait` — "every request" on its own is
+not quite "every moment"; see the `AUTH-2-FU-POLLEXPIRY` note under `### Invariant 11's cross-check on
+the agent plane` below for the narrow residual window.) The 401
 body is always the standard `{"error":"..."}` envelope and is one of exactly two strings, deliberately
 never anything more specific:
 
@@ -1549,11 +1554,16 @@ bugs:**
    only automatic bound on a leaked client key. Filed as `MTLS-CROSSCHECK-FU-CERTEXPIRY` (P1), which
    must land before any deployment binds certificates it cannot rotate.
 
-**The check is a gate at request admission, not a supervisor.** A long poll admitted the instant
-before a binding is retired runs to the end of its poll timeout — bounded by `hub.MaxPollTimeout`
-(5 minutes) — exactly as it outlives a revoked session. Closing that is owned by the task titled
-`AUTH-2-FU-POLLEXPIRY` (id `03d7ca66-110e-4560-803e-1a7825d1accc`; it has no short key), which must
-now re-evaluate **both** the session and this cross-check before delivering, not the session alone.
+**The check is a gate at request admission, not a supervisor** — for every route except `GET
+/v1/wait`. **SUPERSEDED 2026-10-02 (`AUTH-2-FU-POLLEXPIRY`, `03d7ca66-110e-4560-803e-1a7825d1accc`):**
+this paragraph used to say a long poll admitted the instant before a binding is retired runs to the
+end of its poll timeout — bounded by `hub.MaxPollTimeout` (5 minutes) — exactly as it outlives a
+revoked session. That is no longer true for `GET /v1/wait`: `handleWait` re-runs this exact
+cross-check (`reauthorizeInFlight`, `internal/httpapi/authmw.go`) immediately before every answer, a
+message batch or a timeout alike, and refuses with the same 403 on a mismatch — see the `GET /v1/wait`
+403 row above. What remains: the re-check and the response write are not atomic, so a retirement
+landing between them still delivers that one batch (microseconds, not a poll timeout), and `GET
+/v1/liveness/wait` re-authenticates the session on wake (LIVE-6) but does not re-run this cross-check.
 
 **Enrolment is still NOT invite-gated** — nothing here changes that; see `invite_required` in the
 discovery-document section above.

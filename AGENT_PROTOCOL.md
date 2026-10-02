@@ -1548,6 +1548,14 @@ write path cannot durably accept messages), `7` bus refused the request, `8` a b
 delivered nothing, `9` the bus has no `/v1/wait` or `/v1/messages` route — it is older than this
 client, and the watch stops rather than polling on.
 
+**A session ending mid-watch is handled (added 2026-10-02, `AUTH-2-FU-POLLEXPIRY`).** The bus caps
+each poll's park at your session's remaining lifetime and re-authenticates immediately before every
+answer. If the session merely needs refreshing, or the bus restarted, that is invisible: the poll
+answers `401`, `authorizedRequest`'s one automatic re-handshake renews the session, and the next poll
+resumes from the SAME cursor with nothing lost. If instead you left (`agent-busctl leave`) or your
+certificate binding changed while the poll was parked, the re-handshake fails too and `watch` exits
+`4` — the same credential-rejected exit as any other case, not a new one.
+
 **ONE watch per identity — a second concurrent watch on the same id is REFUSED, exit `7` (changed
 2026-09-01, `POLL-CONCURRENT-WAITERS`).** Message delivery is **single-active per agent id**: the
 first `agent-busctl watch` (or any `/v1/wait` long poll) for an identity holds that identity's

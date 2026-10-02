@@ -168,6 +168,16 @@ func SetWaiterParkedHook(fn func()) (restore func()) {
 	return func() { waiterParkedHook.Store(prev) }
 }
 
+// PollTimeout reports the long-poll timeout Wait applies when its caller passes
+// none: the operator's -poll-timeout, already defaulted and clamped to
+// MaxPollTimeout by Open.
+//
+// The HTTP layer needs the RESOLVED value, not the flag, because it caps a
+// parked /v1/wait at the caller's session expiry (AUTH-2-FU-POLLEXPIRY): it can
+// only take min(timeout, time to expiry) once it knows what "no timeout given"
+// would have meant.
+func (h *Hub) PollTimeout() time.Duration { return h.pollTimeout }
+
 // clampLimit bounds a client-requested batch size.
 func clampLimit(limit int) int {
 	if limit <= 0 {
