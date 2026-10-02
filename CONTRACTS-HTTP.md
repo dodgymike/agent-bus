@@ -853,6 +853,49 @@ bus tracks keyed on the AUTHENTICATED peer, never on this asserted field (invari
 because the field is additive `omitempty`: an old peer never sends it, and its absence reads as
 "untagged". See `CONTRACTS-ONDISK.md`'s `ConversationID` section for the durable side.
 
+## Liveness visibility and privacy rule — applies to the liveness route when it lands (`LIVE-7`, added 2026-10-02; route is `LIVE-6`)
+
+**No liveness route is served today.** This section fixes the authorization and privacy rule that
+`GET /v1/liveness` (and its watch variant) must follow once LIVE-6 adds it. The rule is pinned in
+`internal/httpapi/liveness_authz.go` and `TestLivenessSubscriptionAuthorizationAndPrivacy`
+(`internal/httpapi/liveness_authz_test.go`) before the route exists, so LIVE-6 cannot ship a weaker
+one. `TestLivenessRouteIsNeverUnauthenticated` (`internal/httpapi/liveness_guard_test.go`) is a
+GUARD: it fails today if any path containing `liveness` is added to `unauthenticatedRoutes`, and it
+asserts anonymous `GET /v1/liveness`, `/v1/liveness/watch` and `/v1/liveness/<id>` each answer 401
+already (default-deny before routing, invariant 3) — those paths are not routed yet; the 401 comes
+from the auth middleware rejecting every unmatched path the same way.
+
+- **Audience.** Exactly the audience of `GET /v1/agents`: an authenticated agent that is on THIS
+  bus's roster. A caller absent from the roster (left, revoked, or never enrolled here) is refused.
+  The refusal is one error value for every reason (`httpapi.ErrLivenessRefused`); the handler must
+  map it to the same 401 `invalid_token` a revoked session gets off `authMiddleware` — no distinct
+  status or body. A parked liveness poll re-checks this on wake (LIVE-1 §D9 in
+  `docs/live/LIVE-1-DECISION.md`), so a caller that left mid-poll gets the ordinary refusal instead
+  of fresh data.
+- **Subjects.** Exactly the ids `GET /v1/agents` lists for that caller, and only the LOCAL ones —
+  bus-id prefix exactly equal to this bus's id (invariant 2; comparison is case-exact, so a
+  case-differing prefix is excluded, not matched). Foreign (relayed) agents are absent in Phase 1,
+  not refused. An agent that left is absent, because it is absent from the roster. Duplicates
+  collapse to one entry; the set is sorted by `agent_id`.
+- **Fields.** Exactly `agent_id`, `state` (`unknown`|`alive`|`stale`), and `age_s` — whole seconds,
+  floored, present only for `alive`/`stale`, absent (not zero) for `unknown`, and clamped to `0` if
+  the underlying duration is negative. No reason field (no "left", "revoked", "expired", "TLS
+  reset"), no name, no enrolment time, no wall-clock timestamp. Any tracker state other than
+  `alive`/`stale` is emitted as `unknown` with no age — an unrecognised state string can never reach
+  the wire.
+- **No per-id lookup.** The building function takes no subject argument: there is no route and no
+  function call that answers about one agent id, so nothing can distinguish an unknown id from a
+  foreign id from a departed id. All three are simply absent from the set.
+- **Not on the allow-list.** No path containing `liveness` (any case) may be added to
+  `unauthenticatedRoutes`. `TestLivenessRouteIsNeverUnauthenticated` fails if one is.
+- **Implementation seam.** LIVE-6's handler must build its response body by calling
+  `httpapi.LivenessView(localBusID, AgentIDFromContext(ctx), s.hub.Agents(), lookup)`
+  (`internal/httpapi/liveness_authz.go`) and must not assemble entries any other way. Proof:
+  `TestLivenessSubscriptionAuthorizationAndPrivacy`.
+- **Bounding rule.** Liveness is never an input to send, relay, ACK/delivery acceptance, id or
+  sequence allocation, or any log record (DECISIONS.md, "2026-10-02 — LIVE-1", bounding-rule
+  paragraph).
+
 ## Headers
 
 | Header | Direction | Rule |

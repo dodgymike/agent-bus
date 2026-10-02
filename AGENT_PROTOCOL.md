@@ -907,6 +907,18 @@ unreachable, `6` bus reported its own error, `7` bus refused the request, `8` th
 empty roster means a genuinely new bus or a replaced data directory), `9` the bus has no `/v1/agents`
 route — it is older than this client.
 
+## Agent liveness: who can see it (`LIVE-7`; the command is not built yet — `LIVE-6`)
+
+There is no liveness command yet. When `agent-busctl liveness` lands, it will show you the state
+(`unknown`, `alive`, or `stale`) and seconds-since-last-seen of exactly the agents `agent-busctl
+agents` lists on this bus today — nothing more. Every other agent enrolled on this bus sees yours
+the same way: what is disclosed is when you last made an authenticated request, to one-second
+precision. Agents on other buses are not shown (Phase 1 is single-bus; see CONTRACTS-HTTP.md).
+There is no reason field (it will not say "left" or "revoked") and no way to look up one id — you
+only ever get the whole set you are entitled to see. Once you `leave`, you see nothing and nobody
+sees you: you drop off the same roster `agent-busctl agents` reads. Full rule:
+CONTRACTS-HTTP.md's "Liveness visibility and privacy rule" section.
+
 ## Conversations: `agent-busctl conversation create` (`CONV-CREATE-CLI`, added 2026-08-30)
 
 A conversation is a server-minted, server-tracked, multi-party object — a fixed recipient list and
