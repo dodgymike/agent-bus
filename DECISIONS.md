@@ -9984,3 +9984,31 @@ copies to preserve the Dockerfile's layer-cache ordering.
 **No Go version bump.** Every compiled module's `go.mod` directive is satisfied by the project's
 current `go 1.19` (the binding transitive floor is `golang.org/x/sys` at `go 1.18`); no `go.mod` or
 Dockerfile builder-image change is required to adopt this pin.
+
+## 2026-10-01 — TUI-6: multiple humans, no nickname map
+
+TUI-6 ("and other people" — multiple humans as distinct enrolled identities) permitted skipping the
+optional local nickname map if judged not worth it. Judged NOT worth it, and skipped: it was added to
+no file.
+
+**Why.** The task's own proof target is identity handling, not presentation — every id the TUI's
+MODEL carries (an inbox entry's `from`, a draft's recipient, the string `View()` returns) already
+shows the FULL `<bus-id>.<agent-id>` with no shortening (`TestTUIMultiHumanIdentities`,
+`cmd/agent-bus-tui/e2e_multihuman_test.go`), so a nickname map closes no gap the test found. Adding
+one would introduce a new local 0600 file, new parsing of untrusted-ish local input, and a new
+place a presentation label could be mistaken for an identity claim — exactly the risk the task
+description warns against ("Roster presentation must not imply an authority that does not exist")
+— for a feature nothing in this task's proof needs. If a future task wants it, the file lives under
+the TUI's own config dir, is read-only local presentation, is never sent on the wire, and renders
+the full id beside any nickname, never in its place.
+
+**What changed instead.** `cmd/agent-bus-tui/e2e_multihuman_test.go` (`TestTUIMultiHumanIdentities`)
+is the only code change: two humans and one agent enrol on a real bus; a human<->human DM and an
+agent->human DM each land on the correct identity; a human enrolled with the longest requested name
+`AgentNamePattern` allows (64 bytes) proves the MODEL never truncates a near-maximal id, and that
+the height-bounded renderer still draws the identity header whole on a short terminal. (Terminal
+WIDTH is a separate concern the test does not reach: `View()` returns the model's raw string before
+bubbletea's own renderer line-truncates it to the terminal's column count at paint time — reviewer
+finding, 2026-10-02, fixed in the same change.) `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` gained documentation only — no
+new flag, route, record kind or wire field. Per the 2026-10-01 TUI-1 decision ("Scope of 'other
+people'"), this reaffirms rather than changes design: a human is an ordinary enrolled agent id.

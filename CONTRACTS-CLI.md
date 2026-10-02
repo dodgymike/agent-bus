@@ -31,8 +31,39 @@ Three binaries live here:
   message, and any edit to the text discards the key (invariant 10). Opening another recipient parks
   the current draft with its key; re-opening that recipient restores both. Every bus-sourced string
   is rendered through `client.TerminalSafe`; the view is kept within the terminal height and draws at
-  most 6 lines of any one body. Bus errors go to a status line and do not exit the UI. No new flag, env var, route or on-disk file. An agent must never invoke this binary (see
-  `AGENT_PROTOCOL.md`).
+  most 6 lines of any one body. Bus errors go to a status line and do not exit the UI. `TUI-4`
+  (2026-10-01) added the monitor view: a read-only page of what `client/` can tell this principal
+  about its bus today. From the browse view only, `4` opens it (in a composer `4` is typed text);
+  `1`/`2`/`3` return to the browse view on that tab, `Tab` returns to the inbox view, `Shift-Tab`
+  returns to the conversations view; `r` refreshes the roster; `q`/`Esc` quit, the same as elsewhere;
+  every other key is ignored while the monitor is shown. Sources: the bus line (bus id, agent id, bus
+  URL) comes from the local identity record, no network call; the roster comes from `client.Agents`,
+  fetched on open (when a fetch is due) and every 15s while the view stays open, each call under its
+  own 10s deadline, with at most one call outstanding at a time; the roster is marked STALE once 45s
+  have passed since the last successful fetch; a call still outstanding past its 10s deadline is
+  reported as "the bus is not responding" and the view keeps drawing from the last snapshot. The inbox
+  flow pane is routing metadata only — time, sender, recipients, broadcast/conversation — of messages
+  delivered to or sent by this principal in this session (last 1000 kept, same cap as the inbox
+  itself), never a body (invariant 6). Health, status counters, per-agent liveness and telemetry are
+  not available and render as explicit "unavailable" rows naming the task that owns the datum
+  (`ADMIN-2`, `ADMIN-8`, `LIVE-6`, `ADMIN-C3`); follow-ups `TUI-20` (health), `TUI-21` (liveness),
+  `TUI-22` (counters), `TUI-23` (telemetry) are expected to render them once those land. Every
+  bus-sourced string in the monitor goes through `client.TerminalSafe`, and the view is bounded by the
+  terminal's height and width like the rest of the TUI. No new flag, env var, route or on-disk file. An agent must never invoke this binary (see
+  `AGENT_PROTOCOL.md`). `TUI-6` (2026-10-01, `TestTUIMultiHumanIdentities`) confirms this holds for
+  MULTIPLE humans, each running their own TUI process over their own identity directory: every id the
+  MODEL carries (an inbox entry's sender, a draft's recipient, the string `View()` returns) is the
+  full server-minted `<bus-id>.<agent-id>` with no shortening, including one enrolled with the
+  longest requested name `AgentNamePattern` allows (64 bytes) — `render()`'s header and footer are
+  never height-clamped, only the scrollable list is, so a long id cannot push the identity header
+  off a short terminal. This is a claim about the MODEL layer only: `View()`'s raw string is not
+  what a real terminal paints — bubbletea's own renderer line-truncates to the terminal's column
+  count at paint time, same as it would for any other long line, and this task did not change that.
+  No new principal type, record kind or wire field: a human is an ordinary enrolled agent id (DECISIONS.md 2026-10-01,
+  "Scope of 'other people'"), so getting several people onto one bus is several invites, documented
+  in `AGENT_PROTOCOL.md`'s "Getting the binary" section. No local nickname map was added — judged not
+  worth the extra local-file surface for what the task asked to prove; every id already renders in
+  full, so a display alias would add risk without closing a gap.
 
 ---
 

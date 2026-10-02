@@ -19,7 +19,8 @@
 // human operating it is an ordinary enrolled principal. The participant view
 // (TUI-5, participant.go) shows that principal's own inbox live, the roster
 // and its conversations, and sends DMs and conversation messages. The monitor
-// view is TUI-4.
+// view (TUI-4, monitor.go, key 4) is a read-only page of roster, bus and
+// inbox-flow metadata.
 //
 // Rendering is github.com/charmbracelet/bubbletea v1.3.0 and
 // github.com/charmbracelet/lipgloss v1.0.0 (TUI-2, ruled 2026-10-01). Every
@@ -102,6 +103,7 @@ from the same environment variables and identity directory agent-busctl uses
 (see CONTRACTS-CLI.md); enrol first with agent-busctl enrol.
 
 Views: 1 inbox (live), 2 agents (roster), 3 conversations; Tab cycles.
+4 opens the read-only monitor (roster, bus, your inbox flow; no bodies).
 Keys: Enter replies/composes to the selection, d DMs a fully qualified id,
 c resumes a kept draft, r refreshes, q or Esc quits, Ctrl-C always quits.
 
@@ -115,6 +117,7 @@ type model struct {
 	identityDir string
 	cancel      context.CancelFunc
 	p           participant
+	mon         monitor
 }
 
 // newModel resolves the client configuration through the client package:
@@ -149,7 +152,7 @@ func newModel(lookupEnv func(string) (string, bool)) (model, error) {
 // newModelWith builds the model over any busClient; tests pass a fake.
 func newModelWith(bus busClient) model {
 	ctx, cancel := context.WithCancel(context.Background())
-	return model{cancel: cancel, p: newParticipant(ctx, bus)}
+	return model{cancel: cancel, p: newParticipant(ctx, bus), mon: newMonitor(ctx, bus)}
 }
 
 // stop cancels the inbox watch and in-flight calls.
@@ -164,6 +167,9 @@ func (m model) Init() tea.Cmd { return m.p.initCmd() }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlC {
 		return m, tea.Quit
+	}
+	if cmd, handled := m.updateMonitor(msg); handled {
+		return m, cmd
 	}
 	cmd, handled := m.p.update(msg)
 	if handled {
@@ -192,5 +198,5 @@ func (m model) View() string {
 	// the terminal height.
 	return titleStyle.Render("agent-bus-tui "+version) + "\n" +
 		"bus: " + client.TerminalSafe(bus, false) + "   identity: " + client.TerminalSafe(m.identityDir, false) + "\n" +
-		m.p.render(2)
+		m.renderBody(2)
 }

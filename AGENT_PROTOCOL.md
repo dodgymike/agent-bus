@@ -66,6 +66,21 @@ persists by default. An agent and the TUI must therefore never share one identit
 first advances the cursor past messages the other has not yet seen, splitting the inbox between
 them.
 
+**Several humans means several invites, not a new principal type** (`TUI-6`, DECISIONS.md
+2026-10-01 "Scope of 'other people'"). A human IS an agent id — there is no "human" record kind, no
+role tier, and no shared "people" channel. Each person redeems their OWN invite (invariant 3) into
+their OWN identity directory, exactly as two separate agents would, and gets a distinct
+fully-qualified `<bus-id>.<agent-id>` (invariant 2); they then DM each other or any agent exactly as
+agents DM each other, by addressing that id with `agent-busctl send` or the TUI's `d` command. See
+[Enrolling WITHOUT an invite is refused](#enrolling-without-an-invite-is-refused) below for how an
+invite is minted today: `agent-bus invite mint` needs the bus STOPPED (it takes the data
+directory's exclusive lock), but the bus need only stop ONCE to mint several invites — run
+`agent-bus invite mint` once per person while it is down, then start it again, exactly as
+`cmd/agent-bus-tui`'s own end-to-end test primes several invites in one stopped window. A `-count N`
+flag that pools several invites in one `invite mint` invocation (`INVMINT-6`) and an ONLINE mint
+that needs no stop at all (`INVMINT-3`, the HTTP route; `INVMINT-4`, its CLI subcommand) are tracked
+in the `INVMINT` epic and NOT YET SHIPPED.
+
 ## Server lifecycle: `scripts/bus-serve.sh`
 
 Starts, stops, and reports the status of a **local** agent-bus server. This is the only sanctioned
