@@ -246,6 +246,31 @@ func (k *killAfterMessageCount) Write(e wal.Entry) (wal.Committed, error) {
 	return c, nil
 }
 
+// Begin satisfies admission.go's txnLog seam, which hub.Open now REQUIRES of
+// any non-nil Durable (AUTH-14). For every entry but the last one counted it
+// delegates to the real Begin, letting writeAdmitted's own Commit complete the
+// write normally; for the last one it does the full two-phase write itself
+// (Begin alone cannot observe a commit, and that is the point being killed
+// after) and kills before returning.
+func (k *killAfterMessageCount) Begin(e wal.Entry) (*wal.Txn, error) {
+	if passThroughSeqFloor(e) {
+		return k.l.Begin(e)
+	}
+	if len(e.Idem) == 0 {
+		return nil, errors.New("child: committed peer-bucket fixture has no applied-key record")
+	}
+	if k.remaining > 1 {
+		k.remaining--
+		return k.l.Begin(e)
+	}
+	if _, err := k.l.Write(e); err != nil {
+		return nil, err
+	}
+	k.remaining--
+	killSelf()
+	return nil, nil // unreachable: killSelf never returns
+}
+
 // runRelayIngestCrashChild re-execs this test binary at the given crash point
 // and asserts the child really DIED ON SIGKILL rather than failing its own
 // assertions — without that check a broken child would silently turn the parent

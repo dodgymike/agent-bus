@@ -34,21 +34,25 @@ func waitForWaiters(t *testing.T, h *hub.Hub, n int, why string) {
 	}
 }
 
-// probeLog wraps the real durable log so a test can observe the write path.
-// onWrite runs INSIDE Write, after the entry is committed and fsynced and
-// before Write returns — which is exactly the window POLL-2's ordering claim
-// is about.
+// probeLog is a wal.Applier that observes the write path from INSIDE
+// Txn.Commit (internal/wal/log.go): onApply runs after the commit record is
+// appended and fsynced and before Commit returns to its caller — the exact
+// window POLL-2's ordering claim is about, and a TIGHTER one than wrapping
+// DurableLog.Write would give (Txn.Commit's own doc comment: "append+fsync
+// the commit record FIRST, apply to memory SECOND, return THIRD"). This is
+// also the window production uses: AUTH-14 requires every Durable to expose
+// Begin, so writeAdmitted always commits through the real *wal.Txn, and
+// nothing wrapping Write runs on that path at all (reliability-reviewer,
+// AUTH-14 review).
 type probeLog struct {
-	inner   *wal.Log
-	onWrite func()
+	onApply func()
 }
 
-func (p *probeLog) Write(e wal.Entry) (wal.Committed, error) {
-	c, err := p.inner.Write(e)
-	if p.onWrite != nil {
-		p.onWrite()
+func (p *probeLog) Apply(c wal.Committed) error {
+	if p.onApply != nil {
+		p.onApply()
 	}
-	return c, err
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -342,13 +346,18 @@ func TestWaiterWakeup(t *testing.T) {
 		// and never wake first: a waiter released before the commit is fsynced
 		// can observe a message a crash then un-observes (invariants 4 and 5).
 		//
-		// probeLog.onWrite runs after wal.Write has committed and fsynced and
-		// BEFORE publish continues, so at that instant no waiter may yet have
-		// been released. Both facts are recorded and compared afterwards; the
-		// check inside onWrite cannot call t.Fatal (wrong goroutine's stack for
-		// FailNow) so it records instead.
+		// probeLog.onApply runs after the commit record is fsynced and BEFORE
+		// Commit — and so writeAdmitted, and so publish — continues, so at that
+		// instant no waiter may yet have been released. Both facts are recorded
+		// and compared afterwards; the check inside onApply cannot call t.Fatal
+		// (wrong goroutine's stack for FailNow) so it records instead.
 		dir := t.TempDir()
-		lg := openTestLog(t, dir, true)
+		probe := &probeLog{}
+		lg, err := wal.Open(wal.LogOptions{Dir: dir, Applier: probe})
+		if err != nil {
+			t.Fatalf("wal.Open(%s): %v", dir, err)
+		}
+		t.Cleanup(func() { _ = lg.Close() })
 
 		var mu sync.Mutex
 		var (
@@ -358,8 +367,7 @@ func TestWaiterWakeup(t *testing.T) {
 			onWriteRanOnce bool
 		)
 
-		probe := &probeLog{inner: lg}
-		probe.onWrite = func() {
+		probe.onApply = func() {
 			mu.Lock()
 			defer mu.Unlock()
 			onWriteRanOnce = true
@@ -369,7 +377,7 @@ func TestWaiterWakeup(t *testing.T) {
 			writeReturned = time.Now()
 		}
 
-		h := newHubOverDurable(t, probe, lg, testBusID, "alpha", "beta")
+		h := newHubOverDurable(t, lg, lg, testBusID, "alpha", "beta")
 		a := agentID(t, testBusID, "alpha")
 		b := agentID(t, testBusID, "beta")
 
@@ -404,7 +412,7 @@ func TestWaiterWakeup(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		if !onWriteRanOnce {
-			t.Fatal("probeLog.onWrite never ran, so the ordering was never observed — this subtest proved nothing")
+			t.Fatal("probeLog.onApply never ran, so the ordering was never observed — this subtest proved nothing")
 		}
 		if releasedEarly {
 			t.Fatal("a parked waiter had ALREADY been released when the durable write returned: the wake ran before the commit was fsynced (invariant 4)")

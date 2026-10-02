@@ -173,6 +173,36 @@ func (k *killOnKind) Write(e wal.Entry) (wal.Committed, error) {
 	return c, nil
 }
 
+// Begin satisfies admission.go's txnLog seam, which hub.Open now REQUIRES of
+// any non-nil Durable (AUTH-14) — without it, writeAdmitted's AUTH-11
+// admission re-check could not run under the WAL's transaction lock. This
+// type's own kill points are keyed to k.kind, which in every test using this
+// fake is ack.RecordKind: a message send's own entry (store.RecordKind) always
+// takes the `e.Kind != k.kind` branch below, exactly as it does in Write, so
+// Begin changes nothing about where this fake actually kills the process.
+func (k *killOnKind) Begin(e wal.Entry) (*wal.Txn, error) {
+	if e.Kind != k.kind {
+		return k.l.Begin(e)
+	}
+	switch k.at {
+	case killAtBeforeWrite:
+		killSelf()
+	case killAtPrepare:
+		if _, err := k.l.Begin(e); err != nil {
+			return nil, err
+		}
+		killSelf()
+	}
+	// killAtCommit (or any other configured point reaching here): Begin alone
+	// cannot observe a commit, so do the whole two-phase write directly and
+	// kill once it is fsynced — the same thing Write does.
+	if _, err := k.l.Write(e); err != nil {
+		return nil, err
+	}
+	killSelf()
+	return nil, nil // unreachable: killSelf never returns
+}
+
 // runAckCrashChild re-execs this test binary at the given crash point and
 // asserts the child really DIED ON SIGKILL rather than failing its own
 // assertions — without that check a broken child would silently turn the parent

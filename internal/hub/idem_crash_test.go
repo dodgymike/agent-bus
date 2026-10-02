@@ -180,6 +180,25 @@ func (k *killAfterCommit) Write(e wal.Entry) (wal.Committed, error) {
 	return c, nil
 }
 
+// Begin satisfies admission.go's txnLog seam, which hub.Open now REQUIRES of
+// any non-nil Durable (AUTH-14). Begin alone cannot observe a commit — the
+// commit happens later, in writeAdmitted, on the *wal.Txn Begin returns — so
+// to kill AFTER the commit fsync this does the whole two-phase write itself,
+// exactly as Write does, and kills before returning.
+func (k *killAfterCommit) Begin(e wal.Entry) (*wal.Txn, error) {
+	if passThroughSeqFloor(e) {
+		return k.l.Begin(e)
+	}
+	if len(e.Idem) == 0 {
+		return nil, fmt.Errorf("child: the entry publish handed to the durable log carries NO applied-key record; the record must ride in the same two-phase transaction as the effect (IDEM-11)")
+	}
+	if _, err := k.l.Write(e); err != nil {
+		return nil, err
+	}
+	killSelf()
+	return nil, nil // unreachable: killSelf never returns
+}
+
 // killAfterPrepare stops the two-phase write between its two fsyncs: the PREPARE
 // record — carrying the applied-key record publish built — is durable and
 // complete, and no COMMIT record is ever written.
@@ -201,6 +220,29 @@ func (k *killAfterPrepare) Write(e wal.Entry) (wal.Committed, error) {
 	// Begin returns only after the PREPARE record is fsynced.
 	killSelf()
 	return wal.Committed{}, nil
+}
+
+// Begin satisfies admission.go's txnLog seam, which hub.Open now REQUIRES of
+// any non-nil Durable (AUTH-14). It IS this type's kill point now, not a
+// delegate to it: calling the real Begin and killing before returning to
+// writeAdmitted leaves exactly the dangling, unresolved prepare Write used to
+// leave.
+func (k *killAfterPrepare) Begin(e wal.Entry) (*wal.Txn, error) {
+	if passThroughSeqFloor(e) {
+		return k.l.Begin(e)
+	}
+	if len(e.Idem) == 0 {
+		return nil, fmt.Errorf("child: the entry publish handed to the durable log carries NO applied-key record; this crash point exists to prove an UNCOMMITTED one is not recovered, so it must be present to begin with")
+	}
+	if _, err := k.l.Begin(e); err != nil {
+		return nil, err
+	}
+	// Begin returns only after the PREPARE record is fsynced. The Txn
+	// writeAdmitted would have Begun is deliberately never resolved and the
+	// transaction lock is never released: nothing runs after the kill, so
+	// there is nothing to release it for.
+	killSelf()
+	return nil, nil // unreachable: killSelf never returns
 }
 
 // passThroughSeqFloor reports that e is a SEQUENCE-FLOOR record and must be

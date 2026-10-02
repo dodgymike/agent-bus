@@ -75,6 +75,26 @@ func (f *faultLog) Write(e wal.Entry) (wal.Committed, error) {
 	return f.inner.Write(e)
 }
 
+// Begin satisfies hub's internal txnLog seam (admission.go), which hub.Open
+// now REQUIRES of any non-nil Durable (AUTH-14) — without it, the AUTH-11
+// admission re-check could not run under the WAL's transaction lock, and
+// Open would refuse this fake outright. faultLog never needs to observe a
+// commit, only to fail BEFORE one, so this mirrors Write exactly.
+func (f *faultLog) Begin(e wal.Entry) (*wal.Txn, error) {
+	f.mu.Lock()
+	err, closed := f.err, f.closed
+	if err != nil || closed {
+		f.faulted++
+	}
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	// When closed, this reaches the real closed log and returns the real
+	// wal.ErrClosed.
+	return f.inner.Begin(e)
+}
+
 // poison makes every later Write fail with an error matching wal.ErrPoisoned.
 func (f *faultLog) poison() {
 	f.mu.Lock()

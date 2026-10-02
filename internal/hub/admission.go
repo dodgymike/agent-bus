@@ -94,17 +94,19 @@ const admissionAbortReason = "hub: admission re-check under the log lock refused
 //
 // Caller must hold writeMu.
 //
-// A DurableLog that does not expose Begin (a test double) gets admit run
-// immediately before Write: the window is narrowed to the gap between the two,
-// not closed. Production wires *wal.Log, which has Begin.
+// h.durable is GUARANTEED to implement txnLog here: Open (hub.go) refuses any
+// non-nil Durable that lacks Begin, with NO exception (AUTH-14), and a nil
+// h.durable never reaches this method — publish and IngestRelayed both refuse
+// with ErrNotDurable first. Reaching the type-assertion failure below is
+// therefore a PROGRAMMING ERROR, not a legitimate narrower-but-safe path to
+// run: it means Open's guarantee was bypassed somehow (h.durable is set only
+// from Options.Durable, once, at Open). It panics rather than silently
+// re-opening the send-vs-leave race AUTH-11 closed, which is what running the
+// pre-AUTH-14 check-then-write fallback here would do.
 func (h *Hub) writeAdmitted(e wal.Entry, admit func() error) (c wal.Committed, refused error, err error) {
 	tl, ok := h.durable.(txnLog)
 	if !ok {
-		if refused := admit(); refused != nil {
-			return wal.Committed{}, refused, nil
-		}
-		c, err := h.durable.Write(e)
-		return c, nil, err
+		panic("hub: internal: writeAdmitted called with a Durable that does not implement txnLog; Open should have refused this at startup (AUTH-14) — h.durable must never be set to anything but a Durable with Begin")
 	}
 
 	txn, err := tl.Begin(e)

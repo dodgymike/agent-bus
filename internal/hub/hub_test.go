@@ -291,6 +291,12 @@ func openHubOverDurable(t *testing.T, durable hub.DurableLog, lg *wal.Log, busID
 	t.Helper()
 	path := lg.Path()
 	roster := hub.NewStaticRoster()
+	// hub.Open refuses a non-nil Durable that lacks Begin, with no exception
+	// (AUTH-14): every fake in this package that this helper is handed now has
+	// Begin (wait_test.go's probeLog observes the write path via
+	// wal.LogOptions.Applier instead of wrapping Durable, so it needs none). A
+	// future fake that forgets Begin fails loudly right here via hub.Open's
+	// own refusal — there is deliberately no bypass left to swallow it.
 	h, err := hub.Open(hub.Options{
 		BusID: busID,
 		// The log's own directory, which is where main puts every durable file

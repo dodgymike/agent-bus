@@ -281,6 +281,17 @@ type Options struct {
 	// Durable is the two-phase write path. When nil the hub serves reads and
 	// refuses every send with ErrNotDurable — invariant 4 has no "best effort"
 	// setting.
+	//
+	// Open REQUIRES a non-nil Durable to also implement admission.go's txnLog
+	// seam (Begin), and REFUSES otherwise (AUTH-14). Without Begin,
+	// writeAdmitted's AUTH-11 re-check cannot run under the WAL's transaction
+	// lock and falls back to a narrower check-then-write window — exactly the
+	// race AUTH-11 closed. *wal.Log always has Begin, so this bites only a
+	// hand-rolled or test Durable that forgot the method; give it one instead
+	// of working around this (admission.go's txnLog doc comment explains why
+	// that is always possible — including for a double that wants to observe
+	// the commit instant, which should use wal.LogOptions.Applier instead of
+	// wrapping Durable; see internal/hub/wait_test.go's probeLog).
 	Durable DurableLog
 
 	// Replay rebuilds the serving copy from the durable log at startup. It may
@@ -667,6 +678,24 @@ func Open(o Options) (*Hub, error) {
 		// every one of them after a quarantine — with both copies validly signed
 		// and nothing downstream able to tell. See Options.DataDir.
 		return nil, errors.New("hub: open: a data directory is REQUIRED for a hub with a durable write path; it is where the message sequence floor (" + SeqFloorFileName + ") lives, and without it a WAL quarantine would reissue sequence numbers already handed to — and already signed by — a client (invariant 1)")
+	}
+	if o.Durable != nil {
+		// HARD, and SILENT in exactly the way the two checks above are silent.
+		// admission.go's writeAdmitted re-checks the roster UNDER THE WAL'S
+		// TRANSACTION LOCK (AUTH-11) by calling Begin on the durable log; a
+		// Durable that does not expose Begin makes writeAdmitted fall back to
+		// running the re-check before Write, with no lock held across it — the
+		// exact send-vs-leave race AUTH-11 closed, reopened quietly for any
+		// caller that wires a Durable missing one method. *wal.Log always has
+		// Begin (var _ txnLog = (*wal.Log)(nil) in admission.go pins that at
+		// compile time), so this refuses only a wiring mistake: a hand-rolled or
+		// test Durable that forwards Write but not Begin. See Options.Durable.
+		// NO EXCEPTIONS: a double that cannot add Begin (because it needs to
+		// observe the commit instant itself) should hook wal.LogOptions.Applier
+		// instead — see internal/hub/wait_test.go's probeLog — not bypass this.
+		if _, ok := o.Durable.(txnLog); !ok {
+			return nil, errors.New("hub: open: the configured Durable log does not implement the two-phase Begin seam (hub's internal txnLog interface, admission.go); writeAdmitted's AUTH-11 admission re-check can only run under the WAL's transaction lock when Begin is present, and without it the re-check silently falls back to a narrower check-then-write window — reopening the send-vs-leave race AUTH-11 closed. Wire *wal.Log (which always has Begin) or add a Begin method to the wrapper")
+		}
 	}
 	if o.RemoteRouter != nil && o.Egress == nil {
 		// THE SEQUENCING CONSTRAINT, MADE STRUCTURAL (RELAY-16-FU-SEQUENCING).
