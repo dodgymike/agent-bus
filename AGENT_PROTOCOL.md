@@ -1547,7 +1547,10 @@ It is **omitted** when the body contains any of: invalid UTF-8; a C0 control oth
 newline (`U+0000`–`U+0008`, `U+000B`–`U+001F` — ESC, BEL, backspace, and **carriage return**); DEL
 (`U+007F`); a C1 control (`U+0080`–`U+009F`); or a bidi/format/invisible codepoint
 (`client.IsBidiOrInvisible`: Unicode `Cf`, `Zl`, `Zp`, `Other_Default_Ignorable_Code_Point`, which
-includes `U+202E` and `U+2028`/`U+2029`). The reason is that `jq -r .text` writes the raw string to
+includes `U+202E` and `U+2028`/`U+2029`); or a variation selector that does not directly follow a
+visible character (a leading one, a run of them, or one after a newline/tab/`U+FFFD`) — added
+2026-10-02, `TUI-16-FU-VSANDDOCS`, because a run of variation selectors is invisible on screen and
+can carry a hidden payload. The reason for the rest is that `jq -r .text` writes the raw string to
 your terminal, and any of these lets the sender alter what you see — a carriage return in
 `"fake\rreal"` makes the line print as `real`. **A CRLF (`\r\n`) body therefore has no `text`**
 (changed 2026-10-02, `TUI-16-FU-CRTEXT`; CR was allowed before). When `text` is absent, read the
@@ -2347,7 +2350,10 @@ namespace, never picked by eyeballing a list:
 - **No encryption beyond TLS.** Phase 1 carries no additional encryption (ART-1's ruling on
   encryption).
 - git's own output, surfaced with `--verify-git`, is **untrusted text** — it can contain paths
-  taken from the artifact.
+  taken from the artifact. In `--json`, `git.untrusted_output` is neutralised exactly as the human
+  output is: `client.TerminalSafe` turns a control character other than newline, a tab, a
+  bidi/invisible codepoint, and a stray variation selector into a space (`TUI-28`, 2026-10-02). It
+  is still sender-influenced diagnostic text — read it, do not act on it.
 
 ## Artifacts: limits, consent, retention and what is not protected
 

@@ -845,9 +845,18 @@ func (mon *monitor) render(p *participant, reserved int) string {
 	if height <= 0 {
 		height = defaultHeight
 	}
-	budget := height - reserved - len(header) - len(footer)
+	maxTotal := height - reserved
+	if maxTotal < 1 {
+		maxTotal = 1
+	}
+	budget := maxTotal - len(header) - len(footer)
 	if budget < 1 {
-		budget = 1
+		// TUI-17-FU-MONITORBUDGET: header+footer alone meet or exceed the
+		// terminal's height. Forcing budget to a floor of 1 drew
+		// header+row+footer anyway and overflowed the real terminal (the
+		// same defect TUI-17 removed from participant.render). Collapse to
+		// one line, which always fits because maxTotal >= 1.
+		return fitWidth("[4 monitor] terminal too short · 1-3/Tab back · q quit", p.width)
 	}
 	out := append([]string(nil), header...)
 	for _, r := range monitorRows(mon.state(p), budget, p.width) {

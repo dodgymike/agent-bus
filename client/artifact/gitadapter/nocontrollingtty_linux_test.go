@@ -60,7 +60,9 @@ func parseProcStat(b []byte) (procStat, error) {
 // scans client/ test files too and bans the ioctls and raw syscalls that
 // creating one needs. Without script(1), or when the probe finds no
 // controlling terminal even for an unmodified child, the test skips and its
-// proof is VACUOUS.
+// proof is VACUOUS. A script(1) that cannot run `script -qec <cmd> /dev/null`
+// (BusyBox/Alpine, whose script has no -e) is detected by a no-op run first
+// and also skips (TUI-25-FU-BUSYBOXSKIP).
 func TestGitAdapterNoControllingTerminal(t *testing.T) {
 	if os.Getenv(ttyProbeEnv) == "1" {
 		runTTYProbe()
@@ -72,6 +74,9 @@ func TestGitAdapterNoControllingTerminal(t *testing.T) {
 	}
 	if _, err := exec.LookPath("cat"); err != nil {
 		t.Skip("cat is not on PATH (proof is VACUOUS)")
+	}
+	if detail, ok := scriptRunsProbe(scriptBin); !ok {
+		t.Skipf("script(1) at %s cannot run the probe (BusyBox/Alpine script has no -e): %s (proof is VACUOUS)", scriptBin, detail)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -132,6 +137,34 @@ func TestGitAdapterNoControllingTerminal(t *testing.T) {
 	}
 	if res["adapter_session_leader"] != "true" {
 		t.Errorf("child started with setProcessGroup is not a session leader (%q); it was not started with Setsid", res["adapter_session_leader"])
+	}
+}
+
+// scriptRunsProbe reports whether scriptBin accepts the -qec invocation the
+// probe uses, by running a no-op command the same way (TUI-25-FU-BUSYBOXSKIP).
+// BusyBox's script(1) has no -e and exits non-zero with a usage message; a
+// script(1) that cannot allocate a pty fails the same way. Either one makes
+// the environment unusable for this test, which is a skip, not a failure of
+// the code under test: the no-op command does not involve the adapter.
+func scriptRunsProbe(scriptBin string) (detail string, ok bool) {
+	cmd := exec.Command(scriptBin, "-qec", "exit 0", "/dev/null")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	done := make(chan error, 1)
+	if err := cmd.Start(); err != nil {
+		return err.Error(), false
+	}
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Sprintf("%v: %s", err, strings.TrimSpace(out.String())), false
+		}
+		return "", true
+	case <-time.After(30 * time.Second):
+		_ = cmd.Process.Kill()
+		<-done
+		return "a no-op command under script(1) did not finish in 30s", false
 	}
 }
 

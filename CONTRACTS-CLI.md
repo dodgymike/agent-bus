@@ -84,6 +84,11 @@ Three binaries live here:
   `View()`'s raw string is not what a real terminal paints — bubbletea's own renderer line-truncates
   to the terminal's column count at paint time, same as it would for any other long line, and this
   task did not change that.
+  **`TUI-17-FU-MONITORBUDGET` (2026-10-02):** the monitor view (key `4`, `monitor.render()`) had the
+  same defect — on a terminal too short for its own header+footer, the row budget floored to 1 and
+  drew header+row+footer anyway, overflowing the real terminal. It now collapses the same way the
+  participant view does: a single line, `"[4 monitor] terminal too short · 1-3/Tab back · q quit"`,
+  fit to the terminal width.
   No new principal type, record kind or wire field: a human is an ordinary enrolled agent id (DECISIONS.md 2026-10-01,
   "Scope of 'other people'"), so getting several people onto one bus is several invites, documented
   in `AGENT_PROTOCOL.md`'s "Getting the binary" section. No local nickname map was added — judged not
@@ -2110,9 +2115,16 @@ resume from a cursor printed after it.
 present only when `--verify-git` ran a check, is `{"kind","repo","ok","base_commit",
 "base_present","checked_against","prerequisites","missing_prerequisites","refs",
 "untrusted_output"}` — `untrusted_output` and any ref name in `refs` are **UNTRUSTED TEXT** taken
-from the artifact or from git's own output on it, never sanitized server-side. `"ok": true` means
-the command produced this object, not that every artifact was delivered — branch on `exit_code` and
-each artifact's `outcome`.
+from the artifact or from git's own output on it, never sanitized server-side (there is no server
+in this check; it runs locally). **(2026-10-02, `TUI-28`)** `untrusted_output` IS now neutralised by
+the CLI itself before it reaches `--json`: `verifyGit` passes it through `client.TerminalSafe(…,
+true)` — the same text the human form of `receive` prints — so a control character other than
+newline, a tab, a bidi/invisible codepoint, and a stray variation selector all become a space;
+`client/artifact/gitadapter` had already mapped control bytes other than LF/TAB and every
+non-ASCII byte to `'?'` before this, so this does not rely on that staying so. It is still
+sender-influenced diagnostic text — do not act on its content, only display or log it. `"ok": true`
+means the command produced this object, not that every artifact was delivered — branch on
+`exit_code` and each artifact's `outcome`.
 
 `receive`'s exit code is the code of the artifact that stopped it; failing that, the code of the
 first artifact not delivered; failing that, `0`. `8` (`ExitEmpty`) when no artifact was pending.
@@ -2933,7 +2945,7 @@ Exported surface as of 2026-08-02:
 | `KeyRing`, `DirKeyRing` (`NewDirKeyRing`, `MessagingKey`, `Trust`, `List`), `TrustedKey`, `TrustedKeysDirName`, `ErrNoTrustedKey`, `Config.KeyRing` | (2026-08-07) The local trust store. A `nil` `Config.KeyRing` means a `DirKeyRing` under `<identity-dir>/trusted-keys`; it is **not** a way to turn verification off — a `KeyRing` holding nothing means "this agent trusts nobody" and every message is unverifiable. Fail closed. |
 | `RejectionReason` (+ `RejectedNoTrustedKey`, `RejectedMalformedKey`, `RejectedNoSignature`, `RejectedSignatureEncoded`, `RejectedSignatureLength`, `RejectedNotCanonical`, `RejectedSignatureInvalid`), `RejectedMessage`, `Batch.Rejected` | (2026-08-07) The verification-failure vocabulary. **Declared, json-tagged and stable — but NOT YET PRODUCED**: `Client.Read` does not verify, so `Batch.Rejected` is always empty today. The settled policy these encode, for when the wiring lands: on failure the **cursor ADVANCES**, the **body is DISCARDED** and never handed to the caller, and the event is **recorded loudly** (message id, sender, which check failed). Fail-closed applies to the BODY, not the CURSOR — blocking the cursor would hand anyone who can inject one bad message a permanent DoS against that agent. |
 | `MaxBodyBytes`, `MaxBatchLimit`, `DefaultBatchLimit`, `MaxPollTimeout`, `DefaultPollTimeout` | Protocol limits, pinned literals mirroring the server's own (see `client/messages.go`) |
-| `TerminalSafe(s string, keepNewlines bool) string`, `IsBidiOrInvisible(r rune) bool` | (2026-08-08, `CLI-3-FU-SAFETEXT`) The terminal-output neutralisers, **newly exported** — see below |
+| `TerminalSafe(s string, keepNewlines bool) string`, `IsBidiOrInvisible(r rune) bool`, `IsVariationSelector(r rune) bool` | (2026-08-08, `CLI-3-FU-SAFETEXT`; `IsVariationSelector` added 2026-10-02, `TUI-16-FU-VSANDDOCS`) The terminal-output neutralisers, **newly exported** — see below |
 
 `Identity` is the redacted public half and `Credential` is `Identity` plus the secret seed; the split
 is structural, so no rendering path can marshal a private key by forgetting a redaction step.
@@ -2945,11 +2957,13 @@ is structural, so no rendering path can marshal a private key by forgetting a re
 ```go
 func TerminalSafe(s string, keepNewlines bool) string
 func IsBidiOrInvisible(r rune) bool
+func IsVariationSelector(r rune) bool
 ```
 
 `TerminalSafe` **REWRITES**, which is right when something must be printed: every C0 control and
 `DEL`, every **C1** control (`0x80`–`0x9f` — a lone `0x9b` is `CSI` on some terminals, so these are
-as dangerous as `ESC [` and are not merely "high bytes"), and every bidi/zero-width codepoint becomes
+as dangerous as `ESC [` and are not merely "high bytes"), and every codepoint `IsBidiOrInvisible`
+covers (category `Cf`, `Zl`, `Zp`, or `Other_Default_Ignorable_Code_Point` — see below) becomes
 a **space**; invalid UTF-8 becomes `U+FFFD`. It does **not** truncate — a bound belongs to the
 caller, since a message body is legitimately long. Replacement rather than deletion is contract, not
 taste: dropping a codepoint splices the text either side into one convincing token, turning
@@ -2967,24 +2981,36 @@ default-ignorable codepoints that are not `Cf` (`Other_Default_Ignorable_Code_Po
 these is a control character**, so every ordinary control check misses all of them.
 
 **(2026-10-02, `TUI-16`)** `IsBidiOrInvisible` (and therefore `TerminalSafe`'s bidi/invisible
-handling) moved from the hand-written range list above to the category-based `unicode.In` test in
+handling) moved from a hand-written range list to the category-based `unicode.In` test now in
 `client/sanitize.go`; the doc comment on `IsBidiOrInvisible` there is the authoritative, fully
 enumerated statement of the set. Newly covered by the move: `U+2028`/`U+2029` (line/paragraph
 separator), `U+061C` (Arabic letter mark), `U+FFF9`–`U+FFFB` (interlinear annotation controls),
 `U+00AD` (soft hyphen), `U+2060`–`U+2064`, `U+206A`–`U+206F`, `U+180E`, the tag characters `U+E0001`
 and `U+E0020`–`U+E007F`, the Hangul filler codepoints, and the reserved default-ignorable ranges.
-Deliberately still **allowed through** (not neutralised): variation selectors (category `Mn`, not
-`Cf`; they select a glyph and never reorder or hide text), combining marks, ordinary Unicode spaces
-(`Zs`, including `U+00A0`), private-use codepoints (`Co`), and unassigned codepoints outside the
-reserved default-ignorable ranges. `U+200D` (zero-width joiner) was already neutralised before this
-change and still is, so an emoji ZWJ sequence renders as its component emoji separated by
-spaces rather than as the combined glyph (unchanged by this task). `U+2028` and `U+2029` become a space even when
-`TerminalSafe` is called with `keepNewlines=true` — they are not `'\n'`, and a caller that counts or
-indents lines by `'\n'` only would otherwise see an extra visual line break it cannot account for.
+Combining marks, ordinary Unicode spaces (`Zs`, including `U+00A0`), private-use codepoints (`Co`),
+and unassigned codepoints outside the reserved default-ignorable ranges are not in this set.
+`U+200D` (zero-width joiner) was already neutralised before this change and still is, so an emoji
+ZWJ sequence renders as its component emoji separated by spaces rather than as the combined glyph
+(unchanged by this task). `U+2028` and `U+2029` become a space even when `TerminalSafe` is called
+with `keepNewlines=true` — they are not `'\n'`, and a caller that counts or indents lines by `'\n'`
+only would otherwise see an extra visual line break it cannot account for.
 Side effect: because `cmd/agent-busctl/watch.go`'s NDJSON `text`-field test calls
 `client.IsBidiOrInvisible` directly, `agent-busctl watch --json` now omits `text` (falling back to
 `body`-only) for any message body containing one of the newly covered codepoints, where it
 previously would have included `text` unchanged.
+
+**Variation selectors (`TUI-16-FU-VSANDDOCS`, 2026-10-02).** Variation selectors
+(`U+180B`–`U+180D`, `U+FE00`–`U+FE0F`, `U+E0100`–`U+E01EF`; category `Mn`, not `Cf`, so
+`IsBidiOrInvisible` never covered them) are **no longer unconditionally allowed through**.
+`TerminalSafe` passes through exactly ONE variation selector, and only directly after a character
+it just passed through unchanged — never after `'\n'`, a tab, a character it neutralised to a
+space, `U+FFFD`, or another variation selector. Every other variation selector becomes a space.
+Reason: one selector legitimately selects the glyph of the character before it (`U+FE0F` turns
+`U+2764` into an emoji heart), but a RUN of them is still invisible on screen and can carry a
+hidden payload (`U+E0100`–`U+E01EF` alone is 240 values). `IsVariationSelector(r rune) bool` is the
+predicate (`unicode.Is(unicode.Variation_Selector, r)`), exported for the same embedding reason as
+`IsBidiOrInvisible`. `cmd/agent-busctl/watch.go`'s NDJSON `text`-field test applies the same rule by
+disqualifying rather than rewriting — see "When `text` is omitted" below and `AGENT_PROTOCOL.md`.
 
 `keepNewlines` is for a message **BODY**, where a newline is content. It must **never** be set for an
 id, a timestamp or an error detail, where a line break is an attempt to forge a second line of

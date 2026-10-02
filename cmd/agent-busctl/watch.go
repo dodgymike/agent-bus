@@ -398,7 +398,9 @@ func newWatchRecord(m client.Message) watchRecord {
 // plainText reports whether body is safe to expose as a JSON string, and
 // returns it if so.
 //
-// "Safe" is: valid UTF-8, and no control characters other than tab and newline.
+// "Safe" is: valid UTF-8, no control characters other than tab and newline, no
+// bidi/invisible codepoint, and no variation selector except one directly
+// after a visible character.
 // Everything else in C0, DEL and C1 disqualifies the whole body, because the
 // point of `text` is that a consumer can print it, and one ESC in it makes that
 // untrue.
@@ -418,9 +420,19 @@ func plainText(body []byte) (string, bool) {
 	if !utf8.Valid(body) {
 		return "", false
 	}
+	base := false // the previous rune may carry a variation selector
 	for _, r := range string(body) {
+		prevBase := base
+		base = false
 		switch {
 		case r == '\t' || r == '\n':
+		case client.IsVariationSelector(r):
+			// TerminalSafe's rule (TUI-16-FU-VSANDDOCS): one selector,
+			// directly after a visible character. A run of them renders as
+			// nothing and can carry a hidden payload.
+			if !prevBase {
+				return "", false
+			}
 		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
 			return "", false
 		case client.IsBidiOrInvisible(r):
@@ -430,6 +442,9 @@ func plainText(body []byte) (string, bool) {
 			// the line. See client.IsBidiOrInvisible for the codepoints and why
 			// none of them is caught by the control checks above.
 			return "", false
+		default:
+			// U+FFFD is not a base, matching TerminalSafe, which rewrites it.
+			base = r != utf8.RuneError
 		}
 	}
 	return string(body), true

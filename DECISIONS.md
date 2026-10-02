@@ -10168,3 +10168,30 @@ to quote the new text and to state plainly that the bus does not say which cause
 the 404 body) for the left case. Rejected because it is exactly the oracle described above — it
 would let an unauthenticated caller learn that an id once existed and has since left, which is
 roster information invariant 3's allow-list is designed to keep behind authentication.
+
+## 2026-10-02 — TUI-16-FU-VSANDDOCS: variation selectors narrowed to one per visible character
+
+TUI-16's 2026-10-02 decision above allowed every variation selector through unneutralised. That is
+narrowed: `TerminalSafe` and `agent-busctl watch --json`'s `text` field now pass through at most ONE
+variation selector per character, and only directly after a character that was itself passed
+through unchanged (not after `'\n'`, a tab, a neutralised character, `U+FFFD`, or another selector).
+Every other variation selector becomes a space. Reason: one selector legitimately selects a glyph
+(`U+FE0F` turns `U+2764` into an emoji heart), but a RUN of them is still invisible on screen and
+can carry a hidden payload — `U+E0100`-`U+E01EF` alone is 240 values, enough to smuggle a
+meaningful amount of data through a feed a human is expected to read as plain text. The predicate,
+`IsVariationSelector`, uses the stdlib `unicode.Variation_Selector` table, not a hand-written list,
+for the same reason `IsBidiOrInvisible` was moved onto `unicode.In` (TUI-16).
+
+## 2026-10-02 — TUI-28: artifact receive --json neutralises git.untrusted_output, chosen over documenting it raw
+
+Two options were on the table for `git.untrusted_output` in `agent-busctl artifact receive --json`:
+(a) neutralise it the same way the human-readable form already is, or (b) leave it raw and document
+that a consumer must sanitize before printing. Chosen: (a). Reasons: one text, not two, for the same
+underlying value reduces the chance a caller reads the wrong one; it matches the precedent set by
+`watch --json`'s `text` field (TUI-16), which is also a neutralised view of untrusted input rather
+than a raw one with a warning; and the field is diagnostic (what git said about the check), so the
+exact original bytes are not needed by any known consumer. `verifyGit` now passes the value through
+`client.TerminalSafe(…, true)` before it reaches the JSON object — the same call the human output
+path already made. The field stays documented as untrusted, sender-influenced text; neutralising
+control bytes and invisible codepoints is not a claim that its CONTENT (paths, ref names) can be
+trusted.

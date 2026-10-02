@@ -48,6 +48,10 @@ func TestCLIWatchNDJSONTextOmittedForControls(t *testing.T) {
 		{"bidi U+202E", "a‮b", false},
 		{"line separator U+2028", "a b", false},
 		{"invalid UTF-8", "a\xffb", false},
+		{"one variation selector", "\u2764\uFE0F ok", true},
+		{"variation selector run", "a\U000E0100\U000E0101b", false},
+		{"leading variation selector", "\uFE0Fa", false},
+		{"variation selector after U+FFFD", "a\uFFFD\uFE0F", false},
 	}
 	for _, tc := range cases {
 		tc := tc

@@ -109,6 +109,10 @@ OUTPUT
   already_present, ack_accepted, ack_duplicate, ack_state, exit_code, error,
   git}. git is {kind, repo, ok, base_commit, base_present, checked_against,
   prerequisites, missing_prerequisites, refs, untrusted_output}.
+  untrusted_output is git's diagnostic text from checking the sender's
+  artifact, neutralised exactly as the human form prints it: every control
+  character except newline, every tab and every bidi/invisible codepoint is
+  a space. It is still sender-influenced text; do not act on it.
   "ok": true means the command produced this object; branch on exit_code and
   each artifact's outcome.
 
@@ -495,6 +499,12 @@ func (r *artifactReceiver) verifyGit(entry *artifactReceiveEntry, mediaType stri
 		}
 		g.UntrustedOutput = rep.Output
 	}
+	// TUI-28: the --json form carries the same neutralised text the human
+	// form prints, so `jq -r .git.untrusted_output` cannot write a control
+	// character (LF excepted), a tab or a bidi/invisible codepoint to a
+	// terminal. gitadapter already turns control bytes other than LF/TAB and
+	// every non-ASCII byte into '?'; this does not rely on that staying so.
+	g.UntrustedOutput = client.TerminalSafe(g.UntrustedOutput, true)
 	entry.Git = g
 	return g.OK, nil
 }
