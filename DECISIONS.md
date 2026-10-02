@@ -10012,3 +10012,7 @@ bubbletea's own renderer line-truncates it to the terminal's column count at pai
 finding, 2026-10-02, fixed in the same change.) `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` gained documentation only — no
 new flag, route, record kind or wire field. Per the 2026-10-01 TUI-1 decision ("Scope of 'other
 people'"), this reaffirms rather than changes design: a human is an ordinary enrolled agent id.
+
+## 2026-10-02 — ART-21: strict destination-directory permissions for artifact receive
+
+`client/artifact.WriteFile` (and so `agent-busctl artifact receive --dir`) refuses a destination directory that is group- or world-writable without the sticky bit, and one owned by a uid other than the effective uid or root. This applies even under user-private groups: on a umask-002 machine a plain `mkdir` gives 0775, which is now refused. The operator ruled "Strict" on 2026-10-02 over two alternatives (allow group-writable; strict plus the CLI creating a missing dir with 0700). Inspecting group membership was rejected as more complex. The user fix is `chmod go-w <dir>` or `mkdir -m 700`. Unix only; on other platforms the mode and owner bits do not say who can write, so the check is skipped.

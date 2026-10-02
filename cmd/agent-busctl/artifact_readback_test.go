@@ -41,6 +41,11 @@ func TestArtifactReceiveReadBackIntegrityFailure(t *testing.T) {
 	sender := bus.enrol(t, 0, "art25sender")
 	recv := bus.enrol(t, 1, "art25recv")
 	dest := t.TempDir()
+	// t.TempDir() is 0777 minus the umask (0775 under umask 002), and
+	// WriteFile refuses a group-writable destination (ART-21).
+	if err := os.Chmod(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	content := []byte("read-back failure payload\n")
 	src := filepath.Join(t.TempDir(), "payload.bin")

@@ -1914,8 +1914,14 @@ An agent embedding the client can still call `artifact.WriteFile` directly inste
   The name is advisory: it is joined to a directory YOU name, never used as a path.
 - **Destination.** Must be an existing directory and must not itself be a symlink, including when
   written with a trailing `/` or `/.`. Otherwise `artifact.ErrDestination`. You must own the
-  directory; someone who can rename entries in it or its parents is outside what this protects
-  against.
+  directory, and on Unix this is checked (`ART-21`, 2026-10-02): the directory must be owned by
+  your user or by root, and must not be group- or world-writable unless the sticky bit is set
+  (`/tmp`-style `1777` is accepted). Otherwise `artifact.ErrDestination`, before anything is
+  written. The reason: another user who can rename or delete entries in the directory could
+  swap the verified temp file for their own between the check and the publish. Note that
+  `mkdir` under umask `002` (common for desktop accounts) creates `0775`, which is refused; run
+  `chmod go-w <dir>` or create it with `mkdir -m 700`. Someone who can rename entries in the
+  directory's PARENTS is still outside what this protects against.
 - **No overwrite.** If anything already exists at the target name — a file, a directory, a
   symlink, a dangling symlink — the write is refused with `artifact.ErrExists`, and the existing
   entry and anything it points to are left unchanged. Publishing uses a hard link, which never
@@ -1938,7 +1944,10 @@ An agent embedding the client can still call `artifact.WriteFile` directly inste
   **not** mean the bytes are safe to open. **Malware and content scanning is your responsibility**: run
   your own scanner on the written file. The bus and the client make no claim about content. Because
   nothing is extracted, archive and decompression bombs have no code path in Phase 1; a test fails
-  if the package ever imports `archive/*`, `compress/*`, `os/exec` or `plugin`.
+  if the package ever imports `archive/*`, `compress/*`, `os/exec` or `plugin`, directly or
+  through any dependency, or if its own code or a first-party dependency references
+  `os.StartProcess` or `syscall.Exec`/`ForkExec`/`StartProcess` (`ART-22`, 2026-10-02). The
+  separate `client/artifact/gitadapter` package does run `git`; it is not part of this guarantee.
 
 ## Sending and receiving an artifact (`ART-15`, 2026-10-01)
 

@@ -451,7 +451,9 @@ func WriteFile(dir, name string, data []byte, wantSize int64, wantSHA256 [sha256
 ```
 
 `WriteFile` order: validate name; `filepath.Clean(dir)` then `Lstat` (refuse missing, non-directory
-or symlinked `dir`); refuse if anything exists at `dir/name`; create `dir/.artifact-tmp-<16 hex>`
+or symlinked `dir`); on Unix, refuse `dir` if it is owned by a uid other than the effective uid and
+root, or if `mode & 0o022 != 0` without the sticky bit (`ART-21`, 2026-10-02; skipped where the
+stat result has no `Uid`, i.e. Windows); refuse if anything exists at `dir/name`; create `dir/.artifact-tmp-<16 hex>`
 with `O_CREATE|O_EXCL` at 0600 and fchmod 0600; write; fsync; read back and check size and SHA-256;
 `link(2)` to `dir/name` (never replaces, never follows a symlink; no rename fallback); fsync `dir`;
 remove the temp name; fsync `dir`. The temp name starts with `.`, so it can never equal a valid name.
@@ -461,7 +463,7 @@ Errors (match with `errors.Is`):
 | Sentinel | Path returned | Meaning |
 |---|---|---|
 | `ErrInvalidName` | `""` | name outside the allow-list (shared with `Decode`) |
-| `ErrDestination` | `""` | `dir` empty, missing, not a directory, or a symlink (incl. trailing `/` or `/.`) |
+| `ErrDestination` | `""` | `dir` empty, missing, not a directory, or a symlink (incl. trailing `/` or `/.`); owned by another user (not self, not root); or group/world-writable without the sticky bit (ART-21) |
 | `ErrExists` | `""` | something already exists at `dir/name`; left unchanged |
 | `ErrSizeMismatch` | `""` | fewer bytes than `wantSize` (shared with `Decode`) |
 | `ErrTrailingBytes` | `""` | more bytes than `wantSize`, or `wantSize < 0` (shared with `Decode`) |
@@ -471,7 +473,13 @@ Errors (match with `errors.Is`):
 Other I/O errors (temp create, write, fsync, link on a filesystem without hard links) return `""`
 and remove the temp file. **Not provided:** content or malware scanning (external boundary; the
 caller runs its own scanner), extraction or decompression of any kind (a test fails if the package
-imports `archive/*`, `compress/*`, `os/exec` or `plugin`). The caller must own `dir`. CLI
+imports `archive/*`, `compress/*`, `os/exec` or `plugin`; since `ART-22` a second test,
+`TestNoExtractionGuardTransitiveDeps`, also fails if any of those is in the package's
+`go list -deps` closure for a `CGO_ENABLED=0` build, or if any first-party package in that closure
+references `os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`, `syscall.StartProcess` or
+`golang.org/x/sys/unix.Exec`; `client/artifact/gitadapter` is a separate package outside that
+closure and runs `git` by design). The caller must own `dir`; the owner and mode checks above
+enforce the part of that a single `Lstat` can see, not `dir`'s parents. CLI
 subcommand: `agent-busctl artifact receive --dir <dir>` (`ART-15`, 2026-10-01) — see
 `AGENT_PROTOCOL.md` and the "Artifacts" subsection of `CONTRACTS-CLI.md`.
 

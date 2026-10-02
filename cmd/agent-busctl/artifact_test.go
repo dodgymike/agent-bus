@@ -230,6 +230,11 @@ func TestCLIArtifactSendReceiveAck(t *testing.T) {
 	sender := bus.enrol(t, 0, "artsender")
 	recv := bus.enrol(t, 1, "artrecv")
 	dest := t.TempDir()
+	// t.TempDir() is 0777 minus the umask (0775 under umask 002), and
+	// WriteFile refuses a group-writable destination (ART-21).
+	if err := os.Chmod(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	cursor := ""
 
 	// ---- a file, a git patch and a git bundle: all delivered ------------

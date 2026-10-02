@@ -7,9 +7,11 @@ package artifact
 //
 //   - The received bytes are written as ONE opaque regular file. Nothing is
 //     scanned, executed, decompressed or extracted, so archive bombs and
-//     decompression bombs have no reachable code path here. A test asserts no
-//     non-test file in this package imports archive/*, compress/*, os/exec or
-//     plugin.
+//     decompression bombs have no reachable code path here. Tests assert that
+//     no non-test file in this package imports archive/*, compress/*, os/exec
+//     or plugin, that none of those is in the package's dependency closure,
+//     and that no first-party package in the closure references
+//     os.StartProcess or the syscall exec functions (ART-22).
 //   - Malware and content scanning is an EXTERNAL boundary. "Received and
 //     digest-verified" is the only claim made. It does not mean the content is
 //     safe to open; a caller that wants scanning runs its own scanner on the
@@ -52,7 +54,9 @@ const tempPrefix = ".artifact-tmp-"
 //   - ErrTrailingBytes: more bytes than the expected size.
 //   - ErrDigestMismatch: the bytes do not hash to the expected SHA-256.
 var (
-	// ErrDestination: the destination is missing, not a directory, or a symlink.
+	// ErrDestination: the destination is missing, not a directory, a
+	// symlink, owned by another user, or group- or world-writable without
+	// the sticky bit (checkDestinationOwner).
 	ErrDestination = errors.New("artifact: unusable destination directory")
 	// ErrExists: something already exists at the target name. It is left as is.
 	ErrExists = errors.New("artifact: target name already exists")
@@ -106,6 +110,9 @@ func ValidateFileName(name string) error {
 // Order of operations (ART-1 D10):
 //  1. name passes ValidateFileName; dir is an existing directory and is not a
 //     symlink (checked with Lstat, so a symlinked final component is refused).
+//     On Unix, dir must also be owned by this process's effective uid or by
+//     root, and must not be group- or world-writable unless the sticky bit is
+//     set (checkDestinationOwner).
 //  2. Nothing may already exist at dir/name, including a dangling symlink.
 //  3. A fresh temp file is created in dir with O_CREATE|O_EXCL at FileMode,
 //     written, and fsynced.
@@ -129,9 +136,12 @@ func ValidateFileName(name string) error {
 // The filesystem must support hard links. If it does not, WriteFile fails; it
 // does not fall back to rename(2), which would replace an existing file.
 //
-// The caller must own dir. An attacker who can rename entries in dir or its
-// parents can still race the Lstat check in step 1; that is outside this
-// function's threat model. A crash between steps 3 and 5 can leave a file
+// The caller must own dir. Step 1 refuses the two cases in which another
+// local user could rename or unlink the verified temp file and put their own
+// file at the temp name before step 5 links it: dir owned by another user,
+// and dir writable by other users without the sticky bit. An attacker who can
+// rename entries in dir's PARENTS can still race the Lstat check in step 1;
+// that is outside this function's threat model. A crash between steps 3 and 5 can leave a file
 // named ".artifact-tmp-*" in dir; it is never mistaken for an artifact
 // because valid names cannot start with '.'.
 func WriteFile(dir, name string, data []byte, wantSize int64, wantSHA256 [sha256.Size]byte) (string, error) {
@@ -153,6 +163,9 @@ func WriteFile(dir, name string, data []byte, wantSize int64, wantSHA256 [sha256
 	}
 	if !dfi.IsDir() {
 		return "", fmt.Errorf("%w: %s is not a directory", ErrDestination, dir)
+	}
+	if err := checkDestinationOwner(dir, dfi); err != nil {
+		return "", err
 	}
 
 	target := filepath.Join(dir, name)
@@ -220,6 +233,50 @@ func WriteFile(dir, name string, data []byte, wantSize int64, wantSHA256 [sha256
 		return target, fmt.Errorf("%w: %s: cannot fsync %s after removing the temporary name: %v", ErrPublished, target, dir, err)
 	}
 	return target, nil
+}
+
+// checkDestinationOwner refuses a destination directory in which a local
+// user other than this process or root could rename or unlink entries. That
+// user could replace the verified temp file between the read-back in step 4
+// and the link in step 5, and WriteFile would publish their bytes under the
+// artifact's name. The rule (ART-21):
+//
+//   - dir must be owned by the effective uid or by root (uid 0). The owner of
+//     a directory can always change its mode and remove any entry in it, so
+//     no mode is safe in a directory owned by another user. Root is allowed
+//     because root can replace the file however dir is set up.
+//   - dir must not be group- or world-writable (mode&0o022) unless the
+//     sticky bit is set. With the sticky bit, only the owner of an entry,
+//     the owner of dir, and root can rename or unlink it, and by the first
+//     rule those are this process or root. Other users can still create
+//     names in a sticky dir; that cannot change the temp file, and a name
+//     created at the target makes link(2) fail with ErrExists.
+//
+// The check runs only where statUID can read the owner, which is every Unix
+// (owner_unix.go). Elsewhere (owner_other.go, e.g. Windows) the permission
+// bits are synthesized and do not describe who can write, so neither rule
+// applies.
+func checkDestinationOwner(dir string, fi os.FileInfo) error {
+	uid, ok := statUID(fi)
+	if !ok {
+		return nil
+	}
+	return checkOwnerMode(dir, uid, os.Geteuid(), fi.Mode())
+}
+
+// checkOwnerMode applies the two rules above to an owner uid, this process's
+// effective uid and the directory mode. It is separate from
+// checkDestinationOwner so the owner rule can be tested without root.
+func checkOwnerMode(dir string, uid uint64, euid int, m os.FileMode) error {
+	if euid < 0 || (uid != uint64(euid) && uid != 0) {
+		return fmt.Errorf("%w: %s is owned by uid %d, not by this user (uid %d) or root; another user could replace the file before it is published. Use a directory you own",
+			ErrDestination, dir, uid, euid)
+	}
+	if m.Perm()&0o022 != 0 && m&os.ModeSticky == 0 {
+		return fmt.Errorf("%w: %s has mode %04o, which is group- or world-writable without the sticky bit; another user could replace the file before it is published. Run chmod go-w on it, or use a directory only you can write",
+			ErrDestination, dir, m.Perm())
+	}
+	return nil
 }
 
 // verifyFile re-reads f from the start and checks its size and SHA-256.
