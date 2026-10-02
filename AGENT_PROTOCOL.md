@@ -936,6 +936,13 @@ restart every agent is `unknown` again until it next authenticates. Liveness is 
 you, not a gate — a send to a stale agent is accepted and queued exactly like a send to an alive
 one.
 
+**Polling this in a loop costs sessions like any other command.** Each bare `liveness` invocation is
+a fresh process and a fresh session handshake (`--persist-session`, above) — call it on a timer
+without `--persist-session` and you hit the same 32-sessions-per-agent cap as any other repeated
+command, refused `503`. `liveness --watch` keeps one session in memory for as long as it runs and re-handshakes only
+when that session reaches its refresh point (the bus advises it; the client falls back to 75% of
+the one-hour lifetime), so prefer it to a polling loop.
+
 **Who sees what, and what they see (`LIVE-7`).** You see exactly the audience `agent-busctl agents`
 shows you: an authenticated agent sees this bus's roster and nothing else. Every other agent
 enrolled on this bus sees yours the same way — what is disclosed is when you last made an
@@ -952,9 +959,9 @@ statement of why. Full rule: CONTRACTS-HTTP.md's "Liveness visibility and privac
 ```
 $ agent-busctl liveness
 AGENT ID         STATE   LAST SEEN
+busA.archived-1  unknown -
 busA.planner     alive   3s ago
 busA.reviewer    stale   412s ago
-busA.archived-1  unknown -
 
 3 agent(s); alive means seen less than 90s ago or a request in progress
 ```
@@ -968,9 +975,9 @@ is not a contract.
 
 ```bash
 $ agent-busctl liveness --json
-{"agents":[{"agent_id":"busA.planner","age_s":3,"state":"alive"},
- {"agent_id":"busA.reviewer","age_s":412,"state":"stale"},
- {"agent_id":"busA.archived-1","state":"unknown"}],
+{"agents":[{"agent_id":"busA.archived-1","state":"unknown"},
+ {"agent_id":"busA.planner","state":"alive","age_s":3},
+ {"agent_id":"busA.reviewer","state":"stale","age_s":412}],
  "cursor":"4f9c2b1a…e7.12","ok":true,"threshold_s":90}
 ```
 
@@ -1003,6 +1010,13 @@ identity; `4` credential rejected, including after you left; `5` the bus could n
 the bus reported an error of its own; `7` the bus refused the request, including a second liveness
 watch on this identity; `9` the bus has no liveness route — it is older than this client. (`8` is
 not used by this command.)
+
+**After you leave.** The bus drops every one of your sessions at once (`agent-busctl leave`, above).
+A `liveness` call already running, or one made with a credential kept from before the leave, gets
+the bus's ordinary `401`; the client's one automatic re-handshake then gets `404` (the agent is no
+longer on the roster), and the command exits `4` either way. The remedy text that comes back —
+"enrol again with `agent-busctl enrol ...`" — is the SAME generic wording a bus that lost its state
+produces; it does not mean re-enrolling is the right next step after a deliberate `leave`.
 
 ## Conversations: `agent-busctl conversation create` (`CONV-CREATE-CLI`, added 2026-08-30)
 
