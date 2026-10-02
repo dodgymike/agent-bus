@@ -89,9 +89,8 @@ STATUS: left in_progress, no commit sha -- the DECISIONS.md entry itself has not
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [AUTH-11](../../AUTH/AUTH-11--6161c139/task.md) — AUTH-11: a send racing a self-leave can be durably accepted after the leave (roster check… (todo)
-- [AUTH-12](../../AUTH/AUTH-12--1b4f2162/task.md) — AUTH-12: stale comment overstates MaxWaitersPerAgent as 32 (actual 1) (todo)
-- [AUTH-2-FU-POLLEXPIRY](../../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (todo)
+- [AUTH-11](../../AUTH/AUTH-11--6161c139/task.md) — AUTH-11: a send racing a self-leave can be durably accepted after the leave (roster check… (done)
+- [AUTH-12](../../AUTH/AUTH-12--1b4f2162/task.md) — AUTH-12: stale comment overstates MaxWaitersPerAgent as 32 (actual 1) (done)
 - [LIVE-11](../LIVE-11--3662e698/task.md) — LIVE-11: Federation ownership, multi-hop liveness and partition semantics (deferred)
 - [LIVE-12](../LIVE-12--26b77c70/task.md) — LIVE-12: Liveness observability, metrics and audit (deferred)
 - [LIVE-14](../LIVE-14--d4e8063c/task.md) — LIVE-14: Document liveness and status-subscription contract (done)

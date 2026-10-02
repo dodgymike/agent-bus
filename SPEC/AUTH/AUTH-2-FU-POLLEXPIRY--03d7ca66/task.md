@@ -5,24 +5,20 @@
 | Public id | `03d7ca66-110e-4560-803e-1a7825d1accc` |
 | Key | _(null in the export)_ |
 | Epic | [AUTH](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T19:40:29.145295+00:00 |
-| Updated | 2026-10-02T07:54:34.409975+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T12:11:26.319462+00:00 |
+| Completed | 2026-10-02T12:11:14.159181+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run '^(TestWaitCapsAtSessionExpiryNotJustPollTimeout|TestWaitReAuthenticatesBeforeDelivering|TestWaitReChecksCertBindingBeforeDelivering|TestWaitRefusesAfterLeaveDropsParkedSession)$' ./internal/hub/... ./internal/httpapi/...
 ```
-
-## Status note
-
-Reopened to todo, 2026-10-02 (spec-keeper, re-review of LIVE-1 CHANGES-REQUESTED): the 2026-09-05 done flip had no commit, no completed_at, and an unrelated status_note; the named proof tests do not exist. proof_cmd widened to also cover TestWaitRefusesAfterLeaveDropsParkedSession (POLL-4's verified self-leave case, folded in via a supersedes edge -- see task notes).
 
 ## Description
 
@@ -44,6 +40,9 @@ UPDATED 2026-08-14 (spec-keeper, coordinator-directed AUTH audit against a clean
 
 
 - **blocks** [AUTH-4](../AUTH-4--a853261d/task.md)
+- **follow-up** [AUTH-13](../AUTH-13--e988d433/task.md)
+- **follow-up** [DOCS-33](../../DOCS/DOCS-33--925165b2/task.md)
+- **follow-up** [LIVE-22](../../LIVE/LIVE-22--cb27f549/task.md)
 - **relates to** [POLL-4](../../POLL/POLL-4--4492affb/task.md)
 - **supersedes** [MTLS-CROSSCHECK-FU-POLLRECHECK](../../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md)
 - **supersedes** [POLL-4](../../POLL/POLL-4--4492affb/task.md)
@@ -57,10 +56,8 @@ UPDATED 2026-08-14 (spec-keeper, coordinator-directed AUTH audit against a clean
 
 - [AUTH-2](../AUTH-2--4b45a6d8/task.md) — AUTH-2: Token verification middleware (done)
 - [AUTH-4](../AUTH-4--a853261d/task.md) — AUTH-4: POST /v1/leave -- leave / revocation (done)
-- [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
 - [MTLS-CROSSCHECK](../../MTLS/MTLS-CROSSCHECK--2b2af075/task.md) — MTLS-CROSSCHECK: reject a session token presented over a connection whose client certific… (done)
 - [MTLS-CROSSCHECK-FU-POLLRECHECK](../../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md) — AUTH-2-FU-POLLEXPIRY must re-evaluate the certificate cross-check mid-poll, not only the… (superseded)
-- [POLL-4](../../POLL/POLL-4--4492affb/task.md) — POLL-4: a parked GET /v1/wait is not re-checked after self-leave drops the session (superseded)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -69,7 +66,11 @@ UPDATED 2026-08-14 (spec-keeper, coordinator-directed AUTH audit against a clean
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [AUTH-12](../AUTH-12--1b4f2162/task.md) — AUTH-12: stale comment overstates MaxWaitersPerAgent as 32 (actual 1) (todo)
+- [AUTH-12](../AUTH-12--1b4f2162/task.md) — AUTH-12: stale comment overstates MaxWaitersPerAgent as 32 (actual 1) (done)
+- [AUTH-13](../AUTH-13--e988d433/task.md) — AUTH-13: crosscheck.go:38-46 doc comment still names AUTH-2-FU-POLLEXPIRY as outstanding (todo)
+- [DOCS-33](../../DOCS/DOCS-33--925165b2/task.md) — DOCS-33: CONTRACTS-HTTP.md still claims enrolment is NOT invite-gated, contradicting 3ced… (todo)
+- [LIVE-22](../../LIVE/LIVE-22--cb27f549/task.md) — LIVE-22: GET /v1/liveness/wait does not re-run enforceCertBinding before answering a park… (done)
+- [LIVE-23](../../LIVE/LIVE-23--943c294b/task.md) — LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) (todo)
 - [MTLS-CROSSCHECK](../../MTLS/MTLS-CROSSCHECK--2b2af075/task.md) — MTLS-CROSSCHECK: reject a session token presented over a connection whose client certific… (done)
 - [MTLS-CROSSCHECK-FU-POLLRECHECK](../../MTLS/MTLS-CROSSCHECK-FU-POLLRECHECK--665694e0/task.md) — AUTH-2-FU-POLLEXPIRY must re-evaluate the certificate cross-check mid-poll, not only the… (superseded)
 - [POLL-4](../../POLL/POLL-4--4492affb/task.md) — POLL-4: a parked GET /v1/wait is not re-checked after self-leave drops the session (superseded)

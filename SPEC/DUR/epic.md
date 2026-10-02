@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**36 open / 54 total.** Full records live in `SPEC/DUR/<task>/task.md`.
+**37 open / 55 total.** Full records live in `SPEC/DUR/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (36)
+## Open tasks (37)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -45,6 +45,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DUR-12-FU-DOUBLEBACKUP | DUR-12-FU-DOUBLEBACKUP: crash between os.Link and os.Rename in upgradeV1 can leave a seco… | todo | P3 | [task.md](DUR-12-FU-DOUBLEBACKUP--2f3f5c17/task.md) | — | — |
 | DUR-12-FU-KEYMODE | DUR-12-FU-KEYMODE: loadMACKey never checks the key file's permission mode | todo | P3 | [task.md](DUR-12-FU-KEYMODE--f8bae169/task.md) | — | — |
 | DUR-12-FU-READONLYKEY | DUR-12-FU-READONLYKEY: read-only fsck paths (ScanAll, Replay) create wal-mac.key as a sid… | todo | P3 | [task.md](DUR-12-FU-READONLYKEY--6816a914/task.md) | — | — |
+| DUR-13 | DUR-13: noteRecoveredIdentities' startup ERROR text says "enrolment records were lost" ev… | todo | P3 | [task.md](DUR-13--06f045d0/task.md) | follow-up of [AUTH-11](../AUTH/AUTH-11--6161c139/task.md) | [AUTH-11](../AUTH/AUTH-11--6161c139/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) |
 | DUR-7 | DUR-7: Snapshot/compaction follow-up (bounds WAL replay time) | todo | P3 | [task.md](DUR-7--ba6739e6/task.md) | — | — |
 
 ## Closed tasks (18) — done, cancelled, superseded

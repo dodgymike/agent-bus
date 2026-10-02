@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**46 open / 53 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
+**47 open / 54 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (46)
+## Open tasks (47)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -55,6 +55,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DOCS-28 | DOCS-28: \`docs/comms\` self-audit numbers disagree with the CSVs, and \`LABELLING-KEY.md\`'s… | todo | P3 | [task.md](DOCS-28--7f1030b7/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | DOCS-31 | DOCS-31: name the artifact-oversize exit code, fix the exit-6 'survived retries' claim, a… | todo | P3 | [task.md](DOCS-31--24c1a931/task.md) | follow-up of [ART-18](../ART/ART-18--ef028209/task.md) | [ART-18](../ART/ART-18--ef028209/task.md) [AUTH-1-FU-RATELIMIT](../AUTH/AUTH-1-FU-RATELIMIT--42670f8b/task.md) |
 | DOCS-32 | DOCS-32: CONTRACTS-CLI.md exit-9 paragraph omits artifact | todo | P3 | [task.md](DOCS-32--5ee07ae9/task.md) | follow-up of [LIVE-14](../LIVE/LIVE-14--d4e8063c/task.md) | [LIVE-14](../LIVE/LIVE-14--d4e8063c/task.md) [LIVE-6-FU-DOCNITS](../LIVE/LIVE-6-FU-DOCNITS--14666bf1/task.md) |
+| DOCS-33 | DOCS-33: CONTRACTS-HTTP.md still claims enrolment is NOT invite-gated, contradicting 3ced… | todo | P3 | [task.md](DOCS-33--925165b2/task.md) | follow-up of [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) [AUTH-12](../AUTH/AUTH-12--1b4f2162/task.md) |
 | INVARIANTS-CITE-CANONICAL-LINES | INVARIANTS-CITE-CANONICAL-LINES: INVARIANTS.md:49-50 line citations went stale after 0af4… | todo | P3 | [task.md](INVARIANTS-CITE-CANONICAL-LINES--1c31c711/task.md) | relates to [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) | [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) |
 
 ## Closed tasks (7) — done, cancelled, superseded

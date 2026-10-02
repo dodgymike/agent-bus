@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**70 open / 159 total.** Full records live in `SPEC/RELAY/<task>/task.md`.
+**70 open / 160 total.** Full records live in `SPEC/RELAY/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -81,7 +81,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | db3047c0-13dd-4885-8f8f-5d86adf023ee | fed-smoke.sh: add_route/add_trust discard stdout and never require_ok, so a dropped finge… | todo | P3 | [task.md](fed-smoke.sh-add_route-add_trust-discard-stdout-and-neve--db3047c0/task.md) | — | [RELAY-25-FU-INBOUNDBIND](RELAY-25-FU-INBOUNDBIND--336c3b76/task.md) |
 | eb47af9d-5342-4944-87e8-94f5e2399e8f | RELAY-19 reviewer P2s deliberately not applied (preserved an md5-pinned PASS) -- apply th… | todo | P3 | [task.md](RELAY-19-reviewer-P2s-deliberately-not-applied-preserved--eb47af9d/task.md) | — | [RELAY-19](RELAY-19--24e0bd11/task.md) [RELAY-24](RELAY-24--e303c624/task.md) |
 
-## Closed tasks (89) — done, cancelled, superseded
+## Closed tasks (90) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -168,6 +168,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | RELAY-5 | RELAY-5: Relay crash/loop integration test | done | P2 | [task.md](RELAY-5--f3a31e10/task.md) | — | [RELAY-3](RELAY-3--e944edda/task.md) [IDEM-15](../IDEM/IDEM-15--ab3f48b0/task.md) [INVITE-PEERGUARD](../INVITE/INVITE-PEERGUARD--f5d91dbe/task.md) [MTLS-RELAYGUARD](../MTLS/MTLS-RELAYGUARD--8192c3c7/task.md) |
 | RELAY-52 | RELAY-52: invariant 6's loud-discard line at hub.go:1104 has no test anywhere in the repo | done | P2 | [task.md](RELAY-52--67c6248d/task.md) | follow-up of [RELAY-52-FU-HUBDISCARDS](RELAY-52-FU-HUBDISCARDS--d2cad9e7/task.md) | [RELAY-48](RELAY-48--9887b0eb/task.md) [RELAY-52-FU-HUBDISCARDS](RELAY-52-FU-HUBDISCARDS--d2cad9e7/task.md) [ACK-4](../ACK/ACK-4--aeb32123/task.md) [IDEM-19](../IDEM/IDEM-19--82b79094/task.md) |
 | RELAY-52-FU-HUBDISCARDS | RELAY-52-FU-HUBDISCARDS: remaining untested hub/mint/roster discard-and-recovery log lines | done | P2 | [task.md](RELAY-52-FU-HUBDISCARDS--d2cad9e7/task.md) | follow-up [RELAY-52](RELAY-52--67c6248d/task.md)<br>follow-up of [RELAY-52-FU-HUBDISCARDS-FU-APPLIEDSEQ-XCHECK](RELAY-52-FU-HUBDISCARDS-FU-APPLIEDSEQ-XCHECK--2c7da802/task.md)<br>follow-up of [RELAY-52-FU-HUBDISCARDS-FU-APPLYDISCARD-UNCOUNTED](RELAY-52-FU-HUBDISCARDS-FU-APPLYDISCARD-UNCOUNTED--52196a49/task.md)<br>follow-up of [RELAY-52-FU-HUBDISCARDS-FU-IDEMDISCARD-UNCAPPED](RELAY-52-FU-HUBDISCARDS-FU-IDEMDISCARD-UNCAPPED--d858bf19/task.md) | [RELAY-52](RELAY-52--67c6248d/task.md) [IDEM-11](../IDEM/IDEM-11--8e2c4de3/task.md) [RELAY-48](RELAY-48--9887b0eb/task.md) |
+| RELAY-56 | RELAY-56: relayhttp.go maps hub.ErrUnknownRecipient to retriable 503 instead of final 404 | done | P2 | [task.md](RELAY-56--3686c319/task.md) | follow-up of [AUTH-11](../AUTH/AUTH-11--6161c139/task.md) | [AUTH-11](../AUTH/AUTH-11--6161c139/task.md) |
 | RELAY-9 | RELAY-9: Peer error-code allow-list admits the three SIGN-7 codes | done | P2 | [task.md](RELAY-9--06f5e347/task.md) | — | — |
 | RELAY-FU-BUSPATH-BIND-PEER | RELAY-FU-BUSPATH-BIND-PEER: Bind the arriving BusPath's last hop to the authenticated pee… | done | P2 | [task.md](RELAY-FU-BUSPATH-BIND-PEER--f6a9fad0/task.md) | blocks [RELAY-24](RELAY-24--e303c624/task.md)<br>relates to [RELAY-24-BLOCKER-HUBINGEST](RELAY-24-BLOCKER-HUBINGEST--9ee98866/task.md)<br>relates to [RELAY-FU-PEERBUSID-CROSSCHECK](RELAY-FU-PEERBUSID-CROSSCHECK--b2c28232/task.md)<br>relates to [RELAY-FU-PEERENROLL-BUSID-BIND](RELAY-FU-PEERENROLL-BUSID-BIND--12f39697/task.md)<br>relates to [RELAY-FU-ROSTER-VERSION-BOUND](RELAY-FU-ROSTER-VERSION-BOUND--b361d9e2/task.md) | [RELAY-24-BLOCKER-HUBINGEST](RELAY-24-BLOCKER-HUBINGEST--9ee98866/task.md) |
 | RELAY-FU-ROSTER-VERSION-BOUND | internal/relay/doc.go gap 3: RosterUpdate.BusID is not bound to the authenticated connect… | done | P2 | [task.md](RELAY-FU-ROSTER-VERSION-BOUND--b361d9e2/task.md) | blocks [RELAY-24](RELAY-24--e303c624/task.md)<br>relates to [RELAY-FU-BUSPATH-BIND-PEER](RELAY-FU-BUSPATH-BIND-PEER--f6a9fad0/task.md)<br>relates to [RELAY-FU-PEERBUSID-CROSSCHECK](RELAY-FU-PEERBUSID-CROSSCHECK--b2c28232/task.md)<br>relates to [RELAY-FU-PEERENROLL-BUSID-BIND](RELAY-FU-PEERENROLL-BUSID-BIND--12f39697/task.md) | [RELAY-24](RELAY-24--e303c624/task.md) [RELAY-20](RELAY-20--701dc54d/task.md) [RELAY-FU-BUSPATH-BIND-PEER](RELAY-FU-BUSPATH-BIND-PEER--f6a9fad0/task.md) [RELAY-FU-PEERBUSID-CROSSCHECK](RELAY-FU-PEERBUSID-CROSSCHECK--b2c28232/task.md) [SIGN-1-FU-REORDER-WATERMARK](../SIGN/SIGN-1-FU-REORDER-WATERMARK--86c7d368/task.md) |

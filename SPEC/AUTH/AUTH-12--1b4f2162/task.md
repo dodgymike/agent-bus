@@ -5,14 +5,14 @@
 | Public id | `1b4f2162-f55d-47e9-a89e-99d5d6f5ce72` |
 | Key | AUTH-12 |
 | Epic | [AUTH](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T07:55:05.013264+00:00 |
-| Updated | 2026-10-02T07:55:20.534221+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T12:12:02.639129+00:00 |
+| Completed | 2026-10-02T12:11:54.818909+00:00 |
 
 ## Proof command
 
@@ -55,8 +55,18 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [AUTH-2-FU-POLLEXPIRY](../AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (todo)
+- [AUTH-2-FU-POLLEXPIRY](../AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (done)
 - [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [DOCS-33](../../DOCS/DOCS-33--925165b2/task.md) — DOCS-33: CONTRACTS-HTTP.md still claims enrolment is NOT invite-gated, contradicting 3ced… (todo)
+- [LIVE-23](../../LIVE/LIVE-23--943c294b/task.md) — LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) (todo)
 
 ---
 

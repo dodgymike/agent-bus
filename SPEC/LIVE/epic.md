@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**12 open / 25 total.** Full records live in `SPEC/LIVE/<task>/task.md`.
+**14 open / 28 total.** Full records live in `SPEC/LIVE/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (12)
+## Open tasks (14)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -22,8 +22,10 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | LIVE-19 | LIVE-19: tests/e2e run() passes the whole os.Environ(), leaking AGENT_BUS_* overrides int… | todo | P3 | [task.md](LIVE-19--adb43548/task.md) | follow-up [LIVE-15](LIVE-15--c9e65431/task.md) | [LIVE-15](LIVE-15--c9e65431/task.md) |
 | LIVE-20 | LIVE-20: client/session.go left-agent remedy wording is misleading (says 'enrolled with a… | todo | P3 | [task.md](LIVE-20--92eccb15/task.md) | follow-up [LIVE-15](LIVE-15--c9e65431/task.md) | [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) [LIVE-15](LIVE-15--c9e65431/task.md) |
 | LIVE-21 | LIVE-21: --poll-timeout error text claims a 1s floor the code does not enforce | todo | P3 | [task.md](LIVE-21--51d10d36/task.md) | follow-up of [LIVE-14](LIVE-14--d4e8063c/task.md) | [LIVE-14](LIVE-14--d4e8063c/task.md) [LIVE-6-FU-DOCNITS](LIVE-6-FU-DOCNITS--14666bf1/task.md) |
+| LIVE-23 | LIVE-23: cap /v1/liveness/wait park at session expiry (parity with /v1/wait) | todo | P3 | [task.md](LIVE-23--943c294b/task.md) | follow-up of [LIVE-22](LIVE-22--cb27f549/task.md) | [LIVE-22](LIVE-22--cb27f549/task.md) [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) [AUTH-12](../AUTH/AUTH-12--1b4f2162/task.md) |
+| LIVE-24 | LIVE-24: setLivenessParkedHook(nil) stores a pointer to a nil func, Load().() panics | todo | P3 | [task.md](LIVE-24--440a1a80/task.md) | follow-up of [LIVE-22](LIVE-22--cb27f549/task.md) | [LIVE-22](LIVE-22--cb27f549/task.md) |
 
-## Closed tasks (13) — done, cancelled, superseded
+## Closed tasks (14) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -39,6 +41,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | LIVE-6 | LIVE-6: Authorized status subscription HTTP API and CLI watch | done | P1 | [task.md](LIVE-6--5825cf57/task.md) | blocked by [LIVE-1](LIVE-1--354e378c/task.md)<br>blocked by [LIVE-2](LIVE-2--c0f4db11/task.md)<br>blocked by [LIVE-7](LIVE-7--09bc72d0/task.md)<br>blocks [LIVE-14](LIVE-14--d4e8063c/task.md)<br>blocks [LIVE-15](LIVE-15--c9e65431/task.md)<br>blocks [TUI-21](../TUI/TUI-21--e443884a/task.md)<br>+8 more (see task.md) | [LIVE-1](LIVE-1--354e378c/task.md) [LIVE-9](LIVE-9--8fa73253/task.md) [LIVE-10](LIVE-10--e06af8b7/task.md) [LIVE-2](LIVE-2--c0f4db11/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) +4 more |
 | LIVE-9 | LIVE-9: Unsubscribe, expiry and subscriber-resource cleanup | superseded | P1 | [task.md](LIVE-9--8fa73253/task.md) | blocked by [LIVE-1](LIVE-1--354e378c/task.md)<br>blocked by [LIVE-8](LIVE-8--742dd0ec/task.md)<br>superseded by [LIVE-6](LIVE-6--5825cf57/task.md) | — |
 | LIVE-14 | LIVE-14: Document liveness and status-subscription contract | done | P2 | [task.md](LIVE-14--d4e8063c/task.md) | blocked by [LIVE-1](LIVE-1--354e378c/task.md)<br>blocked by [LIVE-6](LIVE-6--5825cf57/task.md)<br>follow-up [DOCS-32](../DOCS/DOCS-32--5ee07ae9/task.md)<br>follow-up [LIVE-21](LIVE-21--51d10d36/task.md) | [LIVE-1](LIVE-1--354e378c/task.md) [LIVE-7](LIVE-7--09bc72d0/task.md) [LIVE-2](LIVE-2--c0f4db11/task.md) [LIVE-6](LIVE-6--5825cf57/task.md) |
+| LIVE-22 | LIVE-22: GET /v1/liveness/wait does not re-run enforceCertBinding before answering a park… | done | P2 | [task.md](LIVE-22--cb27f549/task.md) | follow-up [LIVE-23](LIVE-23--943c294b/task.md)<br>follow-up [LIVE-24](LIVE-24--440a1a80/task.md)<br>follow-up of [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) |
 | LIVE-6-FU-DOCNITS | LIVE-6-FU-DOCNITS: liveness doc and CLI wording nits | done | P3 | [task.md](LIVE-6-FU-DOCNITS--14666bf1/task.md) | follow-up of [LIVE-6](LIVE-6--5825cf57/task.md) | [LIVE-6](LIVE-6--5825cf57/task.md) |
 
 ## Epic description

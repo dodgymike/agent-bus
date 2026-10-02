@@ -5,14 +5,14 @@
 | Public id | `6161c139-6aa1-4676-8ffb-3f88140e38c2` |
 | Key | AUTH-11 |
 | Epic | [AUTH](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | core |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T07:38:04.994066+00:00 |
-| Updated | 2026-10-02T07:38:04.994066+00:00 |
-| Completed | — |
+| Updated | 2026-10-02T12:25:40.912540+00:00 |
+| Completed | 2026-10-02T12:25:34.996514+00:00 |
 
 ## Proof command
 
@@ -37,7 +37,11 @@ PROOF CONFIRMED VACUOUS 2026-10-02 via `scripts/proof-check.sh` against the name
 > task's own field.
 
 
-_None recorded._
+- **follow-up** [AUTH-14](../AUTH-14--549c5a78/task.md)
+- **follow-up** [AUTH-15](../AUTH-15--0e98ac24/task.md)
+- **follow-up** [AUTH-16](../AUTH-16--3edc835c/task.md)
+- **follow-up** [DUR-13](../../DUR/DUR-13--06f045d0/task.md)
+- **follow-up** [RELAY-56](../../RELAY/RELAY-56--3686c319/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -48,6 +52,21 @@ _None recorded._
 
 - [AUTH-4](../AUTH-4--a853261d/task.md) — AUTH-4: POST /v1/leave -- leave / revocation (done)
 - [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [AUTH-14](../AUTH-14--549c5a78/task.md) — AUTH-14: hub.Open should refuse or warn when the Durable log lacks Begin (writeAdmitted s… (done)
+- [AUTH-15](../AUTH-15--0e98ac24/task.md) — AUTH-15: AUTH-11 grouped P3 follow-ups -- admission-refusal observability, missing race c… (todo)
+- [AUTH-16](../AUTH-16--3edc835c/task.md) — AUTH-16: review other authenticated write routes for the leave-tombstone / session-revoca… (done)
+- [AUTH-19](../AUTH-19--26e0baab/task.md) — AUTH-19: AGENT_PROTOCOL.md exit code 4 ("credential rejected") is loose for the not-enrol… (todo)
+- [AUTH-20](../AUTH-20--a3ff4257/task.md) — AUTH-20: AUTH-14 cleanup - stale fallback wording, un-skip ordering test via DM, rename o… (todo)
+- [DUR-13](../../DUR/DUR-13--06f045d0/task.md) — DUR-13: noteRecoveredIdentities' startup ERROR text says "enrolment records were lost" ev… (todo)
+- [RELAY-56](../../RELAY/RELAY-56--3686c319/task.md) — RELAY-56: relayhttp.go maps hub.ErrUnknownRecipient to retriable 503 instead of final 404 (done)
 
 ---
 

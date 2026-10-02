@@ -57,6 +57,7 @@ GATED on SIGN-1/SIGN-2. Replaces the encryption-specific scope of superseded CRY
 
 
 - [ACK-BROADCAST-NO-LIFECYCLE-ROW](../../ACK/ACK-BROADCAST-NO-LIFECYCLE-ROW--e8510bb3/task.md) — ACK-BROADCAST-NO-LIFECYCLE-ROW: a same-bus BROADCAST opens no lifecycle row, so agent-bus… (todo)
+- [AUTH-20](../../AUTH/AUTH-20--a3ff4257/task.md) — AUTH-20: AUTH-14 cleanup - stale fallback wording, un-skip ordering test via DM, rename o… (todo)
 - [COMMS-MULTI-DESIGN](../../COMMS/COMMS-MULTI-DESIGN--8e56075b/task.md) — Design: widen /v1/send to true multi-recipient (Finding A) without touching SIGN-3 (cancelled)
 - [COMMS-THREAD-FIELD](../../COMMS/COMMS-THREAD-FIELD--35db4a7b/task.md) — Add a wire-level thread/reply field -- ONLY if COMMS-THREAD-TRIAL shows convention is ins… (superseded)
 - [CRYPTO-8](../../CRYPTO/CRYPTO-8--2b1068eb/task.md) — CRYPTO-8: Broadcast to N agents -- authenticated encryption for the fan-out path (deferred)
