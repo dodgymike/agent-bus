@@ -16,12 +16,14 @@ package httpapi
 // # The long poll (LIVE-1 RULING_WATCH, RULING_GUARANTEE, RULING_CAPS)
 //
 // The cursor is an opaque "<boot_id>.<version>" (hub.Liveness). A poll whose
-// cursor is empty, malformed, from another boot, or ahead of this boot's version
-// gets the FULL snapshot with reset:true, at once. Otherwise it gets every
-// roster entry whose published state changed after the cursor's version, at its
-// CURRENT state, and a "removed" event for every local agent removed after that
-// version. If there is nothing, it parks until the tracker publishes a change
-// or the timeout passes. Two changes inside one poll gap may arrive as one
+// cursor is empty, malformed, from another boot, ahead of this boot's version,
+// or below the version at which the tracker first observed the caller (a cursor
+// this server never issued to it; LIVE-6-FU-REMOVED-SCOPE) gets the FULL
+// snapshot with reset:true, at once. Otherwise it gets every roster entry whose
+// published state changed after the cursor's version, at its CURRENT state, and
+// a "removed" event for every local agent removed after that version. If there
+// is nothing, it parks until the tracker publishes a change or the timeout
+// passes, and never past the caller's session expiry (LIVE-23, as /v1/wait). Two changes inside one poll gap may arrive as one
 // entry: the guarantee is latest state per agent, not an event log, and there
 // is no retention window because nothing is retained.
 //
@@ -102,8 +104,9 @@ type LivenessWaitResponseBody struct {
 	// Cursor is the position to pass to the next poll.
 	Cursor string `json:"cursor"`
 
-	// Reset is true when the cursor was empty, malformed, from another boot or
-	// ahead of this boot. Agents is then the FULL snapshot and the client must
+	// Reset is true when the cursor was empty, malformed, from another boot,
+	// ahead of this boot, or older than the caller's first observation in this
+	// boot. Agents is then the FULL snapshot and the client must
 	// replace, not merge, what it held. Removed is always empty on a reset.
 	Reset bool `json:"reset"`
 
@@ -224,6 +227,29 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 		timeout = hub.MaxPollTimeout
 	}
 
+	// CAP THE PARK AT THE SESSION'S EXPIRY (LIVE-23), as handleWait does
+	// (AUTH-2-FU-POLLEXPIRY). Without it a poll admitted near the end of its
+	// session holds the agent's one liveness slot until the timeout, and a new
+	// session for the same agent gets 409 meanwhile. The cap only ends the park
+	// sooner; the answer after it still goes through reauthorizeInFlight below,
+	// which refuses an expired session with the middleware's 401.
+	if p, ok := PrincipalFromContext(r.Context()); ok && !p.ExpiresAt.IsZero() {
+		remaining := p.ExpiresAt.Sub(s.now())
+		switch {
+		case remaining <= 0:
+			// Already over by this server's clock. Ask the auth service, which
+			// owns expiry; it answers with the middleware's 401 in the normal
+			// case. If its clock disagrees and the session is still live, the
+			// poll proceeds uncapped: the re-check before every answer, not
+			// this cap, is what keeps liveness data from an expired session.
+			if !s.reauthorizeInFlight(w, r, caller) {
+				return
+			}
+		case remaining < timeout:
+			timeout = remaining
+		}
+	}
+
 	lv := s.hub.Liveness()
 	// Registered BEFORE the first read, so any change published after that read
 	// is pending on watcher.C(). See hub.Liveness.Watch.
@@ -256,6 +282,26 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 
 	boot, after, valid := parseLivenessCursor(r.URL.Query().Get("cursor"))
 
+	// SCOPE "removed" TO THE CALLER (LIVE-6-FU-REMOVED-SCOPE). authMiddleware
+	// recorded this caller (Liveness.Begin) before the handler ran, so the
+	// tracker has published an entry for it, and every cursor this server has
+	// handed the caller was read at or after that first publication. A cursor
+	// below it was never issued to this caller (a hand-made "<boot>.0", for
+	// instance); serving it as a delta would name, as removed, local agents
+	// that left before the caller was first observed and so never appeared in
+	// its GET /v1/agents view. It is answered with a reset instead: the full
+	// snapshot, removed empty. firstSeen never changes, so it is read once.
+	firstSeen, observed := lv.FirstObserved(caller)
+	if !observed {
+		// Unreachable: Begin ran for this request. Fail closed for removed
+		// events (none are reported by this poll) rather than leak them, and
+		// do not reset, which would answer every poll at once.
+		s.log.Error("liveness poll: the caller has no tracker entry; removed events are withheld",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", caller,
+		)
+	}
+
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	timedOut := false
@@ -273,7 +319,7 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 		}
 		cursor := encodeLivenessCursor(rd.bootID, rd.version)
 
-		if !valid || boot != rd.bootID || after > rd.version {
+		if !valid || boot != rd.bootID || after > rd.version || (observed && after < firstSeen) {
 			s.writeJSON(w, r, http.StatusOK, LivenessWaitResponseBody{
 				Cursor:     cursor,
 				Reset:      true,
@@ -292,7 +338,7 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 		}
 		removed := make([]LivenessRemovedEvent, 0)
 		for _, e := range rd.removed {
-			if e.Changed > after {
+			if observed && e.Changed > after {
 				removed = append(removed, LivenessRemovedEvent{AgentID: e.AgentID})
 			}
 		}
@@ -336,8 +382,16 @@ func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
 // only in the test binary.
 var livenessParkedHook atomic.Pointer[func()]
 
+// setLivenessParkedHook installs fn and returns a func that restores the
+// previous hook. fn == nil CLEARS the hook (LIVE-24): it stores a nil pointer, never a pointer
+// to a nil func, so the long poll's nil check skips it. restore reinstalls the
+// previous hook, nil included.
 func setLivenessParkedHook(fn func()) (restore func()) {
-	prev := livenessParkedHook.Swap(&fn)
+	var p *func()
+	if fn != nil {
+		p = &fn
+	}
+	prev := livenessParkedHook.Swap(p)
 	return func() { livenessParkedHook.Store(prev) }
 }
 

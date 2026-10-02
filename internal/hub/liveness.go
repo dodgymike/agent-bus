@@ -156,6 +156,11 @@ type livenessEntry struct {
 	removed   bool
 	published LivenessState
 	changed   uint64
+	// first is the version of this entry's FIRST publication: the tracker's
+	// first observation of the agent (or its tombstone, for an id removed
+	// before it was ever observed). Set once, never changed. It is read only by
+	// FirstObserved; nothing in the state rule uses it.
+	first uint64
 }
 
 // Liveness is the in-memory tracker. It is safe for concurrent use. All methods
@@ -303,7 +308,31 @@ func (l *Liveness) publishLocked(e *livenessEntry, s LivenessState) {
 	l.version++
 	e.published = s
 	e.changed = l.version
+	if e.first == 0 {
+		e.first = l.version
+	}
 	l.signalWatchersLocked()
+}
+
+// FirstObserved returns the version at which the tracker first published an
+// entry for agentID in this process, and false if it never has. The value never
+// changes once set. Every authenticated request records its principal (Begin)
+// before the handler runs, so for an authenticated caller it is at or below the
+// version of every cursor the caller has been handed in this process; GET
+// /v1/liveness/wait uses that to answer an older cursor with a reset
+// (LIVE-6-FU-REMOVED-SCOPE). Versions are per-process: compare it only with a
+// cursor whose boot id is this tracker's.
+func (l *Liveness) FirstObserved(agentID string) (uint64, bool) {
+	if l == nil {
+		return 0, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.agents[agentID]
+	if e == nil || e.first == 0 {
+		return 0, false
+	}
+	return e.first, true
 }
 
 // Remove marks agentID removed (left or revoked). It is terminal: later Begin,

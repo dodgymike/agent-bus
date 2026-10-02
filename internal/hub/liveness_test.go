@@ -483,3 +483,46 @@ func BenchmarkLivenessBeginEnd(b *testing.B) {
 		}
 	})
 }
+
+// TestLivenessFirstObserved: FirstObserved is the version of an entry's first
+// publication and never moves after it (LIVE-6-FU-REMOVED-SCOPE). Later
+// transitions (alive->stale->alive, removal) change Changed, never First.
+func TestLivenessFirstObserved(t *testing.T) {
+	clk := newLiveClock()
+	l := newLive(t, hub.MinLivenessThreshold, clk)
+
+	if v, ok := l.FirstObserved(liveA); ok || v != 0 {
+		t.Fatalf("FirstObserved(never observed) = %d, %v; want 0, false", v, ok)
+	}
+
+	l.Observe(liveA)
+	first, ok := l.FirstObserved(liveA)
+	if !ok || first != l.Version() || first == 0 {
+		t.Fatalf("FirstObserved after the first Observe = %d, %v; want %d, true", first, ok, l.Version())
+	}
+
+	clk.advance(hub.MinLivenessThreshold)
+	if n := l.Sweep(); n != 1 {
+		t.Fatalf("Sweep = %d, want 1 (alive->stale)", n)
+	}
+	l.Observe(liveA) // stale->alive
+	l.Remove(liveA)  // alive->removed
+	if got := l.State(liveA).Changed; got <= first {
+		t.Fatalf("Changed = %d after three more transitions, want > %d", got, first)
+	}
+	if v, _ := l.FirstObserved(liveA); v != first {
+		t.Fatalf("FirstObserved moved from %d to %d after later transitions", first, v)
+	}
+
+	// An id removed before it was ever observed: its first publication is the
+	// tombstone.
+	l.Remove(liveB)
+	if v, ok := l.FirstObserved(liveB); !ok || v != l.Version() {
+		t.Fatalf("FirstObserved(tombstone only) = %d, %v; want %d, true", v, ok, l.Version())
+	}
+
+	var nilL *hub.Liveness
+	if v, ok := nilL.FirstObserved(liveA); ok || v != 0 {
+		t.Fatalf("nil tracker FirstObserved = %d, %v; want 0, false", v, ok)
+	}
+}
