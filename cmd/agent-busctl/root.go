@@ -168,6 +168,7 @@ func commands() []command {
 		pinCommand(),
 		clientCertCommand(),
 		agentsCommand(),
+		livenessCommand(),
 		sendCommand(),
 		broadcastCommand(),
 		conversationCommand(),

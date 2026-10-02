@@ -36,10 +36,9 @@ WHAT IT DOES
   The roster carries no key material.
 
 WHAT IT DOES NOT REPORT
-  There is no "last seen" column. The bus does not track one: ` + "`GET /v1/agents`" + `
-  returns agent_id, name and enrolled_at and nothing else, and a liveness
-  figure invented on this side would be a guess presented as a fact. To find
-  out whether an agent is alive, send to it and see whether it answers.
+  There is no "last seen" column: ` + "`GET /v1/agents`" + ` returns agent_id, name and
+  enrolled_at and nothing else. To see which agents are alive, and how long
+  since each was last seen, run ` + "`agent-busctl liveness`" + `.
 
 OUTPUT
   Human: an aligned table, one agent per row.

@@ -193,6 +193,14 @@ added to it.
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 200 | **NEW (`ACK-9`, 2026-08-16).** Sender-visible delivery status; `{"rows":[...]}`, never empty/null. **200 whatever the key is** — never existed, swept, somebody else's and malformed are one byte-identical answer, and there is no 400/403/404 branch **on the key**. (The 400 and 429 rows below are judgements about the caller's own `wait` parameter and its own parked-request count, not about the key.) See `## The SENDER-visible ack-status route` near the end of this file for the full oracle rule, the `?wait=` long-poll and the response shape. Registered only when `Options.AckStatus` is set; otherwise this path 404s through the catch-all. |
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 400 | `wait` present but not a positive whole number of seconds, or over `hub.MaxPollTimeout` (300s) — refused, never clamped |
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 429 | `wait` requested while this **principal** already has `maxParkedAckStatusPerAgent` (32) requests parked on this route. `Retry-After: 1`. Decided from the caller's own parked count and **nothing about the key**, so an unknown key and a live non-terminal one are refused identically. See the limits table below. |
+| `GET` | `/v1/liveness` | bearer | 200 | **NEW (`LIVE-6`, 2026-10-02).** `{"cursor":"<opaque>","threshold_s":N,"agents":[{"agent_id","state","age_s"}]}` — exactly the `GET /v1/agents` audience, LOCAL ids only (invariant 2), built through `httpapi.LivenessView` (LIVE-7). See `## Liveness routes` below for the full shape, the long poll, and the privacy rule. |
+| `GET` | `/v1/liveness` | bearer | 401 | The caller is off this bus's roster or its session no longer authenticates — the EXACT 401 a revoked session gets off `authMiddleware` (`error="invalid_token"`), never a distinct body (LIVE-7's one-refusal rule). |
+| `GET` | `/v1/liveness/wait` | bearer | 200 | **NEW (`LIVE-6`, 2026-10-02).** The long poll: `{"cursor","reset","timed_out","threshold_s","agents","removed"}`. Query: `?cursor=<opaque>&timeout=<1..300 seconds>`. An unparseable, stale, or cross-boot cursor is answered with the full snapshot and `"reset":true`, never a 400. |
+| `GET` | `/v1/liveness/wait` | bearer | 400 | `timeout` present but not a positive whole number of seconds, or over `hub.MaxPollTimeout` (300s) — the same rule `/v1/wait` applies. |
+| `GET` | `/v1/liveness/wait` | bearer | 409 | `hub.ErrLivenessPollActive` — this agent already has a liveness long poll parked; **the connection is KEPT**, no `Retry-After` (invariant 10). A separate slot from `/v1/wait`'s single-poll-per-agent registry. |
+
+See `## Liveness routes` below (after the liveness privacy rule) for the full request/response
+shapes, cursor semantics, the re-check on wake, and removed events.
 
 A `<message>` on the read path is (`timestamp_ms` and `signature` **added 2026-08-07, SIGN-6**;
 `correlation_key` **added 2026-08-22, `ACK-12-FU-WATCH-CORRELATION-KEY`**; `conversation_id`
@@ -853,17 +861,21 @@ bus tracks keyed on the AUTHENTICATED peer, never on this asserted field (invari
 because the field is additive `omitempty`: an old peer never sends it, and its absence reads as
 "untagged". See `CONTRACTS-ONDISK.md`'s `ConversationID` section for the durable side.
 
-## Liveness visibility and privacy rule — applies to the liveness route when it lands (`LIVE-7`, added 2026-10-02; route is `LIVE-6`)
+## Liveness visibility and privacy rule (`LIVE-7`; served by `LIVE-6`)
 
-**No liveness route is served today.** This section fixes the authorization and privacy rule that
-`GET /v1/liveness` (and its watch variant) must follow once LIVE-6 adds it. The rule is pinned in
+**Both liveness routes are served.** This section is the authorization and privacy rule that
+`GET /v1/liveness` and `GET /v1/liveness/wait` follow — see the "Liveness routes" section
+immediately below for their request/response shapes. The rule was pinned in
 `internal/httpapi/liveness_authz.go` and `TestLivenessSubscriptionAuthorizationAndPrivacy`
-(`internal/httpapi/liveness_authz_test.go`) before the route exists, so LIVE-6 cannot ship a weaker
-one. `TestLivenessRouteIsNeverUnauthenticated` (`internal/httpapi/liveness_guard_test.go`) is a
-GUARD: it fails today if any path containing `liveness` is added to `unauthenticatedRoutes`, and it
-asserts anonymous `GET /v1/liveness`, `/v1/liveness/watch` and `/v1/liveness/<id>` each answer 401
-already (default-deny before routing, invariant 3) — those paths are not routed yet; the 401 comes
-from the auth middleware rejecting every unmatched path the same way.
+(`internal/httpapi/liveness_authz_test.go`) BEFORE the routes existed (LIVE-7 landed ahead of
+LIVE-6), so LIVE-6's handlers could not ship a weaker rule than the one already tested; both
+handlers (`internal/httpapi/liveness_routes.go`) build their response by calling
+`httpapi.LivenessView` and nowhere else. `TestLivenessRouteIsNeverUnauthenticated`
+(`internal/httpapi/liveness_guard_test.go`) is a GUARD: it fails if `httpapi.RouteLiveness` or
+`httpapi.RouteLivenessWait` (the exported route constants) is ever added to
+`unauthenticatedRoutes`, asserts both are registered on a server built with a hub, and asserts
+anonymous `GET` on either answers 401 (default-deny, invariant 3) and that no path in
+`httpapi.UnauthenticatedRoutes()` contains the substring `"liveness"`.
 
 - **Audience.** Exactly the audience of `GET /v1/agents`: an authenticated agent that is on THIS
   bus's roster. A caller absent from the roster (left, revoked, or never enrolled here) is refused.
@@ -895,6 +907,75 @@ from the auth middleware rejecting every unmatched path the same way.
 - **Bounding rule.** Liveness is never an input to send, relay, ACK/delivery acceptance, id or
   sequence allocation, or any log record (DECISIONS.md, "2026-10-02 — LIVE-1", bounding-rule
   paragraph).
+
+## Liveness routes: `GET /v1/liveness` and `GET /v1/liveness/wait` (`LIVE-6`, added 2026-10-02)
+
+Registered in `internal/httpapi/liveness_routes.go`, **only when `Options.Hub` is set** — the same
+condition as `/v1/agents`, `/v1/send` and the rest of the messaging surface — so a build with no
+hub does not serve either and both 404 through the catch-all like any other unregistered path.
+Both authenticate like every other messaging route: neither is on the allow-list, and the
+authorization/privacy rule is the section immediately above.
+
+| Method | Path | Auth | Status | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/v1/liveness` | bearer | 200 | `{"cursor":"<opaque>","threshold_s":N,"agents":[{"agent_id":"...","state":"unknown"\|"alive"\|"stale","age_s":N}]}` — `httpapi.LivenessResponseBody`. `agents` is `LivenessView`'s output for the caller, verbatim (sorted by `agent_id`); `age_s` is whole seconds, floored, present only for `alive`/`stale`. `threshold_s` is this bus's `-liveness-threshold` (`CONTRACTS-CLI.md`) in whole seconds. `cursor` is the opaque position to pass to `/v1/liveness/wait` to hear about changes after this snapshot. |
+| `GET` | `/v1/liveness` | bearer | 401 | The caller is off this bus's roster (left, revoked, or never enrolled here) or its session no longer authenticates — `writeLivenessRefused` answers the EXACT 401 `authMiddleware` writes for a revoked session: `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`, body `{"error":"invalid or expired credential"}`. `ErrLivenessRefused`'s own text is never sent, so the response does not say why (LIVE-7's one-refusal rule). |
+| `GET` | `/v1/liveness/wait` | bearer | 200 | `{"cursor":"<opaque>","reset":bool,"timed_out":bool,"threshold_s":N,"agents":[...],"removed":[{"agent_id":"..."}]}` — `httpapi.LivenessWaitResponseBody`. Query: `?cursor=<opaque>&timeout=<1..300 seconds>`, both optional. |
+| `GET` | `/v1/liveness/wait` | bearer | 400 | `timeout` present but not a positive whole number of seconds, or over `hub.MaxPollTimeout` (300s) — refused, never clamped; the identical rule `/v1/wait` applies (`readTimeoutParam`). An unparseable or stale `cursor` is **never** a 400 — see "Cursor and reset semantics" below. |
+| `GET` | `/v1/liveness/wait` | bearer | 409 | `{"error":"another liveness long poll is already active for this agent; only one /v1/liveness/wait may be active per agent at a time — retry once the other poll returns"}` (`hub.ErrLivenessPollActive`) — this bus allows **one** parked liveness poll per authenticated agent id (`hub.MaxLivenessWatchersPerAgent = 1`). Rejected and logged at Debug; **the connection is KEPT** and there is deliberately **no `Retry-After`** (invariant 10: a buggy client running two liveness watchers on one identity must not be dropped). This registry is **separate** from `/v1/wait`'s single-active-poll slot (`hub.MaxWaitersPerAgent`), so one agent's inbox poll and its liveness poll never compete for the same slot. |
+| `GET` | `/v1/liveness/wait` | bearer | 401 | Same refusal and same body/headers as the `/v1/liveness` 401 row, reached two ways: at the start of the poll (the ordinary case), or **after** the poll has parked — see "Re-check on every answer" below. |
+
+**Cursor and reset semantics.** The cursor is opaque — clients must treat it as such; the current
+implementation encodes `"<boot_id>.<version>"` (`encodeLivenessCursor`/`parseLivenessCursor`,
+`internal/httpapi/liveness_routes.go`): a 32-lowercase-hex `boot_id` identifying the serving bus
+PROCESS, a `.`, and a decimal version counter. A cursor that is empty, malformed (wrong shape,
+oversized — `maxLivenessCursorLen = 64`), names a **different** `boot_id` than this process (the
+bus restarted since the cursor was issued), or names a version **ahead of** this process's current
+version is answered with the **FULL current snapshot** and `"reset":true` — never a 400. On a
+reset, `agents` is every entry the caller may see and `removed` is always `[]`. Otherwise the poll
+returns every entry whose published state changed strictly after the cursor's version, each at its
+**current** state (not an event log — two transitions between polls can coalesce into one entry),
+plus a `removed` event for every LOCAL agent (invariant 2 — foreign/relayed ids are never reported
+removed here, matching LIVE-7's subject rule) this caller could have seen that was removed after
+that version. If nothing has changed, the poll **parks** until the tracker publishes a change or
+the timeout elapses; a poll that parks to its timeout with nothing to report answers
+`"timed_out":true` with empty `agents`/`removed` and the current `cursor` — a 200, never an error,
+exactly like `/v1/wait`'s timeout.
+
+**Re-check on every answer (LIVE-1 §D9).** A parked poll can sit for minutes. Before it writes
+ANY answer — the first included — it re-reads the roster through `LivenessView` and
+re-authenticates the bearer token the request arrived with (`livenessSessionStillValid`), checking
+the re-authenticated principal still names the same caller. A caller that left, was revoked, or
+whose session expired or ended while parked gets the ordinary 401 above instead of fresh data; the
+principal `authMiddleware` attached when the request started is never trusted as still current.
+
+**Removed events.** `LivenessRemovedEvent` (`{"agent_id":"..."}`) is a deliberately SEPARATE type
+from the snapshot entry — `LivenessEntry`'s field set is pinned by LIVE-7, and widening it to carry
+a removal reason would be a privacy decision needing its own `DECISIONS.md` entry. It names an
+agent that left the roster — self-leave (`AUTH-4`) or revocation — without saying which: the bus's
+1-second liveness sweep tombstones the agent and publishes exactly one `removed` event for it, after
+which it is permanently absent from every snapshot (never reported `stale`), because the id is
+never reused (invariant 1). Because the leave request itself is an authenticated request, a watcher
+can legitimately observe an agent `alive` on one poll and `removed` on the very next one. **Disclosure
+note:** with a cursor issued by the current boot, a `removed` event can name any LOCAL agent removed
+after that cursor's version that this caller is entitled to see under LIVE-7's audience/subject
+rule — it is not narrowed to agents the caller had previously been shown in a snapshot.
+
+**Restart behaviour.** Nothing here is persisted — no WAL record, no file (the bounding rule above).
+A bus restart changes `boot_id`, so every outstanding cursor becomes "a different boot" and every
+watcher's next poll gets `"reset":true` with every agent back to `unknown` until it next
+authenticates.
+
+**Implementation note.** Both handlers call `s.readLiveness` (`internal/httpapi/liveness_routes.go`),
+which reads the liveness tracker (`s.hub.Liveness().Snapshot()`) BEFORE the roster
+(`s.hub.Agents()`) and runs `LivenessView` over the result — that order, and no other, is what
+keeps an agent that leaves between the two reads from being reported as both a current entry and
+`removed` in the same answer; see the function's own comment for the race it closes.
+
+CLI (invariant 7): `agent-busctl liveness` / `agent-busctl liveness --watch` — see
+`CONTRACTS-CLI.md`'s `liveness` subcommand section and `AGENT_PROTOCOL.md`'s "Checking liveness"
+section. Client package: `client.Liveness`, `client.LivenessWait`, `client.WatchLiveness`
+(`github.com/dodgymike/agent-bus/client`).
 
 ## Headers
 

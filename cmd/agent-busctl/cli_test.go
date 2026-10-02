@@ -317,6 +317,7 @@ func validExitCodes() map[int]string {
 //
 //	enrol      POST /v1/enroll
 //	agents     GET  /v1/agents
+//	liveness   GET  /v1/liveness, /v1/liveness/wait (LIVE-6)
 //	watch      POST /v1/wait, GET /v1/messages
 //	send       POST /v1/mint — the id reservation it signs. NOT /v1/send,
 //	           whose 404 is a per-resource "unknown recipient" and is
@@ -338,7 +339,7 @@ func validExitCodes() map[int]string {
 //	artifact     POST /v1/mint (`artifact send`, through client.Send) and
 //	             GET /v1/messages, /v1/wait (`artifact receive`) — fixed
 //	             routes, so a 404 is version skew (ART-15)
-var versionSkewCommands = []string{"enrol", "agents", "watch", "send", "broadcast", "leave", "conversation", "artifact"}
+var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact"}
 
 // TestEveryVersionSkewCommandDocumentsExitNine is the OTHER direction of the
 // help-table check, and the reviewer gate proved it was missing: deleting the

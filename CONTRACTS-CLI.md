@@ -2054,6 +2054,60 @@ each artifact's `outcome`.
 `receive`'s exit code is the code of the artifact that stopped it; failing that, the code of the
 first artifact not delivered; failing that, `0`. `8` (`ExitEmpty`) when no artifact was pending.
 
+### `liveness`: snapshot and watch (`LIVE-6`, 2026-10-02)
+
+```bash
+agent-busctl liveness [--json]
+agent-busctl liveness --watch [--json] [--poll-timeout <dur>] [--for <dur>]
+```
+
+Reads `GET /v1/liveness` (snapshot) or long-polls `GET /v1/liveness/wait` (`--watch`) — see
+`CONTRACTS-HTTP.md`'s "Liveness routes" and "Liveness visibility and privacy rule" sections for the
+wire shapes and the authorization rule, and `AGENT_PROTOCOL.md`'s "Checking liveness" section for
+the worked examples. Help text is the authoritative source
+(`cmd/agent-busctl/liveness.go`'s `livenessCommand`).
+
+**Flags:**
+
+| Flag | Meaning |
+| --- | --- |
+| `--watch` | stream changes instead of printing one snapshot; refused together with `--poll-timeout`/`--for` unless also given |
+| `--poll-timeout <dur>` | how long each poll parks (`--watch` only); default `client.DefaultPollTimeout` (30s), ceiling `client.MaxPollTimeout` (5m); outside that range is a local usage error (exit `2`), never clamped |
+| `--for <dur>` | stop a watch after this much wall-clock time, exit `0`; negative is a local usage error |
+
+`--poll-timeout`/`--for` without `--watch` is refused locally (exit `2`) before any request is
+made. `liveness` takes no positional arguments.
+
+**Snapshot output.** Human: a table of `AGENT ID`, `STATE`, `LAST SEEN`. `--json`: one object,
+`client.LivenessSnapshot` plus the CLI's `"ok":true` envelope (`output.Emit`, keys sorted) —
+`{"agents":[{"agent_id","state","age_s"}],"cursor":"...","ok":true,"threshold_s":N}`; `age_s` is
+absent for `unknown`.
+
+**Watch output.** NDJSON (one `client.LivenessUpdate` object per update, no envelope, flushed as it
+arrives) under `--json` or whenever stdout is not a terminal; one human line per change on a
+terminal. Field order on the wire follows `LivenessUpdate`'s struct declaration —
+`cursor, reset, timed_out, threshold_s, agents, removed` — since `output.Stream` does not sort keys
+the way `output.Emit` does. A timed-out poll is never emitted. The first record is always
+`"reset":true`; a later one means the bus restarted or the held cursor is no longer recognised —
+replace what you hold, do not merge.
+
+**Exit codes** (from the command's own help text, `cmd/agent-busctl/liveness.go`): `0` ok, or a
+watch stopped (Ctrl-C, SIGTERM, `--for`); `1` internal error; `2` bad usage; `3` no usable identity;
+`4` credential rejected, including after you left; `5` the bus could not be reached; `6` the bus
+reported an error of its own; `7` the bus refused the request, including a second liveness watch on
+this identity (`409`/`hub.ErrLivenessPollActive`, `KindRejected`); `9` the bus has no liveness
+route — it is older than this client (`KindVersionSkew`). `8` is not used by this command (no
+"nothing to report" case: an empty roster is a valid, not empty, snapshot).
+
+**Client package** (`github.com/dodgymike/agent-bus/client`, invariant 7 — the client cannot live
+under `internal/`):
+
+| Method | Signature | Notes |
+| --- | --- | --- |
+| `Liveness` | `func (c *Client) Liveness(ctx context.Context) (LivenessSnapshot, error)` | One read of `GET /v1/liveness`; retryable. Every field validated before return (strict agent ids, a known state, `age_s` present iff `alive`/`stale`, no duplicate id) — one malformed entry fails the whole call. |
+| `LivenessWait` | `func (c *Client) LivenessWait(ctx context.Context, cursor string, wait time.Duration) (LivenessUpdate, error)` | One poll of `GET /v1/liveness/wait`. `cursor == ""` asks for a full snapshot (`Reset` true). A `409` is annotated to `KindRejected` with wording naming the one-poll-per-identity rule, and is not retried. |
+| `WatchLiveness` | `func (c *Client) WatchLiveness(ctx context.Context, opts LivenessWatchOptions, handle func(LivenessUpdate) error) (LivenessWatchStats, error)` | Loops `LivenessWait`, handing every update that carries something (a reset, a changed entry, or a removed agent) to `handle`; timed-out polls are not handed over. `LivenessWatchOptions{Cursor, PollTimeout, For, OnRetry}`. Transient failures back off and retry indefinitely (reported through `OnRetry`); a refusal, `KindVersionSkew`, or `IsFatalUnavailable` stops the watch and returns the error; ctx cancellation or `For` elapsing stops cleanly (nil error). **Note:** an earlier design sketch (`docs/live/LIVE-1-DECISION.md` §D11) proposed `handle func(LivenessEntry)`; the shipped signature takes a whole `LivenessUpdate` instead, because `Reset` and `Removed` have no representation on a bare `LivenessEntry`. |
+
 ### Exit codes — CONTRACT
 
 An agent branches on these, so a value never changes meaning and a retired value is never reused.

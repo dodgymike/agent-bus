@@ -1,0 +1,390 @@
+package httpapi
+
+// LIVE-6 — the Phase-1 liveness routes: a snapshot and a long poll.
+//
+//	GET /v1/liveness                             the snapshot
+//	GET /v1/liveness/wait?cursor=<c>&timeout=<s> the long poll
+//
+// Both are AUTHENTICATED. Neither is on unauthenticatedRoutes, and
+// liveness_guard_test.go fails if either ever is (invariant 3). Both build every
+// entry through LivenessView (liveness_authz.go, LIVE-7), so the audience, the
+// subject set and the field set are LIVE-7's rule and are not restated here. A
+// refusal from LivenessView is answered with the SAME 401 authMiddleware writes
+// for a session that no longer authenticates (writeLivenessRefused), never a
+// distinct status or body.
+//
+// # The long poll (LIVE-1 RULING_WATCH, RULING_GUARANTEE, RULING_CAPS)
+//
+// The cursor is an opaque "<boot_id>.<version>" (hub.Liveness). A poll whose
+// cursor is empty, malformed, from another boot, or ahead of this boot's version
+// gets the FULL snapshot with reset:true, at once. Otherwise it gets every
+// roster entry whose published state changed after the cursor's version, at its
+// CURRENT state, and a "removed" event for every local agent removed after that
+// version. If there is nothing, it parks until the tracker publishes a change
+// or the timeout passes. Two changes inside one poll gap may arrive as one
+// entry: the guarantee is latest state per agent, not an event log, and there
+// is no retention window because nothing is retained.
+//
+// One parked liveness poll per agent (hub.MaxLivenessWatchersPerAgent); a
+// second gets 409 and keeps its connection (invariant 10). The registry is
+// separate from /v1/wait's, so an agent's inbox poll and its liveness poll do
+// not compete for one slot.
+//
+// # Re-check before every answer (LIVE-1 §D9)
+//
+// The poll can park for minutes. Before it answers, it re-reads the roster
+// (through LivenessView) and re-authenticates the bearer token it arrived with.
+// A caller that left, was revoked, or whose session ended while parked gets the
+// ordinary 401 instead of fresh data. The roster is read live each time; the
+// principal attached by authMiddleware is never trusted as still current.
+//
+// # Bounding rule (DECISIONS.md 2026-10-02)
+//
+// Read-only presentation. Nothing here writes the WAL, the audit log, an ack row
+// or any other durable structure, and nothing outside these handlers reads what
+// they compute.
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dodgymike/agent-bus/internal/hub"
+)
+
+const (
+	// RouteLiveness is the liveness snapshot.
+	RouteLiveness = "/v1/liveness"
+
+	// RouteLivenessWait is the liveness long poll.
+	RouteLivenessWait = "/v1/liveness/wait"
+)
+
+// maxLivenessCursorLen bounds the cursor query value. A real cursor is 32 hex
+// characters, a dot and at most 20 digits; anything longer is malformed and
+// answered with a reset, so it is never parsed further.
+const maxLivenessCursorLen = 64
+
+// LivenessResponseBody is the 200 body of GET /v1/liveness.
+type LivenessResponseBody struct {
+	// Cursor is the opaque position to pass to GET /v1/liveness/wait to hear
+	// about changes after this snapshot.
+	Cursor string `json:"cursor"`
+
+	// ThresholdS is this bus's liveness threshold N in whole seconds: an agent
+	// is alive while age_s < N (strict), or while a request from it is in
+	// progress. A client may apply a stricter threshold to age_s itself.
+	ThresholdS int64 `json:"threshold_s"`
+
+	// Agents is LivenessView's output for the caller, verbatim.
+	Agents []LivenessEntry `json:"agents"`
+}
+
+// LivenessRemovedEvent reports that an agent left the roster (it left, or was
+// revoked; the event does not say which). It is terminal: the id is never
+// reused (invariant 1), so it never reappears. It is a SEPARATE type from
+// LivenessEntry on purpose: LivenessEntry's field set is pinned by LIVE-7.
+type LivenessRemovedEvent struct {
+	AgentID string `json:"agent_id"`
+}
+
+// LivenessWaitResponseBody is the 200 body of GET /v1/liveness/wait.
+type LivenessWaitResponseBody struct {
+	// Cursor is the position to pass to the next poll.
+	Cursor string `json:"cursor"`
+
+	// Reset is true when the cursor was empty, malformed, from another boot or
+	// ahead of this boot. Agents is then the FULL snapshot and the client must
+	// replace, not merge, what it held. Removed is always empty on a reset.
+	Reset bool `json:"reset"`
+
+	// TimedOut is true when the poll parked until its timeout with nothing to
+	// report. Not an error: the status is 200 and Cursor is current.
+	TimedOut bool `json:"timed_out"`
+
+	// ThresholdS is as in LivenessResponseBody.
+	ThresholdS int64 `json:"threshold_s"`
+
+	// Agents are the entries that changed after the cursor (all of them on a
+	// reset), each at its current state.
+	Agents []LivenessEntry `json:"agents"`
+
+	// Removed are the local agents removed after the cursor.
+	Removed []LivenessRemovedEvent `json:"removed"`
+}
+
+// livenessRead is one consistent read for one caller.
+type livenessRead struct {
+	bootID  string
+	version uint64
+	entries []LivenessEntry   // LivenessView output, sorted by agent id
+	changed map[string]uint64 // tracker change-version per tracked agent
+	removed []hub.LivenessEntry
+}
+
+// readLiveness reads the tracker, THEN the roster, and runs LivenessView.
+//
+// The order matters. An agent that leaves between the two reads is absent from
+// the roster read and not yet tombstoned in the tracker read, so it is simply
+// absent; the next sweep tombstones it and the next poll reports it removed.
+// The other order could list an agent both as an entry and as removed.
+func (s *Server) readLiveness(caller string) (livenessRead, error) {
+	snap := s.hub.Liveness().Snapshot()
+	obs := make(map[string]hub.LivenessEntry, len(snap.Entries))
+	for _, e := range snap.Entries {
+		obs[e.AgentID] = e
+	}
+	roster := s.hub.Agents()
+
+	entries, err := LivenessView(s.BusID(), caller, roster, func(id string) (LivenessObservation, bool) {
+		e, ok := obs[id]
+		if !ok {
+			return LivenessObservation{}, false
+		}
+		return LivenessObservation{State: string(e.State), Age: e.Age}, true
+	})
+	if err != nil {
+		return livenessRead{}, err
+	}
+
+	onRoster := make(map[string]struct{}, len(roster))
+	for _, a := range roster {
+		onRoster[a.AgentID] = struct{}{}
+	}
+	out := livenessRead{bootID: snap.BootID, version: snap.Version, entries: entries, changed: make(map[string]uint64, len(snap.Entries))}
+	for _, e := range snap.Entries {
+		out.changed[e.AgentID] = e.Changed
+		if e.State != hub.LivenessRemoved {
+			continue
+		}
+		// Same subject rule as LivenessView: local ids only, never one still on
+		// the roster.
+		if _, still := onRoster[e.AgentID]; still || !livenessLocalAgent(s.BusID(), e.AgentID) {
+			continue
+		}
+		out.removed = append(out.removed, e)
+	}
+	return out, nil
+}
+
+func (s *Server) livenessThresholdSeconds() int64 {
+	return int64(s.hub.Liveness().Threshold() / time.Second)
+}
+
+// handleLiveness serves GET /v1/liveness.
+func (s *Server) handleLiveness(w http.ResponseWriter, r *http.Request) {
+	if !s.requireGET(w, r) {
+		return
+	}
+	caller, ok := s.messagingPrincipal(w, r)
+	if !ok {
+		return
+	}
+	rd, err := s.readLiveness(caller)
+	if err != nil {
+		s.writeLivenessRefused(w, r, caller)
+		return
+	}
+	s.writeJSON(w, r, http.StatusOK, LivenessResponseBody{
+		Cursor:     encodeLivenessCursor(rd.bootID, rd.version),
+		ThresholdS: s.livenessThresholdSeconds(),
+		Agents:     rd.entries,
+	})
+}
+
+// handleLivenessWait serves GET /v1/liveness/wait.
+func (s *Server) handleLivenessWait(w http.ResponseWriter, r *http.Request) {
+	if !s.requireGET(w, r) {
+		return
+	}
+	caller, ok := s.messagingPrincipal(w, r)
+	if !ok {
+		return
+	}
+	timeout, ok := s.readTimeoutParam(w, r)
+	if !ok {
+		return
+	}
+	if timeout <= 0 {
+		timeout = s.pollTimeout
+	}
+	if timeout <= 0 {
+		timeout = hub.DefaultPollTimeout
+	}
+	if timeout > hub.MaxPollTimeout {
+		timeout = hub.MaxPollTimeout
+	}
+
+	lv := s.hub.Liveness()
+	// Registered BEFORE the first read, so any change published after that read
+	// is pending on watcher.C(). See hub.Liveness.Watch.
+	watcher, err := lv.Watch(caller)
+	if err != nil && !errors.Is(err, hub.ErrLivenessPollActive) {
+		// Unreachable on a hub built by hub.Open, which always has a tracker.
+		s.log.Error("liveness poll refused: the hub has no liveness tracker",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", caller,
+			"err", err,
+		)
+		w.Header().Set("Retry-After", pollRetryAfterSeconds)
+		s.writeJSON(w, r, http.StatusServiceUnavailable, ErrorResponse{Error: "liveness is not available on this server"})
+		return
+	}
+	if err != nil {
+		s.log.Debug("liveness poll refused: the agent already has an active liveness poll",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", caller,
+			"err", err,
+		)
+		// 409, no Retry-After, and the connection is KEPT (invariant 10): the
+		// caller is a client running two liveness watchers on one identity.
+		s.writeJSON(w, r, http.StatusConflict, ErrorResponse{
+			Error: "another liveness long poll is already active for this agent; only one " + RouteLivenessWait + " may be active per agent at a time — retry once the other poll returns",
+		})
+		return
+	}
+	defer watcher.Close()
+
+	boot, after, valid := parseLivenessCursor(r.URL.Query().Get("cursor"))
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	timedOut := false
+	for {
+		// The re-check runs before EVERY answer, the first included.
+		if !s.livenessSessionStillValid(r, caller) {
+			s.writeLivenessRefused(w, r, caller)
+			return
+		}
+		rd, err := s.readLiveness(caller)
+		if err != nil {
+			s.writeLivenessRefused(w, r, caller)
+			return
+		}
+		cursor := encodeLivenessCursor(rd.bootID, rd.version)
+
+		if !valid || boot != rd.bootID || after > rd.version {
+			s.writeJSON(w, r, http.StatusOK, LivenessWaitResponseBody{
+				Cursor:     cursor,
+				Reset:      true,
+				ThresholdS: s.livenessThresholdSeconds(),
+				Agents:     rd.entries,
+				Removed:    []LivenessRemovedEvent{},
+			})
+			return
+		}
+
+		changed := make([]LivenessEntry, 0)
+		for _, e := range rd.entries {
+			if rd.changed[e.AgentID] > after {
+				changed = append(changed, e)
+			}
+		}
+		removed := make([]LivenessRemovedEvent, 0)
+		for _, e := range rd.removed {
+			if e.Changed > after {
+				removed = append(removed, LivenessRemovedEvent{AgentID: e.AgentID})
+			}
+		}
+		if len(changed) > 0 || len(removed) > 0 || timedOut {
+			s.writeJSON(w, r, http.StatusOK, LivenessWaitResponseBody{
+				Cursor:     cursor,
+				TimedOut:   timedOut && len(changed) == 0 && len(removed) == 0,
+				ThresholdS: s.livenessThresholdSeconds(),
+				Agents:     changed,
+				Removed:    removed,
+			})
+			return
+		}
+
+		// Nothing visible changed in (after, rd.version]: the versions in that
+		// range belong to agents this caller does not see. Advance past them so
+		// they are not re-examined, and park.
+		after = rd.version
+
+		select {
+		case <-r.Context().Done():
+			// The client hung up or the server is shutting down; there is
+			// nobody to answer.
+			return
+		case <-timer.C:
+			timedOut = true
+		case <-watcher.C():
+		}
+	}
+}
+
+// livenessSessionStillValid re-authenticates the bearer token the request
+// arrived with and checks it still names caller. authMiddleware did this when
+// the request started; a parked poll does it again because the session can end
+// (logout, leave, expiry, revocation) while the poll is parked.
+func (s *Server) livenessSessionStillValid(r *http.Request, caller string) bool {
+	if s.auth == nil {
+		return false
+	}
+	token, err := bearerToken(r)
+	if err != nil {
+		return false
+	}
+	p, err := s.auth.Authenticate(token)
+	return err == nil && p.AgentID == caller
+}
+
+// writeLivenessRefused answers a liveness refusal with exactly the 401
+// authMiddleware writes for a well-formed token that no longer authenticates:
+// same status, same WWW-Authenticate challenge, same body. ErrLivenessRefused's
+// text is never sent, so the response does not say why (LIVE-7).
+func (s *Server) writeLivenessRefused(w http.ResponseWriter, r *http.Request, caller string) {
+	s.log.Info("liveness request refused: the caller is not on this bus's roster or its session no longer authenticates",
+		"request_id", RequestIDFromContext(r.Context()),
+		"path", r.URL.Path,
+		"agent_id", caller,
+	)
+	s.writeUnauthorized(w, r, wwwAuthenticateInvalidToken, "invalid or expired credential")
+}
+
+// encodeLivenessCursor renders the opaque cursor. Clients must treat it as
+// opaque; the format is not a contract.
+func encodeLivenessCursor(bootID string, version uint64) string {
+	return bootID + "." + strconv.FormatUint(version, 10)
+}
+
+// parseLivenessCursor parses a cursor. valid is false for an empty or
+// malformed value, which the caller answers with a reset rather than a 400
+// (LIVE-1 RULING_WATCH): an old or damaged cursor is an ordinary event for a
+// watcher, and the remedy is always the full snapshot.
+func parseLivenessCursor(raw string) (bootID string, version uint64, valid bool) {
+	if raw == "" || len(raw) > maxLivenessCursorLen {
+		return "", 0, false
+	}
+	i := strings.IndexByte(raw, '.')
+	if i < 0 {
+		return "", 0, false
+	}
+	bootID, num := raw[:i], raw[i+1:]
+	if len(bootID) != 32 || !isLowerHex(bootID) || num == "" || len(num) > 20 {
+		return "", 0, false
+	}
+	for j := 0; j < len(num); j++ {
+		if num[j] < '0' || num[j] > '9' {
+			return "", 0, false
+		}
+	}
+	v, err := strconv.ParseUint(num, 10, 64)
+	if err != nil {
+		return "", 0, false
+	}
+	return bootID, v, true
+}
+
+func isLowerHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}

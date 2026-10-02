@@ -664,6 +664,12 @@ func New(opts Options) *Server {
 		// cross-checked like every other line in this block, and §6.1's
 		// narrowing forbids accepting a peer's frame here. See ack.go.
 		s.route(mux, RouteAck, s.handleAck)
+		// The liveness snapshot and long poll (LIVE-6). Authenticated by
+		// default-deny like the rest of this block; NOT on unauthenticatedRoutes,
+		// and liveness_guard_test.go fails if either ever is. Every entry is
+		// built by LivenessView (LIVE-7). See liveness_routes.go.
+		s.route(mux, RouteLiveness, s.handleLiveness)
+		s.route(mux, RouteLivenessWait, s.handleLivenessWait)
 	}
 
 	// The SENDER-VISIBLE DELIVERY STATUS route (ACK-9, §13). Registered only

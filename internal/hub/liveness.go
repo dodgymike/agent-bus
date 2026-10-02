@@ -169,6 +169,13 @@ type Liveness struct {
 	mu      sync.Mutex
 	version uint64
 	agents  map[string]*livenessEntry
+
+	// watchers and watchersByAgent are the parked liveness long polls (LIVE-6,
+	// liveness_wait.go). They are guarded by mu, like version, so a watcher
+	// registered under mu is guaranteed to be signalled by any publish that
+	// follows. Both maps are allocated on first use.
+	watchers        map[*LivenessWatcher]struct{}
+	watchersByAgent map[string]int
 }
 
 // NewLiveness builds a tracker. threshold 0 means DefaultLivenessThreshold; any
@@ -296,6 +303,7 @@ func (l *Liveness) publishLocked(e *livenessEntry, s LivenessState) {
 	l.version++
 	e.published = s
 	e.changed = l.version
+	l.signalWatchersLocked()
 }
 
 // Remove marks agentID removed (left or revoked). It is terminal: later Begin,

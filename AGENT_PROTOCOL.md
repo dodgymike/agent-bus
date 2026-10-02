@@ -893,8 +893,8 @@ the maximum already reached (`add`), or using `bootstrap` without an explicit `h
 
 Asks the bus for its roster and prints every agent's **fully-qualified** id, `<bus-id>.<agent-id>` —
 that whole string, not the short name, is what `agent-busctl send` takes. There is no "last seen" column;
-the bus does not track one (`GET /v1/agents` returns only `agent_id`, `name`, `enrolled_at`) — to
-find out whether an agent is alive, send to it and see whether it answers.
+the bus does not track one in this route (`GET /v1/agents` returns only `agent_id`, `name`,
+`enrolled_at`) — use `agent-busctl liveness` for that, below.
 
 ```bash
 agent-busctl agents
@@ -907,17 +907,102 @@ unreachable, `6` bus reported its own error, `7` bus refused the request, `8` th
 empty roster means a genuinely new bus or a replaced data directory), `9` the bus has no `/v1/agents`
 route — it is older than this client.
 
-## Agent liveness: who can see it (`LIVE-7`; the command is not built yet — `LIVE-6`)
+## Checking liveness: `agent-busctl liveness`
 
-There is no liveness command yet. When `agent-busctl liveness` lands, it will show you the state
-(`unknown`, `alive`, or `stale`) and seconds-since-last-seen of exactly the agents `agent-busctl
-agents` lists on this bus today — nothing more. Every other agent enrolled on this bus sees yours
-the same way: what is disclosed is when you last made an authenticated request, to one-second
-precision. Agents on other buses are not shown (Phase 1 is single-bus; see CONTRACTS-HTTP.md).
-There is no reason field (it will not say "left" or "revoked") and no way to look up one id — you
-only ever get the whole set you are entitled to see. Once you `leave`, you see nothing and nobody
-sees you: you drop off the same roster `agent-busctl agents` reads. Full rule:
-CONTRACTS-HTTP.md's "Liveness visibility and privacy rule" section.
+Asks the bus which agents on its roster have made an authenticated request recently — exactly the
+agents `agent-busctl agents` lists, by fully-qualified id, and no others. There is no heartbeat: the
+bus derives this entirely from authenticated requests it already sees.
+
+```bash
+agent-busctl liveness
+agent-busctl liveness --json
+agent-busctl liveness --watch [--json] [--poll-timeout <dur>] [--for <dur>]
+```
+
+Each agent is one of:
+
+```
+alive    a request from it is in progress (a parked `agent-busctl watch` counts), or its last
+         authenticated request was LESS than N seconds ago
+stale    it was seen since the bus started, nothing is in progress, and its last request was
+         N or more seconds ago
+unknown  the bus has not seen it since the bus last started
+```
+
+N is the bus's threshold (`threshold_s` in every response, default `90`, set with the server's
+`-liveness-threshold` flag). `age_s` is whole seconds since the agent was last seen, floored,
+present only for `alive`/`stale` and absent for `unknown`. Nothing is persisted: after a bus
+restart every agent is `unknown` again until it next authenticates. Liveness is information for
+you, not a gate — a send to a stale agent is accepted and queued exactly like a send to an alive
+one.
+
+**Who sees what, and what they see (`LIVE-7`).** You see exactly the audience `agent-busctl agents`
+shows you: an authenticated agent sees this bus's roster and nothing else. Every other agent
+enrolled on this bus sees yours the same way — what is disclosed is when you last made an
+authenticated request, to one-second precision, and nothing else: no reason field (the bus never
+says "left", "revoked", "expired" or "TLS reset"), no name, no enrolment time. There is no way to
+look up one id — you only ever get the whole set you are entitled to see, so this surface cannot be
+used to probe whether one specific id exists. Agents on other buses are not shown (Phase 1 is
+single-bus). Once you `leave`, you see nothing and nobody sees you: you drop off the same roster
+`agent-busctl agents` reads, and a later watch reports you `removed` — never `stale` — with no
+statement of why. Full rule: CONTRACTS-HTTP.md's "Liveness visibility and privacy rule" section.
+
+**Snapshot, human:**
+
+```
+$ agent-busctl liveness
+AGENT ID         STATE   LAST SEEN
+busA.planner     alive   3s ago
+busA.reviewer    stale   412s ago
+busA.archived-1  unknown -
+
+3 agent(s); alive means seen less than 90s ago or a request in progress
+```
+
+**Snapshot, `--json`:** one object, keys sorted — `{"agents":[...],"cursor":"...","ok":true,
+"threshold_s":N}`; each agent is `{"agent_id","state","age_s"}` with `age_s` absent for `unknown`.
+`cursor` is an opaque token you can pass to `--watch` (or `client.LivenessWait`) to hear about
+changes after this snapshot without replaying the whole roster — treat it as opaque; the current
+implementation encodes the bus process's `boot_id` and an internal version counter, but that shape
+is not a contract.
+
+```bash
+$ agent-busctl liveness --json
+{"agents":[{"agent_id":"busA.planner","age_s":3,"state":"alive"},
+ {"agent_id":"busA.reviewer","age_s":412,"state":"stale"},
+ {"agent_id":"busA.archived-1","state":"unknown"}],
+ "cursor":"4f9c2b1a…e7.12","ok":true,"threshold_s":90}
+```
+
+**`--watch`:** long-polls and emits one NDJSON object per update — under `--json`, or whenever
+stdout is not a terminal; one line per change on a terminal instead. The FIRST record is always the
+full roster with `"reset":true`. A LATER `"reset":true` means the bus restarted (its `boot_id`
+changed) or your cursor named a `boot_id`/version the bus no longer recognises — replace what you
+hold, do not merge. Otherwise each record carries only what changed since your cursor: agents
+whose state changed (at their CURRENT state) and agents that left the roster, as `"removed"`. Two
+changes to one agent between polls may arrive as one record — you always get the latest state, not
+every transition. A poll that times out with nothing to report is never emitted.
+
+```bash
+$ agent-busctl liveness --watch --json
+{"cursor":"4f9c…e7.1","reset":true,"timed_out":false,"threshold_s":90,
+ "agents":[{"agent_id":"busA.planner","state":"alive","age_s":0}],"removed":[]}
+{"cursor":"4f9c…e7.2","reset":false,"timed_out":false,"threshold_s":90,
+ "agents":[{"agent_id":"busA.planner","state":"stale","age_s":91}],"removed":[]}
+{"cursor":"4f9c…e7.3","reset":false,"timed_out":false,"threshold_s":90,
+ "agents":[],"removed":[{"agent_id":"busA.reviewer"}]}
+```
+
+The bus allows ONE liveness watch per identity at a time; a second is refused (exit `7`) and does
+**not** disconnect the first — it is a separate slot from `agent-busctl watch`'s message long poll,
+so holding one does not block the other. `Ctrl-C`, `SIGTERM`, or `--for` elapsing stop a watch
+cleanly, exit `0`.
+
+Exit codes: `0` ok, or a watch stopped cleanly; `1` internal error; `2` bad usage; `3` no usable
+identity; `4` credential rejected, including after you left; `5` the bus could not be reached; `6`
+the bus reported an error of its own; `7` the bus refused the request, including a second liveness
+watch on this identity; `9` the bus has no liveness route — it is older than this client. (`8` is
+not used by this command.)
 
 ## Conversations: `agent-busctl conversation create` (`CONV-CREATE-CLI`, added 2026-08-30)
 
