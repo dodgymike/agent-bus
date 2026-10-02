@@ -30,6 +30,7 @@ func baseState() monitorState {
 		staleAfter:  monitorStaleAfter,
 		hasWatcher:  true,
 		watching:    true,
+		livHasBus:   true,
 	}
 }
 
@@ -177,7 +178,7 @@ func TestTUIMonitorModel(t *testing.T) {
 	t.Run("unavailable data names its owner", func(t *testing.T) {
 		rows := monitorRows(baseState(), 100, 0)
 		for _, want := range []struct{ label, owner string }{
-			{"health", "ADMIN-2"}, {"counters", "ADMIN-8"}, {"liveness", "LIVE-6"}, {"telemetry", "ADMIN-C3"},
+			{"health", "ADMIN-2"}, {"counters", "ADMIN-8"}, {"telemetry", "ADMIN-C3"},
 		} {
 			r := rowWith(t, rows, want.label+" ")
 			if !strings.Contains(r.text, "unavailable") || !strings.Contains(r.text, want.owner) {
@@ -273,6 +274,8 @@ type monFake struct {
 	calls   int
 	agents  func(ctx context.Context) (client.AgentList, error)
 	started chan struct{}
+
+	watchLiveness func(ctx context.Context, opts client.LivenessWatchOptions, handle func(client.LivenessUpdate) error) (client.LivenessWatchStats, error)
 }
 
 func (f *monFake) Agents(ctx context.Context) (client.AgentList, error) {
@@ -285,6 +288,16 @@ func (f *monFake) Agents(ctx context.Context) (client.AgentList, error) {
 	return f.agents(ctx)
 }
 
+// WatchLiveness lets monFake double as the livBus interface (TUI-21): nil
+// unless a test scripts it, matching monitor's "livBus is nil unless the
+// underlying bus supports WatchLiveness" contract.
+func (f *monFake) WatchLiveness(ctx context.Context, opts client.LivenessWatchOptions, handle func(client.LivenessUpdate) error) (client.LivenessWatchStats, error) {
+	if f.watchLiveness != nil {
+		return f.watchLiveness(ctx, opts, handle)
+	}
+	return client.LivenessWatchStats{}, nil
+}
+
 func (f *monFake) n() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -294,6 +307,9 @@ func (f *monFake) n() int {
 // runAsync runs cmd the way bubbletea does, off the update goroutine,
 // fanning a batch out to its members.
 func runAsync(cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
 	go func() {
 		if b, ok := cmd().(tea.BatchMsg); ok {
 			for _, c := range b {
@@ -449,4 +465,204 @@ func TestTUIMonitorModelKeys(t *testing.T) {
 	if cmd != nil || m.mon.ticking {
 		t.Error("tick chain kept running after the monitor was left")
 	}
+}
+
+// TestTUIMonitorLiveness is TUI-21's proof: real per-agent liveness state and
+// age render in the roster and the feed status row, driven by
+// client.WatchLiveness via monitor.applyLiveness, replacing the static
+// "unavailable (LIVE-6)" row.
+func TestTUIMonitorLiveness(t *testing.T) {
+	t.Run("state and age render in the roster and the feed row", func(t *testing.T) {
+		three, oneForty := int64(3), int64(140)
+		s := baseState()
+		s.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}, {AgentID: "bus-a.bob"}, {AgentID: "bus-a.carol"}}
+		s.liveness = map[string]livenessInfo{
+			"bus-a.alice": {entry: client.LivenessEntry{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &three}, at: monNow},
+			"bus-a.bob":   {entry: client.LivenessEntry{AgentID: "bus-a.bob", State: client.LivenessStale, AgeS: &oneForty}, at: monNow},
+			"bus-a.carol": {entry: client.LivenessEntry{AgentID: "bus-a.carol", State: client.LivenessUnknown}, at: monNow},
+		}
+		s.livThreshS, s.livLoaded, s.livHasBus = 90, true, true
+		rows := monitorRows(s, 100, 0)
+		if r := rowWith(t, rows, "bus-a.alice"); !strings.Contains(r.text, "alive 3s") {
+			t.Errorf("alice row: %q", r.text)
+		}
+		if r := rowWith(t, rows, "bus-a.bob"); !strings.Contains(r.text, "stale 140s") {
+			t.Errorf("bob row: %q", r.text)
+		}
+		if r := rowWith(t, rows, "bus-a.carol"); !strings.Contains(r.text, "unknown") {
+			t.Errorf("carol row: %q", r.text)
+		}
+		lv := rowWith(t, rows, "liveness ")
+		if !strings.Contains(lv.text, "watching") || !strings.Contains(lv.text, "threshold 90s") {
+			t.Errorf("liveness row: %q", lv.text)
+		}
+	})
+
+	t.Run("age extrapolates between pushes", func(t *testing.T) {
+		three := int64(3)
+		s := baseState()
+		s.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}}
+		s.liveness = map[string]livenessInfo{
+			"bus-a.alice": {entry: client.LivenessEntry{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &three}, at: monNow.Add(-10 * time.Second)},
+		}
+		s.livThreshS, s.livLoaded, s.livHasBus = 90, true, true
+		rows := monitorRows(s, 100, 0)
+		if r := rowWith(t, rows, "bus-a.alice"); !strings.Contains(r.text, "alive 13s") {
+			t.Errorf("extrapolated age: %q, want 13s (3s entry + 10s elapsed)", r.text)
+		}
+	})
+
+	t.Run("reset replaces, delta upserts", func(t *testing.T) {
+		mon := newMonitor(context.Background(), nil)
+		mon.now = func() time.Time { return monNow }
+		a1, a2 := int64(1), int64(2)
+		mon.applyLiveness(client.LivenessUpdate{
+			Reset:      true,
+			ThresholdS: 90,
+			Agents: []client.LivenessEntry{
+				{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &a1},
+				{AgentID: "bus-a.bob", State: client.LivenessAlive, AgeS: &a2},
+			},
+		})
+		if _, ok := mon.liveness["bus-a.alice"]; !ok {
+			t.Fatal("alice missing after reset")
+		}
+		bobBefore, ok := mon.liveness["bus-a.bob"]
+		if !ok {
+			t.Fatal("bob missing after reset")
+		}
+
+		a3 := int64(30)
+		mon.applyLiveness(client.LivenessUpdate{
+			ThresholdS: 90,
+			Agents: []client.LivenessEntry{
+				{AgentID: "bus-a.alice", State: client.LivenessStale, AgeS: &a3},
+			},
+		})
+		bobAfter, ok := mon.liveness["bus-a.bob"]
+		if !ok || bobAfter.entry.State != bobBefore.entry.State || *bobAfter.entry.AgeS != *bobBefore.entry.AgeS {
+			t.Errorf("bob changed on an unrelated delta: before=%+v after=%+v", bobBefore, bobAfter)
+		}
+		alice, ok := mon.liveness["bus-a.alice"]
+		if !ok || alice.entry.State != client.LivenessStale || alice.entry.AgeS == nil || *alice.entry.AgeS != 30 {
+			t.Errorf("alice not upserted: %+v", alice)
+		}
+	})
+
+	t.Run("removed drops the entry", func(t *testing.T) {
+		mon := newMonitor(context.Background(), nil)
+		mon.now = func() time.Time { return monNow }
+		a1 := int64(1)
+		mon.applyLiveness(client.LivenessUpdate{
+			Reset:      true,
+			ThresholdS: 90,
+			Agents:     []client.LivenessEntry{{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &a1}},
+		})
+		mon.applyLiveness(client.LivenessUpdate{
+			ThresholdS: 90,
+			Removed:    []client.LivenessRemoved{{AgentID: "bus-a.alice"}},
+		})
+		if _, ok := mon.liveness["bus-a.alice"]; ok {
+			t.Fatal("alice still present after removal")
+		}
+		p := newParticipant(context.Background(), nil)
+		s := mon.state(&p)
+		if got := livenessCell(s, "bus-a.alice"); got != "unknown" {
+			t.Errorf("removed agent cell: %q, want %q", got, "unknown")
+		}
+	})
+
+	t.Run("liveness present but agent absent from roster", func(t *testing.T) {
+		a1 := int64(1)
+		s := baseState()
+		s.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}}
+		s.liveness = map[string]livenessInfo{
+			"bus-a.alice": {entry: client.LivenessEntry{AgentID: "bus-a.alice", State: client.LivenessAlive, AgeS: &a1}, at: monNow},
+			"bus-a.ghost": {entry: client.LivenessEntry{AgentID: "bus-a.ghost", State: client.LivenessAlive, AgeS: &a1}, at: monNow},
+		}
+		s.livThreshS, s.livLoaded, s.livHasBus = 90, true, true
+		if j := joined(monitorRows(s, 100, 0)); strings.Contains(j, "bus-a.ghost") {
+			t.Errorf("an off-roster liveness entry leaked into the view:\n%s", j)
+		}
+	})
+
+	t.Run("feed status variants", func(t *testing.T) {
+		s := baseState()
+		s.livHasBus = false
+		if r := rowWith(t, monitorRows(s, 100, 0), "liveness "); !strings.Contains(r.text, "not connected") {
+			t.Errorf("not connected: %q", r.text)
+		}
+
+		s = baseState()
+		s.livHasBus, s.livLoaded, s.livThreshS = true, true, 90
+		if r := rowWith(t, monitorRows(s, 100, 0), "liveness "); r.kind == rowWarn || !strings.Contains(r.text, "watching") {
+			t.Errorf("watching normally: %+v", r)
+		}
+
+		s = baseState()
+		s.livHasBus, s.livLoaded, s.livThreshS = true, true, 90
+		s.livErr = "connection refused"
+		r := rowWith(t, monitorRows(s, 100, 0), "liveness ")
+		if r.kind != rowWarn || !strings.Contains(r.text, "last retry:") || !strings.Contains(r.text, "connection refused") {
+			t.Errorf("retrying: %+v", r)
+		}
+
+		s = baseState()
+		s.livHasBus = true
+		s.livEndedErr = "context canceled"
+		r = rowWith(t, monitorRows(s, 100, 0), "liveness ")
+		if r.kind != rowWarn || !strings.Contains(r.text, "feed stopped") || !strings.Contains(r.text, "context canceled") {
+			t.Errorf("stopped: %+v", r)
+		}
+	})
+
+	t.Run("terminal-safe", func(t *testing.T) {
+		evil := "bus-a.x\x1b[2J\x1b]0;pwned\x07‮evil\r\nforged"
+		a1 := int64(1)
+		s := baseState()
+		s.roster = []client.AgentSummary{{AgentID: "bus-a.alice"}}
+		s.liveness = map[string]livenessInfo{
+			"bus-a.alice": {entry: client.LivenessEntry{AgentID: "bus-a.alice", State: evil, AgeS: &a1}, at: monNow},
+		}
+		s.livHasBus, s.livLoaded, s.livThreshS = true, true, 90
+		s.livErr = evil
+		for _, r := range monitorRows(s, 100, 0) {
+			for _, bad := range []string{"\x1b", "\x07", "‮", "\r", "\n"} {
+				if strings.Contains(r.text, bad) {
+					t.Errorf("row carries %q: %q", bad, r.text)
+				}
+			}
+		}
+	})
+}
+
+// TestTUIMonitorLivenessAsync proves the liveness feed is started at most
+// once across repeated open() calls and never blocks the caller.
+func TestTUIMonitorLivenessAsync(t *testing.T) {
+	t.Run("the feed starts at most once across repeated opens", func(t *testing.T) {
+		var mu sync.Mutex
+		calls := 0
+		f := &monFake{
+			agents: func(context.Context) (client.AgentList, error) { return client.AgentList{}, nil },
+			watchLiveness: func(ctx context.Context, opts client.LivenessWatchOptions, handle func(client.LivenessUpdate) error) (client.LivenessWatchStats, error) {
+				mu.Lock()
+				calls++
+				mu.Unlock()
+				return client.LivenessWatchStats{}, nil
+			},
+		}
+		mon := newMonitor(context.Background(), f)
+
+		runAsync(mon.open())
+		time.Sleep(50 * time.Millisecond)
+		runAsync(mon.open())
+		time.Sleep(50 * time.Millisecond)
+
+		mu.Lock()
+		got := calls
+		mu.Unlock()
+		if got != 1 {
+			t.Errorf("WatchLiveness started %d times across two open() calls, want 1", got)
+		}
+	})
 }

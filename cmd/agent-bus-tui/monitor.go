@@ -10,11 +10,16 @@ package main
 //     No network call.
 //   - roster: client.Agents (GET /v1/agents through client/), polled by this
 //     view with its own per-call deadline.
+//   - liveness: client.WatchLiveness (LIVE-6). Each roster row shows that
+//     agent's state and age ("alive 3s", "stale 140s", "unknown"), and a
+//     "liveness" row shows the feed's status. The watch is started once per
+//     program run, the first time the view opens, because the bus allows only
+//     one liveness watch per identity; r restarts it only if it has ended.
 //   - inbox flow: the participant view's OWN inbox — the messages delivered to
 //     THIS principal over its own long-poll (client.Watch) and the ones it sent.
 //     The monitor copies METADATA ONLY out of it (flowItem has no body field),
 //     so this pane cannot show a body, this principal's or anyone else's.
-//   - health, status counters, liveness, telemetry: NOT AVAILABLE. client/
+//   - health, status counters, telemetry: NOT AVAILABLE. client/
 //     offers no accessor for any of them, and this epic does not invent bus
 //     routes for the UI's convenience. Each is drawn as an explicit
 //     "unavailable" row naming the task that owns the datum; the follow-up TUI
@@ -49,6 +54,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,7 +83,6 @@ const (
 var monitorUnavailable = []struct{ label, why string }{
 	{"health", "unavailable: client/ has no Info/Health accessor (ADMIN-2)"},
 	{"counters", "unavailable: client/ has no status-counter accessor (ADMIN-8)"},
-	{"liveness", "unavailable: no liveness/status subscription in client/ (LIVE-6)"},
 	{"telemetry", "unavailable: no telemetry lease stream (ADMIN-C3)"},
 }
 
@@ -86,12 +91,37 @@ type monitorBus interface {
 	Agents(ctx context.Context) (client.AgentList, error)
 }
 
+// monitorLiveBus is the slice of client/ the monitor uses for the liveness
+// feed (LIVE-6). It is a SEPARATE, narrower interface from monitorBus,
+// satisfied via a runtime type assertion in newMonitor rather than folded
+// into monitorBus, so a bus value that predates liveness (or a roster-only
+// test fake) still drives the roster path; the monitor just shows the feed
+// as not connected.
+type monitorLiveBus interface {
+	WatchLiveness(ctx context.Context, opts client.LivenessWatchOptions, handle func(client.LivenessUpdate) error) (client.LivenessWatchStats, error)
+}
+
+// livenessInfo is one agent's liveness as last observed by the feed, with
+// the monitor's own clock reading at the moment it was recorded, so the view
+// can extrapolate the displayed age between pushes: the feed only pushes on
+// a state change, not every render tick.
+type livenessInfo struct {
+	entry client.LivenessEntry
+	at    time.Time
+}
+
 type (
 	monitorTickMsg   struct{}
 	monitorAgentsMsg struct {
 		list client.AgentList
 		err  error
 	}
+	monitorLivUpdateMsg struct{ up client.LivenessUpdate }
+	monitorLivRetryMsg  struct {
+		err   error
+		delay time.Duration
+	}
+	monitorLivEndedMsg struct{ err error }
 )
 
 // monitor is the monitor view's state.
@@ -113,17 +143,36 @@ type monitor struct {
 	rosterErrAt time.Time
 	inFlight    time.Time // start of the outstanding fetch; zero = none
 	lastStart   time.Time
+
+	// Liveness feed. livBus is nil when the bus does not offer
+	// WatchLiveness. livEvents carries the watch goroutine's messages to the
+	// Update goroutine, which does all mutation.
+	livBus      monitorLiveBus
+	livEvents   chan tea.Msg
+	livStarted  bool // set once per program run
+	livWatching bool
+	liveness    map[string]livenessInfo
+	livThreshS  int64
+	livLoaded   bool
+	livErr      string
+	livErrAt    time.Time
+	livEndedErr string
 }
 
 func newMonitor(ctx context.Context, bus monitorBus) monitor {
-	return monitor{
+	mon := monitor{
 		bus:          bus,
 		ctx:          ctx,
 		now:          time.Now,
 		callTimeout:  monitorCallTimeout,
 		refreshEvery: monitorRefreshEvery,
 		staleAfter:   monitorStaleAfter,
+		livEvents:    make(chan tea.Msg),
 	}
+	if lb, ok := bus.(monitorLiveBus); ok {
+		mon.livBus = lb
+	}
+	return mon
 }
 
 func (mon *monitor) clock() time.Time {
@@ -145,7 +194,84 @@ func (mon *monitor) open() tea.Cmd {
 	if mon.due() {
 		cmds = append(cmds, mon.fetch())
 	}
+	// The bus allows one liveness watch per identity, so the feed starts at
+	// most once per program run, not every time the view reopens.
+	if !mon.livStarted && mon.livBus != nil {
+		mon.livStarted = true
+		mon.livWatching = true
+		cmds = append(cmds, mon.startLivenessWatch(), mon.listenLiveness())
+	}
 	return tea.Batch(cmds...)
+}
+
+// startLivenessWatch runs client.WatchLiveness in its own goroutine. The
+// handler never touches monitor state: it hands each message across
+// livEvents and the Update goroutine applies it (participant.startWatch's
+// pattern).
+func (mon *monitor) startLivenessWatch() tea.Cmd {
+	livBus, ctx, events := mon.livBus, mon.ctx, mon.livEvents
+	if livBus == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	send := func(m tea.Msg) bool {
+		select {
+		case events <- m:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return func() tea.Msg {
+		go func() {
+			_, err := livBus.WatchLiveness(ctx, client.LivenessWatchOptions{
+				OnRetry: func(err error, d time.Duration) { send(monitorLivRetryMsg{err: err, delay: d}) },
+			}, func(up client.LivenessUpdate) error {
+				if !send(monitorLivUpdateMsg{up: up}) {
+					return ctx.Err()
+				}
+				return nil
+			})
+			send(monitorLivEndedMsg{err: err})
+		}()
+		return nil
+	}
+}
+
+// listenLiveness waits for the next liveness feed message.
+func (mon *monitor) listenLiveness() tea.Cmd {
+	ctx, events := mon.ctx, mon.livEvents
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return func() tea.Msg {
+		select {
+		case m := <-events:
+			return m
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// applyLiveness folds one feed update into the monitor: a reset replaces the
+// whole map, a delta upserts changed agents and drops removed ones.
+func (mon *monitor) applyLiveness(up client.LivenessUpdate) {
+	at := mon.clock()
+	if mon.liveness == nil || up.Reset {
+		mon.liveness = make(map[string]livenessInfo, len(up.Agents))
+	}
+	for _, e := range up.Agents {
+		mon.liveness[e.AgentID] = livenessInfo{entry: e, at: at}
+	}
+	for _, r := range up.Removed {
+		delete(mon.liveness, r.AgentID)
+	}
+	mon.livThreshS = up.ThresholdS
+	mon.livLoaded = true
+	mon.livErr, mon.livErrAt = "", time.Time{}
 }
 
 func monitorTick() tea.Cmd {
@@ -208,6 +334,18 @@ func (m *model) updateMonitor(msg tea.Msg) (tea.Cmd, bool) {
 	case monitorAgentsMsg:
 		m.mon.agentsDone(msg)
 		return nil, true
+	case monitorLivUpdateMsg:
+		m.mon.applyLiveness(msg.up)
+		return m.mon.listenLiveness(), true
+	case monitorLivRetryMsg:
+		m.mon.livErr, m.mon.livErrAt = msg.err.Error(), m.mon.clock()
+		return m.mon.listenLiveness(), true
+	case monitorLivEndedMsg:
+		m.mon.livWatching = false
+		if msg.err != nil {
+			m.mon.livEndedErr = msg.err.Error()
+		}
+		return nil, true
 	case tea.KeyMsg:
 		if !m.mon.active {
 			// Only from browse mode: in a composer "4" is text.
@@ -218,7 +356,13 @@ func (m *model) updateMonitor(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		switch msg.String() {
 		case "r":
-			return m.mon.fetch(), true
+			cmds := []tea.Cmd{m.mon.fetch()}
+			if m.mon.livBus != nil && m.mon.livStarted && !m.mon.livWatching {
+				m.mon.livWatching = true
+				m.mon.livEndedErr = ""
+				cmds = append(cmds, m.mon.startLivenessWatch(), m.mon.listenLiveness())
+			}
+			return tea.Batch(cmds...), true
 		case "1", "2", "3":
 			m.mon.active = false
 			return nil, false // the participant view selects the tab
@@ -297,6 +441,15 @@ type monitorState struct {
 	flow       []flowItem // oldest first
 	watching   bool
 	hasWatcher bool
+
+	liveness    map[string]livenessInfo
+	livThreshS  int64
+	livLoaded   bool
+	livHasBus   bool
+	livWatching bool
+	livErr      string
+	livErrAt    time.Time
+	livEndedErr string
 }
 
 func (mon *monitor) state(p *participant) monitorState {
@@ -314,6 +467,14 @@ func (mon *monitor) state(p *participant) monitorState {
 		flow:        flowFromInbox(p.inbox),
 		watching:    p.watching,
 		hasWatcher:  p.bus != nil,
+		liveness:    mon.liveness,
+		livThreshS:  mon.livThreshS,
+		livLoaded:   mon.livLoaded,
+		livHasBus:   mon.livBus != nil,
+		livWatching: mon.livWatching,
+		livErr:      mon.livErr,
+		livErrAt:    mon.livErrAt,
+		livEndedErr: mon.livEndedErr,
 	}
 }
 
@@ -391,6 +552,45 @@ func rosterStatus(s monitorState) (string, bool) {
 	return strings.Join(parts, " · "), warn
 }
 
+// livenessFeedStatus is the "liveness" row's text and whether it is a warning.
+func livenessFeedStatus(s monitorState) (string, bool) {
+	if !s.livHasBus {
+		return "not connected", false
+	}
+	if s.livEndedErr != "" {
+		return "feed stopped: " + truncate(safe(s.livEndedErr), monitorErrMax) + " (r restarts it)", true
+	}
+	var parts []string
+	if s.livLoaded {
+		parts = append(parts, fmt.Sprintf("watching · threshold %ds", s.livThreshS))
+	} else {
+		parts = append(parts, "watching · waiting for first snapshot")
+	}
+	warn := false
+	if s.livErr != "" {
+		parts = append(parts, "last retry: "+truncate(safe(s.livErr), monitorErrMax))
+		warn = true
+	}
+	return strings.Join(parts, " · "), warn
+}
+
+// livenessCell is one roster row's liveness text. The age is extrapolated
+// from the age_s the feed last reported for this agent plus the time elapsed
+// on the monitor's own clock since that observation, because the feed only
+// pushes on a state change, not every render.
+func livenessCell(s monitorState, agentID string) string {
+	info, ok := s.liveness[agentID]
+	if !ok || info.entry.State == client.LivenessUnknown || info.entry.AgeS == nil {
+		return "unknown"
+	}
+	elapsed := s.now.Sub(info.at)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	total := *info.entry.AgeS + int64(elapsed/time.Second)
+	return safe(info.entry.State) + " " + strconv.FormatInt(total, 10) + "s"
+}
+
 // split shares rest rows between two lists that want r and f rows. A list that
 // fits takes what it needs and the other gets the remainder; otherwise each
 // gets half.
@@ -436,6 +636,12 @@ func monitorRows(s monitorState, budget, width int) []monitorRow {
 	for _, u := range monitorUnavailable {
 		fixed = append(fixed, monitorRow{rowDim, fmt.Sprintf("%-10s %s", u.label, u.why)})
 	}
+	livStatus, livWarn := livenessFeedStatus(s)
+	livRow := monitorRow{rowDim, fmt.Sprintf("%-10s %s", "liveness", livStatus)}
+	if livWarn {
+		livRow.kind = rowWarn
+	}
+	fixed = append(fixed, livRow)
 
 	// Roster.
 	agents := append([]client.AgentSummary(nil), s.roster...)
@@ -457,6 +663,7 @@ func monitorRows(s monitorState, budget, width int) []monitorRow {
 		if s.hasSelf && a.AgentID == s.self.AgentID {
 			line += "  (you)"
 		}
+		line += "  " + livenessCell(s, a.AgentID)
 		rosterBody = append(rosterBody, monitorRow{rowPlain, line})
 	}
 	if len(rosterBody) == 0 {

@@ -44,12 +44,24 @@ Three binaries live here:
   reported as "the bus is not responding" and the view keeps drawing from the last snapshot. The inbox
   flow pane is routing metadata only — time, sender, recipients, broadcast/conversation — of messages
   delivered to or sent by this principal in this session (last 1000 kept, same cap as the inbox
-  itself), never a body (invariant 6). Health, status counters, per-agent liveness and telemetry are
-  not available and render as explicit "unavailable" rows naming the task that owns the datum
-  (`ADMIN-2`, `ADMIN-8`, `LIVE-6`, `ADMIN-C3`); follow-ups `TUI-20` (health), `TUI-21` (liveness),
-  `TUI-22` (counters), `TUI-23` (telemetry) are expected to render them once those land. Every
-  bus-sourced string in the monitor goes through `client.TerminalSafe`, and the view is bounded by the
-  terminal's height and width like the rest of the TUI. No new flag, env var, route or on-disk file. An agent must never invoke this binary (see
+  itself), never a body (invariant 6). Health, status counters and telemetry remain unavailable and
+  render as explicit "unavailable" rows naming the task that owns the datum (`ADMIN-2`, `ADMIN-8`,
+  `ADMIN-C3`); follow-ups `TUI-20` (health), `TUI-22` (counters), `TUI-23` (telemetry) are expected to
+  render them once those land. `TUI-21` (2026-10-02) implemented per-agent liveness: the monitor
+  drives `client.WatchLiveness`, starting the watch at most once per program run — the bus allows only
+  one liveness watch per identity (`AGENT_PROTOCOL.md`) — the first time the monitor view opens, and
+  the watch keeps running after the view closes rather than restarting on a later open. Each roster row
+  shows that agent's liveness as `"alive <N>s"`, `"stale <N>s"`, or `"unknown"`, with the age
+  extrapolated between pushes using the monitor's own clock, because the feed only pushes on a state
+  change. A fixed `"liveness"` row shows the feed's own health: `"not connected"` when the bus offers
+  no liveness-capable watch, `"watching · threshold <N>s"` once a snapshot has landed, `"watching ·
+  waiting for first snapshot"` before one has, a `"last retry: <err>"` suffix (a warning) on a
+  transient failure, or `"feed stopped: <err> (r restarts it)"` (a warning) if the watch loop ended;
+  `r` restarts a stopped feed the same way it restarts a stopped inbox watch. An agent present in a
+  liveness update but absent from the roster is never rendered — the roster is authoritative for this
+  view. Every bus-sourced string here (agent id, state, error text) goes through `client.TerminalSafe`,
+  truncated and bounded by terminal height/width exactly like the rest of the monitor. No new flag, env
+  var, route or on-disk file. An agent must never invoke this binary (see
   `AGENT_PROTOCOL.md`). `TUI-6` (2026-10-01, `TestTUIMultiHumanIdentities`) confirms this holds for
   MULTIPLE humans, each running their own TUI process over their own identity directory: every id the
   MODEL carries (an inbox entry's sender, a draft's recipient, the string `View()` returns) is the
