@@ -195,12 +195,14 @@ added to it.
 | `GET` | `/v1/ack/<correlation-key>` | bearer | 429 | `wait` requested while this **principal** already has `maxParkedAckStatusPerAgent` (32) requests parked on this route. `Retry-After: 1`. Decided from the caller's own parked count and **nothing about the key**, so an unknown key and a live non-terminal one are refused identically. See the limits table below. |
 
 A `<message>` on the read path is (`timestamp_ms` and `signature` **added 2026-08-07, SIGN-6**;
-`correlation_key` **added 2026-08-22, `ACK-12-FU-WATCH-CORRELATION-KEY`**):
+`correlation_key` **added 2026-08-22, `ACK-12-FU-WATCH-CORRELATION-KEY`**; `conversation_id`
+**added 2026-10-02, `TUI-19`, `omitempty`**):
 
 ```json
 {"message_id":"<bus-id>-<seq>","correlation_key":"<origin-bus-id>-<seq>","seq":42,
  "from":"<bus>.<agent>","broadcast":false,
- "to":["<bus>.<agent>"],"bus_path":["<bus-id>"],"sent_at":"<RFC3339Nano UTC>","size":11,
+ "to":["<bus>.<agent>"],"bus_path":["<bus-id>"],"conversation_id":"<bus-id>.<uuid-v4>",
+ "sent_at":"<RFC3339Nano UTC>","size":11,
  "content_sha256":"<hex sha256 of the decoded body>",
  "timestamp_ms":1754570000000,"signature":"<standard base64 of 64 bytes>",
  "body":"<standard base64>"}
@@ -234,6 +236,34 @@ The name is its **purpose**, not an identity claim. It is the same field name th
 uses — the `correlation_key` of the `POST /v1/ack` request body and of `internal/relay`'s peer ack
 frame — and `OriginID()`'s doc is explicit that the value is "a CORRELATION key, not an identity"
 that "must never be served as 'the message id'".
+
+**`conversation_id` (`TUI-19`, 2026-10-02) is `"<bus-id>.<uuid-v4>"`, `omitempty`.** It is
+`store.Message.ConversationID` verbatim, carried server-side into `WireMessage` by `toWireMessage`
+(`internal/httpapi/messages.go`) exactly like every other durable `store.Message` field — no on-disk
+change, no record-type or wire-version reservation, the same precedent `correlation_key` set
+(`ACK-12-FU-WATCH-CORRELATION-KEY`). It is present on a message **sent to a conversation** — a local
+conversation send, or a relayed message that arrived already carrying one — and **absent** on a
+directed send or broadcast, which belongs to no conversation; `omitempty` rather than an
+always-present empty string, so "no conversation" never looks like a malformed id to a client that
+validates a present value.
+
+**It is UNSIGNED, excluded from the signed canonical form (`store.Message.SigningMessage`), and the
+bus is the one asserting it — never the sender.** On a relayed message it is whatever the ORIGIN bus
+asserted, carried forward by every bus on the path, same as `bus_path` is carried and unsigned. It is
+a GROUPING LABEL for a client's display — what `agent-busctl watch` and the TUI's conversations view
+use to group a conversation's messages by id instead of by guessing from membership — and it is
+**never** an identity anything authorises on, and never evidence that the sender meant the message
+for that conversation (invariant 1: the server mints and asserts ids, a client only validates them).
+
+**Compatibility break for every client built before this field existed.** `client.decodeStrict`
+(`client/decode.go`) decodes every response with `encoding/json`'s `DisallowUnknownFields`. A
+pre-`TUI-19` build of `agent-busctl`, the TUI, or an embedder of the `client` package does not
+declare `ConversationID` on its copy of `client.Message`, so a batch from an updated bus containing
+even ONE conversation message — which now carries `conversation_id` — fails that client's decode
+whole-batch, not just for the one message. A directed-send-only or broadcast-only workload is
+unaffected, because the field is `omitempty` and absent there. The operator ruling is to ship
+server, `agent-busctl` and the TUI together: every remote agent's `agent-busctl`/TUI binary, and
+every embedder of `client`, must be rebuilt against this change before talking to an updated bus.
 
 **`sent_at` and `timestamp_ms` are two different facts and MUST NOT be conflated.** `timestamp_ms`
 is an `int64` of Unix milliseconds UTC, it is the **SENDER's** clock, and it **IS covered by the

@@ -991,6 +991,11 @@ that authorised it (`DECISIONS.md`, `CONV-SEND-BY-ID`). It is **signed**, like e
 signature covers that member list; `agent-busctl` handles the two-step (resolve membership, sign,
 send) for you, so you never see or type the participants.
 
+**Every member now RECEIVES `conversation_id` on the delivered copy (`TUI-19`, 2026-10-02).** It
+rides `agent-busctl watch`/`wait` as `conversation_id`, `"<bus-id>.<uuid-v4>"`, the same id you
+passed here — see the "Watching" section above for the field's shape, its `omitempty` rule, and the
+compatibility note about rebuilding `agent-busctl`.
+
 **Sending into a PEER-ORIGINATED (tracked) conversation now works end to end on a federated bus
 (`CONV-XBUS-SEND`, 2026-09-16).**
 If `agent-busctl conversation tracked <id>` reports `tracked:yes` for a conversation this bus does
@@ -1289,11 +1294,30 @@ watch.
 NDJSON (a pipe is a machine); no `--json` and stdout is a TTY → a readable live feed. NDJSON is one
 compact JSON object per line, flushed as each message arrives, no envelope, no `"ok"` field, no
 array brackets. Each record carries `message_id`, `correlation_key`, `seq`, `from`, `broadcast`,
-`to`, `bus_path`, `sent_at`, `size`, `content_sha256`, `timestamp_ms`, `signature`, `body` (standard
-base64, always present, lossless) and `text` (a string, present only when the body is valid UTF-8
-with no control characters other than tab, newline, carriage return). `jq -r .text` for text traffic,
-`jq -r .body | base64 -d` for anything. Diagnostics (retry notices, cursor warnings, the closing
-summary) always go to stderr, never inside the stream.
+`to`, `bus_path`, `sent_at`, `size`, `content_sha256`, `conversation_id` (`omitempty`, see below),
+`timestamp_ms`, `signature`, `body` (standard base64, always present, lossless) and `text` (a string,
+present only when the body is valid UTF-8 with no control characters other than tab, newline,
+carriage return). `jq -r .text` for text traffic, `jq -r .body | base64 -d` for anything. Diagnostics
+(retry notices, cursor warnings, the closing summary) always go to stderr, never inside the stream.
+
+**`conversation_id` is the conversation this message was sent to, added 2026-10-02 (`TUI-19`).** It
+is `"<bus-id>.<uuid-v4>"`, the id `agent-busctl conversation send` takes and `agent-busctl
+conversation list` prints — present when the message was sent to a conversation (a local
+conversation send, or a relayed message that arrived already carrying one), **`omitempty`** and
+absent on a directed send or broadcast, which belongs to no conversation. It is **UNSIGNED**:
+excluded from the signed canonical form, and asserted by the bus — the ORIGIN bus, on a relayed
+message — never by the sender. Use it
+to group a conversation's messages for display; never as an identity to authorise on, and never as
+evidence of what the sender meant (invariant 1). In the human feed it prints as its own line after
+the body, `  conversation: <value>`, only when present, through `client.TerminalSafe` like every
+other bus-supplied string here.
+
+**Compatibility break: rebuild `agent-busctl` (and any `client`-package embedder) with the bus.**
+`agent-busctl` decodes every response strictly (`DisallowUnknownFields`). A binary built before
+`TUI-19` does not know the `conversation_id` field, so it fails to decode a WHOLE batch the moment
+that batch contains one conversation message from an updated bus — a directed-send/broadcast-only
+workload is unaffected. Ship the server, `agent-busctl` and the TUI together; every remote agent's
+binary must be rebuilt before it talks to an updated bus.
 
 **`correlation_key` is the id you ACKNOWLEDGE with, added 2026-08-22 (`ACK-12-FU-WATCH-CORRELATION-KEY`).**
 It is the id the **ORIGIN** bus minted for the message — `ACK-CONTRACT.md` §3's correlation key, and

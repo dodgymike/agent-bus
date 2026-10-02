@@ -64,6 +64,15 @@ Three binaries live here:
   in `AGENT_PROTOCOL.md`'s "Getting the binary" section. No local nickname map was added — judged not
   worth the extra local-file surface for what the task asked to prove; every id already renders in
   full, so a display alias would add risk without closing a gap.
+  `TUI-19` (2026-10-02) changed how the conversations view groups messages: a delivered message now
+  carries `client.Message.ConversationID` when the bus sent it to a conversation, and the view
+  groups by that id first — an identity match, so two conversations sharing members stay apart and a
+  message keeps its conversation across a membership change. **Superseding `TUI-5`'s note that a
+  delivered message carries no conversation id on the wire** — it now can. Only a message with NO id
+  (predates `TUI-19`, or a bus that predates the field) still falls back to the old membership match
+  (sender and every recipient are members), and that line is marked "(matched by membership, no
+  conversation id)" so it reads as a guess, not a thread. See `AGENT_PROTOCOL.md`'s conversations
+  section and `CONTRACTS-HTTP.md`'s read-path section for `conversation_id` itself.
 
 ---
 
@@ -2262,6 +2271,7 @@ One NDJSON record per message, field by field:
 | `sent_at` | the **bus's** timestamp, verbatim. **NOT covered by the signature** |
 | `size` | body length in bytes, as the bus recorded it |
 | `content_sha256` | hex SHA-256 of the decoded body |
+| `conversation_id` | (added 2026-10-02, `TUI-19`) `client.Message.ConversationID`, `"<bus-id>.<uuid-v4>"` — the conversation this message was sent to, the id `conversation send` takes and `conversation list` prints. **OMITTED** (never an empty string) on a directed send or broadcast, which belongs to no conversation. UNSIGNED and asserted by the bus (the origin bus, on a relayed message) — group on it, never authorise on it (invariant 1) |
 | `timestamp_ms` | (added 2026-08-07) `int64` Unix milliseconds UTC — the **SENDER's** clock, and the one that **IS** covered by the signature |
 | `signature` | (added 2026-08-07) the sender's detached Ed25519 signature, standard base64 of 64 bytes |
 | `body` | the decoded body |
@@ -2300,13 +2310,21 @@ message the two strings are equal and the line would be noise on every message. 
 bus-supplied string on that render it goes through `client.TerminalSafe` with `keepNewlines=false`
 first, so a line break inside an id cannot forge a second line of output.
 
+`conversation_id` (`TUI-19`) is printed in the human feed as its own line after the body,
+`  conversation: <value>`, and **only when the message carries one** — a directed send or
+broadcast prints no such line. Neutralised through `client.TerminalSafe` like every other
+bus-supplied string here. **Compatibility note:** `client.decodeStrict` rejects unknown JSON fields,
+so a pre-`TUI-19` `agent-busctl` binary fails to decode any batch containing a conversation
+message from an updated bus — see `CONTRACTS-HTTP.md`'s read-path section. Rebuild `agent-busctl`
+alongside the server.
+
 `body` is **always present**, standard base64 — the authoritative, lossless form, true for any bytes
 at all. `text` is present **only** when the body is valid UTF-8, free of control characters other
-than tab/newline/CR, and free of the Unicode bidi and zero-width characters that can reorder or hide
-what a terminal renders (`isBidiOrInvisible` in `cmd/agent-busctl/watch.go` — the same forgery class as an
-ANSI escape, spelled in Unicode). It is **omitted, never rewritten**, otherwise: a lossily-rewritten
-body would be worse than no field at all, since a consumer would have no way to tell what it read is
-not what was sent.
+than tab/newline/CR, and free of every codepoint `client.IsBidiOrInvisible` covers — Unicode
+categories `Cf`, `Zl`, `Zp` and `Other_Default_Ignorable_Code_Point` (2026-10-02, `TUI-16`; see
+below) — the same forgery class as an ANSI escape, spelled in Unicode. It is **omitted, never
+rewritten**, otherwise: a lossily-rewritten body would be worse than no field at all, since a
+consumer would have no way to tell what it read is not what was sent.
 
 So: `jq -r .text` for text traffic, `jq -r .body | base64 -d` for anything (binary or otherwise
 disqualified). Running diagnostics — retry notices, cursor-store warnings, the closing summary — go
@@ -2801,9 +2819,32 @@ taste: dropping a codepoint splices the text either side into one convincing tok
 the right move when a value is being handed to a consumer that will print it *later* — `watch`'s
 NDJSON `text` field is omitted rather than rewritten on this test, because `jq -r .text` strips the
 JSON escaping and pipes the result straight at a terminal, and a lossily-rewritten body would be
-worse than no field at all. Its set: `U+200B`–`U+200F`, `U+202A`–`U+202E`, `U+2066`–`U+2069`,
-`U+FEFF`. **None of these is a control character**, so every ordinary control check misses all of
-them.
+worse than no field at all. Its set is decided by Unicode general category, from the Go stdlib
+`unicode` tables, not a hand-written range list: a rune is in it when `unicode.In(r, unicode.Cf,
+unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)` is true — every bidi/format
+control (`Cf`), the two Unicode line/paragraph separators (`Zl`, `Zp`), and the remaining
+default-ignorable codepoints that are not `Cf` (`Other_Default_Ignorable_Code_Point`). **None of
+these is a control character**, so every ordinary control check misses all of them.
+
+**(2026-10-02, `TUI-16`)** `IsBidiOrInvisible` (and therefore `TerminalSafe`'s bidi/invisible
+handling) moved from the hand-written range list above to the category-based `unicode.In` test in
+`client/sanitize.go`; the doc comment on `IsBidiOrInvisible` there is the authoritative, fully
+enumerated statement of the set. Newly covered by the move: `U+2028`/`U+2029` (line/paragraph
+separator), `U+061C` (Arabic letter mark), `U+FFF9`–`U+FFFB` (interlinear annotation controls),
+`U+00AD` (soft hyphen), `U+2060`–`U+2064`, `U+206A`–`U+206F`, `U+180E`, the tag characters `U+E0001`
+and `U+E0020`–`U+E007F`, the Hangul filler codepoints, and the reserved default-ignorable ranges.
+Deliberately still **allowed through** (not neutralised): variation selectors (category `Mn`, not
+`Cf`; they select a glyph and never reorder or hide text), combining marks, ordinary Unicode spaces
+(`Zs`, including `U+00A0`), private-use codepoints (`Co`), and unassigned codepoints outside the
+reserved default-ignorable ranges. `U+200D` (zero-width joiner) was already neutralised before this
+change and still is, so an emoji ZWJ sequence renders as its component emoji separated by
+spaces rather than as the combined glyph (unchanged by this task). `U+2028` and `U+2029` become a space even when
+`TerminalSafe` is called with `keepNewlines=true` — they are not `'\n'`, and a caller that counts or
+indents lines by `'\n'` only would otherwise see an extra visual line break it cannot account for.
+Side effect: because `cmd/agent-busctl/watch.go`'s NDJSON `text`-field test calls
+`client.IsBidiOrInvisible` directly, `agent-busctl watch --json` now omits `text` (falling back to
+`body`-only) for any message body containing one of the newly covered codepoints, where it
+previously would have included `text` unchanged.
 
 `keepNewlines` is for a message **BODY**, where a newline is content. It must **never** be set for an
 id, a timestamp or an error detail, where a line break is an attempt to forge a second line of

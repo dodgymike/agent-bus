@@ -3,6 +3,7 @@ package client
 import (
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -31,8 +32,9 @@ import (
 const maxDetailBytes = 200
 
 // TerminalSafe renders untrusted text for a terminal: every control character
-// becomes a space, every bidi/zero-width codepoint becomes a space, and invalid
-// UTF-8 becomes U+FFFD. It does NOT truncate — see safeText for that.
+// becomes a space, every format, line-separator or default-ignorable codepoint
+// (IsBidiOrInvisible) becomes a space, and invalid UTF-8 becomes U+FFFD. It does
+// NOT truncate — see safeText for that.
 //
 // # Why this is EXPORTED
 //
@@ -49,9 +51,15 @@ const maxDetailBytes = 200
 //	C0 (< 0x20) and DEL   ESC, CR, LF, BEL, backspace, tab — the lot
 //	C1 (0x80..0x9f)       a lone 0x9b is CSI on some terminals, so these are as
 //	                      dangerous as ESC-[ and are not merely "high bytes"
-//	bidi/zero-width       see IsBidiOrInvisible; none of these is a control, so
-//	                      every ordinary control check misses all of them
+//	Cf, Zl, Zp and        see IsBidiOrInvisible: bidi overrides and isolates,
+//	default-ignorables    zero-width characters, U+2028/U+2029, tag characters.
+//	                      None of these is a control, so every ordinary control
+//	                      check misses all of them
 //	invalid UTF-8         becomes U+FFFD
+//
+// U+2028 and U+2029 become a space even when keepNewlines is set. Callers count
+// and indent lines by '\n' only, so turning them into '\n' would be safe only if
+// every caller agreed; a space is safe for all of them.
 //
 // Everything is REPLACED with a space rather than dropped, because dropping
 // would splice the text either side into one convincing token: a dropped ESC
@@ -91,6 +99,8 @@ func TerminalSafe(s string, keepNewlines bool) string {
 			// failure line now also carries the idempotency-key remedy, where a
 			// reordered "do NOT retry until the bus can durably accept again"
 			// could read as an invitation to retry a poisoned write path.
+			// U+2028/U+2029 are in the same set: some terminals break a line on
+			// them, which adds a visual line no '\n'-based count or cap sees.
 			//
 			// Replaced with a space rather than dropped, for the same reason the
 			// controls are: dropping it would splice the text either side into
@@ -124,22 +134,55 @@ func safeText(s string, max int) string {
 }
 
 // IsBidiOrInvisible reports whether r changes how text is DISPLAYED without
-// being visible itself.
+// being visible itself, or breaks a line without being '\n'.
+//
+// The set is decided by Unicode property, from the stdlib unicode tables, not
+// by a hand-written list (TUI-16: the earlier list missed U+2028, U+2029,
+// U+061C and U+FFF9..U+FFFB). r is in the set when it is in any of:
+//
+//	Cf (format)     every bidi control — U+200E/U+200F marks, U+061C arabic
+//	                letter mark, U+202A..U+202E embeddings and overrides (U+202E
+//	                visually REVERSES the rest of the line), U+2066..U+2069
+//	                isolates — plus the zero-width characters U+200B..U+200D,
+//	                U+2060..U+2064, U+FEFF, the soft hyphen U+00AD, the
+//	                interlinear annotation controls U+FFF9..U+FFFB, U+180E, the
+//	                deprecated U+206A..U+206F, and the tag characters
+//	                U+E0001, U+E0020..U+E007F (invisible copies of ASCII)
+//	Zl, Zp          U+2028 LINE SEPARATOR, U+2029 PARAGRAPH SEPARATOR — some
+//	                terminals and terminal libraries break a line on them
+//	Other_Default_  codepoints that render as nothing but are not Cf: U+034F,
+//	Ignorable_      the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, U+17B4,
+//	Code_Point      U+17B5, and the RESERVED default-ignorable ranges (U+2065,
+//	                U+FFF0..U+FFF8, U+E0000..U+E0FFF less the variation
+//	                selectors), so a codepoint a later Unicode version assigns
+//	                as a format control there is already covered
 //
 // None of these is a C0, DEL or C1 control, so every ordinary control test
-// misses all of them:
+// misses all of them. Real bidirectional text (Arabic, Hebrew) renders
+// correctly from its own character properties; the controls exist to OVERRIDE
+// that, and neither server-supplied text nor a message body needs them.
 //
-//	U+200B..U+200F  zero-width space/non-joiner/joiner, and the LTR/RTL marks
-//	U+202A..U+202E  the legacy bidi embedding and override controls — U+202E
-//	                (RIGHT-TO-LEFT OVERRIDE) visually REVERSES the rest of the
-//	                line, which is how bus-chosen text can be made to read as
-//	                something else entirely
-//	U+2066..U+2069  the isolate forms of the same thing
-//	U+FEFF          zero-width no-break space (BOM) — invisible mid-string
+// # What is deliberately NOT in the set
 //
-// Neither server-supplied text nor a message body has a legitimate use for any
-// of them. Real bidirectional text (Arabic, Hebrew) renders correctly from its
-// own character properties; these codepoints exist to OVERRIDE that.
+// No Cf codepoint is allowed through. That includes U+200D ZERO WIDTH JOINER,
+// which was already neutralised before TUI-16: between letters it is invisible
+// and splices "adm" + U+200D + "in" into what reads as "admin". The cost is that
+// an emoji ZWJ sequence renders as its component emoji separated by spaces, and
+// a tag-sequence flag renders as the base flag. Both stay legible.
+//
+// Variation selectors (U+180B..U+180D, U+FE00..U+FE0F, U+E0100..U+E01EF) are
+// allowed. They are default-ignorable but category Mn, not Cf; each selects the
+// glyph of the character before it (U+FE0F turns U+2764 into an emoji heart)
+// and none reorders text or breaks a line.
+//
+// Also not in the set, because none reorders text, hides a character or breaks
+// a line: combining marks (Mn/Me), visible spaces (Zs, including U+00A0),
+// private-use characters (Co), and unassigned codepoints outside the reserved
+// default-ignorable ranges — passing those through is what lets text from a
+// newer Unicode version render on a client built against older tables.
+//
+// The tables are the Go toolchain's: go1.19 ships Unicode 13.0.0. A newer
+// toolchain brings newer tables and this set follows without a code change.
 //
 // It is exported alongside TerminalSafe because the two answer different
 // questions and both have callers. TerminalSafe REWRITES, which is right when
@@ -149,17 +192,7 @@ func safeText(s string, max int) string {
 // NDJSON stream, where `jq -r .text` strips the JSON escaping and pipes the
 // result straight at a terminal.
 func IsBidiOrInvisible(r rune) bool {
-	switch {
-	case r >= 0x200b && r <= 0x200f:
-		return true
-	case r >= 0x202a && r <= 0x202e:
-		return true
-	case r >= 0x2066 && r <= 0x2069:
-		return true
-	case r == 0xfeff:
-		return true
-	}
-	return false
+	return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // serverIDPattern is the shape every id-like field the bus sends must have.

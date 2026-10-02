@@ -162,6 +162,25 @@ type Message struct {
 	// what prevents a relay loop in a cyclic peer topology.
 	BusPath []string `json:"bus_path"`
 
+	// ConversationID is the conversation this message was sent to,
+	// "<bus-id>.<uuid>" (TUI-19), or "" for a directed send or broadcast, which
+	// belongs to no conversation. It is the id `agent-busctl conversation send`
+	// takes and `conversation list` prints, so a caller can group a
+	// conversation's messages by id rather than by matching members.
+	//
+	// IT IS UNSIGNED AND ASSERTED BY THE BUS. It is not part of the canonical
+	// signed form (canonical.go), so the signature Read verified says nothing
+	// about it. On a relayed message it is what the ORIGIN bus asserted and every
+	// bus on the path carried forward. Use it as a grouping label for display
+	// only — never as an identity to authorise on, and never as evidence that
+	// the sender meant the message for that conversation.
+	//
+	// When present it is VALIDATED on the read path like every other id the bus
+	// returns (validateConversationIDField): a malformed one fails the whole
+	// batch. An absent one is not an error — a bus that predates the field
+	// sends none.
+	ConversationID string `json:"conversation_id,omitempty"`
+
 	// SentAt is the BUS's timestamp, verbatim. It is NOT covered by the
 	// signature and must not be confused with TimestampMS below: a bus can write
 	// whatever it likes here, and a relay writes its own.
@@ -1084,12 +1103,54 @@ func validateBatch(op string, b *Batch) error {
 				return err
 			}
 		}
+		// The conversation id gets the same boundary treatment as the
+		// correlation key, for the same reason: the TUI prints it and an agent
+		// hands it back as an argv to `agent-busctl conversation send`. The empty
+		// guard is the same compatibility guard — absent means "no conversation"
+		// or an older bus, not a malformed id.
+		if m.ConversationID != "" {
+			if err := validateConversationIDField(op, m.ConversationID); err != nil {
+				return err
+			}
+		}
 		if err := validateServerContentHash(op, "content hash", m.ContentSHA256); err != nil {
 			return err
 		}
 		if err := verifyMessageBody(op, m); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// maxConversationIDLen is the longest conversation id a bus can mint: a bus id
+// of at most 64 bytes, '.', and a 36-character UUID. It mirrors
+// internal/store.MaxConversationIDLen, which this package cannot import; the
+// bus refuses to write a longer one, so a longer one on the read path is not a
+// conversation id a bus produced.
+const maxConversationIDLen = 64 + len(".") + 36
+
+// validateConversationIDField checks a conversation id the BUS returned on a
+// delivered message.
+//
+// It checks SHAPE only — length first (so an oversized value is not echoed),
+// then the id character set, then that it is `<bus-id>.<rest>` — and does not
+// re-derive the UUID grammar: the bus is authoritative on the id format
+// (invariant 1), and the point here is that nothing a terminal can act on, and
+// nothing unbounded, gets past the boundary.
+func validateConversationIDField(op, id string) error {
+	if len(id) > maxConversationIDLen {
+		return newError(KindServer, op,
+			"the bus returned a conversation id of "+strconv.Itoa(len(id))+" bytes, over the "+strconv.Itoa(maxConversationIDLen)+"-byte limit",
+			"this is not a well-formed agent-bus response; check that --bus points at the bus you intended")
+	}
+	if err := validateServerField(op, "conversation id", id); err != nil {
+		return err
+	}
+	if _, _, ok := splitQualifiedID(id); !ok {
+		return newError(KindServer, op,
+			"the bus returned a conversation id that is not `<bus-id>.<uuid>`: "+safeText(id, 60),
+			"this is not a well-formed agent-bus response; check that --bus points at the bus you intended")
 	}
 	return nil
 }

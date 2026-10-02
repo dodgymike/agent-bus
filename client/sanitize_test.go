@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -286,6 +287,157 @@ func TestSafeTextIsTerminalSafe(t *testing.T) {
 			if IsBidiOrInvisible(r) {
 				t.Fatalf("IsBidiOrInvisible(U+%04X) = true; real bidirectional text renders from its own character properties and must not be flagged", r)
 			}
+		}
+	})
+}
+
+// TestTerminalSafeNeutralisesFormatControls is TUI-16's proof. TerminalSafe used
+// a hand-written list of bidi/zero-width codepoints, which passed through LINE
+// SEPARATOR (U+2028), PARAGRAPH SEPARATOR (U+2029), ARABIC LETTER MARK (U+061C)
+// and the INTERLINEAR ANNOTATION controls (U+FFF9..U+FFFB). Some terminals and
+// terminal libraries break a line on U+2028/U+2029, so a body could add a visual
+// line that no '\n'-based count or cap sees; the others are invisible format
+// controls of the same kind the list already covered.
+//
+// The set is now decided by Unicode category: every Cf, Zl and Zp codepoint and
+// every Other_Default_Ignorable_Code_Point. The rows below name codepoints one by
+// one, so they do not depend on the implementation's tables; the "every member"
+// subtest then walks the tables so no codepoint is missed.
+//
+// Written as \u escapes on purpose: these characters are invisible or move the
+// text around them, so a literal in the source would hide what is asserted.
+func TestTerminalSafeNeutralisesFormatControls(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string // the same for keepNewlines false and true
+	}{
+		// The four the task names.
+		{"U+2028 line separator", "one\u2028two", "one two"},
+		{"U+2029 paragraph separator", "one\u2029two", "one two"},
+		{"U+061C arabic letter mark", "a\u061cb", "a b"},
+		{"U+FFF9 interlinear annotation anchor", "a\ufff9b", "a b"},
+		{"U+FFFA interlinear annotation separator", "a\ufffab", "a b"},
+		{"U+FFFB interlinear annotation terminator", "a\ufffbb", "a b"},
+
+		// The bidi and zero-width controls the old list covered; still covered.
+		{"U+200E left-to-right mark", "a\u200eb", "a b"},
+		{"U+200F right-to-left mark", "a\u200fb", "a b"},
+		{"U+202A left-to-right embedding", "a\u202ab", "a b"},
+		{"U+202B right-to-left embedding", "a\u202bb", "a b"},
+		{"U+202C pop directional formatting", "a\u202cb", "a b"},
+		{"U+202D left-to-right override", "a\u202db", "a b"},
+		{"U+202E right-to-left override", "a\u202eb", "a b"},
+		{"U+2066 left-to-right isolate", "a\u2066b", "a b"},
+		{"U+2067 right-to-left isolate", "a\u2067b", "a b"},
+		{"U+2068 first strong isolate", "a\u2068b", "a b"},
+		{"U+2069 pop directional isolate", "a\u2069b", "a b"},
+		{"U+200B zero-width space", "a\u200bb", "a b"},
+		{"U+200C zero-width non-joiner", "a\u200cb", "a b"},
+		{"U+200D zero-width joiner", "a\u200db", "a b"},
+		{"U+FEFF byte order mark", "a\ufeffb", "a b"},
+
+		// Cf members the old list missed, beyond the four the task names.
+		{"U+00AD soft hyphen", "adm\u00adin", "adm in"},
+		{"U+180E mongolian vowel separator", "a\u180eb", "a b"},
+		{"U+2060 word joiner", "a\u2060b", "a b"},
+		{"U+2061 function application", "a\u2061b", "a b"},
+		{"U+2064 invisible plus", "a\u2064b", "a b"},
+		{"U+206A inhibit symmetric swapping", "a\u206ab", "a b"},
+		{"U+206F nominal digit shapes", "a\u206fb", "a b"},
+		{"U+0600 arabic number sign", "a\u0600b", "a b"},
+		{"U+1D173 musical symbol begin beam", "a\U0001d173b", "a b"},
+		{"U+E0001 language tag", "a\U000e0001b", "a b"},
+		// Tag characters spell invisible ASCII: U+E0061 U+E0064 is a hidden "ad".
+		{"U+E0061 U+E0064 tag letters", "a\U000e0061\U000e0064b", "a  b"},
+
+		// Other_Default_Ignorable_Code_Point: not Cf, but rendered as nothing.
+		{"U+034F combining grapheme joiner", "a\u034fb", "a b"},
+		{"U+115F hangul choseong filler", "a\u115fb", "a b"},
+		{"U+3164 hangul filler", "a\u3164b", "a b"},
+		{"U+FFA0 halfwidth hangul filler", "a\uffa0b", "a b"},
+		{"U+2065 reserved default-ignorable", "a\u2065b", "a b"},
+
+		// Invalid UTF-8 still becomes U+FFFD, one per undecodable byte.
+		{"invalid byte 0xff", "a\xffb", "a\ufffdb"},
+		{"truncated multi-byte sequence", "a\xe2\x80b", "a\ufffd\ufffdb"},
+		{"encoded surrogate", "a\xed\xa0\x80b", "a\ufffd\ufffd\ufffdb"},
+		{"overlong encoding of U+2028", "a\xe0\x80\xa8b", "a\ufffd\ufffd\ufffdb"},
+
+		// No-change controls: visible text, including text whose rendering
+		// depends on its own properties or on a following modifier.
+		{"plain ASCII", "the write path fell over", "the write path fell over"},
+		{"hebrew", "\u05e9\u05dc\u05d5\u05dd", "\u05e9\u05dc\u05d5\u05dd"},
+		{"arabic", "\u0645\u0631\u062d\u0628\u0627", "\u0645\u0631\u062d\u0628\u0627"},
+		{"CJK", "\u65e5\u672c\u8a9e", "\u65e5\u672c\u8a9e"},
+		{"combining acute accent", "e\u0301", "e\u0301"},
+		{"emoji with variation selector 16", "\u2764\ufe0f", "\u2764\ufe0f"},
+		{"no-break space", "a\u00a0b", "a\u00a0b"},
+		{"literal U+FFFD", "a\ufffdb", "a\ufffdb"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			for _, keep := range []bool{false, true} {
+				if got := TerminalSafe(tc.in, keep); got != tc.want {
+					t.Fatalf("TerminalSafe(%+q, %v) = %+q, want %+q", tc.in, keep, got, tc.want)
+				}
+			}
+		})
+	}
+
+	t.Run("every member of Cf, Zl, Zp and Other_Default_Ignorable_Code_Point", func(t *testing.T) {
+		n := 0
+		for r := rune(0); r <= unicode.MaxRune; r++ {
+			if !unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point) {
+				continue
+			}
+			n++
+			in := "a" + string(r) + "b"
+			for _, keep := range []bool{false, true} {
+				if got := TerminalSafe(in, keep); got != "a b" {
+					t.Fatalf("TerminalSafe(%+q, %v) = %+q, want \"a b\"", in, keep, got)
+				}
+			}
+			if !IsBidiOrInvisible(r) {
+				t.Fatalf("IsBidiOrInvisible(U+%04X) = false, want true", r)
+			}
+		}
+		if n < 100 {
+			t.Fatalf("walked only %d codepoints; the category tables did not load", n)
+		}
+	})
+
+	// Variation selectors are the one default-ignorable family deliberately
+	// passed through: each selects the glyph of the character before it (U+FE0F
+	// is what makes U+2764 an emoji heart). None reorders text or breaks a line.
+	t.Run("variation selectors pass through", func(t *testing.T) {
+		n := 0
+		for r := rune(0); r <= unicode.MaxRune; r++ {
+			if !unicode.Is(unicode.Variation_Selector, r) {
+				continue
+			}
+			n++
+			in := "a" + string(r)
+			if got := TerminalSafe(in, false); got != in {
+				t.Fatalf("TerminalSafe(%+q) = %+q; a variation selector must pass through", in, got)
+			}
+			if IsBidiOrInvisible(r) {
+				t.Fatalf("IsBidiOrInvisible(U+%04X) = true, want false for a variation selector", r)
+			}
+		}
+		if n == 0 {
+			t.Fatalf("no variation selectors walked; the table did not load")
+		}
+	})
+
+	// A body keeps '\n' when asked. U+2028/U+2029 are NOT turned into '\n':
+	// callers count and indent lines by '\n' only, so they become a space.
+	t.Run("keepNewlines keeps LF and only LF", func(t *testing.T) {
+		in := "one\ntwo\u2028three\u2029four\rfive"
+		got := TerminalSafe(in, true)
+		if want := "one\ntwo three four five"; got != want {
+			t.Fatalf("TerminalSafe(%+q, true) = %+q, want %+q", in, got, want)
 		}
 	})
 }

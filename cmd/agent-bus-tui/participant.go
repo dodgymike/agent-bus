@@ -117,7 +117,7 @@ type entry struct {
 	from      string
 	to        []string
 	broadcast bool
-	conv      string // set only on an outgoing conversation send
+	conv      string // outgoing conversation target, or a delivered message's conversation_id (TUI-19); "" = none
 	sentAt    string
 	body      []byte
 }
@@ -370,6 +370,7 @@ func (p *participant) addInbound(m client.Message) {
 		from:      m.From,
 		to:        m.To,
 		broadcast: m.Broadcast,
+		conv:      m.ConversationID,
 		sentAt:    m.SentAt,
 		body:      m.Body,
 	})
@@ -916,23 +917,33 @@ func conversationMembers(c client.ConversationSummary) map[string]bool {
 	return m
 }
 
-// inConversation reports whether an inbox entry belongs under c. A delivered
-// message carries no conversation id on the wire, so a received message is
-// shown under a conversation when its sender and every recipient are members.
-// The view labels this as a membership match, not a thread.
-func inConversation(e entry, c client.ConversationSummary, members map[string]bool) bool {
-	if e.outgoing {
-		return e.conv == c.ConversationID
+// inConversation reports whether an inbox entry belongs under c, and whether
+// that was decided by MEMBERSHIP rather than by id.
+//
+// An entry carrying a conversation id — an outgoing conversation send, or a
+// delivered message whose bus set conversation_id (TUI-19) — belongs under c
+// exactly when the ids are equal. That is an identity match: two
+// conversations with the same members stay apart, and a message keeps its
+// conversation after the membership changes. The id is unsigned and asserted
+// by the bus, which is acceptable for grouping a display and nothing more.
+//
+// Only a delivered message with NO id falls back to the old membership match
+// (sender and every recipient are members): a bus that predates the field
+// sends none. The view marks those lines, because a membership match is a
+// guess, not a thread.
+func inConversation(e entry, c client.ConversationSummary, members map[string]bool) (in, byMembership bool) {
+	if e.conv != "" {
+		return e.conv == c.ConversationID, false
 	}
-	if e.broadcast || !members[e.from] {
-		return false
+	if e.outgoing || e.broadcast || !members[e.from] {
+		return false, false
 	}
 	for _, to := range e.to {
 		if !members[to] {
-			return false
+			return false, false
 		}
 	}
-	return true
+	return true, true
 }
 
 func (p *participant) conversationLines(budget int) []string {
@@ -965,20 +976,25 @@ func (p *participant) conversationLines(budget int) []string {
 	}
 	sort.Strings(names)
 	lines = append(lines, "", "members: "+safeIDs(names),
-		dimStyle.Render("messages among these members (matched by membership; delivered messages carry no conversation id):"))
+		dimStyle.Render("messages in this conversation (by conversation id; a message without one is matched by membership and marked):"))
 	// Newest last; whole messages only, each starting with its sender.
 	var msgs []string
 	room := budget - len(lines)
 	for j := len(p.inbox) - 1; j >= 0; j-- {
 		e := p.inbox[j]
-		if !inConversation(e, c, members) {
+		in, byMembership := inConversation(e, c, members)
+		if !in {
 			continue
 		}
 		from := safe(e.from)
 		if e.outgoing {
 			from = "you"
 		}
-		el := append([]string{"  " + from + ":"}, bodyLines(e.body, "    ", maxBodyLines)...)
+		head := "  " + from + ":"
+		if byMembership {
+			head += dimStyle.Render(" (matched by membership, no conversation id)")
+		}
+		el := append([]string{head}, bodyLines(e.body, "    ", maxBodyLines)...)
 		if len(msgs)+len(el) > room {
 			break
 		}

@@ -310,6 +310,23 @@ type WireMessage struct {
 	To        []string `json:"to"`
 	BusPath   []string `json:"bus_path"`
 
+	// ConversationID is the conversation this message was sent to,
+	// "<bus-id>.<uuid-v4>" (TUI-19). It is store.Message.ConversationID
+	// verbatim: set by a conversation send on this bus, or carried in on a
+	// relayed message from the bus that originated it. It is OMITTED on a
+	// directed send or broadcast, which belongs to no conversation.
+	//
+	// It is ADVISORY and UNSIGNED. It is excluded from the signed canonical
+	// form (store.Message.SigningMessage), so a recipient cannot verify it; on a
+	// relayed message it is whatever the origin bus asserted. It is a GROUPING
+	// LABEL for a client's view and never an identity anything authorises on
+	// (invariant 1). It takes part in no cursor, ordering, dedup or ack decision.
+	//
+	// omitempty rather than always-present: "no conversation" has no id to
+	// print, and an empty string would read as a malformed id to a client that
+	// validates a present value.
+	ConversationID string `json:"conversation_id,omitempty"`
+
 	// SentAt is THIS BUS's clock, RFC3339Nano UTC, and is NOT COVERED BY THE
 	// SIGNATURE. It records when the bus accepted the message and is what the
 	// audit trail and the retention window are measured from. Do not verify
@@ -898,6 +915,7 @@ func toWireMessage(m store.Message) WireMessage {
 		Broadcast:      m.Broadcast,
 		To:             to,
 		BusPath:        busPath,
+		ConversationID: m.ConversationID,
 		SentAt:         formatInstant(m.SentAt),
 		Size:           m.Size(),
 		ContentSHA256:  m.ContentSHA256,

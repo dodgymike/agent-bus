@@ -339,6 +339,13 @@ type watchRecord struct {
 	Size          int      `json:"size"`
 	ContentSHA256 string   `json:"content_sha256"`
 
+	// ConversationID is client.Message.ConversationID: the conversation this
+	// message was sent to, the id `agent-busctl conversation send` takes
+	// (TUI-19). OMITTED for a directed send or broadcast. It is UNSIGNED and
+	// asserted by the bus (the origin bus, for a relayed message): group on it,
+	// never authorise on it.
+	ConversationID string `json:"conversation_id,omitempty"`
+
 	// TimestampMS is the SENDER's clock and Signature is the sender's detached
 	// Ed25519 signature. They are carried HERE, on the stream, because they are
 	// the only things a consumer can verify the message with — SIGN-6 requires
@@ -380,6 +387,7 @@ func newWatchRecord(m client.Message) watchRecord {
 		Signature:     m.Signature,
 		Body:          m.Body,
 	}
+	r.ConversationID = m.ConversationID
 	if s, ok := plainText(m.Body); ok {
 		r.Text = s
 	}
@@ -451,7 +459,13 @@ func writeHumanMessage(w io.Writer, m client.Message) {
 	// including the not-text one. Neutralised like every other server-supplied
 	// string here, with keepNewlines=false: a line break in an id is an attempt
 	// to forge a second line of output.
+	//
+	// The conversation line (TUI-19) follows the same rules: printed only when
+	// the message was sent to a conversation, neutralised, after the body.
 	defer func() {
+		if m.ConversationID != "" {
+			fmt.Fprintf(w, "  conversation: %s\n", client.TerminalSafe(m.ConversationID, false))
+		}
 		if m.CorrelationKey == "" || m.CorrelationKey == m.MessageID {
 			return
 		}
