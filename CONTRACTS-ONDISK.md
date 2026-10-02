@@ -3181,14 +3181,15 @@ activity: the create's `CreatedAt`, RAISED to each membership change's `ChangedA
 change RESETS the idle clock, as the ruling requires. This is tracked in `lastActivityAt`, an
 in-memory projection rebuilt from the durable log on replay exactly like the recipient list itself, so
 the idle measurement is identical before and after a restart (there is no in-memory-only clock to
-lose). **SENDS deliberately do NOT reset the idle clock in this shipment** — a send rides the message
-path and does not durably touch the conversation record — so a send-active conversation with no
-membership change is still collected 720h after its last membership change (or its create). This is a
-documented limitation, and it falls short of the ruling: `docs/conv/LIFECYCLE-DECISION.md`
-RULING_EVICT says ANY send resets the idle clock. It is carried by the open follow-up
-`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH` (`0e3774bf-54bc-4147-8d37-9cf9eaa91ba1`; earlier text called it
-`CONV-EXPIRY-SEND-TOUCH`). The message record already carries `conversation_id` and `sent_at_unix_ns`
-durably, so no message data is missing — only the fold into `lastActivityAt`. `MaxConversationIdle` (720h)
+lose). **A send also resets the idle clock, through the existing message record.** On every committed
+message record, `store.ConversationStore.Apply` raises `lastActivityAt` to that message's `sent_at`
+(`sent_at_unix_ns`, this bus's acceptance clock, stamped by the hub at publish — never a client's
+timestamp) when the sender is the creator or a current recipient of the named conversation; the fold
+is a monotonic max, so it never lowers the clock, and a non-member's message does not touch it. No new
+WAL record kind and no new fsync — the touch rides the message record's own two-phase commit
+(`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`, `0e3774bf-54bc-4147-8d37-9cf9eaa91ba1`; earlier text called it
+`CONV-EXPIRY-SEND-TOUCH`). This satisfies `docs/conv/LIFECYCLE-DECISION.md` RULING_EVICT, which says
+any send resets the idle clock. `MaxConversationIdle` (720h)
 is deliberately far larger than `idem.RetentionWindow` (~50h): by the time a conversation is
 idle-evicted, its create idempotency key has long expired, so a retry of the original create after an
 eviction mints a fresh conversation rather than resolving to the collected id — which is why eviction
@@ -3200,7 +3201,11 @@ Written through the existing two-phase `wal.Log.Write` (Begin→fsync PREPARE, C
 nothing is acknowledged before durable (invariant 4). `store.ConversationStore.Kinds()` lists
 `"conversation"`, `"convmember"` AND `"convevict"`, and `cmd/agent-bus/main.go` registers all three to
 the same store in the applier map — a replay that skipped the tombstone would RESURRECT a
-durably-collected conversation (the silent discard invariant 6 rates as the defect). `EvictIdle(now)`
+durably-collected conversation (the silent discard invariant 6 rates as the defect). `main.go` also
+registers the same store for `store.RecordKind` (`"message"`), so a committed send reaches it too
+(the idle-clock touch above, `CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`); `Kinds()` does not list `"message"`
+since that checkpoint-dispatch slot stays with the hub — the conversation store is a secondary
+reader of it only. `EvictIdle(now)`
 runs one bounded pass: it snapshots the idle candidates under the lock, releases it, and writes one
 tombstone per candidate (the lock is NEVER held across the durable write). A crash part-way through a
 multi-eviction pass leaves the committed evictions durable and the rest un-evicted — every recoverable

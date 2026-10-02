@@ -779,8 +779,11 @@ func run(cfg Config) error {
 	// enrolment and the invite it spent are ONE transaction. It is NOT
 	// internal/wal's MultiApplier (that is the checkpoint dispatcher, which is
 	// deliberately not wired here) and, unlike it, it stays SILENT about kinds it
-	// does not own -- which is what keeps the message and seqfloor records below
-	// from being treated as damage.
+	// has no applier for -- which is what keeps the seqfloor records below from
+	// being treated as damage. The message kind DOES have an applier here, but
+	// not the hub: the conversation store reads it only to raise a
+	// conversation's idle clock (CONV-EXPIRY-SWEEP-FU-SEND-TOUCH, see the
+	// appliers map below); the hub still replays messages through its own pass.
 	//
 	// The hub is deliberately NOT an applier here. Its Apply is safe on the
 	// replay path only -- it inserts applied-key records through idem.Recover,
@@ -827,8 +830,8 @@ func run(cfg Config) error {
 	// its own authorisation check and must not read this Attach as one.
 	//
 	// REGISTERING IT IS THE WHOLE POINT OF AUTH-10-WIRING. auth.MultiplexApplier
-	// is SILENT about kinds it does not own -- which is what keeps the "message"
-	// and "seqfloor" records of a NEIGHBOURING plane from being read as damage --
+	// is SILENT about kinds it has no applier for -- which is what keeps the
+	// "seqfloor" records of a NEIGHBOURING plane from being read as damage --
 	// so until auth.OperatorRecordKind appeared in the map below, every operator
 	// record in this log was passed over at replay WITHOUT A WORD. That is the
 	// silent discard invariant 6 rates as the defect, and it is worse in one
@@ -932,14 +935,24 @@ func run(cfg Config) error {
 		// skipped it would RESURRECT a conversation this bus durably collected —
 		// the silent discard invariant 6 rates as the defect.
 		store.ConversationEvictKind: conversationStore,
+		// The MESSAGE kind routes to the conversation store as a SECONDARY,
+		// read-only consumer. The hub is deliberately NOT the log's applier (it
+		// replays through its own pass, see hub.Open below), so this slot is free.
+		// The conversation store reads a message record ONLY to raise the
+		// lastActivityAt of the conversation it names, when the sender is a member
+		// (CONV-EXPIRY-SWEEP-FU-SEND-TOUCH). The touch is therefore durable exactly
+		// when the message is — no new record kind, no extra fsync — and replay
+		// reconstructs it. It never recovers the message's applied-key record (that
+		// is the hub's table) and never returns an error.
+		store.RecordKind: conversationStore,
 	}
 	// The RELAY DELIVERY OUTBOX is the third applier of this shape, and it is
 	// registered here for the reason the other two are: it is an applier, so it
 	// must exist before the log (RELAY-24-BLOCKER-EGRESS item (d)).
 	//
 	// Until this line, relay.OutboxRecordKind was in NO applier map at all.
-	// auth.MultiplexApplier stays SILENT about kinds it does not own — which is
-	// what keeps message and seqfloor records from being read as damage — so an
+	// auth.MultiplexApplier stays SILENT about kinds it has no applier for — which
+	// is what keeps seqfloor records from being read as damage — so an
 	// outbox record in the log was passed over without a word. That is exactly
 	// the silent discard invariant 6 rates as the defect: the record IS the durable
 	// proof that this bus owes a peer a delivery, and a replay that skips it

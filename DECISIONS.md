@@ -10195,3 +10195,60 @@ exact original bytes are not needed by any known consumer. `verifyGit` now passe
 path already made. The field stays documented as untrusted, sender-influenced text; neutralising
 control bytes and invisible codepoints is not a claim that its CONTENT (paths, ref names) can be
 trusted.
+
+## 2026-10-02 — CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a send resets a conversation's idle clock through the existing message record
+
+**Ruling (operator, 2026-10-02, the user's own choice relayed by the orchestrator).** A send to a
+conversation resets its idle clock by folding the touch into the EXISTING durable message record. No
+new WAL record kind, no new fsync, no reservation. This supersedes the task's earlier plan (a new
+coalesced "touch" record kind written on the send path).
+
+**Mechanism.** `cmd/agent-bus/main.go` registers `store.ConversationStore` in the
+`auth.MultiplexApplier` map for `store.RecordKind` ("message"). That slot was free: the hub is
+deliberately not the log's applier and replays message records through its own pass. On every
+committed message record (live commit and replay alike), `ConversationStore.Apply` raises the
+conversation's `lastActivityAt` when all of these hold:
+- the record's `conversation_id` is present and names a conversation this bus RETAINS (an unknown,
+  evicted or peer-tracked id is ignored);
+- the record's `sender` is a current member — the creator or a recipient — of that conversation at
+  that point in commit order;
+- the record decodes with `store.Decode`, the one message decoder (a record the hub would discard
+  does not touch; the hub logs that discard).
+`ConversationStore.Kinds()` does NOT list "message": `Kinds()` declares ownership for a checkpoint
+dispatcher, and the hub owns that kind. The conversation store is a secondary reader of it only.
+
+**Timestamp.** The value used is the message record's `sent_at` (`sent_at_unix_ns`), which is THIS
+bus's acceptance clock — the hub stamps it at publish for local sends and for relayed messages alike;
+a peer's or client's timestamp is never used. It is folded in as a monotonic max (`touchActivityLocked`):
+it never lowers `lastActivityAt`, so an out-of-order or duplicate apply is harmless. A future-dated
+`sent_at` (server clock stepped forward) can only extend retention, which is the fail-safe direction;
+nothing a client sends can make a conversation look idle sooner.
+
+**Why this is durable and crash-consistent.** The touch is derived from a record that is already
+written through the two-phase prepare→commit fsync path, so it is durable exactly when the message
+is (invariant 4), and replay at startup rebuilds the same `lastActivityAt` because it applies the same
+records in the same commit order (invariant 5). A message whose COMMIT never reached disk is not
+history and does not touch. There is no in-memory-only clock to lose.
+
+**Why a non-member does not touch.** `conversation_id` on a message is advisory and unsigned; a
+relayed message from a peer can carry any id. Requiring the sender to be a member means only a
+participant can keep a conversation alive. Eviction cannot be accelerated by anyone: the touch only
+ever raises the clock.
+
+**Cost.** One substring check per committed message record (`"conversation_id"` is `omitempty`, so
+an ordinary send never carries the key); a full decode only for a conversation send. Runs inside the
+WAL's apply step after the commit fsync, under the conversation store's mutex for a map lookup. No
+extra I/O. Lock order on the live path: hub write lock → WAL transaction lock → conversation store
+mutex; the store never holds its mutex across a durable write.
+
+**Accepted limitation.** The hub's replay pass can discard a message record for reasons beyond
+decoding (for example a duplicate sequence); such a record still touches the conversation. The effect
+is a conversation retained slightly longer, never one lost.
+
+**Known race, not closed here.** `EvictIdle` snapshots its candidates under the store mutex and then
+writes each tombstone without re-checking `lastActivity`. A send (or a membership change — this part
+predates this task) that commits between the snapshot and the tombstone does not save the
+conversation: the message is durable and delivered, then the conversation is collected. Closing it
+means re-checking idleness under the WAL transaction lock (the `writeAdmitted` seam), which also
+changes the eviction crash-test wrappers; it is filed as a follow-up rather than widened into this
+change.

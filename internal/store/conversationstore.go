@@ -27,8 +27,9 @@ const MaxConversations = 1 << 16
 // MaxConversationIdle is the idle TTL: a conversation with no activity for longer
 // than this is collected by the sweep (CONV-EXPIRY-SWEEP, ruling RULING_END:
 // EXPIRING in docs/conv/LIFECYCLE-DECISION.md). "Idle" is measured from the
-// conversation's last DURABLE activity — its create OR its last membership change
-// (see lastActivity). Only "EXPIRING" is load-bearing in the ruling; this exact
+// conversation's last DURABLE activity — max(the create's CreatedAt, each
+// membership change's ChangedAt, the SentAt of each committed message from a
+// member carrying the conversation_id) (see lastActivity). Only "EXPIRING" is load-bearing in the ruling; this exact
 // value is a named constant an operator can change, not a magic number. 720h = 30
 // days, the value the ruling proposes.
 //
@@ -105,17 +106,19 @@ type ConversationStore struct {
 
 	// lastActivityAt maps a conversation id to the instant of its last DURABLE
 	// activity — the create's CreatedAt, then raised to each membership change's
-	// ChangedAt (CONV-EXPIRY-SWEEP). The idle sweep measures idle time from it.
+	// ChangedAt (CONV-EXPIRY-SWEEP) and to the SentAt of each committed message
+	// from a member carrying the conversation_id (CONV-EXPIRY-SWEEP-FU-SEND-TOUCH,
+	// applyMessageTouch). The idle sweep measures idle time from it.
 	//
 	// It is an in-memory PROJECTION rebuilt from the durable log, exactly like the
-	// recipient list itself: replay re-applies every create and every membership
-	// change in commit order, so after a restart this map holds the same
-	// max(CreatedAt, lastChangedAt) it held before — it is derived from durable
-	// records, NOT a separate in-memory clock that a restart loses. It carries one
-	// entry per live conversation (bounded by MaxConversations) and is deleted with
-	// the conversation on eviction. SENDS do NOT update it: a send rides the message
-	// path and does not durably touch the conversation, so it cannot reset the idle
-	// clock in this shipment (follow-up CONV-EXPIRY-SEND-TOUCH).
+	// recipient list itself: replay re-applies every create, every membership
+	// change and every message record in commit order, so after a restart this map
+	// holds the same max(CreatedAt, ChangedAt, member SentAt) it held before — it
+	// is derived from durable records, NOT a separate in-memory clock that a
+	// restart loses. It carries one entry per live conversation (bounded by
+	// MaxConversations) and is deleted with the conversation on eviction. A send
+	// touches it through the message record itself; there is no separate touch
+	// record and no extra fsync.
 	lastActivityAt map[string]time.Time
 
 	// idem is this plane's OWN durable applied-key table (invariant 10). It is
@@ -189,6 +192,12 @@ func NewConversationStore(o ConversationStoreOptions) (*ConversationStore, error
 // it (CONV-MEMBER-CHANGE, CONV-JOINPOINT).
 func (s *ConversationStore) Name() string { return "conversation" }
 func (s *ConversationStore) Kinds() []string {
+	// store.RecordKind ("message") is deliberately NOT listed. Kinds declares
+	// OWNERSHIP for a checkpoint dispatcher (internal/wal/checkpoint.go), and the
+	// hub owns "message". This store is only a SECONDARY reader of that kind,
+	// routed to it by the multiplexer in cmd/agent-bus/main.go, and only to raise
+	// lastActivityAt (applyMessageTouch).
+	//
 	// The EVICTION tombstone (CONV-EXPIRY-SWEEP) is owned by this same store: it
 	// removes on replay what the create+change records added, so a replay that
 	// skipped it would RESURRECT a conversation this bus durably collected — the
@@ -309,6 +318,11 @@ func (s *ConversationStore) Create(creator, name string, recipients []string) (C
 // this kind here; Create folds the identical canonical record in again
 // afterwards, which is idempotent.
 func (s *ConversationStore) Apply(c wal.Committed) error {
+	if c.Entry.Kind == RecordKind {
+		// A committed MESSAGE record: read only to reset the idle clock of the
+		// conversation it names (CONV-EXPIRY-SWEEP-FU-SEND-TOUCH). Never errors.
+		return s.applyMessageTouch(c)
+	}
 	if c.Entry.Kind == ConversationEvictKind {
 		return s.applyEvict(c)
 	}
@@ -423,7 +437,8 @@ func (s *ConversationStore) foldIn(r ConversationRecord) {
 }
 
 // touchActivityLocked raises the conversation's last-activity instant to t if t is
-// later (create sets the floor; each membership change raises it). The caller MUST
+// later (create sets the floor; each membership change and each member's message
+// raises it). The caller MUST
 // hold s.mu. It never lowers the value, so out-of-order or duplicate applies are
 // harmless.
 func (s *ConversationStore) touchActivityLocked(id string, t time.Time) {
@@ -471,17 +486,17 @@ func (s *ConversationStore) applyEvict(c wal.Committed) error {
 }
 
 // lastActivity reports the instant a conversation was last active, from which idle
-// time is measured — its last DURABLE activity: the create's CreatedAt, raised to
-// each membership change's ChangedAt (tracked in lastActivityAt, an in-memory
-// projection rebuilt from the durable log on replay). The caller MUST hold s.mu.
+// time is measured — its last DURABLE activity: max(the create's CreatedAt, each
+// membership change's ChangedAt, the SentAt of each committed message from a member
+// carrying the conversation_id), tracked in lastActivityAt, an in-memory projection
+// rebuilt from the durable log on replay. The caller MUST hold s.mu.
 //
-// SENDS deliberately do NOT reset the idle clock in this shipment: a send rides the
-// message path and does not durably touch the conversation record, so counting it
-// would require a new per-send durable record (CONV-EXPIRY-SEND-TOUCH, the
-// follow-up). A send-active conversation with no membership change is therefore
-// still collected 720h after its last membership change (or its create). Basing
-// idle purely on durable activity is what makes the measurement identical before
-// and after a restart — there is no in-memory-only activity clock to lose.
+// A send resets the idle clock through the message record itself
+// (applyMessageTouch, CONV-EXPIRY-SWEEP-FU-SEND-TOUCH): no separate touch record is
+// written, so the touch is durable exactly when the message is. A message from a
+// non-member, or one naming no conversation, does not touch it. Basing idle purely
+// on durable records is what makes the measurement identical before and after a
+// restart — there is no in-memory-only activity clock to lose.
 //
 // The map entry is authoritative when present; the CreatedAt fallback covers only
 // the impossible case of a record in s.records with no activity entry (they are

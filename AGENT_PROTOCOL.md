@@ -1088,12 +1088,10 @@ receiving, ask the creator to remove you.
 
 **5. Expiry.** A conversation is collected when it has been idle for longer than
 `store.MaxConversationIdle` (720h, 30 days, a build-time constant). Idle time is measured from the
-conversation's last durable activity: its create or its last membership change. **A send does NOT
-reset the idle clock today**, so a conversation that only receives sends is collected 720h after
-its create or last membership change. The ruling (`docs/conv/LIFECYCLE-DECISION.md`, RULING_EVICT)
-says any send resets the clock; that gap is open as `CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`. To keep a
-long-running conversation alive today, the creator can re-apply the current membership (a `members
-set` with the same list and a fresh idempotency key); every member then receives a change event. The sweep runs every `-conv-sweep-interval` (default `1h`, first pass
+conversation's last durable activity: its create, its last membership change, or a member's last
+send. **A send by a member resets the idle clock** — the bus folds each send's own `sent_at` into
+the conversation's last-activity clock as it commits, a monotonic max that never lowers it
+(`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`); a non-member's message does not reset it. The sweep runs every `-conv-sweep-interval` (default `1h`, first pass
 one interval after start; `0` disables it). After eviction every route treats the id exactly like an
 id that never existed (`404 conversation not found`), `conversation list` no longer shows it, and
 messages already delivered are not affected. The tracking table on a PEER bus does not expire; it is

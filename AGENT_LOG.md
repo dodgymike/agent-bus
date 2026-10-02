@@ -8845,3 +8845,24 @@ feature-runner (opus), base 24d8422. No separate implementer/test-engineer spawn
 **TUI-28** — task as filed asked whether `agent-busctl artifact receive --json`'s `git.untrusted_output` could carry a terminal escape sequence or similar through to a script piping it with `jq -r`. Investigation (reading `client/artifact/gitadapter/git.go`'s `sanitize`, not assumed) found the premise narrower than filed: `gitadapter.sanitize` already replaces every control byte other than LF/TAB, and every non-ASCII byte, with `'?'` before the text reaches `artifactReceiver.verifyGit` — so ESC, C1 controls and any bidi/invisible Unicode codepoint (which require non-ASCII bytes in UTF-8) could never have reached JSON; only a literal TAB could. Still fixed the general case rather than the narrow one: `verifyGit` now also passes `g.UntrustedOutput` through `client.TerminalSafe(…, true)`, matching the human-output path and matching DECISIONS.md's choice (a) "neutralise, not document-raw." `artifact_receive_untrusted_test.go` (new) proves it end to end with a fake git output containing a tab, confirming the JSON field no longer carries one.
 
 Gates: reviewer PASS all four (plus the U+FFFD consistency re-verification on `watch.go` noted under TUI-16-FU-VSANDDOCS); security PASS all four — security judged `nocontrollingtty_linux_test.go`/`nocontrollingtty_busybox_linux_test.go` a GUARD file (a test whose removal would let a skip condition silently become a false pass) and ran rather than took the docs/tests skip-default; documentation done (CONTRACTS-CLI.md, AGENT_PROTOCOL.md, DECISIONS.md). No tier skipped. Proofs (each re-run via `proof-check.sh` by documentation before writing this entry, each verdict=PASS): `TestTUIMonitorShortTerminal` (`cmd/agent-bus-tui`) tests_run=1; `TestTerminalSafeVariationSelectorRun` (`client`) tests_run=1; `TestCLIWatchNDJSONTextOmittedForControls` (`cmd/agent-busctl`, table-driven) tests_run=22; `TestGitAdapterNoControllingTerminalSkipsOnBusyBoxScript` (`client/artifact/gitadapter`) tests_run=1; `TestArtifactReceiveJSONUntrustedOutputNeutralized` (`cmd/agent-busctl`) tests_run=1.
+
+## 2026-10-02 — CONV-EXPIRY-SWEEP-FU-SEND-TOUCH: a member's send resets the conversation idle clock
+
+feature-runner (opus), worktree fast-forwarded to c455034. Operator ruling 2026-10-02: fold the touch into the existing durable message record, with no new WAL kind and no new fsync (DECISIONS.md section of the same date). `cmd/agent-bus/main.go` registers `store.ConversationStore` for `store.RecordKind` ("message") in the `auth.MultiplexApplier` map. New `internal/store/conversationtouch.go` `applyMessageTouch` decides whether a committed message touches a conversation. It first checks for the substring `"conversation_id"`, then decodes with `store.Decode`. If the conversation is retained and the sender is its creator or a current recipient, it raises `lastActivityAt` to the record's `sent_at`, keeping the larger value so it never lowers. It never returns an error. `Kinds()` is unchanged because the hub owns "message". Task description updated by spec-keeper (v3). Files: DECISIONS.md, AGENT_LOG.md, AGENT_PROTOCOL.md, PROTOCOL.md, CONTRACTS-ONDISK.md, cmd/agent-bus/{main.go,convsendtouchwire_test.go}, internal/store/{conversationstore.go,conversationtouch.go,conversationtouch_test.go,conversationtouch_crash_test.go}.
+
+Gates:
+- **reviewer:** first verdict CHANGES-REQUESTED. The wiring test could pass with the main.go line deleted (11 FAIL / 1 PASS over -count=12) because it checked before the sweep pass ended. Fixed: the test now waits for the sweeper's end-of-pass line. The mutant then failed 12/12. Re-verified PASS.
+- **reliability-reviewer:** PASS.
+- **security:** PASS. One informational finding: `conversation_id` is unsigned, so a relay holding a fresh member-signed message can retag it to another conversation that member belongs to, which only extends retention.
+- **documentation:** PASS.
+- No tier skipped.
+
+Proofs:
+- `go test -race -count=1 -run "TestConversationTouch" ./internal/store`: PASS, tests_run=15.
+- `go test -race -count=12 -run "^TestConversationSendTouchWiredIntoServerReplay$" ./cmd/agent-bus`: PASS.
+- Three doc-check section proofs: each RED before the edit, PASS after.
+
+Not changed here (outside the boundary):
+- `CONTRACTS-HTTP.md` ~875 and `CONTRACTS-CLI.md` 105 still say a send does not reset the idle clock.
+- The `internal/auth/inviteenrol.go:266-276` prose still says the multiplexer skips "message" records.
+- The `EvictIdle` snapshot-then-write race is recorded in DECISIONS.md as a follow-up.

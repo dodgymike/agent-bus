@@ -1766,10 +1766,12 @@ discarded and logged at ERROR (invariant 6); a discarded eviction leaves the con
 to be collected again by the next sweep. The join point of a member added by a change is that
 change's commit index, derived by location, not stored.
 
-**Idle clock.** `lastActivityAt` is rebuilt on replay as the latest of `created_at` and every
-`changed_at`. The sweep evicts a conversation whose idle time exceeds `store.MaxConversationIdle`
-(720h). Message records are not folded in, so a send does not reset the clock; the lifecycle
-ruling says it should (`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`, open).
+**Idle clock.** `lastActivityAt` is rebuilt on replay as the latest of `created_at`, every
+`changed_at`, and now every committed message's `sent_at` from a member's send: `main.go` also
+routes `"message"` records to `store.ConversationStore`, which raises `lastActivityAt` to that
+message's `sent_at_unix_ns` when the sender is the creator or a current recipient, as a monotonic
+max (`CONV-EXPIRY-SWEEP-FU-SEND-TOUCH`); a non-member's send does not touch it. The sweep evicts a
+conversation whose idle time exceeds `store.MaxConversationIdle` (720h).
 
 **Not on disk:** the peer tracking table (`store.ConversationTracker`) is memory only and starts
 empty after a restart.
