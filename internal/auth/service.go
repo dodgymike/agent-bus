@@ -1048,10 +1048,13 @@ func (s *Service) Leave(agentID string) (LeaveResult, error) {
 	}, nil
 }
 
-// SetAgentRemovedHook registers fn to be called with an agent's id each time
-// Leave has removed it from the roster: after the durable Roster.Remove has
-// returned without error and after the agent's sessions are dropped. A nil fn
-// clears the hook.
+// SetAgentRemovedHook registers fn, which is called with an agent's id
+// each time Leave has removed it from the roster, including on an AlreadyLeft retry.
+// It runs after the durable Roster.Remove has returned without error and
+// after the agent's sessions are dropped. Because Leave also calls it on an
+// AlreadyLeft retry, where the removal committed during an EARLIER call, fn
+// must be idempotent: it must not assume the agent was present a moment ago,
+// only that it is now removed from the roster. A nil fn clears the hook.
 //
 // The composition root wires it to hub.Liveness.Remove, so a removed agent's
 // liveness is tombstoned at once, whether or not the tracker ever observed it

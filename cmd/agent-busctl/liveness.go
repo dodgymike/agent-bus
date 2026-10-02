@@ -121,8 +121,8 @@ func runLiveness(ctx context.Context, env *cliEnv, args []string) error {
 		return usage("--poll-timeout and --for apply only to --watch", "add --watch, or drop the flag for a one-off snapshot")
 	}
 	if *pollTimeout <= 0 || *pollTimeout > client.MaxPollTimeout {
-		return usage("--poll-timeout "+pollTimeout.String()+" is outside 1s to "+client.MaxPollTimeout.String(),
-			"pass a positive duration of at most "+client.MaxPollTimeout.String()+", e.g. --poll-timeout "+client.DefaultPollTimeout.String())
+		return usage("--poll-timeout "+pollTimeout.String()+" must be positive and at most "+client.MaxPollTimeout.String(),
+			"pass a positive duration of at most "+client.MaxPollTimeout.String()+" (a value under 1s is rounded up to 1s), e.g. --poll-timeout "+client.DefaultPollTimeout.String())
 	}
 	if *forDur < 0 {
 		return usage("--for must not be negative, got "+forDur.String(), "pass a positive duration, or omit --for for an unbounded watch")

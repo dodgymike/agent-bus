@@ -8,7 +8,9 @@ package e2e
 //
 // WHY THE BUS IS NOT STARTED THROUGH scripts/bus-serve.sh. The test needs a
 // short -liveness-threshold (10s, the minimum) so that "stale" is reachable in
-// test time, and bus-serve.sh has no way to pass that flag. So this file
+// test time, and when this test was written bus-serve.sh had no way to pass
+// that flag (it has AGENT_BUS_LIVENESS_THRESHOLD since LIVE-18; moving this
+// file onto bus-serve.sh is a separate follow-up). So this file
 // builds cmd/agent-bus and runs the binary directly, with the same flags
 // bus-serve.sh passes plus -liveness-threshold, and waits for it with the
 // server's own `agent-bus healthcheck` (a pinned TLS probe; no HTTP code in

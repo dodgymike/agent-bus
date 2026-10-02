@@ -69,6 +69,17 @@ verification to make something work). Both healthcheck definitions changed from
 `wget -q ... http://127.0.0.1:8080/healthz` to
 `["/usr/local/bin/agent-bus","healthcheck","-data-dir=/data","-addr=127.0.0.1:8080","-timeout=2s"]`.
 
+### `scripts/bus-serve.sh` — `AGENT_BUS_LIVENESS_THRESHOLD` and `--help` (`LIVE-18`, 2026-10-02)
+
+A sixth env override, `AGENT_BUS_LIVENESS_THRESHOLD` (default `90s`), is passed through as
+`-liveness-threshold`; the server's own `10s`-`1h` range check applies (see `CONTRACTS-CLI.md`'s
+`-liveness-threshold` row) — the wrapper does not validate it itself, it just forwards the value and
+lets the server refuse to start on an out-of-range one.
+
+`bus-serve.sh --help` (also `-h`, or the subcommand `help`) prints the full usage, including all six
+env overrides, to **stdout** and exits `0`. Every other usage error (missing or unknown subcommand)
+still goes to stderr and exits `2` — unchanged.
+
 ### OPEN ITEM — invariant 7 is NOT satisfied for three capabilities (2026-08-07)
 
 Recorded as an open question rather than quietly treated as met. Invariant 7 requires every

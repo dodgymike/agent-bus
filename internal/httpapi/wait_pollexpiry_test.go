@@ -63,6 +63,14 @@ func (c *pexClock) Set(t time.Time) {
 // change a certificate binding while a poll is parked.
 func newPollExpiryServer(t *testing.T, clk *pexClock) (*httpapi.Server, *auth.MemoryRoster) {
 	t.Helper()
+	return newPollExpiryServerClocks(t, clk.Now, clk.Now)
+}
+
+// newPollExpiryServerClocks is newPollExpiryServer with separate clocks for the
+// auth service (authNow) and the server (serverNow), so a test can make the two
+// disagree.
+func newPollExpiryServerClocks(t *testing.T, authNow, serverNow func() time.Time) (*httpapi.Server, *auth.MemoryRoster) {
+	t.Helper()
 	dir := t.TempDir()
 	logger := logging.New(io.Discard, logging.LevelDebug)
 	walLog, err := wal.Open(wal.LogOptions{Dir: dir, Logger: logger})
@@ -75,7 +83,7 @@ func newPollExpiryServer(t *testing.T, clk *pexClock) (*httpapi.Server, *auth.Me
 		t.Fatal(err)
 	}
 	roster := auth.NewMemoryRoster()
-	svc, err := auth.NewService(auth.Options{Minter: minter, Roster: roster, Now: clk.Now})
+	svc, err := auth.NewService(auth.Options{Minter: minter, Roster: roster, Now: authNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +107,7 @@ func newPollExpiryServer(t *testing.T, clk *pexClock) (*httpapi.Server, *auth.Me
 		Durable:  walLog,
 		Auth:     svc,
 		Hub:      h,
-		Now:      clk.Now,
+		Now:      serverNow,
 	})
 	return srv, roster
 }

@@ -10137,3 +10137,34 @@ past.
 **Why.** The route list alone (the 52930611 mechanism) cannot tell a bus that refused a request on a route it serves from a bus too old to serve the route: both are 404. The bus's catch-all (`handleNotFound`, CORE-8) always writes the fixed body `{"error":"not found"}`, and pre-CORE-8 buses wrote Go's plain-text body, so the body separates the two cases without a new wire field. No error-code field was added to the HTTP error envelope or to the CLI's `--json` failure shape; the bus's reason is already carried in `error` and the status in `status`.
 
 **Consequence.** A new route with its own per-resource 404 must be added to `perResourceNotFoundRoutes`, or its 404 will read as version skew. A server handler must never answer a per-resource 404 with the bare text `"not found"`, because the client reads that as a missing route.
+
+## 2026-10-02 — LIVE-20: the session-begin 404 stays generic; the client remedy names leave as one cause
+
+`client/session.go`'s `annotateSessionError` gave the same remedy text to a left agent's
+session-begin 404 as to a restarted/rebuilt bus or a credential enrolled against a different bus —
+"enrolled with a different bus, or the bus lost its state; enrol again...". That wording is
+misleading after a deliberate `leave` (AUTH-4): re-enrolling is not the right next step, the agent
+is intentionally and permanently gone.
+
+**Decision: do not add a server-side signal that distinguishes "left" from "never enrolled" at
+session-begin.** `POST /v1/session/begin` is on the unauthenticated allow-list (invariant 3) — it
+has to be, since there is no session yet to authenticate the caller as anything. Returning a
+different status, body, or even timing for "this id left" versus "this id never existed" would make
+that unauthenticated route a roster-enumeration oracle: anyone could probe arbitrary ids and learn
+which ones were ever real. `internal/auth/session.go`'s `BeginSession` already returns 404 for both
+cases for exactly this reason, and this task keeps it that way. The reasoning mirrors invariant 10's
+deliberately indistinguishable `409 no-matching-reservation` (a third party spending someone else's
+mint vs. an agent re-presenting its own spent reservation) — in both cases, resolving the ambiguity
+costs more information than the ambiguity itself.
+
+**What changed instead:** the client-side remedy text (`client/session.go`) now lists leaving the
+bus as one of three possible causes of the 404 — alongside a rebuilt/restarted bus and enrolment
+against a different bus — rather than omitting it and pointing only at re-enrolment. The enrol
+remedy also moved from `--bus <url>` to `--invite-file <path>`, matching invite-gated enrolment
+(invariant 3). `AGENT_PROTOCOL.md`'s "After you leave" paragraph and `leave` section were updated
+to quote the new text and to state plainly that the bus does not say which cause applies.
+
+**Alternative rejected:** adding a distinct server-side code or field (e.g. a `reason: "left"` on
+the 404 body) for the left case. Rejected because it is exactly the oracle described above — it
+would let an unauthenticated caller learn that an id once existed and has since left, which is
+roster information invariant 3's allow-list is designed to keep behind authentication.

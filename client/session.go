@@ -407,12 +407,19 @@ func annotateSessionError(err error, agentID string) error {
 	}
 	switch e.Status {
 	case http.StatusNotFound:
-		// The bus does not know this agent. The overwhelmingly common cause is
-		// a bus that was restarted or rebuilt with a fresh data directory
-		// while a stale credential stayed in the local store.
+		// The bus does not know this agent. Three causes produce the same
+		// 404: the agent left the bus (permanent, by design, needs no
+		// repair); the bus was restarted or rebuilt with a fresh data
+		// directory while a stale credential stayed in the local store; or
+		// this identity was enrolled with a different bus. The bus
+		// deliberately does not say which: session-begin is unauthenticated,
+		// and distinguishing "left" from "never enrolled" there would turn
+		// it into a roster-enumeration oracle (see internal/auth/session.go
+		// BeginSession doc; same reasoning as invariant 10's deliberately
+		// indistinguishable 409).
 		e.Kind = KindAuth
 		e.Message = "the bus does not know " + agentID
-		e.Remedy = "this identity was enrolled with a different bus, or the bus lost its state; enrol again with `agent-busctl enrol --bus <url> --name <name>`"
+		e.Remedy = "the bus has no record of this identity. Possible causes: it left the bus (`agent-busctl leave`), which is permanent and needs no repair; the bus was rebuilt or lost its state; or this identity was enrolled with a different bus. If it did not leave, enrol again with `agent-busctl enrol --invite-file <path> --name <name>`"
 	case http.StatusUnauthorized:
 		e.Kind = KindAuth
 		e.Message = "the bus rejected the signature for " + agentID

@@ -34,11 +34,12 @@
 #   scripts/bus-serve.sh stop
 #
 # Env overrides (all optional):
-#   AGENT_BUS_RUN_DIR      default /tmp/agent-bus         — pidfile, log, built binary
-#   AGENT_BUS_DATA_DIR     default $AGENT_BUS_RUN_DIR/data — durable store + WAL (-data-dir)
-#   AGENT_BUS_LISTEN       default 127.0.0.1:8080          — LOOPBACK by default (-listen)
-#   AGENT_BUS_LOG_LEVEL    default info                    (-log-level)
-#   AGENT_BUS_POLL_TIMEOUT default 30s                     (-poll-timeout)
+#   AGENT_BUS_RUN_DIR             default /tmp/agent-bus         — pidfile, log, built binary
+#   AGENT_BUS_DATA_DIR            default $AGENT_BUS_RUN_DIR/data — durable store + WAL (-data-dir)
+#   AGENT_BUS_LISTEN              default 127.0.0.1:8080          — LOOPBACK by default (-listen)
+#   AGENT_BUS_LOG_LEVEL           default info                    (-log-level)
+#   AGENT_BUS_POLL_TIMEOUT        default 30s                     (-poll-timeout)
+#   AGENT_BUS_LIVENESS_THRESHOLD  default 90s (-liveness-threshold; 10s..1h, the server refuses to start outside it)
 #
 # Exit codes:
 #   start:  0 started and healthy; 1 already running / failed to become healthy; 2 bad usage
@@ -46,11 +47,28 @@
 #           3 not running (no usable pidfile: absent, stale, or not holding a
 #           pid); 2 bad usage
 #   stop:   0 stopped (or was already stopped); 2 bad usage
+#   --help/-h/help: 0, usage printed to STDOUT (every other usage error goes to
+#           stderr and exits 2)
 set -euo pipefail
 
+# usage — the full usage text, written to STDOUT. Callers decide the exit
+# code and, for the bad-usage path, redirect this to stderr themselves
+# (`usage >&2`) rather than this function picking a stream: --help/-h/help
+# wants stdout and exit 0, a missing or unknown subcommand wants stderr and
+# exit 2, and one function serving both keeps the text itself from drifting
+# between the two paths.
 usage() {
-  cat >&2 <<'EOF'
+  cat <<'EOF'
 usage: bus-serve.sh {start [--foreground|-f]|status|stop}
+       bus-serve.sh --help|-h|help
+
+Env overrides (all optional):
+  AGENT_BUS_RUN_DIR             default /tmp/agent-bus         — pidfile, log, built binary
+  AGENT_BUS_DATA_DIR            default $AGENT_BUS_RUN_DIR/data — durable store + WAL (-data-dir)
+  AGENT_BUS_LISTEN              default 127.0.0.1:8080          — LOOPBACK by default (-listen)
+  AGENT_BUS_LOG_LEVEL           default info                    (-log-level)
+  AGENT_BUS_POLL_TIMEOUT        default 30s                     (-poll-timeout)
+  AGENT_BUS_LIVENESS_THRESHOLD  default 90s (-liveness-threshold; 10s..1h, the server refuses to start outside it)
 EOF
 }
 
@@ -62,6 +80,7 @@ DATA_DIR="${AGENT_BUS_DATA_DIR:-${RUN_DIR}/data}"
 LISTEN="${AGENT_BUS_LISTEN:-127.0.0.1:8080}"
 LOG_LEVEL="${AGENT_BUS_LOG_LEVEL:-info}"
 POLL_TIMEOUT="${AGENT_BUS_POLL_TIMEOUT:-30s}"
+LIVENESS_THRESHOLD="${AGENT_BUS_LIVENESS_THRESHOLD:-90s}"
 
 PID_FILE="${RUN_DIR}/agent-bus.pid"
 LOG_FILE="${RUN_DIR}/agent-bus.log"
@@ -374,11 +393,11 @@ cmd_start() {
   ( cd "$REPO_ROOT" && go build -o "$BIN_FILE" ./cmd/agent-bus )
 
   if [[ "$foreground" -eq 1 ]]; then
-    exec "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT"
+    exec "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT" -liveness-threshold "$LIVENESS_THRESHOLD"
   fi
 
   : > "$LOG_FILE"
-  nohup "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT" \
+  nohup "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT" -liveness-threshold "$LIVENESS_THRESHOLD" \
     >> "$LOG_FILE" 2>&1 &
   local new_pid=$!
   disown "$new_pid" 2>/dev/null || true
@@ -442,8 +461,14 @@ cmd_start() {
 
 main() {
   local sub="${1:-}"
+  case "$sub" in
+    --help|-h|help)
+      usage
+      return 0
+      ;;
+  esac
   if [[ -z "$sub" ]]; then
-    usage
+    usage >&2
     return 2
   fi
   shift
@@ -452,7 +477,7 @@ main() {
     status) cmd_status ;;
     stop) cmd_stop ;;
     *)
-      usage
+      usage >&2
       return 2
       ;;
   esac

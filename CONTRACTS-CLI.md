@@ -3058,8 +3058,9 @@ The contract, which is deliberately dull:
 
 `cmd/agent-bus` still reads no environment variables; every server knob is a flag.
 (`scripts/bus-serve.sh` has its own `AGENT_BUS_RUN_DIR` / `AGENT_BUS_DATA_DIR` / `AGENT_BUS_LISTEN`
-/ `AGENT_BUS_LOG_LEVEL` / `AGENT_BUS_POLL_TIMEOUT` — those are the wrapper's, not the binary's, and
-are documented in `CONTRACTS-AGENT.md`.)
+/ `AGENT_BUS_LOG_LEVEL` / `AGENT_BUS_POLL_TIMEOUT` / `AGENT_BUS_LIVENESS_THRESHOLD` (`LIVE-18`,
+2026-10-02) — those are the wrapper's, not the binary's, and are documented in
+`CONTRACTS-AGENT.md`.)
 
 **Amendment 2026-09-22, same task — why exit `8` on the fifth fact is FINAL.** Not because every
 upstream 409 is provably permanent, but because no bus can separate a 409's causes without disclosing

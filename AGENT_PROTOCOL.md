@@ -127,11 +127,15 @@ Nothing lands in the repo tree. Everything lives under a run dir outside the rep
 | Listen address (`-listen`) | `127.0.0.1:8080` (loopback only) | `AGENT_BUS_LISTEN` |
 | Log level (`-log-level`) | `info` | `AGENT_BUS_LOG_LEVEL` |
 | Long-poll ceiling (`-poll-timeout`) | `30s` | `AGENT_BUS_POLL_TIMEOUT` |
+| Liveness threshold (`-liveness-threshold`) | `90s`, allowed range 10s-1h; the server refuses to start outside it | `AGENT_BUS_LIVENESS_THRESHOLD` |
 
 The **default listen address is loopback**, not the server binary's own `:8080` (all-interfaces)
 default — the wrapper always passes `-listen` explicitly. Set `AGENT_BUS_LISTEN` if you deliberately
 need the server reachable from outside loopback; the wrapper will never pick a non-loopback default
 for you.
+
+`scripts/bus-serve.sh --help` (or `-h`, or `help`) prints this usage, including all six env
+overrides, to stdout and exits `0`; every other usage error still goes to stderr and exits `2`.
 
 The tracked `./data` directory in this repo is a real (if currently empty) durable-store location
 used by other tooling, not a test fixture — never point `AGENT_BUS_DATA_DIR` at it for a throwaway
@@ -783,6 +787,11 @@ bus rejected the credential, `5` the bus is unreachable, `6` the bus reported an
 `7` the bus refused the request, `9` the bus has no `/v1/leave` route at all — it is older than this
 client.
 
+After a leave, a process still running under the old identity, or a kept copy of its credential,
+hits exit `4` on its next call: the generic "the bus does not know `<id>`" remedy (see "After you
+leave" under "Checking liveness", below) lists leaving as one possible cause among several. The
+bus deliberately does not say which cause actually applies.
+
 ### How authentication actually works, end to end
 
 `enrol` and `whoami --verify` (and every other command, transparently, before its first bus call)
@@ -1014,9 +1023,19 @@ not used by this command.)
 **After you leave.** The bus drops every one of your sessions at once (`agent-busctl leave`, above).
 A `liveness` call already running, or one made with a credential kept from before the leave, gets
 the bus's ordinary `401`; the client's one automatic re-handshake then gets `404` (the agent is no
-longer on the roster), and the command exits `4` either way. The remedy text that comes back —
-"enrol again with `agent-busctl enrol ...`" — is the SAME generic wording a bus that lost its state
-produces; it does not mean re-enrolling is the right next step after a deliberate `leave`.
+longer on the roster), and the command exits `4` either way. The remedy text that comes back is
+generic, listing leave as one possible cause among several, not a diagnosis:
+
+> the bus has no record of this identity. Possible causes: it left the bus (`agent-busctl leave`),
+> which is permanent and needs no repair; the bus was rebuilt or lost its state; or this identity
+> was enrolled with a different bus. If it did not leave, enrol again with `agent-busctl enrol
+> --invite-file <path> --name <name>`
+
+It does not mean re-enrolling is the right next step after a deliberate `leave`. The bus
+deliberately does not distinguish "left" from "never enrolled" here — session-begin is
+unauthenticated, and telling the two apart would turn it into a roster-enumeration oracle (see
+`internal/auth/session.go`'s `BeginSession` doc; the same reasoning as invariant 10's deliberately
+indistinguishable 409).
 
 ## Conversations: the whole lifecycle in one place (`CONV-DOCS`, 2026-10-02)
 
