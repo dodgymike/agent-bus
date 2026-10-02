@@ -79,3 +79,18 @@ func agentOf(e auth.RosterEntry) hub.Agent {
 		EnrolledAt: e.EnrolledAt,
 	}
 }
+
+// connectLivenessTombstones makes every agent removal that goes through svc
+// tombstone that agent in lv at once (LIVE-6-FU-REVOKE-TOMBSTONE). It lives here
+// for the same reason hubRoster does: auth and hub may not import each other.
+//
+// Without it, liveness learns of a removal only from Hub.SweepLiveness, up to
+// hub.LivenessSweepInterval later, and the sweep only tombstones ids the tracker
+// already holds: an agent removed before it was ever observed would get no
+// tombstone and watchers would get no removed event. Liveness.Remove is
+// idempotent and nil-safe, holds only the tracker's own mutex, does no I/O and
+// writes nothing durable, which is what auth.Service.SetAgentRemovedHook
+// requires of the hook.
+func connectLivenessTombstones(svc *auth.Service, lv *hub.Liveness) {
+	svc.SetAgentRemovedHook(lv.Remove)
+}

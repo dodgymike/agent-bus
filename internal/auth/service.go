@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dodgymike/agent-bus/internal/ids"
@@ -202,6 +203,12 @@ type Service struct {
 	// affordance is intentional: AUTH-4 is not missing an index, it is expected
 	// to scan (invariant 8).
 	sessions map[string]*Session
+
+	// agentRemoved is the hook SetAgentRemovedHook registers, called after an
+	// agent's durable removal from the roster (LIVE-6-FU-REVOKE-TOMBSTONE). An
+	// atomic pointer so it can be set after construction without a lock on the
+	// Leave path. nil means no hook.
+	agentRemoved atomic.Pointer[func(agentID string)]
 }
 
 // idempotentEnrol is one remembered enrolment: enough of the request to tell a
@@ -1027,12 +1034,50 @@ func (s *Service) Leave(agentID string) (LeaveResult, error) {
 	// id anyway.
 	dropped := s.revokeAgentSessions(agentID)
 
+	// Then tell the hook (the hub's liveness tracker in production), so the
+	// agent reads removed and liveness watchers hear it at once. Called on an
+	// AlreadyLeft retry too: the tombstone is idempotent, and that covers a
+	// first attempt that returned an error after its removal had committed.
+	s.notifyAgentRemoved(agentID)
+
 	return LeaveResult{
 		AgentID:         agentID,
 		AlreadyLeft:     !removed,
 		LeftAt:          now,
 		SessionsDropped: dropped,
 	}, nil
+}
+
+// SetAgentRemovedHook registers fn to be called with an agent's id each time
+// Leave has removed it from the roster: after the durable Roster.Remove has
+// returned without error and after the agent's sessions are dropped. A nil fn
+// clears the hook.
+//
+// The composition root wires it to hub.Liveness.Remove, so a removed agent's
+// liveness is tombstoned at once, whether or not the tracker ever observed it
+// (LIVE-6-FU-REVOKE-TOMBSTONE). Hub.SweepLiveness remains a backstop, but it
+// only tombstones ids the tracker already holds.
+//
+// ANY FUTURE PATH THAT REMOVES AN AGENT FROM THE ROSTER (an operator
+// revocation, for example) must call notifyAgentRemoved after its durable
+// removal, as Leave does, alongside revokeAgentSessions.
+//
+// fn is called with no Service lock held. It must not block and must not write
+// anything durable: the removal is already committed when it runs, and fn
+// cannot fail it.
+func (s *Service) SetAgentRemovedHook(fn func(agentID string)) {
+	if fn == nil {
+		s.agentRemoved.Store(nil)
+		return
+	}
+	s.agentRemoved.Store(&fn)
+}
+
+// notifyAgentRemoved calls the registered agent-removed hook, if any.
+func (s *Service) notifyAgentRemoved(agentID string) {
+	if fn := s.agentRemoved.Load(); fn != nil {
+		(*fn)(agentID)
+	}
 }
 
 // revokeAgentSessions drops every pending and active session belonging to

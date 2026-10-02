@@ -967,14 +967,18 @@ window still delivers one batch.
 **Removed events.** `LivenessRemovedEvent` (`{"agent_id":"..."}`) is a deliberately SEPARATE type
 from the snapshot entry — `LivenessEntry`'s field set is pinned by LIVE-7, and widening it to carry
 a removal reason would be a privacy decision needing its own `DECISIONS.md` entry. It names an
-agent that left the roster — self-leave (`AUTH-4`) or revocation — without saying which: the bus's
-1-second liveness sweep tombstones the agent and publishes exactly one `removed` event for it, after
-which it is permanently absent from every snapshot (never reported `stale`), because the id is
-never reused (invariant 1). Because the leave request itself is an authenticated request, a watcher
-can legitimately observe an agent `alive` on one poll and `removed` on the very next one. **Disclosure
-note:** with a cursor issued by the current boot, a `removed` event can name any LOCAL agent removed
-after that cursor's version that this caller is entitled to see under LIVE-7's audience/subject
-rule — it is not narrowed to agents the caller had previously been shown in a snapshot.
+agent that left the roster — self-leave (`AUTH-4`) or revocation — without saying which: the agent
+is tombstoned and exactly one `removed` event is published for it the moment the roster removal
+commits, through `auth.Service`'s agent-removed hook (`LIVE-6-FU-REVOKE-TOMBSTONE`) — not waiting on
+the bus's 1-second liveness sweep, which remains a backstop for ids the tracker already holds (an
+id removed before the tracker ever observed it would otherwise get no tombstone and watchers would
+get no event). After the tombstone, the agent is permanently absent from every snapshot (never
+reported `stale`), because the id is never reused (invariant 1). Because the leave request itself is
+an authenticated request, a watcher can legitimately observe an agent `alive` on one poll and
+`removed` on the very next one. **Disclosure note:** with a cursor issued by the current boot, a
+`removed` event can name any LOCAL agent removed after that cursor's version that this caller is
+entitled to see under LIVE-7's audience/subject rule — it is not narrowed to agents the caller had
+previously been shown in a snapshot.
 
 **Restart behaviour.** Nothing here is persisted — no WAL record, no file (the bounding rule above).
 A bus restart changes `boot_id`, so every outstanding cursor becomes "a different boot" and every

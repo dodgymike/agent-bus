@@ -2112,6 +2112,11 @@ func run(cfg Config) error {
 	// ordered shutdown beyond rootCtx.
 	go h.RunLiveness(rootCtx)
 
+	// LIVE-6-FU-REVOKE-TOMBSTONE: an agent removed from the roster through
+	// auth.Service is tombstoned in liveness at once, observed or not; the sweep
+	// above is the backstop. Set before the HTTP server below starts serving.
+	connectLivenessTombstones(authSvc, h.Liveness())
+
 	// ACK-8-FU-D2-OBLIGATIONLOST: emit the obligation_lost outcomes for the jobs
 	// Resume abandoned above. In the background, because each may dial a peer;
 	// stopped (and waited for) before the forwarder and the WAL close, because
