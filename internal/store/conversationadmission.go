@@ -94,9 +94,15 @@ func creatorAdmission(creator string, enrolled func(string) bool) func() error {
 // the commit. If admit refuses, the transaction is aborted and the refusal is
 // returned as refused, with err nil. A nil admit is a plain Write.
 //
-// A durable log without Begin (a test double) gets admit run immediately
-// before Write: the window is narrowed, not closed. Production attaches
-// *wal.Log, which has Begin.
+// durable is GUARANTEED to implement conversationTxnLog here: Attach
+// (conversationstore.go) refuses any ConversationDurableLog that lacks Begin,
+// with NO exception (AUTH-17), and the durable argument comes only from
+// s.durableLog(), which is set only from Attach. Reaching the type-assertion
+// failure below is therefore a PROGRAMMING ERROR, not a legitimate
+// narrower-but-safe path to run: it means Attach's guarantee was bypassed
+// somehow. It panics rather than silently re-opening the create-vs-leave race
+// AUTH-16 closed, which is what running the pre-AUTH-17 check-then-write
+// fallback here would do.
 func (s *ConversationStore) writeAdmitted(durable ConversationDurableLog, e wal.Entry, admit func() error) (c wal.Committed, refused error, err error) {
 	if admit == nil {
 		c, err = durable.Write(e)
@@ -104,11 +110,7 @@ func (s *ConversationStore) writeAdmitted(durable ConversationDurableLog, e wal.
 	}
 	tl, ok := durable.(conversationTxnLog)
 	if !ok {
-		if refused := admit(); refused != nil {
-			return wal.Committed{}, refused, nil
-		}
-		c, err = durable.Write(e)
-		return c, nil, err
+		panic("store: internal: writeAdmitted called with a ConversationDurableLog that does not implement conversationTxnLog; Attach should have refused this at wiring time (AUTH-17) — s.durable must never be set to anything but a durable log with Begin")
 	}
 
 	txn, err := tl.Begin(e)

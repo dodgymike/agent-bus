@@ -8,6 +8,7 @@ import (
 
 	"github.com/dodgymike/agent-bus/internal/auth"
 	"github.com/dodgymike/agent-bus/internal/httpapi"
+	"github.com/dodgymike/agent-bus/internal/hub"
 	"github.com/dodgymike/agent-bus/internal/ids"
 	"github.com/dodgymike/agent-bus/internal/logging"
 	"github.com/dodgymike/agent-bus/internal/store"
@@ -15,10 +16,78 @@ import (
 )
 
 // newConversationServer builds a server that serves POST /v1/conversations and
-// the credential routes. It deliberately wires NO hub: a conversation is a
-// durable object of its own plane, and the create route must not depend on the
-// messaging surface. The WAL lives under t.TempDir(): NEVER the tracked data/.
+// the credential routes, over a real roster and a minimal, DURABLE-LESS hub
+// wired ONLY so the creator's enrolment can be checked (AUTH-17:
+// handleConversationCreate refuses the create outright when s.hub is nil,
+// rather than silently skipping the check). A conversation is still a durable
+// object of its own plane and the create route still does not depend on the
+// MESSAGING surface being durable: this hub has no Durable, so every write
+// route it also happens to register (/v1/send, /v1/mint, ...) still answers
+// hub.ErrNotDurable, exactly as if those routes were never exercised. The hub
+// reads the SAME roster auth.Service enrols into (authRosterView, shared with
+// every other httpapi test that wires a real hub), so an agent enrolled
+// through this server's own /v1/enroll route is enrolled for the hub's
+// Enrolled check too. The WAL lives under t.TempDir(): NEVER the tracked
+// data/.
 func newConversationServer(t *testing.T) (*httpapi.Server, *store.ConversationStore) {
+	t.Helper()
+
+	dir := t.TempDir()
+	logger := logging.New(&bytes.Buffer{}, logging.LevelDebug)
+
+	walLog, err := wal.Open(wal.LogOptions{Dir: dir, Logger: logger})
+	if err != nil {
+		t.Fatalf("opening the write-ahead log in %q: %v", dir, err)
+	}
+	t.Cleanup(func() {
+		if err := walLog.Close(); err != nil {
+			t.Errorf("closing the write-ahead log: %v", err)
+		}
+	})
+
+	minter, err := ids.NewAgentIDMinter(msgTestBusID, ids.NewNameSuffixes())
+	if err != nil {
+		t.Fatalf("building the agent id minter: %v", err)
+	}
+	roster := auth.NewMemoryRoster()
+	svc, err := auth.NewService(auth.Options{Minter: minter, Roster: roster})
+	if err != nil {
+		t.Fatalf("building the auth service: %v", err)
+	}
+
+	h, err := hub.Open(hub.Options{
+		BusID:  msgTestBusID,
+		Roster: authRosterView{roster},
+		Logger: logger,
+	})
+	if err != nil {
+		t.Fatalf("opening the enrolment-only hub: %v", err)
+	}
+
+	conv, err := store.NewConversationStore(store.ConversationStoreOptions{BusID: msgTestBusID, Logger: logger})
+	if err != nil {
+		t.Fatalf("building the conversation store: %v", err)
+	}
+	if err := conv.Attach(walLog); err != nil {
+		t.Fatalf("attaching the conversation store: %v", err)
+	}
+
+	srv := httpapi.New(httpapi.Options{
+		Identity:      testIdentity(msgTestBusID),
+		Logger:        logger,
+		Durable:       walLog,
+		Auth:          svc,
+		Hub:           h,
+		Conversations: conv,
+	})
+	return srv, conv
+}
+
+// newConversationServerWithoutHub builds a server that serves POST
+// /v1/conversations and the credential routes with NO hub wired at all — the
+// AUTH-17 gap this task closes. It exists only so a test can prove the create
+// REFUSES rather than silently skipping the creator's enrolment check.
+func newConversationServerWithoutHub(t *testing.T) *httpapi.Server {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -51,14 +120,14 @@ func newConversationServer(t *testing.T) (*httpapi.Server, *store.ConversationSt
 		t.Fatalf("attaching the conversation store: %v", err)
 	}
 
-	srv := httpapi.New(httpapi.Options{
+	// Hub deliberately omitted: this is the exact wiring gap AUTH-17 closes.
+	return httpapi.New(httpapi.Options{
 		Identity:      testIdentity(msgTestBusID),
 		Logger:        logger,
 		Durable:       walLog,
 		Auth:          svc,
 		Conversations: conv,
 	})
-	return srv, conv
 }
 
 // TestConversationCreate is CONV-CREATE-CLI's proof for the HTTP surface: the
@@ -200,6 +269,16 @@ func TestConversationCreate(t *testing.T) {
 			`{"recipients":["bus-other.bob-1"],"idempotency_key":"no-auth"}`)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("unauthenticated create = %d, want 401; body %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("a server with no hub refuses the create rather than silently skipping the enrolment check (AUTH-17)", func(t *testing.T) {
+		srv := newConversationServerWithoutHub(t)
+		a := enrolAndAuthenticate(t, srv, "creator")
+		rec := authed(t, srv, a, http.MethodPost, httpapi.RouteConversations,
+			`{"recipients":["bus-other.bob-1"],"idempotency_key":"no-hub-key"}`)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("create with no hub wired = %d, want 503 (refused, not silently unchecked); body %s", rec.Code, rec.Body.String())
 		}
 	})
 

@@ -39,7 +39,10 @@ const MaxConversationRequestBytes = 32 << 10
 // implementation checks the creator with it before the write AND while the
 // WAL's transaction lock is held, so a create that races its creator's leave
 // is refused with store.ErrConversationCreatorNotEnrolled instead of being
-// committed after the leave tombstone. nil means no check.
+// committed after the leave tombstone. nil means no check — a deliberate
+// opt-out an implementation's OWN caller may choose. handleConversationCreate
+// (AUTH-17) never chooses it: it refuses the create outright when it has no
+// hub to supply a live enrolled func, rather than passing nil through.
 type ConversationCreator interface {
 	CreateIdempotentAdmitted(creator, name string, recipients []string, idemKey string, enrolled func(agentID string) bool) (store.ConversationRecord, bool, error)
 }
@@ -103,13 +106,27 @@ func (s *Server) handleConversationCreate(w http.ResponseWriter, r *http.Request
 	// The creator's enrolment is checked against the hub's live roster view, the
 	// same one publish and Mint use (AUTH-16). POST /v1/leave commits the
 	// tombstone before it drops the agent's sessions, so a create can arrive
-	// here authenticated after its creator has left. A server with no hub has
-	// no roster view and performs no check; cmd/agent-bus always wires one.
-	var enrolled func(string) bool
-	if s.hub != nil {
-		enrolled = s.hub.Enrolled
+	// here authenticated after its creator has left.
+	//
+	// AUTH-17: a server with no hub REFUSES the create rather than silently
+	// passing a nil enrolled through — CreateIdempotentAdmitted treats a nil
+	// enrolled as "no check", which is the right behaviour for a caller that
+	// deliberately wants none, but wrong for a hub that is simply missing. No
+	// production path may create a conversation without the check: cmd/agent-bus
+	// always wires a hub alongside a conversation store, so this refusal is
+	// unreachable there; it exists so a test-only or future server wired with
+	// Conversations but no Hub fails loudly instead of creating conversations
+	// nobody's enrolment was ever checked against.
+	if s.hub == nil {
+		s.log.Error("the conversation route was reached with no hub wired, so the creator's enrolment cannot be checked; refusing rather than skipping the check (AUTH-17)",
+			"request_id", RequestIDFromContext(r.Context()),
+			"agent_id", creator,
+			"path", r.URL.Path,
+		)
+		s.writeJSON(w, r, http.StatusServiceUnavailable, ErrorResponse{Error: "conversations are not available on this server"})
+		return
 	}
-	rec, replayed, err := s.conversations.CreateIdempotentAdmitted(creator, body.Name, body.Recipients, body.IdempotencyKey, enrolled)
+	rec, replayed, err := s.conversations.CreateIdempotentAdmitted(creator, body.Name, body.Recipients, body.IdempotencyKey, s.hub.Enrolled)
 	if err != nil {
 		s.writeConversationError(w, r, err)
 		return

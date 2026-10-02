@@ -128,6 +128,14 @@ func (k *evictKillOnWrite) Write(e wal.Entry) (wal.Committed, error) {
 	return c, nil
 }
 
+// Begin forwards to the real log (AUTH-17): Attach now refuses any
+// ConversationDurableLog that lacks Begin, unconditionally. evictKillOnWrite is
+// only ever exercised through Create and EvictIdle (never
+// CreateIdempotentAdmitted with a non-nil enrolled), so writeAdmitted's
+// admit==nil branch never calls this — it exists solely to satisfy Attach's
+// gate.
+func (k *evictKillOnWrite) Begin(e wal.Entry) (*wal.Txn, error) { return k.l.Begin(e) }
+
 func runEvictCrashChild(t *testing.T, dir, point string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

@@ -197,9 +197,27 @@ func (s *ConversationStore) Kinds() []string {
 }
 
 // Attach binds the durable log, after wal.Open has replayed it.
+//
+// AUTH-17: d must implement conversationTxnLog (Begin), UNCONDITIONALLY — not
+// only on the calls that happen to carry an enrolment check. writeAdmitted
+// (conversationadmission.go) re-checks the creator UNDER THE WAL'S TRANSACTION
+// LOCK (AUTH-16) by calling Begin on the attached log; a Durable that does not
+// expose Begin made writeAdmitted fall back to running the re-check before
+// Write, with no lock held across it — the exact create-vs-leave race AUTH-16
+// closed, reopened quietly for any caller that attaches a log missing one
+// method. *wal.Log always has Begin (the var _ conversationTxnLog assertion in
+// conversationadmission.go pins that at compile time), so this refuses only a
+// wiring mistake: a hand-rolled or test Durable that forwards Write but not
+// Begin. This mirrors AUTH-14's refusal at hub.Open for the send path
+// (internal/hub/hub.go, internal/hub/admission.go's txnLog) — NO EXCEPTIONS,
+// for the same reason: a double that cannot add Begin should hook
+// wal.LogOptions.Applier instead of wrapping the Durable.
 func (s *ConversationStore) Attach(d ConversationDurableLog) error {
 	if d == nil {
 		return fmt.Errorf("store: attaching the conversation durable log: it must not be nil (%w)", ErrConversationNotDurable)
+	}
+	if _, ok := d.(conversationTxnLog); !ok {
+		return errors.New("store: attaching the conversation durable log: it does not implement the two-phase Begin seam (conversationadmission.go's conversationTxnLog); writeAdmitted's AUTH-16 admission re-check can only run under the WAL's transaction lock when Begin is present, and without it the re-check would silently fall back to a narrower check-then-write window — reopening the create-vs-leave race AUTH-16 closed (AUTH-17). Wire *wal.Log (which always has Begin) or add a Begin method to the wrapper")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -143,6 +143,13 @@ func (k *convKindKill) Write(e wal.Entry) (wal.Committed, error) {
 	return c, nil
 }
 
+// Begin forwards to the real log (AUTH-17): Attach now refuses any
+// ConversationDurableLog that lacks Begin, unconditionally. convKindKill is
+// only ever exercised through CreateIdempotent / Create / ChangeMembership,
+// none of which pass a non-nil enrolled, so writeAdmitted's admit==nil branch
+// never calls this — it exists solely to satisfy Attach's gate.
+func (k *convKindKill) Begin(e wal.Entry) (*wal.Txn, error) { return k.l.Begin(e) }
+
 // TestConversationCrashRecoveryChild is the child half of every crash sub-test.
 // Without envCCPoint it skips, so a normal run pays only a skip. It creates one
 // durable conversation for real, then crashes a second create OR a membership

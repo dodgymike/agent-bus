@@ -161,6 +161,14 @@ func (k *convKillOnNth) Write(e wal.Entry) (wal.Committed, error) {
 	return c, nil
 }
 
+// Begin forwards to the real log (AUTH-17): Attach now refuses any
+// ConversationDurableLog that lacks Begin, unconditionally, so every fake here
+// needs one to stay attachable. convKillOnNth is only ever exercised through
+// the bare Create (never CreateIdempotentAdmitted with a non-nil enrolled), so
+// writeAdmitted's admit==nil branch never calls this — it exists solely to
+// satisfy Attach's gate.
+func (k *convKillOnNth) Begin(e wal.Entry) (*wal.Txn, error) { return k.l.Begin(e) }
+
 // convKillSelf is a real SIGKILL to this process. Not os.Exit: os.Exit still runs
 // the runtime exit path, and the point is that NOTHING runs.
 func convKillSelf() {
@@ -224,6 +232,12 @@ func (s *convIndexSpy) Write(e wal.Entry) (wal.Committed, error) {
 	}
 	return c, err
 }
+
+// Begin forwards to the real log (AUTH-17): Attach now refuses any
+// ConversationDurableLog that lacks Begin, unconditionally. convIndexSpy is
+// only ever used through the bare Create path, so this is never actually
+// invoked by writeAdmitted — it exists solely to satisfy Attach's gate.
+func (s *convIndexSpy) Begin(e wal.Entry) (*wal.Txn, error) { return s.l.Begin(e) }
 
 func (s *convIndexSpy) lastCommitted() wal.Committed {
 	s.mu.Lock()
