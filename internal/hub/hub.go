@@ -438,9 +438,11 @@ type Hub struct {
 	// writeMu -> waitMu (the wake) and writeMu -> the store's own lock.
 	//
 	// The roster is validated BEFORE writeMu is taken — publish checks the
-	// sender and the recipients first — and that remains the position on the
-	// ADMISSION path. It is why Enrolled's TOCTOU note matters, so read that
-	// before moving the roster check inside the lock to "tidy this up".
+	// sender and the recipients first — and then RE-CHECKED under the wal's
+	// transaction lock, inside the durable write (AUTH-11, admission.go). That
+	// adds the edge wal.Log.mu -> roster lock, which the roster's own Apply
+	// already had. Read Enrolled's TOCTOU note and admission.go before moving
+	// either check.
 	//
 	// # THE EGRESS SEAM DOES READ A ROSTER UNDER writeMu (2026-08-15)
 	//
@@ -2082,12 +2084,20 @@ func (h *Hub) publish(req publishRequest) (Result, idem.Outcome, error) {
 	// below cursors that had already passed it, which is the very suppression
 	// this design removed. store.Append cannot detect that for you; it retains
 	// the message and shouts.
-	committed, err := h.durable.Write(wal.Entry{
+	//
+	// THE ROSTER IS RE-CHECKED INSIDE THIS WRITE, under the wal's transaction
+	// lock (AUTH-11, admission.go): a leave that committed after the pre-check
+	// above refuses the send here, with the same sentinel, and the prepare is
+	// aborted. A refusal is returned as-is, not wrapped as a write failure.
+	committed, refused, err := h.writeAdmitted(wal.Entry{
 		Kind:  store.RecordKind,
 		Body:  payload,
 		Idem:  encodedIdem,
 		Audit: auditRec,
-	})
+	}, func() error { return h.recheckAdmission(req) })
+	if refused != nil {
+		return Result{}, idem.OutcomeNew, refused
+	}
 	if err != nil {
 		return Result{}, idem.OutcomeNew, fmt.Errorf("hub: durably recording message %s: %w", m.ID, err)
 	}

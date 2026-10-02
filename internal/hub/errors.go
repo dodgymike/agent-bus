@@ -11,13 +11,13 @@ import (
 // without silently changing a status code.
 var (
 	// ErrUnknownSender reports a caller that authenticated but is not on this
-	// bus's roster. It is a should-not-happen: the principal came from a live
-	// session, and a session can only exist for an enrolled agent — and since
-	// AUTH-7 the hub reads the SAME roster the session was issued against (see
-	// RosterSource), so the two cannot disagree by construction. It is checked
-	// anyway, fail-closed: this is the last gate before a durable write, and the
-	// day a second roster is introduced the divergence must be loud rather than
-	// silently permissive.
+	// bus's roster. Since AUTH-7 the hub reads the SAME roster the session was
+	// issued against (see RosterSource), so outside a leave it is a
+	// should-not-happen, checked fail-closed. Since AUTH-4 it IS reachable: a
+	// send that authenticated before its sender's self-leave committed is
+	// refused with this sentinel, either by publish's pre-check or by the
+	// re-check under the wal's transaction lock (AUTH-11, admission.go). That
+	// caller is refused, never disconnected (invariant 10).
 	ErrUnknownSender = errors.New("hub: the sending agent is not on this bus's roster")
 
 	// ErrUnknownRecipient reports a directed send to an agent this bus does not

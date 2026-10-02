@@ -273,13 +273,15 @@ func (h *Hub) Agents() []Agent {
 
 // Enrolled reports whether agentID is on this bus's roster.
 //
-// TOCTOU NOTE: publish calls this BEFORE taking writeMu, so an agent could in
-// principle leave between the check and the write. There is no way to leave
-// today — no roster source has a removal path — so the window is empty. The day
-// AUTH-4 adds leave or revocation it stops being empty, and the check must move
-// inside writeMu (or the roster must be re-read there). Written down because
-// the bug it would produce, a message durably accepted from a departed agent,
-// is one nobody would look for here.
+// TOCTOU NOTE: publish and Mint call this BEFORE taking writeMu, so an agent
+// can leave (AUTH-4) between the check and the write. For a MESSAGE that window
+// is closed by AUTH-11: publish re-reads the roster under the wal's transaction
+// lock, which the leave's tombstone write also takes (admission.go,
+// recheckAdmission). Re-checking under writeMu alone would not close it, because
+// a leave never takes writeMu. Mint is deliberately NOT re-checked: a mint that
+// races a leave burns sequence numbers and leaves a reservation that the
+// publish re-check will refuse to spend, which is a gap (invariant 1), not an
+// accepted message.
 func (h *Hub) Enrolled(agentID string) bool {
 	_, ok := h.roster.Lookup(agentID)
 	return ok
