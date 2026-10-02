@@ -265,6 +265,13 @@ type Config struct {
 	// argued for.
 	ConvSweepInterval time.Duration
 
+	// LivenessThreshold is N for the in-memory liveness tracker (LIVE-2): an
+	// agent is alive iff it has an authenticated request in flight or one
+	// observed strictly less than N ago. Range hub.MinLivenessThreshold to
+	// hub.MaxLivenessThreshold (10s to 1h); out of range refuses to start, never
+	// clamps. Liveness is never persisted.
+	LivenessThreshold time.Duration
+
 	// AckRetryHorizon is the total wall-clock, measured from a message's durable
 	// local acceptance, after which a still-non-terminal REMOTE delivery is
 	// BOUNCED to the sender as undeliverable / horizon_expired (ACK-RETRY-ENGINE,
@@ -441,6 +448,7 @@ func parseFlags(prog string, args []string, out io.Writer) (Config, error) {
 	fs.StringVar(&cfg.Listen, "listen", defaultListen, "TCP address to listen on, e.g. \"127.0.0.1:8080\" (default, loopback-only) or \":8080\" (all interfaces)")
 	fs.StringVar(&cfg.DataDir, "data-dir", defaultDataDir, "directory holding the durable store and the append-only log")
 	fs.DurationVar(&cfg.PollTimeout, "poll-timeout", defaultPollTimeout, "maximum time a long-poll waits before returning empty, e.g. 30s")
+	fs.DurationVar(&cfg.LivenessThreshold, "liveness-threshold", hub.DefaultLivenessThreshold, "an agent is alive while it has an authenticated request in flight or made one less than this long ago; allowed range 10s to 1h, outside it the server refuses to start. In memory only, never persisted")
 	fs.DurationVar(&cfg.ConvSweepInterval, "conv-sweep-interval", defaultConvSweepInterval, "how often the idle-conversation collector runs; a conversation idle longer than the 720h idle TTL is durably evicted. Set to 0 to DISABLE the collector")
 	fs.Float64Var(&cfg.AuthRateLimitPerSecond, "auth-rate-limit", defaultAuthRateLimitPerSecond, "sustained per-source request rate for the unauthenticated credential routes (/v1/enroll, /v1/session/begin, /v1/session/complete); a throttled source gets 429 + Retry-After, never a dropped connection")
 	fs.IntVar(&cfg.AuthRateLimitBurst, "auth-rate-burst", defaultAuthRateLimitBurst, "per-source burst capacity for the unauthenticated credential routes; set to 0 to DISABLE per-source rate limiting entirely")
@@ -492,6 +500,11 @@ func (c Config) validate() error {
 	}
 	if c.PollTimeout <= 0 {
 		return fmt.Errorf("-poll-timeout must be positive, got %s", c.PollTimeout)
+	}
+	// LIVE-2: refuse, never clamp. hub.ValidateLivenessThreshold is the one
+	// definition of the range; hub.Open applies the same check.
+	if err := hub.ValidateLivenessThreshold(c.LivenessThreshold); err != nil {
+		return fmt.Errorf("invalid -liveness-threshold: %w", err)
 	}
 	// A positive burst with a non-positive rate is a bucket that can hold tokens
 	// but never refills them: it would answer 429 to every request after the
@@ -1656,6 +1669,9 @@ func run(cfg Config) error {
 		Roster:      hubRoster{roster: authRoster},
 		Logger:      lg,
 		PollTimeout: cfg.PollTimeout,
+		// LIVE-2: N for the in-memory liveness tracker, already range-checked
+		// by Config.validate. Nothing about liveness is persisted.
+		LivenessThreshold: cfg.LivenessThreshold,
 
 		// The DURABLE SENDER-VISIBLE DELIVERY LIFECYCLE TABLE (ACK-2). Attached
 		// above, so it is writable before the hub can serve a single send.
@@ -2089,6 +2105,12 @@ func run(cfg Config) error {
 	// only has to select on r.Context().Done().
 	rootCtx, cancelRoot := context.WithCancel(context.Background())
 	defer cancelRoot()
+
+	// LIVE-2: republish time-driven liveness transitions (alive->stale) and
+	// mark removed any tracked agent that has left the roster. Memory only: it
+	// does no I/O and holds no lock across a roster read, so it needs no
+	// ordered shutdown beyond rootCtx.
+	go h.RunLiveness(rootCtx)
 
 	// ACK-8-FU-D2-OBLIGATIONLOST: emit the obligation_lost outcomes for the jobs
 	// Resume abandoned above. In the background, because each may dial a peer;

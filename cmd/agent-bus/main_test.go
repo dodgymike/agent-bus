@@ -49,6 +49,7 @@ func TestParseFlags(t *testing.T) {
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
 				ConvSweepInterval:             defaultConvSweepInterval,
+				LivenessThreshold:             hub.DefaultLivenessThreshold,
 			},
 		},
 		{
@@ -75,6 +76,7 @@ func TestParseFlags(t *testing.T) {
 				RelayOriginRateLimitPerSecond: 8.5,
 				RelayOriginRateLimitBurst:     128,
 				ConvSweepInterval:             defaultConvSweepInterval,
+				LivenessThreshold:             hub.DefaultLivenessThreshold,
 			},
 		},
 		{
@@ -91,6 +93,7 @@ func TestParseFlags(t *testing.T) {
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
 				ConvSweepInterval:             defaultConvSweepInterval,
+				LivenessThreshold:             hub.DefaultLivenessThreshold,
 			},
 		},
 		{
@@ -108,6 +111,7 @@ func TestParseFlags(t *testing.T) {
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     0,
 				ConvSweepInterval:             defaultConvSweepInterval,
+				LivenessThreshold:             hub.DefaultLivenessThreshold,
 			},
 		},
 		{
@@ -129,6 +133,7 @@ func TestParseFlags(t *testing.T) {
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
 				ConvSweepInterval:             15 * time.Minute,
+				LivenessThreshold:             hub.DefaultLivenessThreshold,
 			},
 		},
 		{
@@ -146,6 +151,7 @@ func TestParseFlags(t *testing.T) {
 				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
 				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
 				ConvSweepInterval:             0,
+				LivenessThreshold:             hub.DefaultLivenessThreshold,
 			},
 		},
 		{
@@ -159,6 +165,39 @@ func TestParseFlags(t *testing.T) {
 			name:    "bad log level",
 			args:    []string{"-log-level", "chatty"},
 			errWant: "invalid -log-level",
+		},
+		{
+			// LIVE-2: the liveness threshold is set within its range.
+			name: "liveness threshold set",
+			args: []string{"-liveness-threshold", "30s"},
+			want: Config{
+				Listen:                        defaultListen,
+				DataDir:                       defaultDataDir,
+				PollTimeout:                   defaultPollTimeout,
+				LogLevel:                      logging.LevelInfo,
+				AuthRateLimitPerSecond:        defaultAuthRateLimitPerSecond,
+				AuthRateLimitBurst:            defaultAuthRateLimitBurst,
+				RelayOriginRateLimitPerSecond: defaultRelayOriginRateLimitPerSecond,
+				RelayOriginRateLimitBurst:     defaultRelayOriginRateLimitBurst,
+				ConvSweepInterval:             defaultConvSweepInterval,
+				LivenessThreshold:             30 * time.Second,
+			},
+		},
+		{
+			// LIVE-2: out of range refuses to start; it is never clamped.
+			name:    "liveness threshold below the minimum",
+			args:    []string{"-liveness-threshold", "9s"},
+			errWant: "invalid -liveness-threshold",
+		},
+		{
+			name:    "liveness threshold above the maximum",
+			args:    []string{"-liveness-threshold", "3601s"},
+			errWant: "invalid -liveness-threshold",
+		},
+		{
+			name:    "liveness threshold zero",
+			args:    []string{"-liveness-threshold", "0s"},
+			errWant: "invalid -liveness-threshold",
 		},
 		{
 			name:    "zero poll timeout",
@@ -262,7 +301,7 @@ func TestParseFlagsHelp(t *testing.T) {
 func TestValidateNoBusIDOverride(t *testing.T) {
 	t.Parallel()
 
-	cfg := Config{Listen: defaultListen, DataDir: defaultDataDir, PollTimeout: defaultPollTimeout}
+	cfg := Config{Listen: defaultListen, DataDir: defaultDataDir, PollTimeout: defaultPollTimeout, LivenessThreshold: hub.DefaultLivenessThreshold}
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("validate() with no -bus-id = %v, want nil", err)
 	}

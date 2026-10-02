@@ -394,6 +394,13 @@ type Options struct {
 	// security property nobody would ever check. A configurable bound is what
 	// makes the property PROVABLE rather than asserted.
 	MaxIdempotencyEntries int
+
+	// LivenessThreshold is N for the in-memory liveness tracker (LIVE-2): an
+	// agent is alive iff it has an authenticated request in flight or one
+	// observed strictly less than N ago. 0 means DefaultLivenessThreshold; any
+	// other value outside [MinLivenessThreshold, MaxLivenessThreshold] makes
+	// Open fail. Nothing about liveness is persisted; see liveness.go.
+	LivenessThreshold time.Duration
 }
 
 // Hub owns message fan-out, the applied-key table and the long-poll waiter
@@ -406,6 +413,9 @@ type Hub struct {
 	log         *logging.Logger
 	now         func() time.Time
 	pollTimeout time.Duration
+
+	// liveness is the in-memory observation tracker (LIVE-2). Never durable.
+	liveness *Liveness
 
 	seq   *ids.Sequence
 	store *store.Store
@@ -712,6 +722,13 @@ func Open(o Options) (*Hub, error) {
 		h.pollTimeout = MaxPollTimeout
 	}
 	h.store = store.New(store.Options{MaxAge: o.MaxAge, MaxBytes: o.MaxBytes, Now: h.now})
+	// The liveness tracker reads the same clock. It holds no durable state and
+	// is built empty on every Open, which is what makes every agent unknown
+	// after a restart (LIVE-1, Q3).
+	var lerr error
+	if h.liveness, lerr = NewLiveness(o.LivenessThreshold, h.now); lerr != nil {
+		return nil, fmt.Errorf("hub: open: %w", lerr)
+	}
 	// Built after h.now is normalised so the applied-key table and the message
 	// store read the SAME clock: two clocks would let a test (or a future
 	// injected clock) expire messages and keys against different "now"s.

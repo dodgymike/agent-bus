@@ -438,6 +438,17 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			"path", r.URL.Path,
 			"agent_id", principal.AgentID,
 		)
+		// LIVENESS OBSERVATION (LIVE-2). Placed AFTER the token check and the
+		// invariant-11 cross-check, so only a request that passed both is
+		// recorded; every refusal above returned before this line. It does not
+		// influence the auth decision. The request counts as in flight until
+		// the handler returns, so a parked /v1/wait keeps its agent alive for
+		// the whole poll. In memory only, never persisted (hub/liveness.go).
+		// Hub.Liveness and its methods are nil-safe, so a server built without
+		// a hub records nothing.
+		lv := s.hub.Liveness()
+		lv.Begin(principal.AgentID)
+		defer lv.End(principal.AgentID)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKeyPrincipal, principal)))
 	})
 }
