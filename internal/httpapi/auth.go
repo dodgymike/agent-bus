@@ -772,6 +772,15 @@ func (s *Server) handleSessionComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// LIVENESS OBSERVATION (LIVE-2-FU-SESSIONCOMPLETE). This route is on the
+	// unauthenticated allow-list, so authMiddleware's hook never sees it; a
+	// successful complete is recorded here instead (LIVE-1: after a restart it
+	// is each agent's first signed act). Placed AFTER the signature check
+	// (CompleteSession) AND the invariant-11 cross-check, so every refusal above
+	// has already returned. sess.AgentID is server-side, never from the body. It
+	// does not influence the auth decision; in memory only; nil-safe.
+	s.hub.Liveness().Observe(sess.AgentID)
+
 	s.log.Info("session activated",
 		"request_id", RequestIDFromContext(r.Context()),
 		"agent_id", sess.AgentID,

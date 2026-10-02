@@ -24,10 +24,18 @@ func TestAuthMiddlewareRecordsLiveness(t *testing.T) {
 	beta := enrolAndAuthenticate(t, srv, "beta")
 
 	// Enrolment and the session handshake are on the unauthenticated
-	// allow-list, so neither went through the hook.
-	if s := lv.State(alpha.id).State; s != hub.LivenessUnknown {
-		t.Fatalf("after the handshake only, alpha is %q, want unknown", s)
+	// allow-list, so neither went through the authMiddleware hook. A
+	// SUCCESSFUL session-complete is recorded by its own handler instead
+	// (LIVE-2-FU-SESSIONCOMPLETE), so both agents are already alive here.
+	// That the middleware hook records an agent from an EMPTY tracker is
+	// pinned by TestAuthMiddlewareCrossCertRecordsNoLiveness's positive
+	// control (livenesshook_sessioncomplete_test.go).
+	for _, a := range []testAgent{alpha, beta} {
+		if s := lv.State(a.id).State; s != hub.LivenessAlive {
+			t.Fatalf("after a successful handshake %s is %q, want alive", a.id, s)
+		}
 	}
+	before := lv.Snapshot()
 
 	t.Run("a refused request records nothing", func(t *testing.T) {
 		bad := testAgent{id: alpha.id, token: authForgedToken}
@@ -37,8 +45,10 @@ func TestAuthMiddlewareRecordsLiveness(t *testing.T) {
 		if rec := authProbe(t, srv, httpapi.RouteAgents); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("no credential: status %d, want 401", rec.Code)
 		}
-		if snap := lv.Snapshot(); len(snap.Entries) != 0 || snap.Version != 0 {
-			t.Fatalf("after refused requests the tracker holds %+v (version %d), want nothing", snap.Entries, snap.Version)
+		// A refused request carries no principal, so it can neither add an
+		// entry nor publish a state change.
+		if snap := lv.Snapshot(); len(snap.Entries) != len(before.Entries) || snap.Version != before.Version {
+			t.Fatalf("after refused requests the tracker holds %+v (version %d), want it unchanged from %+v (version %d)", snap.Entries, snap.Version, before.Entries, before.Version)
 		}
 	})
 
@@ -49,9 +59,6 @@ func TestAuthMiddlewareRecordsLiveness(t *testing.T) {
 		e := lv.State(alpha.id)
 		if e.State != hub.LivenessAlive || e.InFlight != 0 {
 			t.Fatalf("after one completed request alpha is %+v, want alive with nothing in flight", e)
-		}
-		if s := lv.State(beta.id).State; s != hub.LivenessUnknown {
-			t.Fatalf("beta made no authenticated request but is %q, want unknown", s)
 		}
 	})
 
