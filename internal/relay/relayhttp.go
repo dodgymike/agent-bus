@@ -241,7 +241,16 @@ func (h *RelayHandler) Stats() RelayStats {
 //     before the durable write precisely so that a name nobody holds costs this
 //     bus nothing permanent (finding cca64afd; see Acceptor.Accept). It is FINAL
 //     rather than a 503 so the sending bus stops retrying a message it can only
-//     fix by fixing its own roster.
+//     fix by fixing its own roster. THIS SWITCH TESTS ONLY ErrUnknownLocalRecipient
+//     (RELAY-56): a recipient that leaves AFTER Accept's own roster check but
+//     BEFORE the durable write commits — AUTH-11's WAL-locked re-check,
+//     internal/hub/admission.go — earns hub.ErrUnknownRecipient instead, which
+//     this package cannot name (it must not import the hub) and which
+//     Acceptor.Accept therefore returns verbatim. The composition root
+//     (cmd/agent-bus/relaywiring.go, acceptRelayFrom) is where that gets wrapped
+//     in ErrUnknownLocalRecipient, so this arm still answers the race with the
+//     identical final 404 rather than letting it fall through to the generic
+//     503 default below.
 //
 //   - An idempotency VIOLATION is 409 and a Warn line, AND THAT IS THE WHOLE
 //     RESPONSE (invariant 10 as narrowed 2026-08-08). The peer is NOT

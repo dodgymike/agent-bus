@@ -1132,6 +1132,19 @@ step 1, *before* the durable write in step 2, precisely so a name nobody holds c
 permanent: an id admitted by anything other than the roster would burn that name for ever, because ids
 are never reused, including across restarts (invariant 1).
 
+**This row covers `Accept`'s step-1 pre-check AND the WAL-locked re-check AUTH-11 added
+(2026-10-02).** A local recipient can leave (`POST /v1/leave`) *after* step 1 passes and *before* the
+durable write commits; `hub.publish` re-checks the roster a SECOND time, under the WAL's transaction
+lock (`internal/hub/admission.go`, `recheckAdmission`), and that re-check speaks the hub's own
+vocabulary — `hub.ErrUnknownRecipient`, not `ErrUnknownLocalRecipient`. **`RELAY-56` (2026-10-02)
+wraps it:** `cmd/agent-bus/relaywiring.go`'s `acceptRelayFrom` — the same composition-root seam that
+wraps the last-hop mismatch in `relay.ErrPeerRejected` earlier in the same function — now wraps
+`hub.ErrUnknownRecipient` in `relay.ErrUnknownLocalRecipient`, so both races earn this bus's identical
+final 404. Before `RELAY-56` the WAL-locked re-check's refusal reached `relayhttp.go` unwrapped and
+fell through to the generic retriable 503 default (`CONTRACTS-HTTP.md`'s `/v1/peer/relay` 404 row
+carried this as a documented gap). Nothing is committed either way: the re-check's refusal is a WAL
+PREPARE resolved by an ABORT, never a commit.
+
 **It is `404` and not `503`, and the difference is an amplification bound.** A `503` would tell the
 sending peer's retry machinery to re-send for its whole retry horizon, so a peer could aim a stream of
 messages at names that do not exist here and have our own control retry each one. Every 4xx but `408`

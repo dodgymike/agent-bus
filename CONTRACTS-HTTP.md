@@ -1706,16 +1706,25 @@ durable write, so a name nobody holds costs this bus nothing permanent — an id
 other than the roster would burn that name for ever, since ids are never reused, including across
 restarts (invariant 1).
 
-**This row describes `Accept`'s STEP 1 pre-check only.** Two later checks in the hub can also refuse a
-local recipient the roster no longer holds: `hub.checkRelayedRecipient` (before `writeMu`, pre-dates
-AUTH-11) and, since AUTH-11 (2026-10-02), `recheckAdmission` under the WAL transaction lock
-(`internal/hub/admission.go`). Both are reached only when the recipient left after step 1 passed, and
-both return `hub.ErrUnknownRecipient`, not `relay.ErrUnknownLocalRecipient`. `relayhttp.go` tests only
-the relay sentinel, so this case answers the generic retriable 503 `unavailable`, not this final 404.
-The sending bus retries once; the retry is refused at step 1 with the final 404, so the cost is one
-extra round per message that raced a leave, not an unbounded retry loop. The `recheckAdmission` refusal
-writes a WAL prepare and an abort record; nothing is committed. Mapping `hub.ErrUnknownRecipient` to
-404 in `relayhttp.go` is filed as a follow-up (`internal/relay` was outside AUTH-11's boundary).
+**This row also covers two LATER checks in the hub, since `RELAY-56` (2026-10-02).** Two checks beyond
+`Accept`'s STEP 1 pre-check can refuse a local recipient the roster no longer holds:
+`hub.checkRelayedRecipient` (before `writeMu`, pre-dates AUTH-11) and, since AUTH-11 (2026-10-02),
+`recheckAdmission` under the WAL transaction lock (`internal/hub/admission.go`). Both are reached only
+when the recipient left after step 1 passed, and both return `hub.ErrUnknownRecipient`, not
+`relay.ErrUnknownLocalRecipient`. **`RELAY-56` wraps it:** `cmd/agent-bus/relaywiring.go`'s
+`acceptRelayFrom` — the composition-root seam that already wraps the last-hop mismatch in
+`relay.ErrPeerRejected` earlier in the same function — now wraps ANY `hub.ErrUnknownRecipient` surfacing from
+`Acceptor.Accept` (so it catches a refusal from either hub check, not only the WAL-locked one) in
+`relay.ErrUnknownLocalRecipient`, so this row's final 404 is what BOTH races answer, not the generic
+retriable 503 `unavailable` either used to fall through to. **Before `RELAY-56`** the sending bus had
+to retry once — refused at step 1 with the final 404 on the second attempt, so the cost was one extra
+round per message that raced a leave, never an unbounded retry loop, but still not the final answer
+this row promises on the first attempt. The `recheckAdmission` (or `checkRelayedRecipient`) refusal
+writes a WAL prepare and an abort record; nothing is committed either way. Proof:
+`cmd/agent-bus/relaywiring_relay56_test.go`,
+`TestRelayIngestRecipientLeaveRaceAnswersTheSameFinal404`, which reproduces AUTH-11's own park-and-
+release technique over the relay ingest path and was RED (an unwrapped `hub.ErrUnknownRecipient`)
+before the fix.
 
 **404 rather than 503, deliberately.** A 503 would drive the sending peer's retry machinery for its
 whole retry horizon, letting a peer aim traffic at names that do not exist here and have our own

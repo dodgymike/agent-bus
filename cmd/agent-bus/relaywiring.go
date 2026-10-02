@@ -1822,6 +1822,40 @@ func (f *federation) acceptRelayFrom(ctx context.Context, peerBusID string, m re
 	f.trackConversation(peerBusID, m)
 
 	acc, err := f.acceptor.Accept(ctx, m)
+	if err != nil {
+		// # THE RELAYED-RECIPIENT LEAVE RACE IS A FINAL 404, NOT A RETRIABLE 503
+		// (RELAY-56)
+		//
+		// relay.Acceptor.Accept's own roster pre-check (STEP 1) runs OUTSIDE the
+		// WAL's transaction lock, so it can pass and then lose a race: a local
+		// recipient can leave (POST /v1/leave) AFTER that check and BEFORE the
+		// durable write commits. AUTH-11 (admission.go, recheckAdmission, commit
+		// 892e0c3) closes the durability hole by re-checking the roster a SECOND
+		// time, UNDER the WAL's transaction lock, inside hub.publish — but that
+		// re-check speaks the HUB's own vocabulary and returns hub.ErrUnknownRecipient,
+		// not relay.ErrUnknownLocalRecipient. relay.Acceptor.Accept returns it
+		// VERBATIM (see its own doc, "Returned verbatim so the handler can
+		// classify it"), and relayhttp.go's post-callback switch tests ONLY the
+		// relay sentinel, so an unwrapped hub.ErrUnknownRecipient fell through to
+		// the generic retriable 503 default — telling the sending bus to retry a
+		// message that can NEVER be accepted for its whole retry horizon, which is
+		// the exact amplification the final-404 design (RELAY-21) exists to
+		// prevent.
+		//
+		// NOTHING WAS WRITTEN EITHER WAY (admission.go's own doc: the re-check's
+		// refusal leaves a WAL prepare resolved by an abort, never a commit), so
+		// this is the SAME refusal relay.Acceptor.Accept's own step-1 pre-check
+		// gives a recipient who had already left BEFORE Accept ever ran. Wrapping
+		// it in relay.ErrUnknownLocalRecipient here — the ONE seam that already
+		// translates the hub's vocabulary into this package's (see
+		// checkPeerIsLastHop's errPeerClaimMismatch -> relay.ErrPeerRejected,
+		// earlier in this same function) — makes relayhttp.go answer BOTH races with the
+		// identical final 404 CodeUnknownRecipient, exactly as CONTRACTS-HTTP.md's
+		// `/v1/peer/relay` 404 row and PROTOCOL.md §10 already document.
+		if errors.Is(err, hub.ErrUnknownRecipient) {
+			err = fmt.Errorf("%w: %v", relay.ErrUnknownLocalRecipient, err)
+		}
+	}
 	if err != nil || acc.Duplicate {
 		// Nothing new landed in the applied-key table, so nothing is owed for it.
 		refund()
