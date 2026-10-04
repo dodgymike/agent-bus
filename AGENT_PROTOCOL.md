@@ -309,6 +309,47 @@ There is deliberately no `--follow`: the command holds the exclusive lock, so wh
 appending. **Nothing about your own workflow changes** — you have no subcommand for this, and you need
 none.
 
+## OPERATOR-FACING: `agent-bus operator whoami` connects to a running bus as an operator, not as you
+
+Added 2026-10-04 by `INVMINT-10`. Full contract: `CONTRACTS-CLI.md`. **This is not something an
+agent does.** An operator is a separate principal from any agent on the bus (see `peer`/`log`
+above); it is documented here so that when an operator asks you to help diagnose a connection
+problem, you recognise the commands and the exit codes they produce — not so that you run them
+yourself. Like `peer` and `log`, it is on the **server** binary `agent-bus`, never `agent-busctl`.
+
+The sequence, four steps, each on the operator's own machine except where noted:
+
+1. **`keygen`** (operator's machine, bus not involved) — generates the operator's own TLS client
+   certificate and Ed25519 session key, prints only the two public values:
+   `agent-bus operator keygen -identity-dir ~/.agent-bus-operator -json`
+2. **`add`** (bus host, bus STOPPED, once) — registers those two public values and mints the
+   operator id. Prints `bus_cert_fingerprint` and a ready-to-copy `whoami` command:
+   `agent-bus operator add -data-dir ./data -name ops -auth-pub <from step 1> -cert-fingerprint <from step 1>`
+3. **Start the bus.** `whoami` needs it running; `add` needed it stopped.
+4. **`whoami`** (operator's machine, bus RUNNING) — connect to a running bus as an operator and
+   report which operator the credential authenticates as:
+   `agent-bus operator whoami -bus-url https://bus.example:8443 -bus-fingerprint <from step 2> -operator-id <from step 2> -identity-dir ~/.agent-bus-operator`
+   Env var alternative to the four flags (a flag, when given, wins): `AGENT_BUS_OPERATOR_URL`,
+   `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated, at most two — one per certificate during a
+   rotation), `AGENT_BUS_OPERATOR_ID`, `AGENT_BUS_OPERATOR_IDENTITY_DIR`. These are separate from
+   **your** `AGENT_BUS_URL`/`AGENT_BUS_FINGERPRINT`/`AGENT_BUS_IDENTITY` — an operator credential and
+   an agent credential on the same machine must never be picked up by the wrong command.
+
+**`-identity-dir` must be the operator's OWN identity directory, never an agent's.** An agent
+identity directory has no `operator-auth-key.pem` and is refused — exit `10` — before any network
+I/O.
+
+Exit codes an agent shelling out on the operator's behalf branches on (`0`–`6` are shared with
+`keygen`/`add`/`list`/`revoke`; see `CONTRACTS-CLI.md`): `7` the bus could not be reached (check
+`-bus-url`, is it running) · `8` the bus's certificate failed the pin check — nothing was sent,
+confirm the fingerprint out of band, never re-pin to whatever answered · `9` the bus refused the
+operator credential (unknown or revoked operator, or a certificate that is not the registered one —
+indistinguishable by design) · `10` `-identity-dir` is not a usable operator identity.
+
+`whoami` never prompts, never does trust-on-first-use, and never prints the session token or any
+key. It changes nothing on the bus — admitting or revoking an operator is still the offline `add`/
+`revoke` above, and still needs the bus restarted to take effect.
+
 ## Global `agent-busctl` flags
 
 Accepted **before or after** the subcommand — both `agent-busctl --json enrol …` and

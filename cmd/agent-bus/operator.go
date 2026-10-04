@@ -37,8 +37,9 @@ package main
 //
 // # SCOPE, stated plainly so nobody draws the easy wrong conclusion
 //
-// This file delivers the PRINCIPAL and its offline management. The ONLINE
-// session plane is INVMINT-8: cmd/agent-bus/main.go builds
+// This file delivers the PRINCIPAL and its offline management; the ONLINE
+// command `operator whoami` and its shared client plumbing are in
+// operator_online.go (INVMINT-10). The ONLINE server session plane is INVMINT-8: cmd/agent-bus/main.go builds
 // auth.NewOperatorService over the replayed registry and httpapi mounts POST
 // /v1/operator/session/begin, POST /v1/operator/session/complete and GET
 // /v1/operator/whoami, authenticated by the operator's client certificate and
@@ -56,6 +57,7 @@ package main
 // principal is not consuming one; the two halves are separate claims.
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -147,6 +149,30 @@ const (
 	// break a caller that scripts against it. See operatorMACKeyGuard for why a
 	// read-only command must REFUSE rather than let wal mint the key.
 	exitOperatorUnverifiable = 6
+
+	// Codes 7-10 belong to the ONLINE commands (operator_online.go, INVMINT-10).
+	// They are APPENDED; 0-6 keep their meaning for every subcommand.
+
+	// exitOperatorBusUnreachable: the bus could not be reached (connection
+	// refused, timeout, DNS, a TLS failure that is not a pin mismatch). Remedy:
+	// check -bus-url and that the bus is running.
+	exitOperatorBusUnreachable = 7
+	// exitOperatorPinMismatch: the bus presented a certificate that failed the
+	// pin check -- a different certificate from -bus-fingerprint, none at all,
+	// or the pinned one outside its validity window. Nothing was sent. Remedy:
+	// confirm the fingerprint out of band; never re-pin to whatever answered.
+	exitOperatorPinMismatch = 8
+	// exitOperatorRejected: the bus refused the operator credential (HTTP
+	// 401/403): unknown operator id, revoked operator, or a client certificate
+	// that is not the one registered for this operator. One code for all three
+	// because the bus answers all three identically by design.
+	exitOperatorRejected = 9
+	// exitOperatorIdentityUnusable: the -identity-dir is not a usable operator
+	// identity (missing, incomplete -- e.g. an AGENT identity directory, which
+	// has no operator-auth-key.pem -- or with permissions that expose a key or
+	// the session cache). Refused before any network I/O. Remedy: `operator
+	// keygen` + `operator add`, or fix the permissions.
+	exitOperatorIdentityUnusable = 10
 )
 
 // runOperatorCommand dispatches `agent-bus operator <subcommand>`.
@@ -167,6 +193,8 @@ func runOperatorCommand(args []string, stdout, stderr io.Writer) int {
 		return runOperatorList(args[1:], stdout, stderr)
 	case "revoke":
 		return runOperatorRevoke(args[1:], stdout, stderr)
+	case "whoami":
+		return runOperatorWhoami(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorUsage)
 		return exitOperatorOK
@@ -194,6 +222,16 @@ USAGE
                             -cert-fingerprint <64 hex> [-label <text>] [-json]
   agent-bus operator list   -data-dir <dir> [-all] [-json]
   agent-bus operator revoke -data-dir <dir> -id <operator-id> -reason <text> [-json]
+  agent-bus operator whoami -bus-url <https-url> -bus-fingerprint <64 hex>
+                            [-bus-fingerprint <64 hex>] -operator-id <operator-id>
+                            -identity-dir <dir> [-timeout <dur>] [-json]
+
+OFFLINE AND ONLINE. keygen, add, list and revoke are OFFLINE: their authority is
+filesystem access to the data directory, and add/list/revoke need the bus
+STOPPED. whoami is ONLINE: its authority is the operator credential (the
+identity directory keygen wrote, registered by add), and it needs the bus
+RUNNING. To connect to a running bus as an operator: keygen (operator's machine)
+-> add (bus host, bus stopped, once) -> start the bus -> whoami.
 
 KEYGEN AND ADD ARE SEPARATE COMMANDS ON PURPOSE. keygen runs on the OPERATOR's
 machine and generates the operator's own credential — a TLS client certificate
@@ -209,8 +247,9 @@ stopped. "keygen" touches no data directory at all.
 
 REVOCATION TAKES EFFECT FOR A RUNNING BUS ONLY AFTER IT IS RESTARTED, TODAY.
 That is not a property of revocation, it is a property of this build: there is no
-online admin route yet, so the only writer of an operator record is this offline
-command. Inside a running server a revocation is refused at the very next request
+online route that adds or revokes an OPERATOR (whoami is the only online operator
+command, and it changes nothing), so the only writer of an operator record is
+this offline command. Inside a running server a revocation is refused at the very next request
 with no restart, because the authorization check re-reads the registry on every
 call and a revoked operator's live sessions are dropped synchronously — an online
 revoke is a one-line consumer of auth.OperatorRegistry.Revoke when that surface
@@ -238,11 +277,27 @@ FLAGS
   -id <operator-id>         (revoke) the operator to revoke.
   -reason <text>            (revoke) REQUIRED. An operator action must be loudly
                             attributable (invariant 6).
+  -bus-url <url>            (whoami) the RUNNING bus's https:// URL.
+                            Env AGENT_BUS_OPERATOR_URL.
+  -bus-fingerprint <hex>    (whoami) sha256 of the bus certificate, 64 hex, as
+                            "add" printed it (bus_cert_fingerprint) or as the bus
+                            logs it at startup. Give it twice during a
+                            certificate rotation. REQUIRED: there is no
+                            trust-on-first-use. Env AGENT_BUS_OPERATOR_FINGERPRINT
+                            (comma-separated).
+  -operator-id <id>         (whoami) NAMES the operator id "add" printed; it
+                            selects an id the bus already minted and can never
+                            choose one. Env AGENT_BUS_OPERATOR_ID.
+  -identity-dir <dir>       (whoami) the directory keygen wrote. Read, never
+                            created; the session is cached in it (mode 0600) so
+                            later commands within the hour reuse it.
+                            Env AGENT_BUS_OPERATOR_IDENTITY_DIR.
+  -timeout <dur>            (whoami) bound on the whole command (default 30s).
   -json                     emit the result as one JSON object on stdout, for
                             both success AND failure.
   -log-level <lvl>          log level for recovery/durability lines on stderr.
 
-THERE IS NO -operator-id FLAG, and none may be added. The server is authoritative
+"add" HAS NO operator-id FLAG, and none may be added. The server is authoritative
 on every id (invariant 1). Ids are never reused: revoking an operator does not
 free its id, and adding one with a name that was used before mints a NEW suffix
 and is therefore a DIFFERENT principal.
@@ -256,6 +311,13 @@ EXIT CODES
   5  the named operator is not registered
   6  (list) the data directory holds no wal-mac.key, so the write-ahead log
      cannot be authenticated; the registry was NOT read and no key was created
+  7  (whoami) the bus could not be reached; check -bus-url and that it is running
+  8  (whoami) the bus certificate failed the pin check (-bus-fingerprint); nothing
+     was sent. Confirm the fingerprint out of band
+  9  (whoami) the bus refused the operator credential: unknown or revoked
+     operator, or a certificate that is not the one registered for it
+  10 (whoami) -identity-dir is not a usable operator identity (missing,
+     incomplete -- an AGENT identity directory is refused here -- or not private)
 `
 
 // ---------------------------------------------------------------------------
@@ -307,6 +369,14 @@ type operatorResult struct {
 	BusID     string                 `json:"bus_id"`
 	Operators []operatorRecordResult `json:"operators"`
 
+	// BusCertFingerprint is set by `add` only: sha256 of the certificate this
+	// bus serves, read from the data directory. It is the value the operator
+	// passes as `operator whoami -bus-fingerprint`, which is how the operator
+	// pins the bus WITHOUT trust-on-first-use (invariant 11) -- the same role
+	// the fingerprint plays in an invite blob. Empty (and a warning says why)
+	// when the directory holds no usable certificate yet.
+	BusCertFingerprint string `json:"bus_cert_fingerprint,omitempty"`
+
 	// Unchanged is true when the command was a NO-OP because the requested
 	// state already held — re-revoking an already-revoked operator (invariant
 	// 10: same key + same payload is a legitimate retry, so it returns the
@@ -327,16 +397,22 @@ type operatorError struct {
 	Error    string `json:"error"`
 	Remedy   string `json:"remedy,omitempty"`
 	ExitCode int    `json:"exit_code"`
+
+	// Warnings are non-fatal conditions hit before the failure (today only the
+	// online commands set them, e.g. a session that could not be cached). In
+	// the document so a caller running with 2>/dev/null still sees them.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // operatorCmdError carries the exit code and the remedy for the failures that
 // have a specific one, so the run* functions map them without matching error
 // text.
 type operatorCmdError struct {
-	code   int
-	msg    string
-	remedy string
-	cause  error
+	code     int
+	msg      string
+	remedy   string
+	cause    error
+	warnings []string
 }
 
 func (e *operatorCmdError) Error() string {
@@ -362,10 +438,13 @@ func operatorFail(stdout, stderr io.Writer, asJSON bool, sub string, e *operator
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(operatorError{OK: false, Error: e.Error(), Remedy: e.remedy, ExitCode: e.code}); err != nil {
+		if err := enc.Encode(operatorError{OK: false, Error: e.Error(), Remedy: e.remedy, ExitCode: e.code, Warnings: e.warnings}); err != nil {
 			fmt.Fprintf(stderr, "agent-bus operator %s: %s\n", sub, e.Error())
 		}
 		return e.code
+	}
+	for _, w := range e.warnings {
+		fmt.Fprintf(stderr, "agent-bus operator %s: warning: %s\n", sub, w)
 	}
 	fmt.Fprintf(stderr, "agent-bus operator %s: %s\n", sub, e.Error())
 	if e.remedy != "" {
@@ -775,12 +854,60 @@ func runOperatorAdd(args []string, stdout, stderr io.Writer) int {
 	if cmdErr != nil {
 		return operatorFail(stdout, stderr, asJSON, sub, cmdErr)
 	}
+	// The record is durable at this point. The bus certificate is read AFTER,
+	// and a failure to read it is a WARNING, never a failed add: reporting a
+	// durable add as failed would lead the operator to add again and mint a
+	// second principal.
+	busFP, fpWarn := readBusCertFingerprint(dataDir, busID)
+	if fpWarn != "" {
+		warnings = append(warnings, fpWarn)
+	}
 	return writeOperatorResult(stdout, stderr, asJSON, sub, operatorResult{
-		OK:        true,
-		BusID:     busID,
-		Operators: []operatorRecordResult{rec},
-		Warnings:  warnings,
+		OK:                 true,
+		BusID:              busID,
+		Operators:          []operatorRecordResult{rec},
+		BusCertFingerprint: busFP,
+		Warnings:           warnings,
 	})
+}
+
+// maxBusCertFileBytes bounds the certificate read in readBusCertFingerprint. A
+// self-signed Ed25519 certificate PEM is well under 1 KiB.
+const maxBusCertFileBytes = 64 << 10
+
+// readBusCertFingerprint returns the hex sha256 fingerprint of the certificate
+// in dataDir, or "" and a warning saying why it cannot be given.
+//
+// It is READ-ONLY on purpose and does not call buscert.LoadOrCreate: `add`
+// must never mint bus key material (a certificate minted here would be one no
+// running bus serves, and pinning it would look exactly like the substitution
+// the pin exists to detect). It also refuses a certificate whose CommonName is
+// not this bus's id, the same cross-check `invite mint` applies: such a pair
+// comes from two different buses and the fingerprint would pin the wrong one.
+func readBusCertFingerprint(dataDir, busID string) (string, string) {
+	path := filepath.Join(dataDir, buscert.CertFileName)
+	const remedy = "start the bus and take bus_cert_fingerprint from its startup log line instead; confirm it out of band before pinning it"
+	fh, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Sprintf("cannot read the bus certificate %s (%v), so bus_cert_fingerprint is not reported; %s", path, err, remedy)
+	}
+	defer fh.Close()
+	raw, err := io.ReadAll(io.LimitReader(fh, maxBusCertFileBytes+1))
+	if err != nil || len(raw) > maxBusCertFileBytes {
+		return "", fmt.Sprintf("cannot read the bus certificate %s, so bus_cert_fingerprint is not reported; %s", path, remedy)
+	}
+	block, rest := pem.Decode(raw)
+	if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+		return "", fmt.Sprintf("%s does not hold exactly one PEM CERTIFICATE block, so bus_cert_fingerprint is not reported; %s", path, remedy)
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return "", fmt.Sprintf("%s does not hold a parseable certificate, so bus_cert_fingerprint is not reported; %s", path, remedy)
+	}
+	if cert.Subject.CommonName != busID {
+		return "", fmt.Sprintf("the bus certificate in %s names bus %q but this data directory's bus id is %q, so bus_cert_fingerprint is not reported; restore the matching certificate from backup", path, cert.Subject.CommonName, busID)
+	}
+	return buscert.FingerprintOfDER(block.Bytes).String(), ""
 }
 
 // applyOperatorAdd does the durable work: lock the data directory, load (never
@@ -1323,6 +1450,9 @@ func writeOperatorHuman(w io.Writer, sub string, out operatorResult) {
 	switch {
 	case sub == "add":
 		fmt.Fprintf(w, "Operator added to bus %s.\n\n", out.BusID)
+		if out.BusCertFingerprint != "" {
+			fmt.Fprintf(w, "  bus cert fingerprint  %s\n\n", out.BusCertFingerprint)
+		}
 	case sub == "revoke" && out.Unchanged:
 		fmt.Fprintf(w, "Operator was ALREADY revoked on bus %s; nothing was written.\n\n", out.BusID)
 	case sub == "revoke":
@@ -1359,5 +1489,12 @@ func writeOperatorHuman(w io.Writer, sub string, out operatorResult) {
 		fmt.Fprint(w, "The operator id is a NAME, not a credential: the operator's private keys never\n"+
 			"left their machine and nothing secret was printed here. The id is never reused,\n"+
 			"including after revocation.\n")
+		if out.BusCertFingerprint != "" && len(out.Operators) == 1 {
+			// Ready to copy. The URL and identity directory are placeholders:
+			// this command knows neither the listener nor the operator's machine.
+			fmt.Fprintf(w, "\nStart the bus, then on the operator's machine connect with:\n"+
+				"  agent-bus operator whoami -bus-url https://<bus-host>:<port> -bus-fingerprint %s -operator-id %s -identity-dir <operator identity dir>\n",
+				out.BusCertFingerprint, out.Operators[0].OperatorID)
+		}
 	}
 }

@@ -344,8 +344,27 @@ func TestOperatorAddHasNoOperatorIDFlag(t *testing.T) {
 	if !strings.Contains(stderr, "flag provided but not defined") {
 		t.Fatalf("stderr does not report an undefined flag, so -operator-id may have been accepted:\n%s", stderr)
 	}
-	if strings.Contains(operatorUsage, "-operator-id <") {
-		t.Fatal("the usage text documents an -operator-id flag; the server is authoritative on every id (invariant 1)")
+	// The usage text may document -operator-id ONLY for the ONLINE `whoami`
+	// (INVMINT-10), where it NAMES an id the bus already minted and cannot
+	// choose one. Narrowed from "never in the usage text" when whoami landed:
+	// every line mentioning it must sit in the whoami synopsis or be the FLAGS
+	// entry marked (whoami), and the add synopsis must not mention it at all.
+	inStanza := ""
+	for _, line := range strings.Split(operatorUsage, "\n") {
+		if strings.HasPrefix(line, "  agent-bus operator ") {
+			inStanza = strings.Fields(line)[2]
+		} else if !strings.HasPrefix(line, "     ") {
+			inStanza = ""
+		}
+		if !strings.Contains(line, "-operator-id") {
+			continue
+		}
+		if inStanza == "add" {
+			t.Fatalf("the add synopsis documents an -operator-id flag; the server is authoritative on every id (invariant 1):\n%s", line)
+		}
+		if inStanza != "whoami" && !strings.Contains(line, "-operator-id <id>         (whoami)") && strings.Contains(line, "-operator-id <") {
+			t.Fatalf("the usage text documents -operator-id outside whoami; the server is authoritative on every id (invariant 1):\n%s", line)
+		}
 	}
 }
 

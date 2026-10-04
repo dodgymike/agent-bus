@@ -1242,7 +1242,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16)
+### `agent-bus operator keygen|add|list|revoke|whoami` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, 2026-10-04)
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1258,14 +1258,25 @@ agent-bus operator add    -data-dir <dir> -name <name> -auth-pub <base64>
                           -cert-fingerprint <64 hex> [-label <text>] [-json] [-log-level <lvl>]
 agent-bus operator list   [-data-dir <dir>] [-all] [-json] [-log-level <lvl>]
 agent-bus operator revoke -data-dir <dir> -id <operator-id> -reason <text> [-json] [-log-level <lvl>]
+agent-bus operator whoami -bus-url <https-url> -bus-fingerprint <64 hex>
+                          [-bus-fingerprint <64 hex>] -operator-id <operator-id>
+                          -identity-dir <dir> [-timeout <dur>] [-json]
 ```
 
-It is on the **server** binary, not `agent-busctl` — the minting authority is filesystem access to the
-data directory (`DECISIONS.md` E4, the same model as `invite mint` and `peer`), so no new
-network-reachable privilege is introduced, and an admin capability does not go on the agent surface.
+`keygen`, `add`, `list` and `revoke` are on the **server** binary, not `agent-busctl` — the minting
+authority is filesystem access to the data directory (`DECISIONS.md` E4, the same model as `invite
+mint` and `peer`), so no new network-reachable privilege is introduced, and an admin capability does
+not go on the agent surface. **`whoami` (`INVMINT-10`) is also on `agent-bus`, not `agent-busctl`,
+even though it is ONLINE and speaks HTTP** — `agent-busctl` is the AGENT's client (`AUTH-10`'s
+ruling extends to the online commands: an admin capability does not move to the agent surface just
+because it now dials out). `agent-bus` already links the exported `client` package, so this adds no
+dependency and no new binary; see `cmd/agent-bus/operator_online.go`.
 
 **`add`, `list` and `revoke` require the bus to be STOPPED** — they take the data directory's exclusive
-`dirlock`. `keygen` touches no data directory at all.
+`dirlock`. `keygen` touches no data directory at all. **`whoami` requires the bus to be RUNNING** — it
+is the first ONLINE operator command: its authority is the operator credential (`keygen` + `add`),
+not filesystem access, and it dials the bus over HTTPS (`client.NewOperator` / `client.Operator.WhoAmI`,
+`client/operator.go`).
 
 #### `keygen` and `add` are separate on purpose
 
@@ -1287,12 +1298,14 @@ also **refuses a fingerprint already live-bound to an enrolled AGENT** (and to a
 certificate must never name both, or the collapse above is reachable through the transport instead of
 through a permission flag.
 
-#### There is no `-operator-id` flag, and none may be added
+#### `add` has no `-operator-id` flag, and none may be added to it
 
 The server is authoritative on every id (invariant 1). Ids are `op:<bus-id>.<name>-<suffix>`, where the
 suffix is 16 characters of lowercase base32 over 10 bytes of `crypto/rand` — the same construction
 `ids.GenerateBusID` and `invite.GenerateInviteID` use. **Revoking does not free an id**; adding an
 operator under a previously-used *name* mints a new suffix and is a **different principal**.
+**`whoami`'s `-operator-id` (`INVMINT-10`) does not reopen this** — it never mints or chooses an id;
+it only NAMES one `add` already minted, the same way a `--as` flag names an existing agent identity.
 
 #### Revocation
 
@@ -1302,17 +1315,61 @@ operator under a previously-used *name* mints a new suffix and is a **different 
 `list` hides revoked operators; `list -all` shows them with the instant and the reason.
 
 > **Revocation reaches a RUNNING bus only after a restart, TODAY** — a property of this build, not of
-> revocation. There is no online admin route yet, so this offline command is the only writer. *Inside* a
-> running server a revocation is refused at the very next request with no restart, because
+> revocation. There is no online admin route yet, so this offline command is the only writer
+> (`whoami`, `INVMINT-10`, changes nothing — it authenticates and reports, it never adds or revokes).
+> *Inside* a running server a revocation is refused at the very next request with no restart, because
 > `OperatorService.Authenticate` re-reads the registry on every call and `OperatorRegistry.Revoke` drops
 > the operator's live sessions synchronously.
+
+#### `whoami` — connect to a running bus as an operator (`INVMINT-10`, 2026-10-04)
+
+`whoami` is the first ONLINE operator command and the connection check every later online command
+(`operator invite mint|list|revoke`, `INVMINT-4`/`-5`, not yet built) reuses. It opens (or reuses) an
+operator session on a RUNNING bus and reports which operator the credential in `-identity-dir`
+authenticates as.
+
+```
+agent-bus operator whoami -bus-url https://bus.example:8443 \
+  -bus-fingerprint <64 hex sha256 of the bus certificate> \
+  -operator-id op:bus-….ops-abcdefghijklmnop \
+  -identity-dir ~/.agent-bus-operator
+```
+
+Each flag has an env fallback (a flag, when given, wins): `-bus-url` / `AGENT_BUS_OPERATOR_URL`,
+`-bus-fingerprint` / `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated, at most two — one per
+certificate during a rotation), `-operator-id` / `AGENT_BUS_OPERATOR_ID`, `-identity-dir` /
+`AGENT_BUS_OPERATOR_IDENTITY_DIR`. These are deliberately separate env vars from the AGENT client's
+`AGENT_BUS_URL` / `AGENT_BUS_FINGERPRINT` / `AGENT_BUS_IDENTITY` — an operator and an agent on one
+machine hold different credentials, and `whoami` picking up an agent's identity directory by
+accident would fail in a confusing place.
+
+Transport and auth are both through `client.Operator` (`client/operator.go`), never hand-rolled:
+pinned mutual TLS (`client/pin.go`, invariant 11) using the operator's own client certificate, then
+the operator session handshake `POST /v1/operator/session/begin` → `POST
+/v1/operator/session/complete` → `GET /v1/operator/whoami` (`internal/httpapi/operatorsession.go`,
+mounted by `cmd/agent-bus/main.go` as of `INVMINT-8`, commit `ab943c0`). The session is cached in
+`<identity-dir>/operator-session.json` (mode `0600`, `client.OperatorSessionFileName`) and reused by
+a later run within its lifetime (at most one hour, matching invariant 3's session cap for agents);
+sessions do not survive a bus restart, and the client re-handshakes once on a `401`. **`whoami` never
+prompts and never does trust-on-first-use** — a missing `-bus-fingerprint` is a usage error (exit
+`2`) raised before any network I/O (in `operatorConnFlags.connect`, ahead of `client.NewOperator`), and
+a present-but-wrong one is exit `8` with nothing sent. More than two pins is also exit `2`. On exit `8`
+the remedy is the OPERATOR's: confirm the fingerprint out of band (`add`'s `bus_cert_fingerprint`, or
+the bus's `bus_cert_fingerprint=` startup line); the client's agent-plane remedy, which offers
+`agent-busctl pin add <the presented fingerprint>`, is replaced and never shown. It never prints the
+session token or any key, in `--json` or human output.
+
+`--json` success: `{"ok":true,"operator_id":"op:…","bus_url":"https://…","session_expires_at":"<RFC3339Nano>","warnings":[…]}`
+(`warnings` omitted when empty). Failure uses the same `{"ok":false,"error":…,"remedy":…,"exit_code":N}`
+shape every other operator subcommand uses, plus `"warnings":[…]` (omitted when empty) when the client
+hit a non-fatal condition before failing.
 
 #### Flags — CONTRACT
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-data-dir` | `./data` | The bus's data directory, for `add`/`list`/`revoke`. **Never created**, and neither is any part of the bus identity in it — it must already hold the `bus-id` file (exit `4` otherwise, with nothing written, not even `bus.lock`). Takes the directory's exclusive `dirlock`, so **the bus must be stopped**. |
-| `-identity-dir` | *(none — REQUIRED)* | `keygen` only, and the **operator's own machine**, not the bus host. Receives `client-tls/` (via `client.LoadOrCreateClientCertificate`) and `operator-auth-key.pem`. Created `0700`; an existing directory looser than that is **tightened to `0700` and the change is warned about**, naming both modes. Existing material is LOADED, never overwritten. |
+| `-identity-dir` | *(none — REQUIRED)* | `keygen` AND `whoami`. For `keygen` it is the **operator's own machine**, not the bus host: receives `client-tls/` (via `client.LoadOrCreateClientCertificate`) and `operator-auth-key.pem`, created `0700`; an existing directory looser than that is **tightened to `0700` and the change is warned about**, naming both modes; existing material is LOADED, never overwritten. For `whoami` (`INVMINT-10`) it is READ, never created: the directory `keygen` wrote, and the one place whoami writes is the session cache `operator-session.json` inside it (mode `0600`). An AGENT identity directory has no `operator-auth-key.pem` and is refused (exit `10`). |
 | `-name` | *(none — REQUIRED)* | `add` only. Matches `^[a-z0-9][a-z0-9_-]{0,63}$`. It is the human half of the minted id, **not** the id: the same name added twice yields two different principals. |
 | `-auth-pub` | *(none — REQUIRED)* | `add` only. The operator's Ed25519 **session-signing public key**, standard base64, exactly 32 bytes decoded. Printed by `keygen`. Distinct from the TLS key — see the two-keys note above. |
 | `-cert-fingerprint` | *(none — REQUIRED)* | `add` only. 64 lowercase hex = SHA-256 over the operator's client-certificate DER. **Mandatory**, unlike an agent's binding; refused if already live on an enrolled agent or another operator. |
@@ -1320,11 +1377,17 @@ operator under a previously-used *name* mints a new suffix and is a **different 
 | `-reason` | *(none — REQUIRED)* | `revoke` only. **Required, not optional**: invariant 6 wants an operator action attributable, and an unattributed revocation is the one an incident review cannot reconstruct. Durable, and rendered with `%q` in human output so a control-sequence-bearing reason cannot reach a terminal. |
 | `-label` | *(empty)* | `add` only. An operator note recorded on the principal. Shown by `list`; it authorises nothing. |
 | `-all` | off | `list` only. Include REVOKED operators, with the revocation instant and reason. |
-| `-json` | off | *(all four)* Emit one JSON object on **stdout** — for success **and** failure, so a caller that discarded stderr still gets a parseable answer. |
-| `-log-level` | `warn` | *(`add`, `list`, `revoke` — NOT `keygen`)* Severity floor for recovery/durability lines on stderr (`debug`, `info`, `warn`, `error`). `keygen` opens no log and has neither this nor `-data-dir`. |
+| `-bus-url` | *(none — REQUIRED)* | `whoami` only (`INVMINT-10`). The running bus's `https://` URL. Env `AGENT_BUS_OPERATOR_URL`. |
+| `-bus-fingerprint` | *(none — REQUIRED)* | `whoami` only. SHA-256 of the bus certificate, 64 lowercase hex, as `add` printed it (`bus_cert_fingerprint`) or as the bus logs it at startup. Repeatable — give it twice during a certificate rotation (`client.MaxBusPins`). **No trust-on-first-use** (invariant 11): a missing value is exit `2`, a wrong one is exit `8` with nothing sent. Env `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated, at most two). |
+| `-operator-id` | *(none — REQUIRED)* | `whoami` only. NAMES the id `add` printed; it selects an id the bus already minted and can never choose one (contrast `add`, which has no `-operator-id` flag at all — see below). Env `AGENT_BUS_OPERATOR_ID`. |
+| `-timeout` | `30s` (`client.DefaultOperatorTimeout`) | `whoami` only. Bound on the whole command, handshake included. Must be positive (exit `2` otherwise). |
+| `-json` | off | *(all five)* Emit one JSON object on **stdout** — for success **and** failure, so a caller that discarded stderr still gets a parseable answer. |
+| `-log-level` | `warn` | *(`add`, `list`, `revoke` — NOT `keygen` or `whoami`)* Severity floor for recovery/durability lines on stderr (`debug`, `info`, `warn`, `error`). `keygen` opens no log and has neither this nor `-data-dir`; `whoami` opens no durability log either. |
 
-**There is no `-operator-id` flag and none may be added** — see above; `MintOperatorID` has no
-parameter for one, which makes it structural rather than a rule this file has to remember.
+**`add` has no `-operator-id` flag and none may be added to it** — see above; `MintOperatorID` has no
+parameter for one, which makes it structural rather than a rule this file has to remember. `whoami`'s
+`-operator-id` is a different flag on a different, later-added command (`INVMINT-10`) that only
+NAMES an id `add` already minted.
 
 #### Exit codes (`agent-bus operator`) — CONTRACT
 
@@ -1343,9 +1406,18 @@ parameter for one, which makes it structural rather than a rule this file has to
 >
 > **Not softened by any of that:** `add`, `list` and `revoke` take the data directory's exclusive
 > lock, so **the bus must be stopped** (exit `3` otherwise). A revocation is therefore in effect from
-> the next start rather than on a running bus, and no HTTP route consumes an operator principal yet.
+> the next start rather than on a running bus. **Correction, `INVMINT-10` (2026-10-04): the clause
+> that used to end this paragraph — "no HTTP route consumes an operator principal yet" — is now
+> FALSE and is struck rather than silently removed.** `INVMINT-8` (commit `ab943c0`) mounted `POST
+> /v1/operator/session/begin`, `POST /v1/operator/session/complete` and `GET /v1/operator/whoami`
+> (`internal/httpapi/operatormount.go`, `internal/httpapi/operatorsession.go`), and `agent-bus
+> operator whoami` (`INVMINT-10`, below) is a non-test caller of all three. What is still true: that
+> route set only AUTHENTICATES and REPORTS — there is still no HTTP route that adds or revokes an
+> operator, so revocation still reaches a running bus only after a restart.
 
-Numbered to **match** `invite` and `peer`, so an operator scripting against all three needs one table.
+Codes `0`–`6` are numbered to **match** `invite` and `peer`, so an operator scripting against all
+three needs one table. Codes `7`–`10` are **appended** by `INVMINT-10` for the ONLINE command
+(`whoami`) and do not reuse or renumber anything above.
 
 | Code | Meaning | Remedy |
 |---|---|---|
@@ -1356,6 +1428,10 @@ Numbered to **match** `invite` and `peer`, so an operator scripting against all 
 | `4` | The data directory does not hold a usable bus identity (missing, not a directory, or no `bus-id` file). **Nothing is written**, including no `bus.lock`. | Start the bus once if it has never run; restore `bus-id` from backup if it has. |
 | `5` | The named operator is not registered. | `agent-bus operator list -all` |
 | `6` | (`list` only) The data directory holds no `wal-mac.key`, so the write-ahead log cannot be authenticated (invariant 6); the operator registry was **NOT read** and **no key was created**. **Nothing is written**, including no `bus.lock` — the refusal is pre-lock. Deliberately not `5`: `log`/`outbox` use `5` for "unverifiable", but `5` is already "operator not registered" here, and one code with two meanings breaks a scripted caller. | Restore `wal-mac.key` from backup; do not start the bus or let anything mint a key here first (a fresh key turns a recoverable "missing" into an unrecoverable "mismatch"). |
+| `7` | (`whoami` only, `INVMINT-10`) The bus could not be reached: connection refused, timeout, DNS failure, or a TLS failure that is NOT a pin mismatch. | Check `-bus-url` and that the bus is running. |
+| `8` | (`whoami` only) The bus certificate failed the pin check — a different certificate from `-bus-fingerprint`, no certificate at all, or the pinned one outside its validity window. **Nothing was sent.** | Confirm the fingerprint out of band (`add`'s `bus_cert_fingerprint`, or the bus's startup log); never re-pin to whatever answered. |
+| `9` | (`whoami` only) The bus refused the operator credential: HTTP `401`/`403` — unknown operator id, a revoked operator, or a client certificate that is not the one registered for this operator. **One code for all three, indistinguishable by design** (the same shape as invariant 10's `409 no-matching-reservation`). | Re-check `-operator-id` and the identity directory; re-run `operator add` if the operator was never registered. |
+| `10` | (`whoami` only) `-identity-dir` is not a usable operator identity — missing, incomplete (an AGENT identity directory has no `operator-auth-key.pem` and is refused here), or its permissions expose a key or the session cache. **Refused before any network I/O.** | `agent-bus operator keygen` + `operator add`, or fix the directory's permissions. |
 
 #### `--json` shapes — CONTRACT
 
@@ -1370,13 +1446,35 @@ parseable answer, and `ok` is the one field to branch on.
 {"ok":true,"bus_id":"bus-…","operators":[
   {"operator_id":"op:bus-….ops-<16 base32>","name":"ops","auth_pub":"<base64 std>",
    "cert_fingerprint":"<64 hex>","label":"…","created_at":"<RFC3339Nano>",
-   "revoked_at":"<RFC3339Nano>","revoked_reason":"…"}],"unchanged":false,"warnings":["…"]}
+   "revoked_at":"<RFC3339Nano>","revoked_reason":"…"}],"unchanged":false,
+ "bus_cert_fingerprint":"<64 hex>","warnings":["…"]}
 
 {"ok":false,"error":"…","remedy":"…","exit_code":3}
 ```
 
-`label`, `revoked_at`, `revoked_reason`, `unchanged` and `warnings` are omitted when empty/false. **No
-secret is ever printed by any of these** — every value crossing the boundary is a public key or a digest.
+`label`, `revoked_at`, `revoked_reason`, `unchanged`, `bus_cert_fingerprint` and `warnings` are
+omitted when empty/false. `bus_cert_fingerprint` (`INVMINT-10`, 2026-10-04) is set by `add` only: the
+SHA-256 of the certificate at `<data-dir>/bus-tls.crt`, read read-only and never minted. It is empty
+(with a warning explaining why) when that file is missing, unparseable, or its `CommonName` does not
+match this data directory's bus id. This is the value to pass as `operator whoami -bus-fingerprint`
+— how the operator pins the bus **without** trust-on-first-use (invariant 11), the same role the
+fingerprint plays in an invite blob.
+
+`whoami`'s own success shape (`--json`) is separate from the `add`/`list`/`revoke` shape above and
+carries no `bus_id`/`operators` fields:
+
+```json
+{"ok":true,"operator_id":"op:bus-….ops-<16 base32>","bus_url":"https://…",
+ "session_expires_at":"<RFC3339Nano>","warnings":["…"]}
+```
+
+`warnings` is omitted when empty; `whoami` failure uses the same `{"ok":false,"error":…,"remedy":…,
+"exit_code":N}` shape as every other operator subcommand, with a code from the `7`–`10` range above
+(or `2` for a usage/config error from the client, and `1` for anything else: a server error, or
+version skew — a bus without the operator routes answers `404`).
+
+**No secret is ever printed by any of these** — every value crossing the boundary is a public key or
+a digest, and `whoami` additionally never prints the session token.
 
 **`warnings` is a REQUIRED read, not decoration**, and it is in the JSON document rather than only on
 stderr so an agent running with `2>/dev/null` still sees it (the rule `inviteBlob.TransportInsecure`
@@ -1388,6 +1486,21 @@ follows). What it carries today:
 | `keygen` | **Existing material was REUSED** (`created_cert:false`): nothing was regenerated. Check the directory belongs to an operator and to nobody else — pointing `-identity-dir` at an **agent's** directory binds one certificate to both planes, which `add` then refuses. |
 | `keygen` | The certificate is outside its validity window. |
 | `add` | The fingerprint was held by a **REVOKED** operator. A revoked binding constrains nothing, so the add SUCCEEDS and the new operator is live on the same certificate — right after an administrative revocation, wrong if the laptop was stolen. The warning names the revoked operator id, instant and reason. |
+| `add` | (`INVMINT-10`) `<data-dir>/bus-tls.crt` is missing, unparseable, or its `CommonName` does not name this data directory's bus id. The add still SUCCEEDS and the record is durable; `bus_cert_fingerprint` is omitted and the warning says why, naming the path. |
+
+**`add`'s human output (`INVMINT-10`)** prints the fingerprint and a ready-to-copy next command when
+it has one:
+
+```
+  bus cert fingerprint  <64 hex>
+
+  agent-bus operator whoami -bus-url https://<bus-host>:<port> -bus-fingerprint <64 hex> -operator-id op:bus-….ops-<16 base32> -identity-dir <operator identity dir>
+```
+
+The line is printed only when `bus_cert_fingerprint` is non-empty and exactly one operator was
+added; `<bus-host>:<port>` and `<operator identity dir>` are left as placeholders for the operator to
+fill in — `add` runs on the bus host and has no way to know the URL the operator will reach it on,
+or which directory on the operator's own machine `keygen` wrote to.
 
 #### Wiring status — BOTH GAPS ARE CLOSED (`AUTH-10-WIRING`, 2026-08-21)
 
@@ -1420,11 +1533,20 @@ remembers it can tell a correction from a deletion.
   so a composite `agent+invite` record's rider has an applier — without it every gated enrolment made
   the multiplexer log a **false** "invite may be REDEEMABLE AGAIN" at ERROR on a command that writes
   nothing to the invite plane).
-- **Nothing on the wire consumes an `OperatorPrincipal`.** `auth.NewOperatorService` has no non-test
-  caller and no HTTP route authenticates an operator; `AUTH-7`, `INVMINT` and `CONV-AUTHZ-ADMIN` are
-  the consumers and are unstarted. The principal now EXISTS and REPLAYS — it is not yet USED — and
-  admitting or revoking one is still an **offline** action under the data directory's exclusive lock,
-  so a revocation needs the bus restarted before it is in effect.
+- **Correction, `INVMINT-8`/`INVMINT-10` (2026-10-04): the bullet that used to stand here — "Nothing
+  on the wire consumes an `OperatorPrincipal`. `auth.NewOperatorService` has no non-test caller and
+  no HTTP route authenticates an operator" — is now FALSE and is struck rather than silently
+  removed.** `cmd/agent-bus/main.go` calls `auth.NewOperatorService(operatorRegistry,
+  auth.OperatorOptions{})` and hands it to `internal/httpapi`, which mounts `POST
+  /v1/operator/session/begin`, `POST /v1/operator/session/complete` and `GET /v1/operator/whoami`
+  (`internal/httpapi/operatormount.go`, `operatorsession.go`) — each middleware-protected route
+  attaches an `auth.OperatorPrincipal` via `OperatorPrincipalFromContext`. `agent-bus operator
+  whoami` (above) is the non-test caller driving all three. **What is still true, and still the
+  gap:** admitting or revoking an operator is still an **offline** action under the data directory's
+  exclusive lock — there is no HTTP route that adds or revokes one — so a revocation still needs the
+  bus restarted before it takes effect. The still-unstarted consumers are the ones that would
+  AUTHORIZE an operator against a capability beyond "which operator is this" — `AUTH-7` and
+  `CONV-AUTHZ-ADMIN`; `whoami` itself authorizes nothing, it only answers the question.
 
 ### `agent-bus outbox` — the RELAY DRAIN GATE: what this bus still owes, and what it gave up on (`RELAY-54`, 2026-08-21)
 
@@ -3131,6 +3253,10 @@ which would otherwise sweep both conditions straight back into retrying.
 | `AGENT_BUS_PERSIST_SESSION` | `agent-busctl` | Cache the session token on disk (`--persist-session`). **Closed set**: `1`/`true`/`yes`/`on` enable; everything else, including `0` and `false` and any unrecognised value, leaves it off. It is deliberately NOT "non-empty means true" — an operator setting `=0` to DISABLE it must not thereby enable writing a bearer token to disk. |
 | `AGENT_BUS_FINGERPRINT` | `agent-busctl` | The bus certificate to accept, 64 lowercase hex (`--bus-fingerprint`). Surrounding whitespace is trimmed, as for `AGENT_BUS_TIMEOUT`; nothing else about the value is repaired. **Not a secret** — a certificate fingerprint is published in the bus's startup log and derivable from any handshake — so an env var is a fit carrier for it, unlike a key. |
 | `COLUMNS` | `agent-busctl agents` | (2026-08-08) Terminal width budget for the human-readable roster table. **The only env var here that is not `AGENT_BUS_`-prefixed**, because it is not ours — it is the conventional one, read rather than defined. See below. |
+| `AGENT_BUS_OPERATOR_URL` | `agent-bus operator whoami` | (`INVMINT-10`, 2026-10-04) Fallback for `-bus-url`; a flag, when given, wins. |
+| `AGENT_BUS_OPERATOR_FINGERPRINT` | `agent-bus operator whoami` | Fallback for `-bus-fingerprint`, **comma-separated**, at most two (`client.MaxBusPins`) — one per certificate during a rotation. |
+| `AGENT_BUS_OPERATOR_ID` | `agent-bus operator whoami` | Fallback for `-operator-id`. |
+| `AGENT_BUS_OPERATOR_IDENTITY_DIR` | `agent-bus operator whoami` | Fallback for `-identity-dir`. |
 
 **`COLUMNS` — `agent-busctl agents` only, and `--json` is unaffected.** When the table would not fit
 the budget, `agents` drops a **COLUMN** (`ENROLLED` first, then `BUS`, which is only the id's own
@@ -3152,7 +3278,15 @@ The contract, which is deliberately dull:
   than a table that only ever drops two columns needs, at the cost of a dependency or per-platform
   `unsafe`/`syscall` plumbing (invariant 8, stdlib first).
 
-`cmd/agent-bus` still reads no environment variables; every server knob is a flag.
+**Correction, `INVMINT-10` (2026-10-04):** this used to read "`cmd/agent-bus` still reads no
+environment variables; every server knob is a flag." That is now false for the four
+`AGENT_BUS_OPERATOR_*` vars above — struck rather than silently removed. The narrower claim still
+holds: no flag that **starts the bus** (`-listen`, `-data-dir`, every flag `agent-bus` with no
+subcommand takes) has an env fallback, and none of the four new vars configures the server — they
+are consumed only by the ONLINE operator subcommand `agent-bus operator whoami`, which dials OUT to
+an already-running bus the same way `agent-busctl` does, and are deliberately a separate namespace
+from `agent-busctl`'s `AGENT_BUS_URL`/`AGENT_BUS_FINGERPRINT`/`AGENT_BUS_IDENTITY` so an operator and
+an agent credential on the same machine cannot be picked up by the wrong command.
 (`scripts/bus-serve.sh` has its own `AGENT_BUS_RUN_DIR` / `AGENT_BUS_DATA_DIR` / `AGENT_BUS_LISTEN`
 / `AGENT_BUS_LOG_LEVEL` / `AGENT_BUS_POLL_TIMEOUT` / `AGENT_BUS_LIVENESS_THRESHOLD` (`LIVE-18`,
 2026-10-02) — those are the wrapper's, not the binary's, and are documented in

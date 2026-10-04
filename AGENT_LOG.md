@@ -9069,3 +9069,56 @@ test) → reviewer PASS → security PASS (ran; main.go is product code) → doc
 Invariants read: 3, 7, 11. Follow-ups: switch the test to `client.(*Operator).MintInvite` once
 INVMINT-4 lands; when certificate rotation (E3) lands, decide which fingerprint(s) the mint route
 emits during rollover.
+
+## 2026-10-04 — INVMINT-10: `agent-bus operator whoami`, add prints the bus pin, operator docs (feature-runner)
+
+Task 741d43af-204e-4218-b21d-6dbc31ab07b3. Invariants read in full: 1, 3, 7, 11.
+
+What changed:
+- `cmd/agent-bus/operator_online.go` (new): `agent-bus operator whoami`, the first ONLINE operator
+  command, on the server binary under the `operator` noun (the planner's binary decision; not
+  agent-busctl, no new binary). Flags `-bus-url`, `-bus-fingerprint` (repeatable, at most
+  `client.MaxBusPins` = 2, enforced here because `client.ParseBusPinSet` does not), `-operator-id`,
+  `-identity-dir`, `-timeout`, `-json`; env fallbacks `AGENT_BUS_OPERATOR_URL`,
+  `_FINGERPRINT` (comma-separated), `_ID`, `_IDENTITY_DIR`; flag wins. Uses `client.NewOperator` /
+  `WhoAmI` (INVMINT-9) only. Reusable for INVMINT-4: `operatorConnFlags.register/connect`,
+  `classifyOperatorOnlineError`.
+- `cmd/agent-bus/operator.go`: dispatch `whoami`; exit codes 7 unreachable, 8 pin failure, 9
+  credential rejected, 10 identity unusable APPENDED (0-6 unchanged); `add` reports
+  `bus_cert_fingerprint` (read-only from `bus-tls.crt`, single PEM block, CommonName must equal the
+  bus id, failure is a warning because the record is already durable) and prints a ready-to-copy
+  whoami line; `--json` failure shape gains `warnings` (omitempty); usage text: whoami synopsis,
+  offline/online split, revocation paragraph kept true ("no online route that adds or revokes an
+  OPERATOR").
+- `cmd/agent-bus/operator_test.go` (GUARD file): `TestOperatorAddHasNoOperatorIDFlag` narrowed. It
+  failed on any "-operator-id <" in the usage text; it now allows `-operator-id` only in the whoami
+  synopsis and the FLAGS entry marked (whoami), and still fails on any mention in the add synopsis.
+  Runtime refusal of `add -operator-id` unchanged. Mutation (adding `-operator-id <x>` to the add
+  synopsis) observed RED. Reviewer and security both judged invariant 1 intact.
+- `cmd/agent-bus/operator_online_test.go` (new): `TestOperatorWhoamiOnline` (compiled binary + real
+  server: keygen, add with bus stopped, start, whoami via flags then via env; one "operator session
+  activated" line and unchanged cached token across two runs; wrong pin 8 with the operator remedy;
+  agent identity dir 10; unknown operator 9; missing pin 2; stopped bus 7; revoked operator after
+  restart 9; token absent from all output and the server log), plus in-process
+  `TestClassifyOperatorOnlineError`, `TestOperatorWhoamiFlagValidation`, `TestReadBusCertFingerprint`,
+  `TestOperatorAddReportsBusCertFingerprintWarningWhenCertMissing`.
+- `CONTRACTS-CLI.md` operator section + four env-var rows; `AGENT_PROTOCOL.md` OPERATOR-FACING
+  section containing "connect to a running bus as an operator". Three dated corrections in
+  CONTRACTS-CLI.md where INVMINT-8 made earlier text false (struck, not deleted).
+
+RED: proof grep count 0 at ab943c0; test build failure before the code; behavioural RED with the
+`whoami` dispatch case disabled (`operator whoami exit = 2, want 0`).
+
+Chain: spec-keeper (in_progress), implementation by feature-runner inline (no separate implementer
+spawn), documentation (sonnet) wrote the two doc sections, test-engineer (sonnet) added the
+in-process tests and found the unenforced pin bound (fixed in the CLI), reviewer (opus) PASS with 3
+nits, security (opus) PASS with LOW-1 (exit 8 showed the agent-plane remedy offering
+`agent-busctl pin add <presented fp>`) and LOW-2 (URL parse remedy named agent flags, raw URL echoed).
+LOW-1, LOW-2 and reviewer nits 1-3 fixed after the gates (operator pin remedy, `TerminalSafe` on the
+message, operator URL remedy, warnings in the JSON failure, doc wording); re-verification below. No
+skipped tier.
+
+Dependency: consumes INVMINT-9 `client/operator.go`, `client/operatorsession.go`, which were
+untracked on main at ab943c0. Must commit after INVMINT-9.
+
+Re-verification: security (opus) re-verified the post-gate fixes, PASS. Full suite re-run after the fixes: `go test -race -count=1 ./... -timeout 40m`, working tree @ ab943c0 + INVMINT-9 client files: EXIT=0, 23 packages ok, 0 FAIL. Proof: `bash scripts/proof-check.sh` on the task proof_cmd: verdict=PASS tests_run=1.
