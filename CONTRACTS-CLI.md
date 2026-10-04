@@ -353,10 +353,11 @@ non-flag argument. Everything else reaches the server flag set unchanged.
 
 ### `agent-bus invite mint` — the operator's invite-minting surface
 
-Added 2026-08-07 by `INVITE-MINT`. Source: `cmd/agent-bus/invite.go`.
+Added 2026-08-07 by `INVITE-MINT`. Amended 2026-10-04 by `INVMINT-6` (`-count`, exit `5`). Source:
+`cmd/agent-bus/invite.go`.
 
 ```
-agent-bus invite mint -data-dir <dir> -bus-address <url> [-ttl <dur>] [-label <text>] [-json]
+agent-bus invite mint -data-dir <dir> -bus-address <url> [-count <n>] [-ttl <dur>] [-label <text>] [-json]
 ```
 
 **It is a subcommand on the SERVER binary, not an HTTP route.** Minting authority is **filesystem
@@ -376,9 +377,10 @@ unrecognised `Entry.Kind`), but nothing consumes it yet.
 | --- | --- | --- |
 | `-data-dir` | `./data` | The bus's data directory. **Never created, and neither is any part of the bus identity in it** — it must already hold BOTH the `bus-id` file and `bus-tls.crt` (exit `4` otherwise). A typo that minted a second bus identity would yield an invite pinning a certificate no running bus serves; a regenerated `bus-id` would rename the bus away from its own certificate. |
 | `-bus-address` | *(none — REQUIRED)* | The base URL an agent dials, e.g. `https://bus.example:8443`. **No default**, deliberately: a guessed address produces an invite pointing somewhere the operator did not mean. Validated and canonicalised by the same rule as `agent-busctl --bus`: scheme `http` or `https`; **`http` ONLY to a loopback host** (`localhost`, or an IP literal `net.IP.IsLoopback` accepts); userinfo, query and fragment rejected. Canonicalised identically to `client.parseBusURL` — scheme and host lower-cased, a default port (`:80`/`:443`) dropped, one trailing `/` trimmed — because the client uses this string as an idempotency **scope key**, so two spellings of one bus would be two scopes. **One deliberate divergence:** an IPv6 literal is re-bracketed when a default port is dropped (`https://[::1]:443` → `https://[::1]`, not `https://::1`), because the unbracketed form is not a parseable URL host and would put an undiallable address in the trust anchor. `client.canonicalHost` still has that bug and fails closed; filed as a follow-up against `client/`. |
+| `-count` | `1` | How many invites to mint in this one process start (one `dirlock` acquisition, one WAL open for the whole run). Range `1`-`1000` (`maxInviteMintCount`): an eighth of `invite.MaxInvites` (`8192`), so a mistyped extra digit cannot fill the invite table, and each mint costs two `fsync`s so the maximum keeps the stopped-bus window short. `0`, negative, or over `1000` is **REFUSED, not clamped** (exit `2`), checked **before the `dirlock` is taken** — like every other usage error, a refused `-count` writes nothing, not even `bus.lock`. Every invite in the run shares `-ttl` and `-label`. A pool larger than `1000` is a second run in the same stopped window. |
 | `-ttl` | `24h` (`invite.DefaultTTL`) | How long the invite stays redeemable. Maximum `168h` (`invite.MaxTTL`); an over-long value is **REFUSED, not clamped** (exit `1`). |
 | `-label` | *(empty)* | An operator note recorded on the invite, ≤ 128 bytes (`invite.MaxLabelLen`). **Never shown to whoever redeems the invite** — it is echoed only in this command's own output. |
-| `-json` | off | Emit the invite blob as one JSON object on **stdout**. |
+| `-json` | off | Emit each invite blob as one JSON object **per line** on stdout (JSON Lines). With the default `-count 1` this is exactly one object and one trailing newline — byte-identical to the pre-`INVMINT-6` output — so `agent-bus invite mint -json ... \| agent-busctl enrol --invite-file -` keeps working unchanged. A file holding more than one object is refused by `enrol --invite-file` (content after the first JSON object is refused), so a pool minted with `-count N` > 1 must be split one invite per file before redemption — see [the pre-minted pool recipe in `AGENT_PROTOCOL.md`](AGENT_PROTOCOL.md#operators--pre-mint-a-pool-of-invites-in-one-stopped-window). |
 | `-log-level` | `warn` | Severity floor for recovery/durability lines on stderr (`debug`, `info`, `warn`, `error`). |
 
 **There is no `-invite-id` and no `-invite-secret` flag, and none may be added.** Invariant 1: the
@@ -391,14 +393,17 @@ structural rather than a rule this command has to remember;
 | Code | Meaning | Remedy |
 | --- | --- | --- |
 | `0` | The invite was minted and is durable. | — |
-| `1` | The mint failed and **no invite was returned** (WAL, I/O, capacity, an over-long `-ttl`, a failed log close). | Read the message; retry. |
-| `2` | Usage: bad flag, unknown subcommand, positional argument, or a bad `-bus-address`. | `agent-bus invite mint -h` |
+| `1` | **No invite was returned**: the first invite of the run failed (WAL, I/O, capacity, an over-long `-ttl`), or the log close failed after any number of writes for a reason other than the latched write failure that stopped the run (see `-count N` below) — for any `-count`. | Read the message; retry. |
+| `2` | Usage: bad flag, unknown subcommand, positional argument, a bad `-bus-address`, or a `-count` outside `1`-`1000`. | `agent-bus invite mint -h` |
 | `3` | The data directory is **locked** — a bus is running. | Stop the bus, mint, start it again. |
 | `4` | The data directory does not hold a usable bus identity: missing, not a directory, no `bus-id` file, no `bus-tls.crt`, or a certificate whose CommonName names a **different bus** than the `bus-id` file. | Start the bus once if it has **never run**; **restore the missing file from backup** if it has. |
+| `5` | `-count N`: **some but not all** invites were minted, and minting stopped at the first failure. Every invite already printed **is** durable and redeemable. | Mint only the shortfall with `-count <requested-minus-minted>`; re-running `-count N` would mint `N` MORE on top of what already exists. |
 
 `1` almost always means nothing was written, but the contract does not claim that: if the record was
 written and then the log **Close** failed, a durable OPEN invite remains whose secret was discarded.
 It is unusable, but it holds a slot until it expires, and the error names its id so it can be revoked.
+With `-count N` > 1, the same rule applies per invite in the run — see `-count N` below for the full
+partial-failure shape.
 
 **Every exit-`4` refusal writes nothing whatsoever**, and both halves of that are load-bearing:
 
@@ -418,6 +423,55 @@ Both are pinned by tests:
 
 `-h` / `--help` print to **stdout** and exit `0`, at both `agent-bus invite -h` and
 `agent-bus invite mint -h`; only errors go to stderr.
+
+`5` is distinct from `1` for the matching reason: `1` promises **no** invite was returned, and a
+caller that treated a partial `-count` run as "nothing happened" would lose track of live bearer
+credentials it never accounted for. Every invite printed before a `5` exists on disk and redeems.
+
+#### `-count N` — pooling, partial failure, and orphans
+
+One `dirlock` acquisition and one WAL open cover the whole run, so a pool of `N` costs ONE stopped-bus
+window, not `N` of them. Minting is **sequential** and **stops at the first failure**:
+
+- Invite `k` of `N` fails to write: minting stops. Invites `1..k-1` are already durable and are the
+  ones printed. Invite `k` **may or may not** be on disk — a write that failed after its commit
+  reached the file leaves a durable **OPEN** record whose secret was discarded, so it is unusable; the
+  error names its id (the store's own message, e.g. "recording invite `<id>` durably") so it can be
+  revoked once an invite-revocation surface ships (`INVITE-REVOKE` — none ships today; see
+  [`AGENT_PROTOCOL.md`'s pre-minted-pool section](AGENT_PROTOCOL.md#operators--pre-mint-a-pool-of-invites-in-one-stopped-window)).
+  This includes a **real WAL write or fsync failure** (EIO, ENOSPC, EFBIG): the WAL writer latches
+  that failure, and the log Close then returns the **same** latched failure. That Close error is not
+  treated as new information — invites `1..k-1` had their commits fsynced before it — so the run is
+  still exit `5` with those invites reported (pinned by `TestInviteMintCountRealWALFault`, which
+  forces a real EFBIG through `RLIMIT_FSIZE`).
+- The log **Close** fails for any **other** reason after one or more writes: **nothing** is reported
+  (exit `1`), and the message names **every** invite written in that run as an orphan — the same
+  policy the single-invite command always applied — plus, if minting had already stopped, the mint
+  failure, so a possible orphan at invite `k` is named too.
+
+**Human output.** `N == 1`: unchanged from before `-count` existed. `N > 1`: a header states
+`"N invites minted. Each is SINGLE USE and expires …"`, then each invite gets its own numbered
+`invite i of N` block, then the plaintext-transport warning (if any) and the closing explanation print
+**once**, not once per invite.
+
+**`-json` output.** JSON Lines, one object per line (see the `-json` row above). On a partial `-count`
+run, one more line follows the durable invites — a failure object carrying `requested` and `minted`
+(shown indented here; it is emitted on ONE line, like every other line of `-json` output):
+
+```json
+{
+  "ok": false,
+  "error": "minted 3 of 5 requested invites, then stopped: …. The 3 invite(s) already reported ARE durable and redeemable (inv-…, inv-…, inv-…); nothing after them was reported",
+  "remedy": "fix the cause, then mint only the shortfall with -count 2; re-running -count 5 would mint 5 MORE on top of these",
+  "exit_code": 5,
+  "requested": 5,
+  "minted": 3
+}
+```
+
+`requested` and `minted` appear **only** on this exit-`5` object; every other failure object — exit
+`1`/`2`/`3`/`4`, with or without `-count` — keeps its pre-`INVMINT-6` shape: `ok`, `error`,
+`remedy` (optional), `exit_code`.
 
 `3` and `4` are distinct from `1` because their remedies are opposite — one says *stop* the bus, the
 other says *start* it — and a caller that cannot tell them apart has to parse English.

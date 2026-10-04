@@ -106,7 +106,32 @@ const (
 	// splits: start the bus once if it has never run, restore from backup if it
 	// has. NOTHING IS WRITTEN on any of these paths.
 	exitInviteNoIdentity = 4
+	// exitInvitePartial: -count N was asked for and SOME, but not all, invites
+	// were minted. Every invite printed IS durable and redeemable; the failure
+	// object (or the stderr message) says how many and names them. It is
+	// separate from 1 because 1 promises that NO invite was returned, and a
+	// caller that treated this case as "nothing happened" would leave live
+	// bearer credentials it never accounted for.
+	exitInvitePartial = 5
 )
+
+// maxInviteMintCount bounds -count. A value over it is REFUSED (exit 2), never
+// clamped — the rule -ttl follows (internal/invite/store.go), because quietly
+// minting fewer invites than were asked for leaves an operator short in the
+// middle of a maintenance window.
+//
+// 1000 is an eighth of invite.MaxInvites (8192), so a mistyped extra digit
+// cannot fill the invite table with bearer credentials, and no accepted count
+// can exceed what the table could ever hold (TestInviteMintCount pins that).
+// Each mint is two fsyncs, so the maximum keeps the stopped-bus window short.
+// A larger pool is a second run in the same stopped window.
+const maxInviteMintCount = 1000
+
+// inviteMintDurableWrap is a TEST-ONLY seam and is nil in production. When set,
+// mintInvite wraps the invite store's durable log with it, which is how
+// TestInviteMintCountFaults injects a write failure at invite k of N and then
+// checks the result on disk.
+var inviteMintDurableWrap func(invite.DurableLog) invite.DurableLog
 
 // runInviteCommand dispatches `agent-bus invite <subcommand>`.
 //
@@ -137,7 +162,7 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 const inviteUsage = `agent-bus invite mint — mint a single-use, expiring invite
 
 USAGE
-  agent-bus invite mint -data-dir <dir> -bus-address <url> [-ttl <dur>] [-label <text>] [-json]
+  agent-bus invite mint -data-dir <dir> -bus-address <url> [-count <n>] [-ttl <dur>] [-label <text>] [-json]
 
 The invite id and the invite secret are minted by the SERVER from crypto/rand
 (invariant 1). There is deliberately no flag that supplies either: an invite
@@ -156,11 +181,18 @@ FLAGS
                      https://bus.example:8080. Part of the invite blob; there is
                      no default, because a guessed address produces an invite
                      that points somewhere the operator did not mean.
+  -count <n>         how many invites to mint in this one run (default 1, max
+                     1000), so a pool costs ONE stop of the bus. Every invite
+                     gets the same -ttl and -label. Out of range is refused,
+                     not clamped.
   -ttl <dur>         how long the invite stays redeemable (default 24h, max 168h).
                      Refused if over the maximum rather than silently clamped.
   -label <text>      an operator note recorded with the invite. NEVER shown to
                      whoever redeems it.
-  -json              emit the invite blob as one JSON object on stdout.
+  -json              emit each invite blob as one JSON object on its own line of
+                     stdout (JSON Lines). With the default -count 1 that is
+                     exactly one object, which is what
+                     "agent-busctl enrol --invite-file -" reads.
   -log-level <lvl>   log-level for recovery/durability lines on stderr
                      (default "warn").
 
@@ -177,6 +209,10 @@ EXIT CODES
      not a directory, has no bus-id file or certificate, or its certificate and
      bus id name DIFFERENT buses. Start the bus once if it has never run;
      restore the missing file from backup if it has. Nothing is written.
+  5  -count N: SOME invites were minted and the rest were not. Every invite
+     printed IS durable and redeemable; the message (or, with -json, the final
+     {"ok":false,...} line, which carries "requested" and "minted") says how
+     many. Mint only the shortfall: re-running -count N mints N MORE.
 
 THE SECRET IS PRINTED ONCE AND IS NOT RECOVERABLE. Only its SHA-256 digest is
 stored. Whoever holds the four blob values can enrol ONE agent onto this bus.
@@ -191,6 +227,7 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 		label      string
 		asJSON     bool
 		logLevel   string
+		count      int
 	)
 	fs := flag.NewFlagSet("agent-bus invite mint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -205,7 +242,8 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&busAddress, "bus-address", "", "REQUIRED: the base URL an agent dials, e.g. https://bus.example:8080")
 	fs.DurationVar(&ttl, "ttl", 0, "how long the invite stays redeemable; empty means the default")
 	fs.StringVar(&label, "label", "", "an operator note recorded with the invite; never shown to whoever redeems it")
-	fs.BoolVar(&asJSON, "json", false, "emit the invite blob as one JSON object on stdout")
+	fs.BoolVar(&asJSON, "json", false, "emit each invite blob as one JSON object per line on stdout")
+	fs.IntVar(&count, "count", 1, fmt.Sprintf("how many invites to mint in this run (1-%d)", maxInviteMintCount))
 	fs.StringVar(&logLevel, "log-level", "warn", "minimum log severity for durability lines on stderr ("+logging.Levels+")")
 
 	// THERE IS NO -invite-id AND NO -invite-secret FLAG, and none may be added.
@@ -215,6 +253,7 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 	// in a CI log, in a process list. invite.MintRequest has no field for them
 	// either, which is what makes this structural rather than a rule this file
 	// has to remember; TestInviteMintRejectsClientSuppliedSecret pins it.
+	// -count changes HOW MANY invites the server mints, never what any one is.
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -246,29 +285,32 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 			"pass -bus-address as the base URL an agent dials, e.g. https://bus.example:8080")
 	}
 
-	lg := logging.New(stderr, lvl)
-	minted, fp, busID, err := mintInvite(dataDir, ttl, label, lg)
-	if err != nil {
-		var me *inviteMintError
-		if errors.As(err, &me) {
-			return inviteFail(stdout, stderr, asJSON, me.code, me.Error(), me.remedy)
-		}
-		return inviteFail(stdout, stderr, asJSON, exitInviteFailed, err.Error(), "")
+	// Checked BEFORE the lock, like every other usage error, so a refused count
+	// writes nothing — not even bus.lock.
+	if count < 1 || count > maxInviteMintCount {
+		return inviteFail(stdout, stderr, asJSON, exitInviteUsage,
+			fmt.Sprintf("-count %d is out of range; it must be between 1 and %d, and it is REFUSED rather than clamped", count, maxInviteMintCount),
+			fmt.Sprintf("pass -count between 1 and %d; for a larger pool, run the command again in the same stopped window", maxInviteMintCount))
 	}
 
-	blob := inviteBlob{
-		OK: true,
+	lg := logging.New(stderr, lvl)
+	minted, fp, busID, mintErr := mintInvite(dataDir, ttl, label, count, lg)
+	if len(minted) == 0 {
+		// Nothing durable is reported, so this is exit 1 (or a more specific
+		// code) with the failure shape unchanged from the single-invite command.
+		var me *inviteMintError
+		if errors.As(mintErr, &me) {
+			return inviteFail(stdout, stderr, asJSON, me.code, me.Error(), me.remedy)
+		}
+		return inviteFail(stdout, stderr, asJSON, exitInviteFailed, mintErr.Error(), "")
+	}
+	// Every element of minted is DURABLE: mintInvite returns only invites whose
+	// two-phase write completed AND whose log closed cleanly. A non-nil mintErr
+	// is the reason the rest of the pool was not minted.
 
-		InviteID: minted.ID,
-
-		BusID:              busID,
-		BusAddress:         busURL,
-		BusCertFingerprint: fp.String(),
-		InviteSecret:       minted.Secret,
-
-		CreatedAt: minted.CreatedAt.UTC().Format(time.RFC3339Nano),
-		ExpiresAt: minted.ExpiresAt.UTC().Format(time.RFC3339Nano),
-		Label:     minted.Label,
+	blobs := make([]inviteBlob, len(minted))
+	for i, m := range minted {
+		blobs[i] = newInviteBlob(m, busID, busURL, fp)
 	}
 	if strings.HasPrefix(busURL, "http://") {
 		// Invariant 11: TLS is the required transport, and the LISTENER is TLS —
@@ -283,24 +325,96 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 		// SIGNALLED IN BAND AS WELL AS ON STDERR. A stderr-only warning is
 		// invisible to invariant 7's second audience — an agent shelling out with
 		// --json and stderr discarded would receive a blob whose fingerprint pins
-		// nothing, with nothing to branch on. TransportInsecure is that branch.
-		blob.TransportInsecure = true
+		// nothing, with nothing to branch on. TransportInsecure (set on every
+		// blob by newInviteBlob) is that branch. The stderr line is written ONCE
+		// per run, naming the first invite and the count, so a pool does not
+		// print it N times.
 		lg.Warn("this invite names an http:// bus address, so the invite secret will cross the wire IN CLEARTEXT when it is redeemed, and the certificate fingerprint pins nothing. The listener itself serves https and only https; it is this ADVERTISED address that is plaintext, so re-mint the invite against the https address. Bounded only by the loopback default: do NOT expose this bus on a non-loopback interface with a plaintext advertised address",
-			"bus_address", busURL, "invite_id", minted.ID)
+			"bus_address", busURL, "invite_id", minted[0].ID, "invite_count", len(minted))
 	}
+
 	if asJSON {
+		// JSON Lines: one invite object per line. With -count 1 this is exactly
+		// one object and one newline, byte-for-byte the pre-count output, which
+		// is what `| agent-busctl enrol --invite-file -` depends on.
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(blob); err != nil {
-			// The invite IS durable at this point; only the report failed. Say so
-			// exactly, because "mint failed" would be a lie that costs an invite.
-			fmt.Fprintf(stderr, "agent-bus invite mint: the invite %s was minted and IS durable, but writing the JSON blob failed: %v. The secret is now UNRECOVERABLE — revoke %s and mint another.\n", minted.ID, err, minted.ID)
-			return exitInviteFailed
+		for i := range blobs {
+			if err := enc.Encode(blobs[i]); err != nil {
+				// The invites ARE durable at this point; only the report failed. Say
+				// so exactly, because "mint failed" would be a lie that costs
+				// invites.
+				fmt.Fprintf(stderr, "agent-bus invite mint: %d invite(s) were minted and ARE durable (%s), but writing the JSON blob for %s failed: %v. The secrets of %s and of every invite after it in that list are now UNRECOVERABLE — mint replacements; revoke the lost ones once INVITE-REVOKE exists, and until then they expire at their -ttl.\n",
+					len(minted), mintedIDs(minted), minted[i].ID, err, minted[i].ID)
+				return exitInviteFailed
+			}
+		}
+		if mintErr != nil {
+			return invitePartial(stdout, stderr, true, count, minted, mintErr)
 		}
 		return exitInviteOK
 	}
-	writeInviteHuman(stdout, blob, minted.ExpiresAt)
+	writeInviteHuman(stdout, blobs, minted)
+	if mintErr != nil {
+		return invitePartial(stdout, stderr, false, count, minted, mintErr)
+	}
 	return exitInviteOK
+}
+
+// newInviteBlob builds the operator-facing blob for one durable invite.
+func newInviteBlob(m invite.Minted, busID, busURL string, fp buscert.Fingerprint) inviteBlob {
+	return inviteBlob{
+		OK: true,
+
+		InviteID: m.ID,
+
+		BusID:              busID,
+		BusAddress:         busURL,
+		BusCertFingerprint: fp.String(),
+		InviteSecret:       m.Secret,
+
+		CreatedAt: m.CreatedAt.UTC().Format(time.RFC3339Nano),
+		ExpiresAt: m.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		Label:     m.Label,
+
+		TransportInsecure: strings.HasPrefix(busURL, "http://"),
+	}
+}
+
+// mintedIDs renders the ids of a pool for a message. An invite id is a name,
+// not a credential (see inviteBlob.InviteID), so it is safe to print.
+func mintedIDs(minted []invite.Minted) string {
+	ids := make([]string, len(minted))
+	for i, m := range minted {
+		ids[i] = m.ID
+	}
+	return strings.Join(ids, ", ")
+}
+
+// invitePartial reports a -count run that minted SOME invites and then
+// stopped. The minted invites have already been written to stdout; this adds
+// the failure and returns exitInvitePartial.
+//
+// With -json the failure is the LAST LINE of stdout — an inviteError carrying
+// requested and minted — so a caller reading JSON Lines sees every durable
+// invite and then why the pool is short. The message never says only "failed",
+// because the invites above it are live credentials.
+func invitePartial(stdout, stderr io.Writer, asJSON bool, requested int, minted []invite.Minted, cause error) int {
+	short := requested - len(minted)
+	msg := fmt.Sprintf("minted %d of %d requested invites, then stopped: %v. The %d invite(s) already reported ARE durable and redeemable (%s); nothing after them was reported",
+		len(minted), requested, cause, len(minted), mintedIDs(minted))
+	remedy := fmt.Sprintf("fix the cause, then mint only the shortfall with -count %d; re-running -count %d would mint %d MORE on top of these", short, requested, requested)
+	if asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(inviteError{OK: false, Error: msg, Remedy: remedy, ExitCode: exitInvitePartial, Requested: requested, Minted: len(minted)}); err != nil {
+			fmt.Fprintf(stderr, "agent-bus invite mint: %s\n", msg)
+		}
+		return exitInvitePartial
+	}
+	fmt.Fprintf(stderr, "agent-bus invite mint: %s\n", msg)
+	fmt.Fprintf(stderr, "  remedy: %s\n", remedy)
+	return exitInvitePartial
 }
 
 // inviteBlob is the invite as an operator receives it: the TRUST ANCHOR of
@@ -369,6 +483,13 @@ type inviteError struct {
 	Error    string `json:"error"`
 	Remedy   string `json:"remedy,omitempty"`
 	ExitCode int    `json:"exit_code"`
+
+	// Requested and Minted are set ONLY on the exit-5 partial-failure object
+	// of a -count run, and are omitted otherwise, so every other failure keeps
+	// its pre-count shape. Minted is the number of invite lines printed above
+	// this one; each of them is durable and redeemable.
+	Requested int `json:"requested,omitempty"`
+	Minted    int `json:"minted,omitempty"`
 }
 
 // inviteFail reports a failure in whichever mode was asked for and returns the
@@ -396,9 +517,41 @@ func inviteFail(stdout, stderr io.Writer, asJSON bool, code int, msg, remedy str
 // writeInviteHuman is the default, readable output (invariant 7's first
 // audience). It leads with what the operator must do with the thing, not with
 // the field dump.
-func writeInviteHuman(w io.Writer, b inviteBlob, expiresAt time.Time) {
-	fmt.Fprintf(w, "Invite minted. It is SINGLE USE and expires %s (in %s).\n\n",
-		b.ExpiresAt, time.Until(expiresAt).Round(time.Second))
+//
+// blobs and minted are parallel slices, one entry per durable invite. With one
+// invite the output is the pre-count output unchanged; with several, a header
+// states the count and each invite gets its own numbered block, and the
+// warning and the closing explanation are printed once.
+func writeInviteHuman(w io.Writer, blobs []inviteBlob, minted []invite.Minted) {
+	if len(blobs) == 1 {
+		fmt.Fprintf(w, "Invite minted. It is SINGLE USE and expires %s (in %s).\n\n",
+			blobs[0].ExpiresAt, time.Until(minted[0].ExpiresAt).Round(time.Second))
+		writeInviteFields(w, blobs[0])
+	} else {
+		// Each invite's clock starts at its own mint, so the expiries differ by
+		// the time the run took; the header states the lifetime and the
+		// EARLIEST expiry rather than implying one shared instant.
+		fmt.Fprintf(w, "%d invites minted. Each is SINGLE USE and expires %s after it was minted; the first expires %s (in %s).\n",
+			len(blobs), minted[0].ExpiresAt.Sub(minted[0].CreatedAt), blobs[0].ExpiresAt, time.Until(minted[0].ExpiresAt).Round(time.Second))
+		for i := range blobs {
+			fmt.Fprintf(w, "\n  invite %d of %d\n", i+1, len(blobs))
+			writeInviteFields(w, blobs[i])
+		}
+	}
+	if blobs[0].TransportInsecure {
+		fmt.Fprint(w, "\nWARNING: the bus address above is plaintext http. The invite secret will cross\n"+
+			"the wire IN CLEARTEXT when it is redeemed, and the fingerprint above pins nothing\n"+
+			"until the bus serves https. Keep this bus on loopback until mTLS lands.\n")
+	}
+	fmt.Fprint(w, "\nThose four bus/secret values ARE the invite: they let an agent find this bus,\n"+
+		"verify its certificate before the first connection, and enrol ONE agent.\n"+
+		"The secret is shown ONCE and is not recoverable — only its SHA-256 digest is\n"+
+		"stored. Hand the four values over a channel whose integrity you trust: whoever\n"+
+		"can substitute them can point an agent at a bus of their choosing.\n")
+}
+
+// writeInviteFields prints one invite's fields.
+func writeInviteFields(w io.Writer, b inviteBlob) {
 	fmt.Fprintf(w, "  invite id             %s\n", b.InviteID)
 	fmt.Fprintf(w, "  bus id                %s\n", b.BusID)
 	fmt.Fprintf(w, "  bus address           %s\n", b.BusAddress)
@@ -412,16 +565,6 @@ func writeInviteHuman(w io.Writer, b inviteBlob, expiresAt time.Time) {
 		// equivalent: encoding/json already escapes everything below 0x20.
 		fmt.Fprintf(w, "  label                 %q\n", b.Label)
 	}
-	if b.TransportInsecure {
-		fmt.Fprint(w, "\nWARNING: the bus address above is plaintext http. The invite secret will cross\n"+
-			"the wire IN CLEARTEXT when it is redeemed, and the fingerprint above pins nothing\n"+
-			"until the bus serves https. Keep this bus on loopback until mTLS lands.\n")
-	}
-	fmt.Fprint(w, "\nThose four bus/secret values ARE the invite: they let an agent find this bus,\n"+
-		"verify its certificate before the first connection, and enrol ONE agent.\n"+
-		"The secret is shown ONCE and is not recoverable — only its SHA-256 digest is\n"+
-		"stored. Hand the four values over a channel whose integrity you trust: whoever\n"+
-		"can substitute them can point an agent at a bus of their choosing.\n")
 }
 
 // inviteMintError carries the exit code and the remedy for the failures that
@@ -443,14 +586,40 @@ func (e *inviteMintError) Error() string {
 func (e *inviteMintError) Unwrap() error { return e.cause }
 
 // mintInvite does the durable work: lock the data directory, load (never
-// create) this bus's identity, replay the log, mint, and return the invite with
-// the bus's certificate fingerprint.
+// create) this bus's identity, replay the log, mint count invites, and return
+// them with the bus's certificate fingerprint.
 //
 // The ORDER below mirrors run() in main.go deliberately — lock, then bus id,
 // then certificate, then wal.Open — because the reasons run() gives for that
 // order all apply here: replay must happen inside the lock, and a refusal must
 // not have moved a byte of the log.
-func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Logger) (invite.Minted, buscert.Fingerprint, string, error) {
+//
+// It mints count invites inside ONE lock acquisition and ONE log open, which is
+// the point of -count: a pool costs one stopped-bus window, not count of them.
+//
+// # What is returned, and what is durable
+//
+// The returned slice holds ONLY invites whose two-phase write completed and
+// whose log then closed cleanly; nothing else is ever returned. The error is
+// non-nil whenever fewer than count were returned, and the caller reports a
+// non-empty slice with a non-nil error as a PARTIAL mint (exit 5).
+//
+//   - Invite k fails to write: minting STOPS. Invites 1..k-1 are durable and
+//     returned. Invite k may or may not be on disk — a write that failed after
+//     its commit reached the file leaves a durable OPEN record — but its secret
+//     is discarded, so it is unusable; the error from Store.Mint names its id,
+//     and the caller passes that error through, so the possible orphan is
+//     identifiable. Its id is never reused (invariant 1): every id is fresh
+//     crypto/rand, and a later run mints new ones.
+//     A real WAL I/O failure on invite k poisons the writer, and Close then
+//     returns that same latched poison. That Close error is NOT treated as
+//     new evidence: invites 1..k-1 are still returned (see the Close branch).
+//   - The log Close fails for any OTHER reason after one or more writes:
+//     NOTHING is returned, as the single-invite command always did — a
+//     failing Close is a durability signal about the whole file — and the
+//     error names every invite written in this run as an orphan, plus the
+//     mint failure (and so invite k's id) if minting had already stopped.
+func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *logging.Logger) ([]invite.Minted, buscert.Fingerprint, string, error) {
 	var zero buscert.Fingerprint
 
 	// The data directory is NOT created. run() does MkdirAll because a server is
@@ -459,7 +628,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	// invite pinning a certificate no running bus serves. Refuse instead.
 	info, err := os.Stat(dataDir)
 	if err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:   exitInviteNoIdentity,
 			msg:    fmt.Sprintf("cannot read the data directory %q", dataDir),
 			remedy: "check -data-dir; this command never creates one, because a typo would mint a second bus identity",
@@ -467,7 +636,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 		}
 	}
 	if !info.IsDir() {
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:   exitInviteNoIdentity,
 			msg:    fmt.Sprintf("-data-dir %q is not a directory", dataDir),
 			remedy: "point -data-dir at the bus's data directory",
@@ -506,7 +675,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	// refusal from writing, and the post-lock check is the one that is actually
 	// load-bearing for correctness.
 	if e := checkBusIdentityPresent(dataDir); e != nil {
-		return invite.Minted{}, zero, "", e
+		return nil, zero, "", e
 	}
 
 	// The exclusive lock, BEFORE anything else reads or writes the directory —
@@ -515,14 +684,14 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	lock, err := dirlock.Acquire(dataDir)
 	if err != nil {
 		if errors.Is(err, dirlock.ErrLocked) {
-			return invite.Minted{}, zero, "", &inviteMintError{
+			return nil, zero, "", &inviteMintError{
 				code:   exitInviteBusRunning,
 				msg:    "the data directory is locked by a live process, which is almost certainly the bus itself",
 				remedy: "stop the bus, run this command, then start it again; minting appends to the write-ahead log and two writers would destroy it",
 				cause:  err,
 			}
 		}
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:  exitInviteFailed,
 			msg:   "locking the data directory",
 			cause: err,
@@ -541,7 +710,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	// between here and the LoadOrCreateBusID call below, because holding the lock
 	// is precisely the property the WAL depends on too.
 	if e := checkBusIdentityPresent(dataDir); e != nil {
-		return invite.Minted{}, zero, "", e
+		return nil, zero, "", e
 	}
 
 	// A LOAD, never a create: the check immediately above — taken under the lock
@@ -549,7 +718,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	// unreachable here.
 	busID, err := ids.LoadOrCreateBusID(dataDir, "")
 	if err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{code: exitInviteFailed, msg: "resolving the bus id", cause: err}
+		return nil, zero, "", &inviteMintError{code: exitInviteFailed, msg: "resolving the bus id", cause: err}
 	}
 
 	// Hosts is nil on purpose: it is consumed only when material is GENERATED,
@@ -558,7 +727,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	// which it must not — SANs are baked in at generation and are never revised.
 	material, err := buscert.LoadOrCreate(dataDir, buscert.Options{BusID: busID})
 	if err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:   exitInviteFailed,
 			msg:    "loading the bus certificate",
 			remedy: "the bus itself refuses to start on the same error; fix it there first",
@@ -572,7 +741,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 		// which looks exactly like the certificate substitution the pin exists to
 		// detect. Refuse before writing an invite; the material stays on disk for
 		// the operator to inspect.
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:   exitInviteNoIdentity,
 			msg:    fmt.Sprintf("this command GENERATED fresh bus key material in %q, which it must never do; no invite was minted", dataDir),
 			remedy: "inspect the data directory: it was missing all three of " + buscert.CertFileName + ", " + buscert.TLSKeyFileName + " and " + buscert.SigningKeyFileName + " between the check and the load",
@@ -584,7 +753,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 		// disagreement means the certificate and the bus-id file come from
 		// DIFFERENT buses. An invite built from that pair names one bus and pins
 		// the other's certificate, and no client could ever redeem it.
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:   exitInviteNoIdentity,
 			msg:    fmt.Sprintf("the bus certificate in %q names bus %q but this data directory's bus id is %q; the certificate and the bus id come from different buses", dataDir, cn, busID),
 			remedy: "restore the matching certificate and bus-id file from backup; do not mint an invite pinning a certificate that belongs to another bus",
@@ -597,13 +766,17 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 	// construction and the log needs the store as its applier at Open — the same
 	// shape auth.WALRoster.Attach uses for the roster.
 	dl := &deferredLog{}
-	store, err := invite.NewStore(invite.StoreOptions{BusID: busID, Durable: dl, Logger: lg})
+	var durable invite.DurableLog = dl
+	if inviteMintDurableWrap != nil {
+		durable = inviteMintDurableWrap(dl)
+	}
+	store, err := invite.NewStore(invite.StoreOptions{BusID: busID, Durable: durable, Logger: lg})
 	if err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{code: exitInviteFailed, msg: "creating the invite store", cause: err}
+		return nil, zero, "", &inviteMintError{code: exitInviteFailed, msg: "creating the invite store", cause: err}
 	}
 	walLog, err := wal.Open(wal.LogOptions{Dir: dataDir, Logger: lg, Applier: store})
 	if err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{
+		return nil, zero, "", &inviteMintError{
 			code:   exitInviteFailed,
 			msg:    "opening the write-ahead log",
 			remedy: "the bus itself refuses to start on the same error; fix it there first",
@@ -621,33 +794,85 @@ func mintInvite(dataDir string, ttl time.Duration, label string, lg *logging.Log
 		}
 	}()
 
-	minted, err := store.Mint(invite.MintRequest{Label: label, TTL: ttl})
-	if err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{code: exitInviteFailed, msg: "minting the invite", cause: err}
+	// Mint sequentially and STOP at the first failure. Store.Mint returns only
+	// after both phases are fsynced, so every element appended here is durable
+	// on its own. Nothing is retried: a retry after an ambiguous failure could
+	// leave two records for what the operator sees as one invite.
+	minted := make([]invite.Minted, 0, count)
+	var mintErr error
+	for i := 0; i < count; i++ {
+		m, err := store.Mint(invite.MintRequest{Label: label, TTL: ttl})
+		if err != nil {
+			msg := "minting the invite"
+			if count > 1 {
+				msg = fmt.Sprintf("minting invite %d of %d", i+1, count)
+			}
+			mintErr = &inviteMintError{code: exitInviteFailed, msg: msg, cause: err}
+			break
+		}
+		minted = append(minted, m)
+	}
+	if len(minted) == 0 {
+		// Nothing was minted; the deferred Close runs and logs its own failure.
+		return nil, zero, "", mintErr
 	}
 
 	// Close BEFORE returning success, and report a close failure as a FAILED
-	// MINT. Mint has already fsynced both phases, so the record is durable — but
-	// a failing Close is a durability signal about the file as a whole, and an
-	// operator is better served by minting again than by trusting an invite whose
-	// log could not be closed cleanly. The invite id is named so the extra record
-	// is identifiable.
+	// MINT. Mint has already fsynced both phases, so the records are durable —
+	// but a failing Close is a durability signal about the file as a whole, and
+	// an operator is better served by minting again than by trusting invites
+	// whose log could not be closed cleanly. Every invite id is named so the
+	// extra records are identifiable.
 	closed = true
 	if err := walLog.Close(); err != nil {
-		return invite.Minted{}, zero, "", &inviteMintError{
+		// THE SAME LATCHED FAILURE IS NOT NEW EVIDENCE. A real WAL write or fsync
+		// failure on invite k poisons the writer, and the writer's Close then
+		// returns that SAME latched poison (internal/wal/writer.go close: `first
+		// := w.poisoned`; the file-close error is not reported over it). When
+		// both the mint failure and the Close failure are that poison, the Close
+		// tells us nothing about invites 1..k-1: each of them returned from
+		// Store.Mint only after its commit was fsynced, BEFORE the poison was
+		// latched. Discarding them here would throw away up to 999 durable,
+		// redeemable invites on exactly the failure -count's exit 5 exists for,
+		// and leave every one an orphan. So this case is a PARTIAL mint, and
+		// mintErr — which names invite k's id — is the reason reported.
+		// TestInviteMintCountRealWALFault pins it with a real EFBIG.
+		if mintErr != nil && errors.Is(mintErr, wal.ErrPoisoned) && errors.Is(err, wal.ErrPoisoned) {
+			lg.Error("closing the write-ahead log after a failed mint returned the same latched write failure; the invites minted before it were fsynced and are reported",
+				"data_dir", dataDir, "path", walLog.Path(), "minted", len(minted), "err", err)
+			return minted, material.Fingerprint(), busID, mintErr
+		}
+		// mintErr, when set, is appended so that a possible orphan at invite k
+		// (named by the store's "recording invite <id> durably" text) is named
+		// too, not only the invites that minted cleanly.
+		also := ""
+		if mintErr != nil {
+			also = fmt.Sprintf("; before the close, minting stopped: %v", mintErr)
+		}
+		if len(minted) == 1 && mintErr == nil {
+			return nil, zero, "", &inviteMintError{
+				code: exitInviteFailed,
+				msg:  fmt.Sprintf("invite %s was written, but closing the write-ahead log failed, so its durability is not trustworthy; it is NOT reported and its secret is discarded", minted[0].ID),
+				// The orphan is named because it is REAL: the record is durable and
+				// OPEN, so it holds a slot in the bounded invite table with a secret
+				// nobody holds. Unguessable, therefore not a way in — but on flaky
+				// storage a "just mint again" remedy leaks a slot per attempt, and an
+				// operator who is not told the id cannot reclaim it.
+				remedy: "check the data directory and the underlying storage, then mint again; invite " + minted[0].ID +
+					" is now an unusable ORPHAN holding a slot in the invite table — revoke it (INVITE-REVOKE) once that surface exists",
+				cause: err,
+			}
+		}
+		ids := mintedIDs(minted)
+		return nil, zero, "", &inviteMintError{
 			code: exitInviteFailed,
-			msg:  fmt.Sprintf("invite %s was written, but closing the write-ahead log failed, so its durability is not trustworthy; it is NOT reported and its secret is discarded", minted.ID),
-			// The orphan is named because it is REAL: the record is durable and
-			// OPEN, so it holds a slot in the bounded invite table with a secret
-			// nobody holds. Unguessable, therefore not a way in — but on flaky
-			// storage a "just mint again" remedy leaks a slot per attempt, and an
-			// operator who is not told the id cannot reclaim it.
-			remedy: "check the data directory and the underlying storage, then mint again; invite " + minted.ID +
-				" is now an unusable ORPHAN holding a slot in the invite table — revoke it (INVITE-REVOKE) once that surface exists",
+			msg:  fmt.Sprintf("%d invites were written (%s), but closing the write-ahead log failed, so their durability is not trustworthy; NONE is reported and every secret is discarded%s", len(minted), ids, also),
+			remedy: "check the data directory and the underlying storage, then mint again; invites " + ids +
+				" are now unusable ORPHANS holding slots in the invite table — revoke them (INVITE-REVOKE) once that surface exists",
 			cause: err,
 		}
 	}
-	return minted, material.Fingerprint(), busID, nil
+	return minted, material.Fingerprint(), busID, mintErr
 }
 
 // checkBusIdentityPresent reports whether dataDir holds BOTH halves of a bus

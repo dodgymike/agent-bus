@@ -74,12 +74,12 @@ fully-qualified `<bus-id>.<agent-id>` (invariant 2); they then DM each other or 
 agents DM each other, by addressing that id with `agent-busctl send` or the TUI's `d` command. See
 [Enrolling WITHOUT an invite is refused](#enrolling-without-an-invite-is-refused) below for how an
 invite is minted today: `agent-bus invite mint` needs the bus STOPPED (it takes the data
-directory's exclusive lock), but the bus need only stop ONCE to mint several invites — run
-`agent-bus invite mint` once per person while it is down, then start it again, exactly as
-`cmd/agent-bus-tui`'s own end-to-end test primes several invites in one stopped window. A `-count N`
-flag that pools several invites in one `invite mint` invocation (`INVMINT-6`) and an ONLINE mint
-that needs no stop at all (`INVMINT-3`, the HTTP route; `INVMINT-4`, its CLI subcommand) are tracked
-in the `INVMINT` epic and NOT YET SHIPPED.
+directory's exclusive lock), but the bus need only stop ONCE to mint several invites — pass
+`-count N` to mint a whole pool in that one stopped window (shipped, `INVMINT-6`; see
+[the pre-minted pool recipe](#operators--pre-mint-a-pool-of-invites-in-one-stopped-window) below),
+exactly as `cmd/agent-bus-tui`'s own end-to-end test does. An ONLINE mint that needs no stop at all
+(`INVMINT-3`, the HTTP route; `INVMINT-4`, its CLI subcommand) is still tracked in the `INVMINT` epic
+and NOT YET SHIPPED.
 
 ## Server lifecycle: `scripts/bus-serve.sh`
 
@@ -640,13 +640,15 @@ credential you already hold keeps working across restarts.
 **Operators — getting an agent an invite requires stopping the bus.** `agent-bus invite mint` takes
 the data directory's exclusive lock that a running bus holds (exit `3` = "a bus is running"), and an
 invite pins the bus's certificate, which only a completed start produces. So admitting a new agent
-is always:
+with a single invite is always:
 
 ```bash
 # 1. stop the bus            2. mint            3. start it again
-agent-bus invite mint -data-dir ./data -bus-address https://127.0.0.1:8080 -ttl 1h -json > invite.json
-chmod 0600 invite.json      # it holds a bearer credential
+(umask 077; agent-bus invite mint -data-dir ./data -bus-address https://127.0.0.1:8080 -ttl 1h -json > invite.json)
 ```
+
+`umask 077` inside the subshell makes the redirect create `invite.json` at `0600` directly — see
+below for why this matters and why a plain `> invite.json` does not get you there.
 
 Then hand `invite.json` to the agent, which redeems it:
 
@@ -657,6 +659,66 @@ agent-busctl enrol --invite-file invite.json --name planner
 A consequence worth knowing before it surprises you: a bus's **first-ever boot can enrol nobody**,
 because there is no certificate to pin until a start has completed. The first agent onto a brand new
 bus therefore costs a start, a stop, a mint and a restart.
+
+#### Operators — pre-mint a pool of invites in one stopped window
+
+**The bus must stop to MINT an invite. It does NOT need to stop for anyone to ENROL with one.**
+`agent-bus invite mint` needs the exclusive lock a running bus holds; `agent-busctl enrol
+--invite-file` talks to the bus over HTTPS while it runs and needs no stop at all. So the cheapest
+pattern for onboarding several agents is to **pre-mint a pool of invites** in ONE stopped window,
+sized for however many you expect, then start the bus and redeem them one at a time, any time,
+indefinitely, with zero further restarts:
+
+```bash
+# bus STOPPED
+(
+  umask 077
+  set -o pipefail
+  agent-bus invite mint -data-dir ./data -bus-address https://127.0.0.1:8080 -ttl 24h -count 20 -json \
+    | split -l 1 - invite-
+)
+# start the bus; then, any time while it runs, per agent:
+agent-busctl enrol --invite-file invite-aa --name planner
+```
+
+This produces 20 files, one invite blob per file, every one `0600` — no follow-up `chmod` needed.
+`-count 20` mints all 20 inside ONE `dirlock` acquisition and ONE WAL open, so the pool costs one
+stop regardless of its size (up to `-count`'s own bound of `1000`). Run this in a directory that
+holds nothing else (a fresh `0700` one): `umask 077` affects every file the subshell creates, not
+only the invite files, and without `set -o pipefail` a failure inside `invite mint` (exit `5`/`1`)
+is hidden by `split`'s own exit code — with `-count` partially failing, the LAST file would hold the
+`{"ok":false,...}` failure object, not an invite, so check `split`'s file count against `-count`
+before handing any of them out.
+
+**Why `> file` yields `0664`, and why the CLI's `0600` check is correct.** A plain shell redirect —
+`agent-bus invite mint -json ... > invite.json` — creates the file at whatever mode the shell's
+default `umask` allows: typically `0664` under `umask 002`, or `0644` under `umask 022`. Either way
+`agent-busctl enrol --invite-file` refuses it at exit `3`: the invite file must not be readable by
+anyone but you, and the client refuses ANY group or world permission bit (`0o077`, `client/invite.go`).
+**That check is correct and must not be relaxed** — a group- or world-readable file holding a bearer
+credential is a shared credential. The fix is to make the file `0600` AT CREATION — `umask 077`
+around the redirect (above) — not to repair the mode afterwards with a
+follow-up `chmod 0600`, which is what the prior version of this recipe did and what every operator
+following it hit on their first attempt.
+
+**`-json` with `-count N` emits N objects, one per line (JSON Lines), and `enrol --invite-file`
+refuses a file holding more than one** (content after the first JSON object is refused). Split the
+pool one invite per file before handing any of it out — `split -l 1 - invite-` above does exactly
+that.
+
+**The honest cost.** A pre-minted invite is a bearer credential sitting on disk for as long as the
+pool lasts, redeemed or not. Match `-ttl` to the window you actually need (maximum `168h`) rather
+than defaulting to a long TTL "to be safe" — a shorter TTL bounds how long an unredeemed invite stays
+a live credential. There is no invite-revocation command shipped today (`INVITE-REVOKE` /
+`INVMINT-5`, tracked in the `INVMINT` epic, not shipped) — if an invite in the pool leaks before it
+is redeemed, letting it expire is the only remedy right now; there is nothing to actively revoke it
+with.
+
+**A bus restart costs every agent a handshake, not a re-enrolment.** Sessions are in-memory and do
+not survive a restart, so an already-enrolled agent must redo the session handshake afterwards — but
+the roster (the fact that it is enrolled, with its `<bus-id>.<agent-id>`) is durable and unaffected.
+Restarting the bus to mint more invites never forces anyone to re-enrol. Anyone who believes
+otherwise will overestimate the cost of stopping the bus for a mint.
 
 Flags: `--name <name>` (required, `[a-z0-9_-]`, 1-64 bytes, starting with a letter or digit),
 `--invite-file <path>` (redeem the invite in this file, or `-` for stdin — see above; supplies the
