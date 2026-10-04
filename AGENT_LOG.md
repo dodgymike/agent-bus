@@ -8905,3 +8905,53 @@ edge. INVMINT-3 and INVMINT-4 are both `status=todo` and otherwise unblocked.
 Skip recorded (docs-and-tests carve-out, no guard file, no control-plane file): reviewer and security
 both SKIPPED for this task. Paths touched: `DECISIONS.md`, `AGENT_LOG.md`. No mirror regen (per
 brief).
+
+## 2026-10-04 — INVMINT-8: operator session plane, server side (feature-runner)
+
+Task `6cf2f907-0a29-4085-b1f3-28d47d87b966`. Mounts `POST /v1/operator/session/begin`,
+`POST /v1/operator/session/complete` and `GET /v1/operator/whoami` over `auth.OperatorService`.
+Invariants read in full: 1, 2, 3, 6, 7, 10, 11.
+
+- `internal/httpapi/operatormount.go` (new): route constants; `mountOperatorRoute` is the only writer
+  of `s.operatorRoutes` and refuses a path on `unauthenticatedRoutes`, a peer route, a duplicate, an
+  unknown class or a nil handler. Two classes: HANDSHAKE (begin, complete) and ACTION (whoami).
+  `Server.OperatorRoutes()` returns a sorted copy.
+- `internal/httpapi/operatorsession.go` (new): `serveOperatorRoute` (the authMiddleware operator
+  arm), `OperatorPrincipalFromContext` (context key 4), the three handlers, `writeOperatorAuthError`.
+  The arm never calls the agent `Authenticate`. No client certificate -> 401. Certificate errors ->
+  403. Credential failures -> 401. Capacity -> 503. Every refusal uses the one body "operator
+  credential refused". The fingerprint is taken only from `ClientCertFingerprintFromContext`.
+- `internal/httpapi/authmw.go`: operator arm after the peer arm and before the agent bearer path;
+  allow-list comment names the operator routes as excluded.
+- `internal/httpapi/server.go`: `Options.Operators`, mounted after the peer surface.
+- `cmd/agent-bus/main.go`: `auth.NewOperatorService(operatorRegistry, ...)` after `Attach`; fatal on
+  error; passed as `Options.Operators`. `cmd/agent-bus/operator.go`: the "no non-test caller"
+  comment is replaced.
+- `CONTRACTS-HTTP.md`: three Routes rows plus the section "Operator session plane".
+
+Deviation from the task text, deliberate: deliverable 3's startup Warn ("operators in the registry
+but no service wired") is not implemented. `cmd/agent-bus` builds the service unconditionally and a
+construction error stops startup, so that state cannot occur in the binary. An embedder with
+`Options.Operators == nil` gets no operator routes and 401 on the paths (tested). Reviewer judged
+this acceptable.
+
+Tests: `internal/httpapi/operatorsession_invmint8_test.go` (`TestOperatorSessionRoutes`,
+`TestOperatorAuthPlanesDisjoint` — a GUARD) and `cmd/agent-bus/operatorserver_invmint8_test.go`
+(`TestOperatorServiceWiredIntoServer`, a real child server with an operator added by the offline
+subcommand). RED before: proof-check VACUOUS (tests_run=0, empty_pkgs=2). Mutations observed RED:
+the allow-list refusal deleted from the mount helper; `Operators` unwired in main.go; the operator
+arm moved after the agent path; the handshake cert-presence check skipped (caught after
+test-engineer added a log assertion to (d)); the arm falling back to the agent `Authenticate` (caught
+after security's finding, by a test-only ACTION probe route in (a)).
+
+Chain: spec-keeper (in_progress), implementation and tests by feature-runner inline (no separate
+implementer spawn), test-engineer (sonnet), reviewer (opus) PASS, security (opus) CHANGES-REQUIRED
+on guard arm (a), fixed test-only and sent back for re-verification. Documentation: CONTRACTS-HTTP.md
+written by feature-runner, checked by the reviewer against the code. No skipped tier. Not
+AGENT_PROTOCOL.md: the operator plane is not agent-facing; the CLI half is INVMINT-9 (client) and
+INVMINT-10 (`agent-busctl operator whoami`).
+
+Follow-ups noted, not filed: the operator handshake routes are not in the per-source auth rate
+limiter (reviewer P2); `CompleteSession` checks revocation before the certificate binding, so a
+holder of a pending token over the wrong certificate sees 401 vs 403 depending on revocation
+(reviewer P2, pre-existing `internal/auth`).

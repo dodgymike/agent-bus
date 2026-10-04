@@ -37,12 +37,15 @@ package main
 //
 // # SCOPE, stated plainly so nobody draws the easy wrong conclusion
 //
-// This delivers the PRINCIPAL and the AUTHORIZATION CHECK. It adds NO admin
-// route. Nothing on the wire consumes an OperatorPrincipal yet — AUTH-7 (clear
-// an agent's sessions), INVMINT (online invite mint) and CONV-AUTHZ-ADMIN are
-// the consumers, each a separate task with its own gates, and
-// auth.NewOperatorService still has no non-test caller. AUTH-10-WIRING did NOT
-// change that sentence and must not be read as softening it.
+// This file delivers the PRINCIPAL and its offline management. The ONLINE
+// session plane is INVMINT-8: cmd/agent-bus/main.go builds
+// auth.NewOperatorService over the replayed registry and httpapi mounts POST
+// /v1/operator/session/begin, POST /v1/operator/session/complete and GET
+// /v1/operator/whoami, authenticated by the operator's client certificate and
+// session token. whoami is the only route that consumes an OperatorPrincipal
+// so far; the admin ACTIONS -- INVMINT (online invite mint), AUTH-7 (clear an
+// agent's sessions) and CONV-AUTHZ-ADMIN -- are separate tasks with their own
+// gates. Adding and revoking an operator is still offline (below).
 //
 // What AUTH-10-WIRING (2026-08-21) did change: a record written here is durable
 // AND IT IS NOW REPLAYED BY THE SERVER. This paragraph used to end "see the note

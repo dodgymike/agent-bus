@@ -65,6 +65,12 @@ const MaxBearerTokenLen = 512
 // rather than declared here, and mountPeerRoute REFUSES to register a pattern
 // that appears in this map.
 //
+// THE /v1/operator/ ROUTES DO NOT BELONG HERE EITHER (INVMINT-8), for the same
+// reason: they are authenticated by the operator's TLS client certificate and,
+// on action routes, an operator session token. authMiddleware handles them
+// through s.operatorRoute, whose membership only mountOperatorRoute writes, and
+// mountOperatorRoute REFUSES a pattern that appears in this map.
+//
 // Matching is EXACT string equality against r.URL.Path -- no prefix match, no
 // path cleaning, no normalisation, no trailing-slash tolerance. That is
 // deliberate and fail-closed: any non-canonical spelling ("//healthz",
@@ -372,6 +378,21 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		// downstream; see peerprincipal.go.
 		if s.isPeerRoute(r.URL.Path) {
 			next.ServeHTTP(w, r)
+			return
+		}
+
+		// A REGISTERED OPERATOR ROUTE IS AUTHENTICATED BY THE OPERATOR ARM
+		// (INVMINT-8), and it runs BEFORE the agent bearer path so that an
+		// operator path NEVER reaches s.auth.Authenticate and never gets an
+		// agent principal. Like the peer set, membership is DERIVED: only
+		// mountOperatorRoute writes s.operatorRoutes, and it refuses any path
+		// on the allow-list above or in s.peerRoutes. An operator token names
+		// an OPERATOR, not a peer bus, so it does not trigger the peer arm's
+		// reversal clause; serveOperatorRoute says why. The agent arm below
+		// never consults the OperatorService, so an operator token presented
+		// on an agent route is simply an unknown agent token: 401.
+		if class, ok := s.operatorRoute(r.URL.Path); ok {
+			s.serveOperatorRoute(w, r, next, class)
 			return
 		}
 

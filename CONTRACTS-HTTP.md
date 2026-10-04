@@ -68,6 +68,9 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/leave` | bearer | 200 | A repeat call after the agent has already left answers the identical shape with `already_left:true` and `sessions_dropped:0` — no new tombstone is written and nothing is re-applied (invariant 10). Leaving twice is a legitimate retry, never a 409 and never a disconnect. |
 | `POST` | `/v1/leave` | bearer | 500 | An unexpected roster-write failure. `ErrUnknownAgent` (a malformed id) is unreachable on this route — `agent_id` is the server-minted authenticated principal, never client input. |
 | `POST` | `/v1/leave` | bearer | 405 | any method but `POST`; `Allow: POST`. No 400/413/415 on this route — it reads no request body, so there is nothing to reject the shape, size or `Content-Type` of. |
+| `POST` | `/v1/operator/session/begin` | **operator TLS client certificate** (no bearer read); NOT on the allow-list; only registered when `Options.Operators != nil` | 200 / 401 / 403 / 503 | **NEW (INVMINT-8, 2026-10-04).** Issues an OPERATOR challenge. See `## Operator session plane` below. |
+| `POST` | `/v1/operator/session/complete` | **operator TLS client certificate + Ed25519 signature** (no bearer read); NOT on the allow-list | 200 / 401 / 403 / 503 | **NEW (INVMINT-8).** Activates the operator session. See `## Operator session plane` below. |
+| `GET` | `/v1/operator/whoami` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 401 / 403 | **NEW (INVMINT-8).** `{"operator_id","expires_at"}`. See `## Operator session plane` below. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -2708,3 +2711,83 @@ that ends still `accepted`/`in_flight`, `7` (`ExitRejected`) for `--wait` that s
 `refused`/`undeliverable`, `8` (`ExitEmpty`) for `--wait` that ends `unknown`. As with the recipient
 route above, this is the ONLY status branch this route has after authentication — the row data, not
 the HTTP status, carries the outcome.
+
+## Operator session plane: `POST /v1/operator/session/begin`, `POST /v1/operator/session/complete`, `GET /v1/operator/whoami` (`INVMINT-8`, added 2026-10-04)
+
+An OPERATOR administers the bus (`DECISIONS.md` 2026-10-04 "INVMINT-1": online operator actions
+are authorised by the operator principal). An operator is not an agent. These routes are the
+generic operator session plane; the admin ACTIONS (online invite mint INVMINT-3, AUTH-7,
+CONV-AUTHZ-ADMIN) are separate routes that will mount through the same helper.
+
+**Client half (invariant 7):** the CLI that drives these routes is INVMINT-9 (`client/` operator
+session) and INVMINT-10 (`agent-busctl operator whoami`). Until those land there is no supported
+client; do not hand-write calls to these routes.
+
+**Registration.** Mounted only when `httpapi.Options.Operators` (`*auth.OperatorService`) is set.
+`cmd/agent-bus` always sets it (`auth.NewOperatorService` over the replayed operator registry; a
+construction failure stops startup). With it nil, none of the three paths is mounted and each falls
+to the agent arm, which answers 401. Paths are EXACT: `/v1/operator/` is not registered as a subtree,
+and a non-canonical spelling (`/v1/operator/whoami/`, `/v1/operator//whoami`) is not an operator
+route and is refused 401 by the agent arm. **None of the three is in the discovery document** — it
+is agent-facing and served anonymously; a test asserts `/v1/operator` does not appear in it.
+
+**Authentication — the operator arm of `authMiddleware`.** None of these paths is on
+`unauthenticatedRoutes`; the allow-list is unchanged at six entries. Membership comes only from
+`mountOperatorRoute`, which refuses a path on the allow-list or already mounted as a peer route.
+For an operator path the arm:
+
+- never calls the agent `auth.Service.Authenticate` and never attaches an agent principal. An agent
+  token or agent certificate never satisfies an operator route; an operator token on an agent route
+  is an unknown agent token (401) — the agent arm never consults the operator service;
+- requires a client certificate on EVERY operator route. The fingerprint comes from the TLS
+  connection state (the same source as the agent cross-check), never from a header or body. An
+  out-of-date certificate counts as none;
+- HANDSHAKE routes (begin, complete): reads no bearer; the handler passes the connection's
+  fingerprint to `OperatorService.BeginSession` / `CompleteSession`;
+- ACTION routes (whoami and every later operator route): `Authorization: Bearer <operator token>`,
+  resolved by `OperatorService.Authenticate(token, <this connection's fingerprint>)`. The token and
+  the certificate must name the SAME operator (invariant 11, unnarrowed). On success the
+  `auth.OperatorPrincipal` is attached under its own context key
+  (`httpapi.OperatorPrincipalFromContext`).
+
+**Refusals.** Every authentication refusal on these routes carries ONE body,
+`{"error":"operator credential refused"}`, so the body does not distinguish unknown operator,
+revoked operator, wrong certificate, expired or pending session, or bad signature. The status
+separates two classes, matching the agent plane:
+
+| Status | When |
+| --- | --- |
+| 401 | No usable client certificate (any operator route; `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`); no usable bearer on whoami (`invalid_request`); a token that is not a live ACTIVE operator session — unknown, pending, expired, or its operator revoked (`invalid_token`); complete with an unknown/expired token or a signature that does not verify (`invalid_token`). |
+| 403 | The connection's certificate is not the one the operator (or the presented token's session) is bound to — including EVERY begin refusal: begin resolves the certificate FIRST, so an unknown, revoked, malformed or different operator id over a client certificate are byte-identical (`auth.errOperatorBeginRefused`). No `WWW-Authenticate`. |
+| 503 | `Retry-After: 5`, `{"error":"server at capacity, retry later"}` — the operator session table (64), or the per-operator pending (8) or active (8) cap. Only reachable by a caller holding a bound operator certificate. |
+
+Strict-decode failures (400 malformed/unknown field/trailing content, 413 over 8 KiB, 415 wrong
+`Content-Type`, 405 wrong method) use the standard bodies of the agent auth routes. Every refusal
+keeps the connection (invariant 10). The server log records each begin, complete, authenticated
+request and refusal with the operator id (when well-formed) and the client-certificate
+fingerprint, never the token or the signature (invariant 6 attribution).
+
+### `POST /v1/operator/session/begin`
+
+Request `{"operator_id":"op:<bus-id>.<name>-<suffix>"}`. 200
+`{"operator_id":"...","token":"...","challenge_expires_at":"<RFC3339Nano UTC>"}` with
+`Cache-Control: no-store`. The token is a credential once completed.
+
+### `POST /v1/operator/session/complete`
+
+Request `{"token":"...","signature":"<standard base64>"}` where the signature is Ed25519 over
+`auth.OperatorSessionSigningContext` (`"agent-bus:operator-session-token:v1:"`) + token, by the
+operator's registered auth key, sent over the SAME client certificate the challenge was issued
+over. A signature under the agent `SessionSigningContext` does not verify here. Invalid base64 is
+400. 200
+`{"operator_id":"...","expires_at":"<RFC3339Nano UTC>","lifetime_seconds":3600,"refresh_after_seconds":2700}`;
+no token is echoed.
+
+### `GET /v1/operator/whoami`
+
+`Authorization: Bearer <operator token>` over the operator's certificate. 200
+`{"operator_id":"...","expires_at":"<RFC3339Nano UTC>"}`. `HEAD` is accepted; other methods 405
+(`Allow: GET, HEAD`). Operator add/revoke is still offline (`agent-bus operator add|revoke`, bus
+stopped), so on a running bus a revocation takes effect at the restart it requires; sessions do not
+survive a restart. In a process holding the registry, `OperatorRegistry.Revoke` drops that
+operator's sessions synchronously and the next whoami is 401.

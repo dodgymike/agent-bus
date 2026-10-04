@@ -360,6 +360,14 @@ type Options struct {
 	// AuthRateLimit and ratelimit.go. It never DISCONNECTS a throttled source
 	// (invariant 10) -- the refusal is a 429 with Retry-After.
 	AuthRateLimit AuthRateLimit
+
+	// Operators is the OPERATOR session service (INVMINT-8). When set, the
+	// operator routes are mounted: POST /v1/operator/session/begin, POST
+	// /v1/operator/session/complete and GET /v1/operator/whoami, each
+	// authenticated by authMiddleware's operator arm and never by the agent
+	// Auth service. nil mounts none of them, and the paths then fall to the
+	// agent arm and are refused 401 (fail closed).
+	Operators *auth.OperatorService
 }
 
 // Server is the HTTP surface of the bus. It implements http.Handler, so main
@@ -448,6 +456,12 @@ type Server struct {
 	// isPeerRoute short-circuits on that.
 	peerRoutes map[string]struct{}
 
+	// operators is the operator session service; nil means no operator route
+	// is mounted. operatorRoutes maps each mounted operator path to its
+	// authentication class and is written ONLY by mountOperatorRoute.
+	operators      *auth.OperatorService
+	operatorRoutes map[string]operatorRouteClass
+
 	// federationExpected records whether this bus has peer records on disk; see
 	// Options.FederationExpected. It is the input GET /v1/readyz uses to tell a
 	// bus that never meant to federate apart from one that meant to and did not
@@ -535,6 +549,8 @@ func New(opts Options) *Server {
 		// A plain bool read from the peer store by the composition root; see
 		// Options.FederationExpected and handleReadyz.
 		federationExpected: opts.FederationExpected,
+
+		operators: opts.Operators,
 	}
 	if s.identity == nil {
 		s.identity = StaticIdentity(DefaultBusID)
@@ -769,6 +785,10 @@ func New(opts Options) *Server {
 	// peermount.go for the whole argument, and mountPeerRoute for why the
 	// wrapping and the recording happen in one function.
 	s.mountPeerSurface(mux)
+
+	// The operator plane (INVMINT-8). AFTER the peer surface, so
+	// mountOperatorRoute can refuse a path that is already a peer route.
+	s.mountOperatorSurface(mux)
 
 	// The catch-all (CORE-8). Registered LAST for readability only --
 	// http.ServeMux resolves by longest matching pattern, not by registration

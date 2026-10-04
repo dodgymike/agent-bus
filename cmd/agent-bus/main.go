@@ -1235,14 +1235,33 @@ func run(cfg Config) error {
 	// through that order is a shape no other applier in this function is in. The
 	// honest cost is stated beside the construction above: unattached is the
 	// FAIL-CLOSED state (Add and Revoke refuse with ErrNotAttached), so attaching
-	// spends a guard rather than adding one. It is safe only while nothing on the
-	// server side holds this registry -- today nothing does.
+	// spends a guard rather than adding one. Since INVMINT-8 the server side
+	// DOES hold this registry -- through the operator session service built
+	// just below -- but only to READ it (BeginSession, CompleteSession and
+	// Authenticate call Get and LiveOperatorForCertFingerprint). The server
+	// still never calls Add or Revoke: those remain the offline `operator
+	// add|revoke` path.
 	//
 	// FATAL, like the four above: a second Attach or a nil log is a wiring fault
 	// in this build, and starting with one would leave the operator plane in a
 	// state no test covers.
 	if err := operatorRegistry.Attach(walLog); err != nil {
 		return fmt.Errorf("attaching the durable operator registry to the write-ahead log: %w", err)
+	}
+	// THE OPERATOR SESSION SERVICE (INVMINT-8), handed to httpapi as
+	// Options.Operators below, which mounts POST /v1/operator/session/begin,
+	// POST /v1/operator/session/complete and GET /v1/operator/whoami.
+	// NewOperatorService calls operatorRegistry.AttachSessions, so a
+	// registry.Revoke drops that operator's live sessions synchronously.
+	// Sessions are in memory only and do not survive a restart (invariant 3).
+	//
+	// FATAL, like Attach above: the only failures are a nil registry or a
+	// registry that already has a session table, both wiring faults in this
+	// build. Starting without the service would serve no operator route, so
+	// there is no "registry has operators but no service" state to warn about.
+	operatorSessions, err := auth.NewOperatorService(operatorRegistry, auth.OperatorOptions{})
+	if err != nil {
+		return fmt.Errorf("building the operator session service: %w", err)
 	}
 	// One line, at INFO, and worded so it can NEVER be read as "enrolment is
 	// open": it is not, as of INVITE-GATE-ENFORCE. This line said the exact
@@ -2193,6 +2212,13 @@ func run(cfg Config) error {
 		// Registers /v1/enroll, /v1/session/begin and /v1/session/complete.
 		// It authenticates NO other route -- that is AUTH-2.
 		Auth: authSvc,
+		// Registers the OPERATOR session plane (INVMINT-8): /v1/operator/session/
+		// begin and /complete (authenticated by the operator's TLS client
+		// certificate, plus the signature on complete) and /v1/operator/whoami
+		// (operator bearer token AND that certificate). The agent Auth service
+		// above never authenticates these routes, and this service never
+		// authenticates an agent route.
+		Operators: operatorSessions,
 		// Makes an invite PRESENTED to /v1/enroll redeemable, atomically with the
 		// enrolment.
 		//
