@@ -9045,3 +9045,27 @@ feature-runner for this task; this note does not claim their verdicts.
 Follow-up for another task: `cmd/agent-bus/main.go` needs
 `BusCertFingerprint: busMaterial.Fingerprint()` added to its `httpapi.Options{...}` construction
 before this route is reachable on a real bus; the CLI half is INVMINT-4.
+
+## 2026-10-04 — INVMINT-3-FU-WIRE-FP: mount the online invite-mint route in the shipped binary (feature-runner)
+
+Task 322c061f-677c-4712-a07c-5da809024e84. `cmd/agent-bus/main.go` now passes
+`BusCertFingerprint: busMaterial.Fingerprint()` in `httpapi.Options`, so
+`POST /v1/operator/invites/mint` (INVMINT-3, c3fd178) is mounted on a running bus and the startup
+ERROR "NOT mounting the online invite-mint route" is gone. The value is the same leaf the TLS
+listener serves (`busTLSConfig(busMaterial)`) and the "server started" line logs.
+
+Proof: `go test -race -count=1 -run 'TestOperatorInviteMintMounted' ./cmd/agent-bus`
+(new `cmd/agent-bus/operatorinvitemint_wirefp_test.go`). It compiles the binary, adds an operator
+with the binary's own `operator keygen` / `operator add` while the bus is stopped, starts the binary,
+completes the handshake through `client.NewOperator` pinned to the bus certificate, and POSTs the
+mint over `client.PinnedTLSConfig` (no `InsecureSkipVerify`; `client` has no `MintInvite` until
+INVMINT-4). proof-check.sh: FAIL before the line (startup ERROR), PASS after; PASS in a clean
+`git archive HEAD` overlay. Mutation with the log check disabled: 401, so the 201 assertion fails
+on its own. Full `go test -race ./... -timeout 40m` on working tree @ c3fd178: EXIT=0.
+
+Chain: spec-keeper (task in_progress, proof_cmd confirmed) → feature-runner (implementer +
+test) → reviewer PASS → security PASS (ran; main.go is product code) → documentation
+(CONTRACTS-HTTP.md: both "unmounted in the shipped binary" caveats rewritten). No step skipped.
+Invariants read: 3, 7, 11. Follow-ups: switch the test to `client.(*Operator).MintInvite` once
+INVMINT-4 lands; when certificate rotation (E3) lands, decide which fingerprint(s) the mint route
+emits during rollover.

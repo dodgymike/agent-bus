@@ -2219,6 +2219,14 @@ func run(cfg Config) error {
 		// above never authenticates these routes, and this service never
 		// authenticates an agent route.
 		Operators: operatorSessions,
+		// The bus's own certificate fingerprint, the same value the TLS listener
+		// serves and "server started" logs. The online invite-mint route
+		// (POST /v1/operator/invites/mint, INVMINT-3) returns it as
+		// bus_cert_fingerprint so the minted invite blob pins this bus
+		// (invariant 11), and httpapi does NOT mount that route without it --
+		// it logs an ERROR instead. TestOperatorInviteMintMounted pins this
+		// line against the compiled binary.
+		BusCertFingerprint: busMaterial.Fingerprint(),
 		// Makes an invite PRESENTED to /v1/enroll redeemable, atomically with the
 		// enrolment.
 		//

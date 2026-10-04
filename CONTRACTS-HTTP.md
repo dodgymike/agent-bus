@@ -71,7 +71,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/operator/session/begin` | **operator TLS client certificate** (no bearer read); NOT on the allow-list; only registered when `Options.Operators != nil` | 200 / 401 / 403 / 503 | **NEW (INVMINT-8, 2026-10-04).** Issues an OPERATOR challenge. See `## Operator session plane` below. |
 | `POST` | `/v1/operator/session/complete` | **operator TLS client certificate + Ed25519 signature** (no bearer read); NOT on the allow-list | 200 / 401 / 403 / 503 | **NEW (INVMINT-8).** Activates the operator session. See `## Operator session plane` below. |
 | `GET` | `/v1/operator/whoami` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 401 / 403 | **NEW (INVMINT-8).** `{"operator_id","expires_at"}`. See `## Operator session plane` below. |
-| `POST` | `/v1/operator/invites/mint` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 201 / 200 / 400 / 405 / 409 / 413 / 415 / 429 / 503 / 500 | **NEW (INVMINT-3, 2026-10-04).** Mints an invite on the RUNNING bus. NOT `/v1/mint` (that path is message-id minting, `RouteMint`, authenticated as an AGENT — unrelated). Mounted only when `Options.Operators`, `Options.Invites` AND `Options.BusCertFingerprint` are all set — **`cmd/agent-bus/main.go` does not yet pass `BusCertFingerprint`, so this route is UNMOUNTED in the shipped binary today**; see `### POST /v1/operator/invites/mint` below. |
+| `POST` | `/v1/operator/invites/mint` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 201 / 200 / 400 / 405 / 409 / 413 / 415 / 429 / 503 / 500 | **NEW (INVMINT-3, 2026-10-04).** Mints an invite on the RUNNING bus. NOT `/v1/mint` (that path is message-id minting, `RouteMint`, authenticated as an AGENT — unrelated). Mounted only when `Options.Operators`, `Options.Invites` AND `Options.BusCertFingerprint` are all set — `cmd/agent-bus/main.go` passes `busMaterial.Fingerprint()` for `BusCertFingerprint` (`INVMINT-3-FU-WIRE-FP`), so this route is mounted in the shipped binary; see `### POST /v1/operator/invites/mint` below. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -2806,17 +2806,17 @@ Mints an invite on the RUNNING bus — `internal/httpapi/operatorinvites.go`. Th
 is the online alternative, for the same invite table (`internal/invite.Store`), through the same
 two-phase prepare→commit write path (invariant 4) — nothing is acknowledged before it is fsynced.
 
-**Mount condition.** Registered only when `httpapi.Options.Operators`, `Options.Invites` AND the
-**new** `Options.BusCertFingerprint` (`buscert.Fingerprint`) are ALL set; otherwise the route is
-left UNMOUNTED and the server logs ONE line at ERROR naming the remedy
+**Mount condition.** Registered only when `httpapi.Options.Operators`, `Options.Invites` AND
+`Options.BusCertFingerprint` (`buscert.Fingerprint`) are ALL set; otherwise the route is left
+UNMOUNTED and the server logs ONE line at ERROR naming the remedy
 (`"set httpapi.Options.BusCertFingerprint from the bus certificate material"`), never served
 degraded. Reason: the minted invite blob carries `bus_cert_fingerprint` (invariant 11's pinning
 value — there is no CA and no trust-on-first-use, so the blob IS the trust anchor); without it the
-route would hand the redeeming agent a blob with nothing to pin. **`cmd/agent-bus/main.go` does
-NOT yet set `BusCertFingerprint` when constructing `httpapi.Options`**, so on the binary this repo
-ships today this route is NOT mounted, and falls to the agent arm (401), exactly like any
-unregistered operator path. Wiring it is a one-line follow-up
-(`BusCertFingerprint: busMaterial.Fingerprint()`), tracked separately from this task.
+route would hand the redeeming agent a blob with nothing to pin. `cmd/agent-bus/main.go` passes
+`BusCertFingerprint: busMaterial.Fingerprint()` when constructing `httpapi.Options`
+(`INVMINT-3-FU-WIRE-FP`), so this route is mounted on the shipped binary. The ERROR-and-unmounted
+behaviour above still applies to any other embedder of `httpapi.Options` that omits
+`BusCertFingerprint`.
 
 **Authentication — ACTION class, same arm as `whoami`.** Bearer operator token AND the client
 certificate it is bound to; both are required and must name the SAME operator
