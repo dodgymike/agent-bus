@@ -548,3 +548,189 @@ including an unresolvable `revRange` or bundle rev — or the context ended), `E
 
 **`repoDir` rule:** the repository's top level, or a bare repository. A subdirectory is refused with
 `ErrGitRepo` because discovery is pinned with `GIT_CEILING_DIRECTORIES`.
+
+## Operator session client — `client.NewOperator` (`INVMINT-9`, 2026-10-04)
+
+Package `client` itself (`client/operator.go`, `client/operatorsession.go`), not a subpackage: it
+needs the unexported pin helpers (`newHTTPClient` -> `pinnedTLSConfig`,
+`ClientCertificate.certificate()`), and `client/pin.go` stays the only place a `tls.Config` is built
+(invariant 11, `client/guard_test.go`). It is exported because the TUI embeds it (invariant 7, third
+audience) and `client/` cannot import `internal/`. An operator is a bus-scoped principal, not an
+agent (DECISIONS.md "2026-10-04 — INVMINT-1"); this is a separate credential and session plane from
+the agent one in `client/session.go`, sharing only its on-disk-cache discipline and two timing
+constants (`refreshFractionFallback` = 0.75, `sessionExpiryGrace` = 1s, both `client/session.go`).
+
+The three HTTP routes this drives are `INVMINT-8`'s server side: `POST /v1/operator/session/begin`,
+`POST /v1/operator/session/complete`, `GET /v1/operator/whoami` — see `CONTRACTS-HTTP.md`. **No CLI
+subcommand exists yet.** `cmd/agent-busctl` has no `operator` verb today; adding one, and the
+`AGENT_PROTOCOL.md` section for it, is `INVMINT-10`'s deliverable, not this one's.
+
+### Exported API
+
+```go
+const OperatorSessionSigningContext = "agent-bus:operator-session-token:v1:" // domain-separation prefix
+const OperatorAuthKeyFileName       = "operator-auth-key.pem"                // session-signing PKCS#8 Ed25519 key
+const OperatorSessionFileName       = "operator-session.json"                // session cache
+const DefaultOperatorTimeout        = 30 * time.Second
+
+var ErrOperatorIdentityUnusable       error // KindConfig
+var ErrOperatorSessionFileNotPrivate error // KindConfig
+
+type OperatorConfig struct {
+	BusURL      string        // https:// required
+	BusPins     []string      // hex SHA-256 fingerprints; REQUIRED, no trust-on-first-use
+	OperatorID  string        // "op:<bus-id>.<name>-<suffix>"
+	IdentityDir string        // read-only; `agent-bus operator keygen` wrote it
+	Timeout     time.Duration // 0 -> DefaultOperatorTimeout
+}
+func NewOperator(cfg OperatorConfig) (*Operator, error) // no network I/O
+
+func LoadOperatorIdentity(identityDir string) (*OperatorIdentity, error)
+
+type OperatorIdentity struct { /* unexported */ }
+func (id *OperatorIdentity) Dir() string
+func (id *OperatorIdentity) CertificateFingerprint() string
+func (id *OperatorIdentity) AuthPublicKey() ed25519.PublicKey
+func (id *OperatorIdentity) Warnings() []string
+
+type Operator struct { /* unexported; safe for concurrent use */ }
+func (o *Operator) WhoAmI(ctx context.Context) (OperatorWhoAmI, error)
+func (o *Operator) OperatorID() string
+func (o *Operator) BusURL() string
+func (o *Operator) Identity() *OperatorIdentity
+func (o *Operator) Warnings() []string // returns and CLEARS
+
+type OperatorWhoAmI struct {
+	OperatorID string
+	ExpiresAt  time.Time
+}
+```
+
+`String()`/`GoString()` on `OperatorIdentity` and `Operator` never print the private key or the
+session token — both render as `[REDACTED]`.
+
+Error `Kind` (see `CONTRACTS-CLI.md`'s exit-code table for what each maps to on the CLI once
+`INVMINT-10` adds one):
+
+| Condition | `Kind` |
+|---|---|
+| no usable bus pin, including an all-zero fingerprint | `KindConfig` |
+| `BusURL` not `https://` | `KindUsage` |
+| `OperatorID` not the `op:...` shape | `KindUsage` |
+| identity directory/file missing, unreadable, wrong mode, or unparseable (wraps `ErrOperatorIdentityUnusable`) | `KindConfig` |
+| empty `IdentityDir` passed to `LoadOperatorIdentity` | `KindUsage` |
+| session cache file present but not a private regular file (wraps `ErrOperatorSessionFileNotPrivate`) | `KindConfig` |
+| bus issued a malformed/foreign challenge token, no usable lifetime, or an unparseable `expires_at` | `KindServer` |
+| 401 or 403 from the bus | `KindAuth` |
+| 404 on an operator route | `KindVersionSkew` |
+
+### Construction refusals (`NewOperator`)
+
+- `BusURL` must be `https://`; plaintext is refused — an operator session token is a bearer
+  credential with administrative reach.
+- `BusPins` must be non-empty AFTER parsing, not merely non-empty as given. An all-zero fingerprint
+  is the case this guards: `ParseBusPinSet`/`NewBusPinSet` silently DROPS an all-zero fingerprint, so
+  checking only the raw string count would let an all-zero pin through to `newHTTPClient`'s unpinned
+  branch (system-CA trust, no client certificate) — exactly the trust-on-first-use invariant 11
+  forbids. `NewOperator` checks `pins.IsEmpty()` on the already-parsed set, which is what closes
+  this.
+- `OperatorID` must start with `op:` and contain only `[A-Za-z0-9_.:-]` after it, else refused; the
+  server is authoritative on the full format (`auth.ParseOperatorID`), this is a cheap pre-check.
+- `LoadOperatorIdentity` is LOAD-ONLY: `LoadOrCreateClientCertificate` is never called on this path,
+  so a missing identity is never repaired by minting new material (a freshly created certificate
+  would be unknown to the bus and would leave files behind). Every refusal names the file and the
+  remedy: generate with `agent-bus operator keygen -identity-dir <dir>` on the operator's own
+  machine, then register with `agent-bus operator add` on the bus host.
+- The identity directory itself must be mode 0700 or tighter.
+- `<identity-dir>/operator-auth-key.pem` must be a regular file (checked via `Lstat`, so a symlink's
+  TARGET mode is what is checked), with no group/other bits, at most 64 KiB, holding exactly one PEM
+  `PRIVATE KEY` block that parses as PKCS#8 Ed25519.
+- `<identity-dir>/client-tls/` loads through the same shared `loadClientCertificate` the agent plane
+  uses. Unlike the directory and the auth key above, a loose key found there is TIGHTENED (chmodded),
+  not refused, and the repair is surfaced through `OperatorIdentity.Warnings()` /
+  `Operator.Warnings()` — `NewOperator` seeds the latter from the former.
+
+### Handshake
+
+Against `INVMINT-8`'s three routes, begin -> sign -> complete:
+
+1. `POST /v1/operator/session/begin {"operator_id"}` -> `{"operator_id","token","challenge_expires_at"}`.
+   The token is validated as a well-formed challenge token before use.
+2. The client signs `OperatorSessionSigningContext + token` with the identity's Ed25519 key
+   (`crypto/ed25519` only, invariant 9) and encodes the signature as standard base64
+   (`encoding/base64`'s `StdEncoding` — the same encoding `/v1/session/complete`'s agent-plane
+   signature field uses).
+3. `POST /v1/operator/session/complete {"token","signature"}` ->
+   `{"operator_id","expires_at","lifetime_seconds","refresh_after_seconds"}`.
+
+`operator_id` is echo-checked at begin, at complete, and at `whoami`: a response naming a different
+operator than the one requested or signed for is refused (`KindServer`), not silently accepted.
+
+The resulting session is reused until `refresh_after` (falling back to a fraction of the lifetime,
+`refreshFractionFallback`, when the bus omits it), and its lifetime is CLAMPED to invariant 3's
+one-hour ceiling regardless of what the bus reports — the clamp runs on the integer seconds BEFORE
+the multiplication into a `time.Duration`, so a huge reported value cannot overflow it. Expiry is
+scheduled from the CLIENT's own clock plus the server-reported lifetime, not from parsing the
+server's `expires_at` directly where that is avoidable, so clock skew between client and server
+cannot make an already-dead token look live locally.
+
+On a 401 from an operator-authenticated route (`WhoAmI` is the only one today), the session is
+dropped and the client re-handshakes ONCE and retries ONCE. A 403 — the TLS client-certificate
+cross-check (invariant 11) — is NEVER retried: a fresh handshake over the same certificate cannot
+change that outcome. A 404 on an operator route is `KindVersionSkew` (this bus build predates the
+route), also not retried. There are no transport-level retries layered on top of this: the agent
+plane's `Client.do` retry loop is deliberately not reused here, because `begin` mints server-side
+challenge state and retrying it blind would be wrong. Redirects are never followed
+(`CheckRedirect` refuses).
+
+### On-disk session cache
+
+`<identity-dir>/operator-session.json`:
+
+| Field | JSON tag | |
+|---|---|---|
+| `Version` | `version` | always `1` today; any other value is a cache MISS, never an error |
+| `OperatorID` | `operator_id` | |
+| `BusURL` | `bus_url` | canonical form, no trailing slash |
+| `CertFingerprint` | `cert_fingerprint` | the identity's TLS client-certificate fingerprint |
+| `Token` | `token` | |
+| `ExpiresAt` | `expires_at` | |
+| `RefreshAt` | `refresh_at` | |
+| `LifetimeSeconds` | `lifetime_seconds` | `float64` seconds |
+
+Mode 0600, written atomically: a fresh `O_CREATE|O_EXCL` 0600 temp file named `.tmp-<16 hex>` in the
+identity directory, `fsync`, then `rename` over the final name — mirroring `client/sessionstore.go`'s
+discipline for the agent plane's session cache.
+
+A mismatch on operator id, bus URL, certificate fingerprint, or the version field is a cache MISS
+(the client re-handshakes), never an error. A cache file that is not a regular file, or is looser
+than 0600, is REFUSED — wraps `ErrOperatorSessionFileNotPrivate` — and is LEFT IN PLACE as evidence,
+not repaired and not moved aside. This differs from the agent plane's session store, which tightens
+or moves a bad file aside and warns: an operator credential has administrative reach, so a loose
+cache file is treated as a possible compromise rather than a nuisance.
+
+After a 401, the refused token is removed from the cache file ONLY if the file still holds that
+EXACT token — a file another process has since refreshed is left untouched. The read-then-remove is
+not atomic across processes: an ACCEPTED race (DECISIONS.md "2026-10-04 — INVMINT-9", security gate
+F4) can delete a token a concurrent process renamed in between the read and the remove; the cost is
+one extra handshake (one more of the bus's per-operator session slots used), never a disclosed or
+misdirected token.
+
+The cache is ON BY DEFAULT, unlike the agent plane's opt-in `--persist-session`
+(`CONTRACTS-CLI.md`, decided 2026-08-16): the bus caps ACTIVE operator sessions at 8 per operator
+(`auth.DefaultMaxActiveOperatorSessionsPerOperator`) with NO eviction, so a one-shot command that
+handshakes on every run locks the operator out after 8 runs inside one hour. The identity directory
+already holds two private keys at 0600 inside a 0700 directory, so a one-hour bearer token cached
+beside them is a smaller incremental exposure than the same cache would be in a shared agent
+credential store.
+
+### Cross-check test
+
+`TestOperatorSigningContextMatchesServer` (`cmd/agent-bus/operatorsigningctx_test.go`) is what keeps
+`client.OperatorSessionSigningContext` from drifting from `internal/auth.OperatorSessionSigningContext`:
+the client package cannot import `internal/` (invariant 7), so the constant is duplicated rather
+than shared, and this test is the only thing that would catch the two values going out of sync (a
+drift would fail every handshake closed, not open). It also asserts the operator context differs
+from the agent plane's `SessionSigningContext`, and that `client.LoadOperatorIdentity` reads exactly
+what `agent-bus operator keygen` writes (fingerprint and public key round-trip through
+`agent-bus operator add`'s printed values).

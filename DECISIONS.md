@@ -10407,3 +10407,37 @@ overruled on 2026-08-16, before that entry's date — and is more clearly stale 
 ruled. DECISIONS.md is append-only; that line is left exactly as written and flagged stale here
 rather than edited. The ADMIN-10 task's `blocked` status in the Spec Server is being corrected
 separately, through the API, as part of this same work.
+
+## 2026-10-04 — INVMINT-9: operator session client in package `client`; session cache on by default; loose identity modes refused
+
+Context: INVMINT-9 adds the client side of the operator session plane (`client/operator.go`,
+`client/operatorsession.go`) to the wire contract in the INVMINT-8/INVMINT-9 task records. Three
+choices were made that the task did not fully fix.
+
+1. **Placement: package `client`, not a subpackage.** It needs `newHTTPClient` → `pinnedTLSConfig`
+   and `ClientCertificate.certificate()`, both unexported. A subpackage would need an exported
+   `*tls.Certificate` accessor. `client/pin.go` stays the only place a `tls.Config` is built
+   (invariant 11). It is exported (`client.NewOperator`, `client.LoadOperatorIdentity`) because the
+   TUI may import only `client/...` (invariant 7, third audience).
+2. **The operator session cache is ON by default**, unlike the agent plane where
+   `--persist-session` is opt-in (DECISIONS.md 2026-08-16). Reason: the bus caps ACTIVE operator
+   sessions at 8 per operator (`auth.DefaultMaxActiveOperatorSessionsPerOperator`) and evicts
+   nothing, so a one-shot command that handshakes per run locks the operator out after 8 runs in an
+   hour. The cache sits in the operator identity directory, which already holds two private keys at
+   0600 in a 0700 directory, so the added exposure is a one-hour bearer token beside them. The file
+   (`operator-session.json`) is bound to operator id, canonical bus URL and client-certificate
+   fingerprint; a mismatch is a cache miss, never a presentation.
+3. **Loose permissions are REFUSED with an error, not repaired or skipped.** An identity directory
+   with any group/other bits, an `operator-auth-key.pem` with any group/other bits or that is not a
+   regular file, and an `operator-session.json` that is not a private regular file all produce a
+   `KindConfig` error naming the file and the remedy. The loader does not chmod them (it is
+   load-only) and does not move the session file aside (the file is evidence). This differs from
+   the agent plane, which tightens or moves aside and warns; an operator credential has
+   administrative reach, and `agent-bus operator keygen` creates these files private, so a loose
+   mode means something changed them. The `client-tls/` subdirectory is still loaded through the
+   shared `loadClientCertificate`, which tightens a loose key there and reports it in
+   `OperatorIdentity.Warnings()`.
+
+On a 401 from an operator-authenticated route the client drops the token (memory and the cache
+file, if it still holds that token), re-handshakes once and retries once. A 403 (certificate
+cross-check failure) is not retried.

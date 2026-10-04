@@ -8955,3 +8955,47 @@ Follow-ups noted, not filed: the operator handshake routes are not in the per-so
 limiter (reviewer P2); `CompleteSession` checks revocation before the certificate binding, so a
 holder of a pending token over the wrong certificate sees 401 vs 403 depending on revocation
 (reviewer P2, pre-existing `internal/auth`).
+
+## 2026-10-04 — INVMINT-9: operator session plane, client side (`client.NewOperator`)
+
+feature-runner (claude-opus-5-5). Task `a1b1adba-a577-468d-b595-2fd2045329ed`. Invariants read in
+full: 3, 7, 9, 11.
+
+Added `client/operator.go` and `client/operatorsession.go` (package `client`, exported for the TUI):
+`OperatorConfig`, `NewOperator`, `LoadOperatorIdentity`, `(*Operator).WhoAmI`, and the
+`operator-session.json` cache. The identity is load-only (never calls
+`LoadOrCreateClientCertificate`). TLS goes only through `newHTTPClient` → `pinnedTLSConfig`; there is
+no new `tls.Config`, and `client/pin.go` and `client/guard_test.go` are untouched. Signing uses
+`crypto/ed25519` over the client constant `OperatorSessionSigningContext` + token, and
+`cmd/agent-bus/operatorsigningctx_test.go` pins that constant to `auth.OperatorSessionSigningContext`.
+It also loads a real `operator keygen` directory. Decisions are in DECISIONS.md "2026-10-04 —
+INVMINT-9".
+
+Chain:
+- spec-keeper set the task to in_progress.
+- I wrote the tests first and saw them fail (compile failure, then a remedy assertion).
+- test-engineer added the concurrency test and the agent-context signature non-vacuity test.
+- The first full suite caught `ErrOperatorSessionFileInsecure`, which tripped
+  `TestClientHasNoInsecureVerificationFlag`. I renamed it to `ErrOperatorSessionFileNotPrivate`.
+- reviewer: PASS. I fixed its findings: a 403 on whoami is now tested as not retried, and token
+  errors use operator wording.
+- security: CHANGES-REQUIRED. F1 HIGH: an all-zero pin was dropped by `NewBusPinSet`, which left an
+  empty set and an unpinned transport. F2: identity warnings were not surfaced. F3: the server
+  lifetime was not clamped to 1h. F4: the dropSession race (documented as accepted). All fixed, with
+  tests.
+- security re-verify: PASS. Its LOW finding is fixed: the zero-pin test now asserts the KindConfig
+  "no usable" refusal.
+- documentation added a CONTRACTS-AGENT.md section. AGENT_PROTOCOL.md is left to INVMINT-10.
+
+Note: the security re-verify run accidentally posted a stray note on this task. It was another task's
+reviewer note (INVMINT-6/7, created 12:37:46). Security's 12:38:00 note says to disregard it.
+
+Verification:
+- proof-check verdict: PASS, tests_run=37, top_level=13.
+- `go test -race ./... -timeout 40m` on working tree @ 1eb2ff3 after all code fixes: EXIT=0, 23
+  packages ok. The test-only assertion tightening came after that run; it was re-run narrowly and
+  passed.
+- The earlier run's `internal/relay` `TestPeerRetryBackoffHorizonStaysInsideTheOutageBudget` failure
+  did not recur. It is a timing failure under concurrent full suites and passed with -count=5 alone.
+
+No step was skipped.
