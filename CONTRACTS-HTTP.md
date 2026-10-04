@@ -72,6 +72,8 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/operator/session/complete` | **operator TLS client certificate + Ed25519 signature** (no bearer read); NOT on the allow-list | 200 / 401 / 403 / 503 | **NEW (INVMINT-8).** Activates the operator session. See `## Operator session plane` below. |
 | `GET` | `/v1/operator/whoami` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 401 / 403 | **NEW (INVMINT-8).** `{"operator_id","expires_at"}`. See `## Operator session plane` below. |
 | `POST` | `/v1/operator/invites/mint` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 201 / 200 / 400 / 405 / 409 / 413 / 415 / 429 / 503 / 500 | **NEW (INVMINT-3, 2026-10-04).** Mints an invite on the RUNNING bus. NOT `/v1/mint` (that path is message-id minting, `RouteMint`, authenticated as an AGENT — unrelated). Mounted only when `Options.Operators`, `Options.Invites` AND `Options.BusCertFingerprint` are all set — `cmd/agent-bus/main.go` passes `busMaterial.Fingerprint()` for `BusCertFingerprint` (`INVMINT-3-FU-WIRE-FP`), so this route is mounted in the shipped binary; see `### POST /v1/operator/invites/mint` below. |
+| `GET` | `/v1/operator/invites` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 405 | **NEW (INVMINT-5, 2026-10-04).** Lists retained invites, paged. Mounted only when `Options.Operators` AND `Options.Invites` are both set — unlike the mint route, no `Options.BusCertFingerprint` is required, because nothing this route returns is a pinning value. See `### GET /v1/operator/invites` below. |
+| `POST` | `/v1/operator/invites/revoke` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 500 | **NEW (INVMINT-5, 2026-10-04).** Revokes one unredeemed invite, durably. Same mount condition as the list route above. See `### POST /v1/operator/invites/revoke` below. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -323,15 +325,34 @@ verifier that turns it on; it is not itself that verifier.
 
 **`ErrorResponse.Code`** (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) is a STABLE,
 machine-readable reason, set only where the status alone cannot say WHICH refusal this is (today: the
-two conversation-send 409s below). Absent on every other error response. The values are a contract —
-**never renamed, never reused** — and today there are exactly two:
+two conversation-send 409s below, and the three operator-invite-revoke refusals, `INVMINT-5`,
+2026-10-04). Absent on every other error response. The values are a contract — **never renamed, never
+reused** — and today there are exactly five:
 
 | `code` | status | meaning |
 | --- | --- | --- |
 | `conversation_no_deliverable_members` | 409 | every member of the conversation other than the sender has departed the bus; a send would reach nobody. Nothing written. |
 | `conversation_membership_changed` | 409 | the conversation's deliverable membership is no longer the set the client signed (a member departed since the mint, or while the send/change was in flight). Nothing written, the reservation is not spent; re-mint under the same idempotency key, re-sign, re-send. |
+| `invite_unknown` | 404 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` named an invite id this bus does not retain (never minted here, or past its retention window). Nothing written. |
+| `invite_already_redeemed` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` named an already-redeemed invite; revoking it would not reach the agent it enrolled (`DECISIONS.md` E5), so it is refused. Nothing written. |
+| `invite_busy` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` found a redemption or another revocation of the same invite already in flight. `Retry-After: 1`. Nothing written. |
 
-`client.Error.Code` / `client.ErrorPayload.Code` mirror these two values as `client.ErrorCodeConversationNoDeliverableMembers` / `client.ErrorCodeConversationMembershipChanged` (`client/errorcode.go`) — pinned as literals there because the client package must not import `internal/` (invariant 7).
+`client.Error.Code` / `client.ErrorPayload.Code` mirror these values as
+`client.ErrorCodeConversationNoDeliverableMembers` / `client.ErrorCodeConversationMembershipChanged`
+(`client/errorcode.go`) and, for the three invite-revoke codes, `client.ErrorCodeInviteUnknown` /
+`client.ErrorCodeInviteAlreadyRedeemed` / `client.ErrorCodeInviteBusy`
+(`client/operatorinviteadmin.go`) — pinned as literals there because the client package must not
+import `internal/` (invariant 7).
+
+**These five revoke-route outcomes are NOT an enumeration oracle, unlike enrolment's collapsed
+refusal.** `POST /v1/enroll` folds every invite refusal — unknown, spent, revoked, expired — into one
+"invite not accepted" because its caller is anonymous and holds no proof it is entitled to ask. The
+caller of `GET /v1/operator/invites` and `POST /v1/operator/invites/revoke` is an AUTHENTICATED
+operator who can already `GET /v1/operator/invites` and read every invite's exact state; telling it
+"unknown" apart from "already redeemed" apart from "busy" discloses nothing the list does not already
+hand it, and an operator revoking a leaked invite needs to know which outcome happened. Invariant 10's
+narrowing for `409 no-matching-reservation` is a DIFFERENT route (enrolment/redemption) with a
+DIFFERENT, anonymous caller, and is unaffected by this paragraph.
 
 **`POST /v1/ack`** (`ACK-6`, 2026-08-16) is a messaging route too and is registered in this same
 block, so it authenticates identically. It is documented in full under
@@ -2882,3 +2903,124 @@ BEFORE the open-invite cap, so a retry is never refused for capacity the origina
 
 The secret is never logged on any path, including the 500 branch, and the request's
 `idempotency_key` is never echoed in a response or a client-visible error.
+
+### `GET /v1/operator/invites` (`INVMINT-5`, added 2026-10-04)
+
+Lists invites the bus retains, oldest first, paged — `internal/httpapi/operatorinvitesadmin.go`. The
+audience is an authenticated OPERATOR; an agent credential never reaches this route (invariant 7: an
+agent never needs it, so no `cmd/agent-busctl` subcommand exists for it — only
+`agent-bus operator invite list`).
+
+**Mount condition.** Registered only when `httpapi.Options.Operators` AND `Options.Invites` are both
+set. **Unlike the mint route, `Options.BusCertFingerprint` is NOT required**: nothing this route
+returns is a pinning value, so the one condition that gates the mint route does not apply here.
+
+**Authentication — ACTION class, same arm as `whoami` and the mint route.** Bearer operator token AND
+the client certificate it is bound to; both required, both must name the SAME operator
+(`OperatorService.Authenticate`, invariant 11 unnarrowed). Every refusal shares the fixed
+`operatorRefusal` body and keeps the connection (invariant 10).
+
+**Query parameters** — exactly two, each at most once; any other or duplicate parameter is 400
+`{"error":"the only query parameters are limit (1-200) and after (a next_cursor from a previous
+page), each at most once"}`:
+
+| Parameter | Required | Validation |
+| --- | --- | --- |
+| `limit` | no (default 100) | an integer `1`-`200` (`OperatorInviteListMaxLimit`); else 400, same body as above |
+| `after` | no | an opaque `next_cursor` value from a previous page's response; a value this server could not have produced is 400, same body as above |
+
+**Response** — 200, `Cache-Control: no-store`, `OperatorInviteListResponse`:
+
+```json
+{"invites":[{<OperatorInviteView>, ...}], "next_cursor":"<opaque>"}
+```
+
+`next_cursor` is `omitempty` — present only when more invites follow; pass it back as `?after=` to
+fetch the next page. `invites` is `[]` (never `null`) when the table is empty or the cursor names the
+last page.
+
+**`OperatorInviteView` — one invite as the operator surface shows it:**
+
+| Field | Present when | Notes |
+| --- | --- | --- |
+| `invite_id` | always | |
+| `bus_id` | always | |
+| `label` | `omitempty` | the operator's note, never echoed to the party that redeems an invite — only to another operator |
+| `created_at` | always | RFC3339Nano UTC |
+| `expires_at` | always | RFC3339Nano UTC |
+| `state` | always | `"open"`, `"redeemed"` or `"revoked"` |
+| `expired` | `omitempty`, `state=="open"` only | `true` once `expires_at` has passed; expiry is a computed predicate, never a stored state (see `internal/invite/record.go`) |
+| `minted_by` | `omitempty` | the operator id that minted it through `POST /v1/operator/invites/mint`; absent on an offline `agent-bus invite mint` |
+| `redeemed_at` / `redeemed_by` | `omitempty`, `state=="redeemed"` only | when and the fully-qualified agent id it created |
+| `revoked_at` / `revoked_reason` | `omitempty`, `state=="revoked"` only | when and the operator's reason |
+
+**There is deliberately NO field here naming WHO revoked an invite (INVMINT-5, 2026-10-04) — the
+same for an invite minted online as for one minted offline.** `invite.Record` carries no revoker
+field at all (see `CONTRACTS-ONDISK.md`'s invite-record entry for why: a new field on a REVOCATION
+record would fail-open on a rollback to a binary that cannot decode it). The attribution of an
+online revocation is the bus's own log line only — see "Every request... logs" below — never this
+response and never the WAL.
+
+**`OperatorInviteView` carries NO secret and NO digest, by construction** (`inviteView` in
+`internal/httpapi/operatorinvitesadmin.go` copies named fields only, so a field added to
+`invite.Record` does not reach the wire by default). Specifically absent: the secret digest, the
+mint/redeem idempotency digests, the stored redemption `Result`, and the bound client-certificate
+digest.
+
+**Why this route needs no directory lock, unlike offline `agent-bus peer list`.** The offline `peer
+list` takes the data-directory lock although it writes nothing, because a read racing another
+process's append can see a half-written tail record. This route is served by the process that OWNS
+the log, from its in-memory table (`invite.Store.List`), which holds only records whose durable write
+already completed; nothing here reads the log file, so there is no file to race.
+
+### `POST /v1/operator/invites/revoke` (`INVMINT-5`, added 2026-10-04)
+
+Revokes one unredeemed invite, durably, before it answers (invariant 4: nothing is acknowledged
+before the revocation is prepared, committed and fsynced) — `internal/httpapi/operatorinvitesadmin.go`,
+`invite.Store.RevokeOnline`.
+
+**Mount condition and authentication** are the same as `GET /v1/operator/invites` above.
+
+**Request body** — `OperatorInviteRevokeRequest`, exactly two fields, unknown fields refused 400:
+
+| Field | Type | Required | Validation |
+| --- | --- | --- | --- |
+| `invite_id` | string | yes | `invite.ValidateInviteID`: the form `inv-<base32>`; else 400 `"invite_id must be an invite id of the form inv-<base32>"` |
+| `reason` | string | **yes** | 1-128 bytes of valid UTF-8, no control characters (the same rule as a label); else 400 `"reason is required: 1-128 bytes of UTF-8 with no control characters"` |
+
+Content-Type must be `application/json` (else 415); body capped at
+`MaxOperatorInviteRevokeRequestBytes` = 4 KiB (else 413); malformed JSON, an unrecognised field, or
+trailing content is 400; any method but `POST` is 405 (`Allow: POST`).
+
+**Response** — 200, `Cache-Control: no-store`, `OperatorInviteRevokeResponse`:
+
+```json
+{"invite":{<OperatorInviteView>}, "already_revoked":false}
+```
+
+`invite` is the revoked record as `GET /v1/operator/invites` would render it. `already_revoked:true`
+marks a RETRY: the invite was revoked before this call (by this or another operator, or an earlier
+attempt whose response was lost), `invite` is the ORIGINAL revocation (its own `revoked_at` and
+`revoked_reason`), and nothing was written — including when this call's `reason` differs from the
+original: the end state (revoked) already holds, and the response shows the ORIGINAL reason rather
+than claiming the new one was recorded (invariant 10; `DECISIONS.md` 2026-10-04 INVMINT-5). Neither
+response names WHO revoked it — see the note above `OperatorInviteView`'s field table.
+
+**Refusals.**
+
+| Status | `Code` | Body | When |
+| --- | --- | --- | --- |
+| 404 | `invite_unknown` | `{"error":"no such invite on this bus (never minted here, or past its retention window)"}` | no retained invite has this id |
+| 409 | `invite_already_redeemed` | `{"error":"the invite was already redeemed; revoking it would not reach the agent it enrolled, so nothing was changed (remove that agent instead)"}` | the invite is `StateRedeemed` (`invite.ErrAlreadyRedeemed`, `DECISIONS.md` E5); nothing written |
+| 409 | `invite_busy` | `{"error":"a redemption or revocation of this invite is in progress; retry"}`, `Retry-After: 1` | another transition of the same invite is in flight (`invite.ErrRedemptionInFlight`); nothing written |
+| 500 | *(none)* | `{"error":"internal error"}` | an unexpected failure, including a durable write that did not complete — NOTHING was acknowledged |
+
+**Why these outcomes are distinct, not collapsed.** See the note immediately above the
+`ErrorResponse.Code` table near the top of this file: the caller here is an authenticated operator who
+can already list every invite and its state, unlike enrolment's anonymous caller, so naming the
+refusal discloses nothing the list does not.
+
+Every request that passes body, id and reason validation logs at Info/Warn/Error with
+`request_id`, `operator_id` and `invite_id` (a `400` for a malformed body, id or reason is answered
+before that line and is not logged with `operator_id`); the `reason` text itself is NOT in this log line (it is durable on the record instead —
+see `CONTRACTS-ONDISK.md`'s invite-record entry). A successful revocation also logs `already_revoked`.

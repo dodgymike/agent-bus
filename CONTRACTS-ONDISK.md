@@ -1244,6 +1244,12 @@ kind's records as damage.
  "mint_payload_sha256":"<hex, idem.FingerprintSize bytes>"}// all-or-none with minted_by/mint_key_sha256 (INVMINT-3)
 ```
 
+**INVMINT-5 (the online revoke route, `POST /v1/operator/invites/revoke`, added 2026-10-04) adds NO
+field here.** There is deliberately no `revoked_by`/revoker field anywhere in this record, for an
+invite revoked online regardless of whether it was minted online or offline — see the paragraph
+below the field table for why, and `CONTRACTS-HTTP.md`'s revoke-route section for where the
+attribution actually lives (the bus log line only).
+
 | field | Go type | on-disk encoding | omitted when |
 | --- | --- | --- | --- |
 | `id` | `string` | server-minted, `^inv-[a-z2-7]{16,32}$` (`invite.InviteIDPattern`) | never |
@@ -1260,10 +1266,36 @@ kind's records as damage.
 | `result` | `json.RawMessage` | the minted redemption result, verbatim, compacted, capped at `idem.MaxResultBytes` (512) | empty/absent result |
 | `cert_sha256` | `[DigestSize]byte` | **hex** — `sha256.Sum256(cert.Raw)` of the client certificate bound at redemption | `CertFingerprint` is the zero value (DEFINED BUT UNUSED, see below) |
 | `revoked_at` | `time.Time` | `RFC3339Nano`, UTC | `State != StateRevoked` |
-| `revoked_reason` | `string` | operator note, `<= MaxReasonLen` (128), never echoed to a client | `State != StateRevoked` or empty |
+| `revoked_reason` | `string` | operator note, `<= MaxReasonLen` (128); never shown to whoever redeems the invite, returned only to an authenticated operator by `GET /v1/operator/invites` and the revoke route (`INVMINT-5`) | `State != StateRevoked` or empty |
 | `minted_by` | `string` | **NEW (INVMINT-3, 2026-10-04).** The operator id (`op:<bus-id>.<name>-<suffix>`) that minted this invite through `POST /v1/operator/invites/mint`, `<= MaxMintedByLen` (149), printable ASCII only, server-set from the authenticated operator principal, never from a request body | offline-minted invite (`agent-bus invite mint`); ALL-OR-NONE with `mint_key_sha256`/`mint_payload_sha256` — `Record.validateMint` refuses one present without the other two |
 | `mint_key_sha256` | `idem.Fingerprint` | **NEW (INVMINT-3).** **hex** — `invite.MintKeyDigest(operator_id, idempotency_key)`, the durable half of the online mint route's idempotency (invariant 10); the idempotency key itself is never stored | offline-minted invite; all-or-none, see above |
 | `mint_payload_sha256` | `idem.Fingerprint` | **NEW (INVMINT-3).** **hex** — `invite.MintPayloadDigest(label, ttl_seconds)` of the request that minted it; same `mint_key_sha256` + same `mint_payload_sha256` is a legitimate retry, same key + different payload is `ErrKeyReuse` | offline-minted invite; all-or-none, see above |
+
+**There is deliberately NO `revoked_by` field, or any other revoker field, on this record
+(INVMINT-5, 2026-10-04) — for ANY invite, online-minted or offline-minted.**
+`invite.DecodeRecord` disallows unknown fields (as every record kind on this log does). If a
+revocation record carried a new revoker field, a binary that predates that field would refuse the
+REVOCATION record as unknown and discard it on replay, leaving the earlier OPEN record in force: a
+REVOKED invite would come back OPEN — the fail-open direction `invite.Store`'s whole design exists
+to avoid. That risk applies to an invite minted online too, not only one minted offline: an
+online-minted invite's OPEN record already decodes on a binary that knows `minted_by` (`INVMINT-3`)
+but not a hypothetical revoker field, so such a binary would accept the mint and then discard the
+revocation, re-opening it. Rather than reason case-by-case about which binary generation would be
+safe, the online revoke route writes NO new field at all: `Record.RevokedReason` is set, exactly as
+the offline `Revoke` sets it, and the route's own `invite.Store.RevokeOnline` does not even take an
+operator id as a parameter (`internal/invite/admin.go`). Attribution of WHO revoked an invite online
+is the bus's own log line — `"online invite revoke"`, `operator_id=...`, `request_id=...`,
+`invite_id=...` (`internal/httpapi/operatorinvitesadmin.go`, see `CONTRACTS-HTTP.md`'s revoke-route
+section) — durable in the operator's log retention, never in the WAL, and the SAME for an
+online-minted invite as for an offline-minted one; the two are not distinguished for this purpose.
+`invite.MaxRecordBytes`/`MaxRetainedBytes`/`MaxInvites` are UNCHANGED by INVMINT-5 — see the bounds
+list below.
+
+`Store.Apply`'s discard message for an undecodable invite record was broadened in the same change to
+say so explicitly: "the invite keeps whatever state an earlier record gave it (UNKNOWN if none) —
+if this record was a REVOCATION written by a newer binary, the invite may still be OPEN and
+redeemable" — a generalisation of the fail-open warning above, phrased for whatever a future record
+format adds, not only for the `revoked_by` field this task considered and rejected.
 
 Times are `RFC3339Nano` in UTC and digests are hex, matching the precedent `idem.Record` and
 `auth.RosterEntry` already set on this log — an operator reading any of the three record kinds off
@@ -1305,11 +1337,12 @@ fingerprint and still needs no schema change to start doing so.
 numbers:**
 
 - `MaxRecordBytes = 2.5 KiB` (**raised from 2 KiB, INVMINT-3, 2026-10-04** — worst case 1886 B ->
-  2223 B) — one retained record's worst-case footprint, summed field by field (`retention.go`'s
-  comment carries the full arithmetic: id, bus, three digests, redeemed_by, redeem_key, result,
-  label, revoked_reason, four timestamps, the state string, `minted_by`, the two mint digests, JSON
-  punctuation and Go map/struct overhead). The three online-mint fields (`minted_by`,
-  `mint_key_sha256`, `mint_payload_sha256`) added the headroom.
+  2223 B; **UNCHANGED again by INVMINT-5**, which adds no field — see above) — one retained record's
+  worst-case footprint, summed field by field (`retention.go`'s comment carries the full arithmetic:
+  id, bus, three digests, redeemed_by, redeem_key, result, label, revoked_reason, four timestamps,
+  the state string, `minted_by`, the two mint digests, JSON punctuation and Go map/struct overhead).
+  The three online-mint fields (`minted_by`, `mint_key_sha256`, `mint_payload_sha256`) added the
+  INVMINT-3 headroom.
 - `MaxRetainedBytes = 20 MiB` (**raised from 16 MiB, INVMINT-3**), against `idem.MaxRetainedBytes`
   (64 MiB) — the difference from `idem`'s budget is the ARRIVAL RATE, not the record size:
   applied-key records arrive at client speed, invites are operator-minted — through the filesystem
@@ -1359,6 +1392,12 @@ unaffected and decode exactly as before. An agent that already redeemed an onlin
 before the rollback is unaffected either way — its enrolment lives in the roster, not the invite
 record.
 
+**INVMINT-5 has NO rollback cost of its own, on disk.** It adds no field, so a revocation written
+through the online route decodes identically on a binary of any age — online-minted or
+offline-minted, the online route or the offline one. See the paragraph above the field table for why
+no `revoked_by`-shaped field was added, and `CONTRACTS-HTTP.md`'s revoke-route section for where the
+operator id is recovered instead (the bus log line, never the WAL).
+
 **THE FAIL-CLOSED RULE, AND ITS ONE HONEST EXCEPTION** (doc.go section 5, not flattened here). Dropping
 a whole invite makes it UNKNOWN, and an unknown invite is rejected — that covers expiry, the capacity
 bound, and a mint record discarded at replay. Such a drop can cost availability (a still-valid invite
@@ -1376,7 +1415,11 @@ safe.
 **No new HTTP route, CLI flag, env var, or header was introduced by this task.** `INVITE-GATE` owns
 the `POST /v1/enroll` wire shape that will present an invite secret; `INVITE-MINT`/`INVITE-REVOKE` own
 the operator-facing surface for minting and revoking one. Nothing in this section is reachable by an
-agent yet.
+agent yet. **Correction (2026-10-04): the surface that landed is not named `INVITE-REVOKE`.** Minting
+split into the offline `agent-bus invite mint` (`INVITE-MINT`, as this paragraph said) and an ONLINE
+route (`INVMINT-3`, `POST /v1/operator/invites/mint`); revoking landed as an ONLINE route and CLI only
+(`INVMINT-5`, `POST /v1/operator/invites/revoke` and `agent-bus operator invite revoke` — see
+`CONTRACTS-HTTP.md` and `CONTRACTS-CLI.md`). There is still no OFFLINE revoke command.
 
 ## A composite `Entry.Kind`, `"agent+invite"`, and the WAL applier is now a multiplexer (INVITE-GATE, 2026-08-14)
 

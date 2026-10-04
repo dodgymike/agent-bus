@@ -602,16 +602,22 @@ func (s *Store) Lookup(id string) (Record, bool) {
 // revoking an invite is recording a decision, and refusing because the clock
 // already handled it would leave no durable trace of that decision.
 func (s *Store) Revoke(id, reason string) (Record, error) {
+	rec, _, err := s.revoke(id, reason)
+	return rec, err
+}
+
+// revoke is Revoke plus an already-revoked flag (RevokeOnline reports it).
+func (s *Store) revoke(id, reason string) (Record, bool, error) {
 	if err := ValidateInviteID(id); err != nil {
-		return Record{}, err
+		return Record{}, false, err
 	}
 	if len(reason) > MaxReasonLen {
-		return Record{}, fmt.Errorf("%w: reason is %d bytes, but a reason is at most %d; it is not echoed here because it is oversized", ErrInvalidRecord, len(reason), MaxReasonLen)
+		return Record{}, false, fmt.Errorf("%w: reason is %d bytes, but a reason is at most %d; it is not echoed here because it is oversized", ErrInvalidRecord, len(reason), MaxReasonLen)
 	}
 	// Captured ONCE, under the lock; see durableLog.
 	durable := s.durableLog()
 	if durable == nil {
-		return Record{}, fmt.Errorf("%w: refusing to revoke, because a revocation held only in memory is undone by the next restart", ErrNotDurable)
+		return Record{}, false, fmt.Errorf("%w: refusing to revoke, because a revocation held only in memory is undone by the next restart", ErrNotDurable)
 	}
 
 	now := s.now().UTC()
@@ -620,15 +626,15 @@ func (s *Store) Revoke(id, reason string) (Record, error) {
 	cur, ok := s.invites[id]
 	if !ok {
 		s.mu.Unlock()
-		return Record{}, fmt.Errorf("%w: %s", ErrUnknownInvite, id)
+		return Record{}, false, fmt.Errorf("%w: %s", ErrUnknownInvite, id)
 	}
 	switch cur.State {
 	case StateRevoked:
 		s.mu.Unlock()
-		return copyRecord(cur), nil
+		return copyRecord(cur), true, nil
 	case StateRedeemed:
 		s.mu.Unlock()
-		return Record{}, fmt.Errorf("%w: invite %s was redeemed at %s by %s; revoking it now would NOT reach that agent, so this is refused rather than reported as a revocation that took effect (DECISIONS.md E5 — cascading revocation of an enrolled agent is AUTH-4)",
+		return Record{}, false, fmt.Errorf("%w: invite %s was redeemed at %s by %s; revoking it now would NOT reach that agent, so this is refused rather than reported as a revocation that took effect (DECISIONS.md E5 — cascading revocation of an enrolled agent is AUTH-4)",
 			ErrAlreadyRedeemed, id, cur.RedeemedAt.UTC().Format(time.RFC3339Nano), cur.RedeemedBy)
 	}
 	// The transition is reserved for the same reason a redemption is: two
@@ -637,7 +643,7 @@ func (s *Store) Revoke(id, reason string) (Record, error) {
 	t, err := s.beginTransitionLocked(id, "revocation", now)
 	if err != nil {
 		s.mu.Unlock()
-		return Record{}, err
+		return Record{}, false, err
 	}
 	s.mu.Unlock()
 
@@ -659,7 +665,7 @@ func (s *Store) Revoke(id, reason string) (Record, error) {
 	next.RevokedReason = reason
 	rec, body, err := canonical(next)
 	if err != nil {
-		return Record{}, err
+		return Record{}, false, err
 	}
 
 	// Marked BEFORE the write, exactly as Redemption.Consume marks its own
@@ -686,10 +692,10 @@ func (s *Store) Revoke(id, reason string) (Record, error) {
 		if errors.Is(err, wal.ErrDiverged) {
 			keepHold = true
 		}
-		return Record{}, fmt.Errorf("invite: recording the revocation of %s durably: %w", id, err)
+		return Record{}, false, fmt.Errorf("invite: recording the revocation of %s durably: %w", id, err)
 	}
 	s.foldIn(rec, "revoke")
-	return rec, nil
+	return rec, false, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1165,7 +1171,7 @@ func (s *Store) Apply(c wal.Committed) error {
 	}
 	rec, err := DecodeRecord(c.Entry.Body)
 	if err != nil {
-		s.log.Error("DISCARDING an invite record that could not be decoded; the invite is therefore UNKNOWN and cannot be redeemed",
+		s.log.Error("DISCARDING an invite record that could not be decoded; the invite keeps whatever state an earlier record gave it (UNKNOWN if none) -- if this record was a REVOCATION written by a newer binary, the invite may still be OPEN and redeemable",
 			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", err)
 		return nil
 	}

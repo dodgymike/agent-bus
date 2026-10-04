@@ -174,7 +174,17 @@ type Record struct {
 	RevokedAt time.Time
 
 	// RevokedReason is an optional operator note, at most MaxReasonLen bytes.
-	// Operator text, like Label: never echoed to a client.
+	// Operator text, like Label: never shown to whoever redeems the invite;
+	// returned only to an authenticated operator (INVMINT-5). The online revoke
+	// route (INVMINT-5) requires one; the store does not.
+	//
+	// THERE IS NO revoked_by FIELD, DELIBERATELY (INVMINT-5). DecodeRecord
+	// refuses unknown fields, so a revocation record carrying a new field is
+	// DISCARDED on replay by any binary that predates it, and the earlier OPEN
+	// record for the same invite stays in force: rollback would re-open a
+	// revoked invite (fail-open). The operator that revoked online is in the
+	// bus log line "online invite revoke" instead. DECISIONS.md 2026-10-04
+	// (INVMINT-5).
 	RevokedReason string
 
 	// MintedBy is the operator id ("op:<bus-id>.<name>-<suffix>") that minted

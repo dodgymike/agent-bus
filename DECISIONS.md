@@ -10501,3 +10501,103 @@ if checkpoint compaction of the `invite` kind is ever wired (reliability review,
 an invite store AND `BusCertFingerprint`; without the fingerprint the blob would pin nothing
 (invariant 11), so the route is left unmounted and an ERROR is logged. The path is not `/v1/mint`,
 which is message-id minting (`RouteMint`).
+
+## 2026-10-04 — INVMINT-5: online invite list and revoke — no revoker field on disk, retry semantics, distinct outcomes, paging, exit codes
+
+Context: `GET /v1/operator/invites` and `POST /v1/operator/invites/revoke`
+(`internal/httpapi/operatorinvitesadmin.go`, `invite.Store.List`/`RevokeOnline`) let an authenticated
+operator read and revoke invites on a RUNNING bus — `agent-bus operator invite list|revoke`. Six
+decisions.
+
+**1. `invite.Record` gains NO field naming who revoked an invite — not for an invite minted online,
+not for one minted offline, revoked through this route.** `invite.Store.RevokeOnline(id, reason)`
+does not even take an operator id as a parameter; only `Record.RevokedReason` is set, exactly as the
+offline `Revoke` already sets it. An earlier version of this task added `Record.RevokedBy`, written
+only when the invite's `MintedBy` was already present, on the reasoning that an online-minted
+invite's records are already unreadable to a binary predating `INVMINT-3` (because of `minted_by`),
+so adding one more field to them costs nothing further. **That version was superseded before this
+task shipped** (same day, same worktree — `internal/invite/admin.go`, `record.go`, `store.go` as
+committed carry no `RevokedBy`/`revoked_by` anywhere; `TestInviteAdminRevokeAndListDecodeRecordRefusesRevokedBy`
+asserts `DecodeRecord` REFUSES a record carrying one, like any unknown field). Reason for the
+broader rule: the per-invite reasoning depends on exactly which binary generations exist in the
+field at rollback time, and reasoning about that case-by-case is itself the risk — `invite.Store`'s
+one honest fail-open exception already exists at the record-decode boundary (`CONTRACTS-ONDISK.md`'s
+"FAIL-CLOSED RULE, AND ITS ONE HONEST EXCEPTION"), and widening it, even for a case that is argued
+safe today, is exactly the kind of exception that stops being safe the next time a mint- or
+revoke-path field is added. Not writing the field at all removes the argument instead of winning it.
+Consequence: attribution of an online revocation — of ANY invite, online-minted or offline-minted —
+is the bus's own log line only (`"online invite revoke"`, `operator_id=...`, `request_id=...`,
+`invite_id=...`, `internal/httpapi/operatorinvitesadmin.go`), durable in the operator's log
+retention, never in the WAL. `invite.Store.Apply`'s discard-on-undecodable-record log line was
+broadened in the same change to say explicitly that a discarded record "may still be OPEN and
+redeemable" if it was a revocation — a generalisation of this risk for whatever a future record
+format adds, not specific to the `revoked_by` field this task considered and rejected.
+`invite.MaxRecordBytes`/`MaxRetainedBytes`/`MaxInvites` are UNCHANGED by this task — no field, no
+budget change.
+
+**2. Re-revoking with a DIFFERENT reason returns the ORIGINAL, never the new one. Not a 409.** The
+invite id is the key; the requested end state (revoked) already holds before this call arrives, so
+`RevokeOnline` writes nothing and the 200 response shows the original `revoked_at`/`revoked_reason`,
+not this call's `reason`. This is invariant 10's "same key, different payload" shape
+inverted for a STATE TRANSITION rather than a stored RESULT: there, a different payload under the
+same idempotency key is a protocol violation (`ErrKeyReuse`, rejected); here, a second REVOKE of an
+already-revoked invite is read as "make sure it's revoked", which it already is, regardless of the
+reason text attached to this particular call. Treating a different reason as a conflict would make
+`revoke` unsafe to retry with a blind resend of the exact same command line after a lost response —
+exactly the case invariant 10 exists to keep safe. `AlreadyRevoked: true` in the response is the
+signal a caller checks before assuming its own reason was recorded.
+
+**3. The five revoke-route outcomes (`invite_unknown`, `invite_already_redeemed`, `invite_busy`, plus
+success and already-revoked-success) are DISTINCT on this surface, and that is acceptable — unlike
+enrolment, which collapses every refusal into one "invite not accepted".** The caller of
+`POST /v1/operator/invites/revoke` is an AUTHENTICATED operator who can already call
+`GET /v1/operator/invites` and read every invite's exact state; naming which refusal occurred
+discloses nothing the list does not already hand it, and an operator revoking a leaked invite needs
+to know which outcome happened (redeemed -> remove the agent instead; busy -> retry; unknown -> check
+the id). This is a DIFFERENT route with a DIFFERENT, authenticated caller from invariant 10's
+`409 no-matching-reservation`, whose indistinguishability is pinned by a test specifically because
+its caller is NOT yet authenticated at that point. Nothing about that test's indistinguishability is
+touched by this decision.
+
+**4. `GET /v1/operator/invites` pages at 100 default / 200 max per page
+(`OperatorInviteListMaxLimit`), because the client reads at most 1 MiB of response body.** At the
+worst-case view size (label and a revoke reason each up to 128 bytes, JSON-escaped at up to 6 bytes
+per byte, plus ids, timestamps and operator ids: roughly 2.2 KiB per invite), 200 invites stay well
+under 1 MiB, so the full table (`invite.MaxInvites`, 8192) is reachable in at most 41 pages and never
+in one oversized body. The cursor (`inviteCursor`/`parseInviteCursor`,
+`internal/httpapi/operatorinvitesadmin.go`) is opaque and positions by `(created_at, id)` rather than
+by a stored offset, so a page boundary is stable even if an invite the cursor pointed at is swept
+between requests.
+
+**5. The CLI gives each revoke refusal its own exit code, `15`-`17`, AND the bus's `error_code`.**
+`invite_unknown` -> `15`, `invite_already_redeemed` -> `16`, `invite_busy` -> `17`, appended after
+`invite mint`'s `11`-`14` (`INVMINT-4`), which set the precedent of one exit code per refusal a
+script must branch on. An earlier draft of this task used exit `1` plus `error_code` only, to avoid
+colliding with `INVMINT-4`'s codes while both were in flight; once `INVMINT-4` landed (`0f66fb6`)
+the codes were appended after its range instead, so a script branches on the exit code the same
+way for `mint` and `revoke`. `-json` still carries `error_code` (the bus's stable string), so a
+caller can use either.
+
+**6. `DOCS-11` ("invite revoke is documented in three places, implemented in none") is now PARTLY
+resolved: an online revoke exists; an OFFLINE one still does not.** Checked against the three cited
+locations as they read on this date:
+- `cmd/agent-busctl/enrol.go:62` — "An invite is SINGLE-USE, expiring and revocable." This line makes
+  no claim about HOW, so it was never false; it is now also not misleading, since `agent-bus operator
+  invite revoke` is a real mechanism. No surface named here is on `agent-busctl`; this line is about
+  the AGENT client, which has no revoke mechanism and does not need one — revocation is an operator
+  action.
+- `cmd/agent-bus/invite.go:347,862,871` — three messages printed when an orphaned invite's secret is
+  lost (a mint that partially failed) say "revoke the lost ones once INVITE-REVOKE exists" / "revoke
+  it (INVITE-REVOKE) once that surface exists" / "revoke them (INVITE-REVOKE) once that surface
+  exists". These are now STALE: the surface exists, under a different name (`INVMINT-5`, not
+  `INVITE-REVOKE`), and reaching it requires starting the bus and running `agent-bus operator invite
+  revoke -id <id> -reason …` — the orphan is a real durable record and appears in `operator invite
+  list` once the bus is up. Flagged to the implementer/orchestrator to update these three strings;
+  not edited here (documentation's boundary for this task is docs, not Go source).
+- `client/invite.go:237` — the remedy on an unsafe invite-file permission says "treat the invite as
+  spent: revoke it and mint another", with no mechanism named. Not false, and not updated: it already
+  reads correctly against the online mechanism that now exists.
+
+There is still no offline `agent-bus invite revoke` that runs against a stopped data directory
+without starting the bus; an invite minted offline can only be revoked by starting the bus and using
+the online route above.

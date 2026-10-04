@@ -194,6 +194,21 @@ const (
 	// invalid label or ttl (400), the open-invite cap (429), or a full invite
 	// table (503). Nothing was minted.
 	exitOperatorMintRefused = 14
+
+	// Codes 15-17 belong to `operator invite revoke` (operator_invite_admin.go,
+	// INVMINT-5). APPENDED. Each mirrors the bus's stable ErrorResponse.Code,
+	// which the -json failure also carries as error_code.
+
+	// exitOperatorInviteUnknown: the bus retains no invite with that id
+	// (never minted there, or past its retention window). Nothing changed.
+	exitOperatorInviteUnknown = 15
+	// exitOperatorInviteRedeemed: the invite was already redeemed. Revoking it
+	// would not reach the agent it enrolled (DECISIONS.md E5), so nothing
+	// changed.
+	exitOperatorInviteRedeemed = 16
+	// exitOperatorInviteBusy: a redemption or revocation of the invite was in
+	// progress. Nothing changed by this call; retry.
+	exitOperatorInviteBusy = 17
 )
 
 // runOperatorCommand dispatches `agent-bus operator <subcommand>`.
@@ -251,6 +266,9 @@ USAGE
   agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
                             [-idempotency-key <key>] <whoami's connection flags> [-json]
                             (see: agent-bus operator invite -h)
+  agent-bus operator invite list   <whoami's connection flags> [-json]
+  agent-bus operator invite revoke -id <invite-id> -reason <text>
+                            <whoami's connection flags> [-json]
 
 OFFLINE AND ONLINE. keygen, add, list and revoke are OFFLINE: their authority is
 filesystem access to the data directory, and add/list/revoke need the bus
@@ -353,7 +371,12 @@ EXIT CODES
      repeat with the same key shortly
   14 (invite mint) the bus refused the mint (invalid label or ttl, open-invite
      cap, invite table full); nothing was minted
-  Codes 7-10 also apply to invite mint.
+  15 (invite revoke) the bus has no invite with that id; nothing changed
+  16 (invite revoke) the invite was already redeemed; revoking it would not
+     reach the agent it enrolled, so nothing changed
+  17 (invite revoke) a redemption or revocation of that invite is in
+     progress; retry
+  Codes 7-10 also apply to invite mint, list and revoke.
 `
 
 // ---------------------------------------------------------------------------

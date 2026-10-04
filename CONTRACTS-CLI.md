@@ -437,8 +437,10 @@ window, not `N` of them. Minting is **sequential** and **stops at the first fail
   ones printed. Invite `k` **may or may not** be on disk — a write that failed after its commit
   reached the file leaves a durable **OPEN** record whose secret was discarded, so it is unusable; the
   error names its id (the store's own message, e.g. "recording invite `<id>` durably") so it can be
-  revoked once an invite-revocation surface ships (`INVITE-REVOKE` — none ships today; see
-  [`AGENT_PROTOCOL.md`'s pre-minted-pool section](AGENT_PROTOCOL.md#operators--pre-mint-a-pool-of-invites-in-one-stopped-window)).
+  revoked: start the bus and run `agent-bus operator invite revoke -id <id> -reason …` (ONLINE,
+  `INVMINT-5`, 2026-10-04 — see `#### operator invite list|revoke` above). There is still no OFFLINE
+  revoke command that runs against the stopped data directory this orphan was written into; see
+  [`AGENT_PROTOCOL.md`'s pre-minted-pool section](AGENT_PROTOCOL.md#operators--pre-mint-a-pool-of-invites-in-one-stopped-window).
   This includes a **real WAL write or fsync failure** (EIO, ENOSPC, EFBIG): the WAL writer latches
   that failure, and the log Close then returns the **same** latched failure. That Close error is not
   treated as new information — invites `1..k-1` had their commits fsynced before it — so the run is
@@ -1242,7 +1244,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami|invite mint` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, 2026-10-04; `invite mint` added by `INVMINT-4`, 2026-10-04)
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5`, all 2026-10-04)
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1263,6 +1265,8 @@ agent-bus operator whoami -bus-url <https-url> -bus-fingerprint <64 hex>
                           -identity-dir <dir> [-timeout <dur>] [-json]
 agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
+agent-bus operator invite list   <whoami's connection flags> [-json]
+agent-bus operator invite revoke <whoami's connection flags> -id <invite-id> -reason <text> [-json]
 ```
 
 `keygen`, `add`, `list` and `revoke` are on the **server** binary, not `agent-busctl` — the minting
@@ -1282,6 +1286,11 @@ be RUNNING** — both are ONLINE operator commands: their authority is the opera
 (`keygen` + `add`), not filesystem access, and both dial the bus over HTTPS (`client.NewOperator` /
 `client.Operator.WhoAmI` / `client.Operator.MintInvite`, `client/operator.go`,
 `client/operatorinvite.go`).
+**`invite list` and `invite revoke` (`INVMINT-5`, 2026-10-04) are ONLINE too**, on the same
+connection plumbing (`client.Operator.ListInvites` / `client.Operator.RevokeInvite`,
+`client/operatorinviteadmin.go`) — see `#### operator invite list|revoke` below. **There is still no
+offline `agent-bus invite revoke`**: revoking an invite minted offline requires starting the bus and
+using `agent-bus operator invite revoke`; see `DECISIONS.md` 2026-10-04 "INVMINT-5".
 
 #### `keygen` and `add` are separate on purpose
 
@@ -1329,9 +1338,9 @@ it only NAMES one `add` already minted, the same way a `--as` flag names an exis
 #### `whoami` — connect to a running bus as an operator (`INVMINT-10`, 2026-10-04)
 
 `whoami` is the first ONLINE operator command and the connection check every later online command
-(`operator invite mint|list|revoke`, `INVMINT-4`/`-5`, not yet built) reuses. It opens (or reuses) an
-operator session on a RUNNING bus and reports which operator the credential in `-identity-dir`
-authenticates as.
+reuses. `operator invite list|revoke` (`INVMINT-5`, below) now reuses it; `operator invite mint`
+(`INVMINT-4`) has not yet landed. It opens (or reuses) an operator session on a RUNNING bus and
+reports which operator the credential in `-identity-dir` authenticates as.
 
 ```
 agent-bus operator whoami -bus-url https://bus.example:8443 \
@@ -1582,6 +1591,97 @@ The line is printed only when `bus_cert_fingerprint` is non-empty and exactly on
 added; `<bus-host>:<port>` and `<operator identity dir>` are left as placeholders for the operator to
 fill in — `add` runs on the bus host and has no way to know the URL the operator will reach it on,
 or which directory on the operator's own machine `keygen` wrote to.
+
+#### `operator invite list|revoke` — invites on a RUNNING bus, as an operator (`INVMINT-5`, 2026-10-04)
+
+```
+agent-bus operator invite list   <connection flags> [-json]
+agent-bus operator invite revoke <connection flags> -id <invite-id> -reason <text> [-json]
+```
+
+Source: `cmd/agent-bus/operator_invite_admin.go`, dispatched from `operator.go`'s `invite` case.
+Both are ONLINE, like `whoami`, and share its connection plumbing and its session cache
+(`client.Operator`, `client/operatorinviteadmin.go`) — there is no separate handshake. `list` calls
+`GET /v1/operator/invites`, paging through every page the bus returns; `revoke` calls `POST
+/v1/operator/invites/revoke`. Neither takes the data directory's `dirlock`: both go over HTTPS to a
+RUNNING bus, and `list` writes nothing there either.
+
+**Connection flags — identical to `whoami`'s, with identical env fallbacks:** `-bus-url` /
+`AGENT_BUS_OPERATOR_URL`, `-bus-fingerprint` / `AGENT_BUS_OPERATOR_FINGERPRINT` (repeatable, at most
+two), `-operator-id` / `AGENT_BUS_OPERATOR_ID`, `-identity-dir` / `AGENT_BUS_OPERATOR_IDENTITY_DIR`,
+`-timeout` (default `30s`). See the `whoami` flags table above for each one's exact meaning; this
+command adds only the two below.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `-id` | *(none — REQUIRED for `revoke`)* | The invite id to revoke (`inv-<base32>`), as `operator invite list` prints it. A malformed id is exit `2`. |
+| `-reason` | *(none — REQUIRED for `revoke`)* | Why it is revoked, 1-128 bytes of UTF-8 with no control characters. Recorded on the invite record itself (`revoked_reason`). WHO revoked it is NOT recorded on the invite — there is no revoker field on this record, for any invite — only the bus's own log line names the operator; see `CONTRACTS-ONDISK.md`'s invite-record entry for why. |
+| `-json` | off | *(both)* Emit one JSON object on **stdout**, success or failure — the same discipline as every other operator subcommand. |
+
+**`list`** prints every invite the bus retains, oldest first: id, state (`open`, `expired`,
+`redeemed`, `revoked` — `expired` is `list`'s own rendering of `state=="open"` with `expired:true`,
+never a fifth wire state), expiry, who redeemed it (an agent id) and when it was revoked and why
+(never WHO revoked it — see below), and the label, if any. **It never prints a secret** — the bus
+holds only a digest and sends none on this route either. Human output and every operator-text field
+(label, reason, `minted_by`, `redeemed_by`) pass through `client.TerminalSafe` before reaching the
+terminal (the same discipline every operator command text field gets).
+
+**`revoke`** withdraws one UNREDEEMED invite, durably, before the command exits (invariant 4; the
+HTTP 200 is not written until the revocation is fsynced). Revoking an **already-revoked** invite
+succeeds again and reports the ORIGINAL revocation (`already_revoked:true` in `--json`, and the
+original reason, never this call's); it is safe to retry (invariant 10), **and this is NOT a
+409** — see `CONTRACTS-HTTP.md`'s revoke-route section for why re-revoking under a different reason
+does not overwrite the record. **Neither the `list` nor the `revoke` response ever names WHO revoked
+an invite** — there is no revoker field on the invite record at all (`CONTRACTS-ONDISK.md`); the
+revoking operator's id is in the bus's own log, not in anything this command can read. A
+**REDEEMED** invite is refused (exit `16`, `error_code:
+"invite_already_redeemed"`) and nothing changes: revocation does not reach the agent that invite
+already enrolled (`DECISIONS.md` E5) — remove that agent instead (`agent-bus operator revoke`, a
+different command, offline, on the AGENT roster, unrelated to this one). An **unknown** id is exit
+`15`, `error_code: "invite_unknown"`. A revocation or redemption of the same invite already in
+flight is exit `17`, `error_code: "invite_busy"` — retry.
+
+**Exit codes — the `agent-bus operator` table; `15`-`17` are APPENDED after `invite mint`'s
+`11`-`14` and are used only by `invite revoke`:**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success — including a `revoke` of an already-revoked invite. |
+| `1` | Failed for any other reason (an unexpected bus response, a 5xx, a 400 the client did not pre-check). |
+| `2` | Usage: bad flag, missing `-id` or `-reason` on `revoke`, or a malformed invite id. Nothing is written. |
+| `7` | The bus could not be reached. |
+| `8` | The bus certificate failed the pin check; nothing was sent. |
+| `9` | The bus refused the operator credential. |
+| `10` | `-identity-dir` is not a usable operator identity. |
+| `15` | (`revoke`) The bus has no invite with that id (never minted there, or past its retention window). Nothing changed. `-json` `error_code`: `invite_unknown`. |
+| `16` | (`revoke`) The invite was already redeemed; revoking it would not reach the agent it enrolled (`DECISIONS.md` E5). Nothing changed. `error_code`: `invite_already_redeemed`. |
+| `17` | (`revoke`) A redemption or revocation of that invite was in progress. Nothing changed by this call; retry. `error_code`: `invite_busy`. |
+
+**`--json` shapes.** Success, both commands, on **stdout**:
+
+```json
+{"ok":true,"bus_url":"https://…","invites":[
+  {"invite_id":"inv-…","bus_id":"bus-…","state":"open","expired":false,"label":"…",
+   "created_at":"<RFC3339Nano>","expires_at":"<RFC3339Nano>","minted_by":"op:…",
+   "redeemed_at":"<RFC3339Nano>","redeemed_by":"bus-….agent-…",
+   "revoked_at":"<RFC3339Nano>","revoked_reason":"…"}],
+ "warnings":["…"]}
+
+{"ok":true,"already_revoked":false,
+ "invite":{"invite_id":"inv-…", "...": "… same shape as one element of invites above …"},
+ "warnings":["…"]}
+```
+
+Every field on an invite that does not apply to its current state is omitted (`omitempty`); `list`'s
+`invites` is `[]`, never `null`, when the bus retains none. `warnings` is omitted when empty.
+Failure, either command, uses the SAME `{"ok":false,"error":…,"remedy":…,"exit_code":N}` shape every
+other operator subcommand uses, **plus `"error_code"`** when the refusal is one of the three stable
+reasons above (`operatorInviteFailJSON`, `cmd/agent-bus/operator_invite_admin.go`) — omitted for a
+connection-level failure (exit `7`-`10`) or a bare usage error, where there is no bus answer to carry
+a reason code.
+
+**No secret is ever printed by either command** — the bus holds only a digest and never sends one on
+this surface, matching `whoami` and the mint route.
 
 #### Wiring status — BOTH GAPS ARE CLOSED (`AUTH-10-WIRING`, 2026-08-21)
 

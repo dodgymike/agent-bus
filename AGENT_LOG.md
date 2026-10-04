@@ -9167,3 +9167,49 @@ handed-over blob, same as offline mint), L2 (partial-write remove without SameFi
 Coordination: INVMINT-5's worktree defines `operatorInviteUsage`, `runOperatorInvite` and
 `writeOperatorJSON` in cmd/agent-bus/operator_invite_admin.go — the same names as this change. It
 must rebase onto INVMINT-4 and extend them.
+
+## 2026-10-04 — INVMINT-5: online invite list and revoke for operators (feature-runner, opus)
+
+Task 18f15aa9-f3e9-408f-86d9-731e065d2523. Base 0f66fb6 (rebased onto INVMINT-4 after it landed).
+Invariants read in full: 1, 3, 4, 5, 6, 7, 10, 11.
+
+- Server: `GET /v1/operator/invites` (paged, limit 1-200, opaque `after` cursor) and
+  `POST /v1/operator/invites/revoke {invite_id, reason}`, operator ACTION class via
+  `mountOperatorRoute` (internal/httpapi/operatorinvitesadmin.go, mounted in server.go). Revoke:
+  200 `{invite, already_revoked}`; 404 `invite_unknown`; 409 `invite_already_redeemed` (E5);
+  409 `invite_busy` + Retry-After; reason required, no control characters.
+- Store: `invite.Store.List`, `RevokeOnline(id, reason)`; `Revoke` now delegates to `revoke()`
+  which also reports already-revoked (internal/invite/admin.go, store.go). Re-revoke returns the
+  original revocation and writes nothing.
+- NO new record field. An earlier draft persisted `revoked_by`; reviewer (HIGH), security (MEDIUM)
+  and reliability (blocker, proven with a two-binary replay) showed binaries c3fd178..2f66e40 would
+  discard that revocation on rollback and leave the invite OPEN. Removed; attribution is the bus log
+  line "online invite revoke" (operator_id, invite_id). Guard test
+  `TestInviteAdminRevokeAndListRevocationRecordAddsNoNewKeys` pins the revocation record's keys.
+  `Store.Apply`'s undecodable-record message now says the invite may still be OPEN.
+- Client: `(*Operator).ListInvites`, `RevokeInvite` (client/operatorinviteadmin.go).
+- CLI: `agent-bus operator invite list|revoke` (cmd/agent-bus/operator_invite_admin.go), dispatched
+  from INVMINT-4's `runOperatorInvite`; exit codes 15/16/17 appended; INVMINT-4's exit-11 remedy now
+  names the revoke command.
+- Tests: internal/invite/{admin_test.go,revokeonline_crash_test.go (SIGKILL after commit fsync)},
+  internal/httpapi/operatorinvitesadmin_test.go, client/operatorinviteadmin_test.go,
+  cmd/agent-bus/operator_invite_admin_test.go (compiled binary vs a real bus, incl. restart).
+- Docs: CONTRACTS-HTTP.md, CONTRACTS-ONDISK.md (format unchanged), CONTRACTS-CLI.md,
+  AGENT_PROTOCOL.md, DECISIONS.md (2026-10-04 INVMINT-5).
+
+RED: stored proof VACUOUS (tests_run=0) before work. Mutations observed RED: revocation not
+replayed / durable write skipped (restart + SIGKILL tests), redeemed refusal removed, revoked_by
+re-added (guard), client invite_unknown mapping removed (exit 9 not 7), cursor checks removed.
+Proof (clean overlay of HEAD + staged): `go test -race -count=1 -run "TestInviteAdminRevokeAndList"
+./internal/httpapi ./internal/invite ./client ./cmd/agent-bus` -> proof-check PASS, 52 ran, 0 skipped.
+Full `go test -race -timeout 40m ./...` @ 0f66fb6 + staged: 21/23 ok; failures
+client TestClientCertConcurrentCreationYieldsOne and cmd/agent-bus
+TestMissingSeqFloorWithADamagedLogRefusesToStart (known load flake 435f63da), both outside the diff,
+both pass in isolation; clientcert flake filed as a follow-up.
+
+Chain: spec-keeper; implementation by feature-runner inline (no separate implementer spawn);
+test-engineer x4; reviewer CHANGES-REQUESTED -> PASS on re-verify (3 LOW doc/comment fixes applied
+after, comment/doc only); reliability-reviewer CHANGES-REQUIRED -> PASS; security
+CHANGES-REQUIRED -> PASS (1 LOW filed); documentation. No tier skipped.
+DOCS-11: online revoke now exists; offline `agent-bus invite revoke` still does not; the
+cmd/agent-bus/invite.go orphan remedies are stale (follow-up filed).

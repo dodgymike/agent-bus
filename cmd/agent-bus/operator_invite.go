@@ -40,6 +40,9 @@ USAGE
   agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
         [-idempotency-key <key>] -bus-url <https-url> -bus-fingerprint <64 hex>
         -operator-id <operator-id> -identity-dir <dir> [-timeout <dur>] [-json]
+  agent-bus operator invite list   <connection flags> [-json]
+  agent-bus operator invite revoke -id <invite-id> -reason <text>
+        <connection flags> [-json]
 
 Mint an invite without stopping the bus. The bus must be RUNNING; the
 connection flags are those of "agent-bus operator whoami" (same env fallbacks:
@@ -83,7 +86,7 @@ EXIT CODES
      same key shortly
   14 the bus refused the mint (invalid label or ttl, open-invite cap, invite
      table full); nothing was minted
-`
+` + operatorInviteAdminUsage
 
 // operatorInviteMintResult is the --json success (and exit-11) shape. It has
 // NO secret field, on purpose.
@@ -114,6 +117,12 @@ func runOperatorInvite(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "mint":
 		return runOperatorInviteMint(args[1:], stdout, stderr)
+	case "list":
+		// operator_invite_admin.go (INVMINT-5).
+		return runOperatorInviteList(args[1:], stdout, stderr)
+	case "revoke":
+		// operator_invite_admin.go (INVMINT-5).
+		return runOperatorInviteRevoke(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorInviteUsage)
 		return exitOperatorOK
@@ -127,7 +136,7 @@ func runOperatorInvite(args []string, stdout, stderr io.Writer) int {
 // secretUnavailableRemedy is what the operator is told on exit 11.
 func secretUnavailableRemedy(inviteID, expiresAt string) string {
 	return "the bus keeps only a digest of the secret, so it cannot be recovered. Revoke invite " + inviteID +
-		" (`agent-bus operator invite revoke`, where that command is available; otherwise it stays redeemable by whoever holds the secret until it expires at " + expiresAt +
+		" with `agent-bus operator invite revoke -id " + inviteID + " -reason <why>` (until then it stays redeemable by whoever holds the secret, until it expires at " + expiresAt +
 		") and mint a new invite: omit -idempotency-key, or pass a new one"
 }
 

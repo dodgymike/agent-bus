@@ -386,9 +386,9 @@ agent-busctl enrol --invite-file ./invite.json --name planner
 **`-idempotency-key`** defaults to a fresh key generated per run. Repeat the command with the key it
 reported and the answer tells you whether that mint happened: exit `11`, naming the invite id, with
 `secret_unavailable` — the bus kept only a digest, so the secret cannot be recovered. The remedy is
-to revoke that invite and mint again with a new key. (`agent-bus operator invite revoke` is
-`INVMINT-5` and may not exist yet in this build; until it does, or until it is run, that invite
-stays valid — redeemable by whoever holds the secret — until its `expires_at`.)
+to revoke that invite (`agent-bus operator invite revoke`, `INVMINT-5`, below) and mint again with a
+new key. Until it is revoked, that invite stays valid — redeemable by whoever holds the secret —
+until its `expires_at`.
 
 Two different `409`s are told apart by exit code, not by reading English: exit `12` means the key
 was already used for a mint with a **different** label or ttl — a protocol violation, never
@@ -400,6 +400,34 @@ second invite. Exit `14` means the bus refused the mint on its merits — a `400
 
 **Offline `agent-bus invite mint` is unchanged** and remains the bootstrap path: it is the only way
 onto a bus that has no operator credential yet, and it still works with the bus stopped.
+
+## OPERATOR-FACING: `agent-bus operator invite list|revoke` — list and revoke invites on a running bus
+
+Added 2026-10-04 by `INVMINT-5`. Full contract: `CONTRACTS-CLI.md`. **This is not something an agent
+does** — the same principal boundary as `whoami` above: an agent credential never satisfies these
+routes, and there is no `agent-busctl` subcommand for them. It is documented here so you recognise
+what an operator ran and what its exit codes mean, not so you run it yourself.
+
+Same connection flags/env vars as `whoami` (`-bus-url`, `-bus-fingerprint`, `-operator-id`,
+`-identity-dir`, or their `AGENT_BUS_OPERATOR_*` env equivalents), same session cache, same exit
+codes `7`-`10` for a connection failure. Two subcommands:
+
+```
+agent-bus operator invite list   <whoami's connection flags> [-json]
+agent-bus operator invite revoke <whoami's connection flags> -id <invite-id> -reason <text> [-json]
+```
+
+`list` prints every invite the bus retains — id, state, expiry, who redeemed or revoked it — never a
+secret (the bus holds only a digest). `revoke` withdraws one UNREDEEMED invite durably; `-reason` is
+required. Revoking an already-revoked invite is a safe, idempotent retry (`already_revoked:true`,
+original reason, nothing rewritten). A REDEEMED invite is refused — exit `16`, `error_code
+invite_already_redeemed` — and nothing changes: revoking it would not reach the agent it already
+enrolled; remove that agent instead. An unknown invite id is exit `15` (`invite_unknown`); a
+revocation racing a redemption of the same invite is exit `17` (`invite_busy`, retry).
+
+This is the ONLY way, today, to revoke an invite that leaked before redemption — including one
+minted offline by `agent-bus invite mint` — and it requires the bus to be RUNNING. There is still no
+offline revoke command for a stopped data directory.
 
 ## Global `agent-busctl` flags
 
@@ -804,10 +832,11 @@ that.
 **The honest cost.** A pre-minted invite is a bearer credential sitting on disk for as long as the
 pool lasts, redeemed or not. Match `-ttl` to the window you actually need (maximum `168h`) rather
 than defaulting to a long TTL "to be safe" — a shorter TTL bounds how long an unredeemed invite stays
-a live credential. There is no invite-revocation command shipped today (`INVITE-REVOKE` /
-`INVMINT-5`, tracked in the `INVMINT` epic, not shipped) — if an invite in the pool leaks before it
-is redeemed, letting it expire is the only remedy right now; there is nothing to actively revoke it
-with.
+a live credential. **If an invite in the pool leaks before it is redeemed, it CAN now be revoked**
+(`INVMINT-5`, 2026-10-04): start the bus and run `agent-bus operator invite revoke -id <invite-id>
+-reason <text>` — see "Operators — list and revoke invites on a running bus" below. There is still no
+OFFLINE revoke command that runs against a stopped data directory; letting a leaked invite expire
+remains the only remedy while the bus stays down.
 
 **A bus restart costs every agent a handshake, not a re-enrolment.** Sessions are in-memory and do
 not survive a restart, so an already-enrolled agent must redo the session handshake afterwards — but
