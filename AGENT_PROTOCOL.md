@@ -350,6 +350,57 @@ indistinguishable by design) · `10` `-identity-dir` is not a usable operator id
 key. It changes nothing on the bus — admitting or revoking an operator is still the offline `add`/
 `revoke` above, and still needs the bus restarted to take effect.
 
+## OPERATOR-FACING: `agent-bus operator invite mint` — mint an invite without stopping the bus
+
+Added 2026-10-04 by `INVMINT-4`. Full contract: `CONTRACTS-CLI.md`. **This is not something an
+agent does** — like `whoami` above, it is an operator command on the **server** binary `agent-bus`,
+never `agent-busctl`. It is documented here so you recognise it when an operator mentions it, and so
+you know what `agent-busctl enrol --invite-file <path>` is about to redeem.
+
+The point of this command is in its name: it lets an operator mint an invite without stopping the bus.
+The offline `agent-bus invite mint` needs the exclusive `dirlock` a running bus holds, so it needs
+the bus stopped; `operator invite mint` goes through the operator's already-open HTTPS session
+instead and works while the bus keeps running.
+
+**Prerequisites are the same as `whoami` above**: `keygen` (operator's machine) → `add` (bus host,
+bus stopped, once) → the bus running → then this command, using the same connection flags and the
+same `AGENT_BUS_OPERATOR_URL` / `AGENT_BUS_OPERATOR_FINGERPRINT` / `AGENT_BUS_OPERATOR_ID` /
+`AGENT_BUS_OPERATOR_IDENTITY_DIR` env fallbacks.
+
+```bash
+agent-bus operator invite mint -out ./invite.json -label "planner onboarding" -ttl 24h \
+  -bus-url https://bus.example:8443 -bus-fingerprint <64 hex> \
+  -operator-id op:bus-….ops-abcdefghijklmnop -identity-dir ~/.agent-bus-operator
+```
+
+The invite blob — the thing that holds the secret — is written **only** to `-out`: a **new** file,
+created `O_EXCL` mode `0600` (an existing path is refused, never overwritten), or stdout when `-out`
+is `-`. `--json` never includes the secret, even on success; with `-out -`, stdout IS the blob and
+nothing else. The blob is the same JSON shape as offline `agent-bus invite mint -json`, and is
+redeemed exactly the same way, against the same running bus, with no restart:
+
+```bash
+agent-busctl enrol --invite-file ./invite.json --name planner
+```
+
+**`-idempotency-key`** defaults to a fresh key generated per run. Repeat the command with the key it
+reported and the answer tells you whether that mint happened: exit `11`, naming the invite id, with
+`secret_unavailable` — the bus kept only a digest, so the secret cannot be recovered. The remedy is
+to revoke that invite and mint again with a new key. (`agent-bus operator invite revoke` is
+`INVMINT-5` and may not exist yet in this build; until it does, or until it is run, that invite
+stays valid — redeemable by whoever holds the secret — until its `expires_at`.)
+
+Two different `409`s are told apart by exit code, not by reading English: exit `12` means the key
+was already used for a mint with a **different** label or ttl — a protocol violation, never
+retried, nothing minted. Exit `13` means a mint under this key was still **in progress** on the bus
+after the client's own retries — the client retries a `409` with `Retry-After` and retries a network
+error too, up to **4** attempts total, always under the **same** key, so a retry can never mint a
+second invite. Exit `14` means the bus refused the mint on its merits — a `400` (bad label or ttl), a
+`429` (open-invite cap) or a `503` (invite table full) — and nothing was minted.
+
+**Offline `agent-bus invite mint` is unchanged** and remains the bootstrap path: it is the only way
+onto a bus that has no operator credential yet, and it still works with the bus stopped.
+
 ## Global `agent-busctl` flags
 
 Accepted **before or after** the subcommand — both `agent-busctl --json enrol …` and
@@ -721,6 +772,9 @@ indefinitely, with zero further restarts:
 # start the bus; then, any time while it runs, per agent:
 agent-busctl enrol --invite-file invite-aa --name planner
 ```
+
+When the bus must stay running instead, mint one invite at a time with `agent-bus operator invite
+mint` (`INVMINT-4`, above) — it costs no stop, at the price of one HTTPS round trip per invite.
 
 This produces 20 files, one invite blob per file, every one `0600` — no follow-up `chmod` needed.
 `-count 20` mints all 20 inside ONE `dirlock` acquisition and ONE WAL open, so the pool costs one

@@ -9122,3 +9122,48 @@ Dependency: consumes INVMINT-9 `client/operator.go`, `client/operatorsession.go`
 untracked on main at ab943c0. Must commit after INVMINT-9.
 
 Re-verification: security (opus) re-verified the post-gate fixes, PASS. Full suite re-run after the fixes: `go test -race -count=1 ./... -timeout 40m`, working tree @ ab943c0 + INVMINT-9 client files: EXIT=0, 23 packages ok, 0 FAIL. Proof: `bash scripts/proof-check.sh` on the task proof_cmd: verdict=PASS tests_run=1.
+
+## 2026-10-04 — INVMINT-4 (+ INVMINT-3-FU-409-DISAMBIG): `agent-bus operator invite mint` + `client.(*Operator).MintInvite` — feature-runner
+
+Task: mint an invite on the RUNNING bus through the operator plane (POST /v1/operator/invites/mint,
+INVMINT-3), from the CLI and the embeddable client, and tell the two 409s apart. Invariants read in
+full: 1, 3, 7, 10, 11.
+
+- `client/operatorinvite.go` (new): `MintInvite(ctx, OperatorInviteMintOptions{Label, TTL,
+  IdempotencyKey})` -> `*OperatorMintedInvite` (secret unexported, `Secret()`, `Invite()`,
+  redacting String/GoString). One key per call (crypto/rand `opmint-<32 hex>` unless given), at most
+  4 requests; retries only a 409 carrying Retry-After (in flight) and non-pin/non-cert/non-context
+  network errors. 409 without Retry-After wraps `ErrInviteMintKeyReused`; in-flight after the last
+  attempt wraps `ErrInviteMintInFlight`. Every error carries `IdempotencyKey`. A 2xx body is
+  validated (ids, fingerprint, exactly one of secret / secret_unavailable, `Invite().Validate()`).
+- `cmd/agent-bus/operator_invite.go` (new): `agent-bus operator invite mint -out <path|-> [-label]
+  [-ttl] [-idempotency-key] [-json]` + whoami's connection flags. -out required; file created
+  O_EXCL 0600 BEFORE the request, removed (SameFile-checked) on any failure or exit 11. Blob is the
+  offline `inviteBlob` type. --json result has no secret field. Exit codes 11 (secret unavailable:
+  revoke and re-mint), 12 (key reused), 13 (in flight), 14 (400/429/503 refused) appended in
+  `cmd/agent-bus/operator.go`, plus the `invite` dispatch and usage text.
+- `cmd/agent-bus/operatorinvitemint_wirefp_test.go`: now mints through `MintInvite` instead of
+  reading the session cache and building a tls.Config.
+- Tests: `TestInviteMintOnline` (compiled agent-bus + compiled agent-busctl, one running bus, no
+  restart: mint -> enrol succeeds; retry exit 11 with remedy; key reuse exit 12; existing -out
+  refused untouched; -out - stdout is the blob only; secret absent from all output and the bus log),
+  `TestOperatorInviteMintCLI409` (stub bus: key-reuse 409 not retried exit 12; in-flight 409 retried
+  4x same key exit 13; in-flight then replay exit 11; 429 exit 14; unreachable bus exit 7 with the
+  key in the remedy), client `TestInviteMintOnline*` (7 tests). Mutation check: corrupting the
+  secret in the blob makes the e2e enrol fail (exit 4).
+- Docs (documentation agent, sonnet): AGENT_PROTOCOL.md OPERATOR-FACING section "mint an invite
+  without stopping the bus"; CONTRACTS-CLI.md operator section (flags, JSON shapes, exit 11-14);
+  CONTRACTS-AGENT.md MintInvite section.
+
+RED: INVMINT-4 proof verdict=FAIL tests_run=0 (grep 0); 409 proof verdict=VACUOUS tests_run=0.
+
+Chain: spec-keeper (in_progress, RED notes), implementation + tests by feature-runner inline,
+documentation (sonnet), reviewer (opus) CHANGES-REQUIRED (docs: `--invite-file /dev/stdin` is
+refused -> `-`; garbled `-out -` JSON text; "whoami only" rows; 503 remedy claim; test gaps exit 14
+and network-retry remedy; wall-clock bound) — all fixed; security (opus) PASS with L1 (label in the
+handed-over blob, same as offline mint), L2 (partial-write remove without SameFile — fixed), L3
+(reported fingerprint not compared to the pin set). L1 and L3 filed as follow-ups. No skipped tier.
+
+Coordination: INVMINT-5's worktree defines `operatorInviteUsage`, `runOperatorInvite` and
+`writeOperatorJSON` in cmd/agent-bus/operator_invite_admin.go — the same names as this change. It
+must rebase onto INVMINT-4 and extend them.

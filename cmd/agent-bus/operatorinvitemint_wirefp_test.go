@@ -15,13 +15,9 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +28,6 @@ import (
 
 	"github.com/dodgymike/agent-bus/client"
 	"github.com/dodgymike/agent-bus/internal/buscert"
-	"github.com/dodgymike/agent-bus/internal/httpapi"
 )
 
 // msgInviteMintNotMounted is the start of the ERROR httpapi logs when it is
@@ -185,71 +180,24 @@ func TestOperatorInviteMintMounted(t *testing.T) {
 		t.Fatalf("whoami operator_id = %q, want %q", me.OperatorID, operatorID)
 	}
 
-	// client has no MintInvite method yet (INVMINT-4). The request is built
-	// here over the client package's pinned TLS configuration, presenting the
-	// operator's certificate, with the token the handshake cached.
-	rawSession, err := os.ReadFile(filepath.Join(identityDir, client.OperatorSessionFileName))
+	// The mint through the client package (INVMINT-4): the same pinned mutual
+	// TLS and operator session the handshake above used.
+	minted, err := op.MintInvite(ctx, client.OperatorInviteMintOptions{Label: "wire-fp", IdempotencyKey: "wire-fp-1"})
 	if err != nil {
-		t.Fatalf("reading the operator session cache: %v", err)
+		t.Fatalf("MintInvite (the route is not mounted in the shipped binary if this is a 404): %v\n%s", err, proc.stderr())
 	}
-	var session struct {
-		Token string `json:"token"`
+	if minted.InviteID == "" || minted.Secret() == "" || minted.SecretUnavailable {
+		t.Fatalf("a first mint = %s, want an invite with a secret", minted)
 	}
-	if err := json.Unmarshal(rawSession, &session); err != nil || session.Token == "" {
-		t.Fatalf("the operator session cache holds no token (err %v)", err)
+	if minted.BusCertFingerprint != busFP {
+		t.Fatalf("mint bus_cert_fingerprint = %s, want the bus certificate's %s", minted.BusCertFingerprint, busFP)
 	}
-	opCert, err := tls.LoadX509KeyPair(kg.CertPath, kg.CertKeyPath)
-	if err != nil {
-		t.Fatalf("loading the operator's client certificate: %v", err)
-	}
-	pins, err := client.ParseBusPinSet([]string{busFP})
-	if err != nil {
-		t.Fatalf("client.ParseBusPinSet: %v", err)
-	}
-	tr := &http.Transport{TLSClientConfig: client.PinnedTLSConfig(pins, &opCert)}
-	t.Cleanup(tr.CloseIdleConnections)
-	hc := &http.Client{Transport: tr, Timeout: busTestTimeout}
-
-	body, _ := json.Marshal(httpapi.OperatorInviteMintRequest{Label: "wire-fp", IdempotencyKey: "wire-fp-1"})
-	req, err := http.NewRequest(http.MethodPost, busURL(addr, httpapi.RouteOperatorInviteMint), bytes.NewReader(body))
-	if err != nil {
-		t.Fatalf("building the mint request: %v", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+session.Token)
-	resp, err := hc.Do(req)
-	if err != nil {
-		t.Fatalf("POST %s: %v\n%s", httpapi.RouteOperatorInviteMint, err, proc.stderr())
-	}
-	respBody, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST %s = %d, want 201 (the route is not mounted in the shipped binary); body %s\n%s",
-			httpapi.RouteOperatorInviteMint, resp.StatusCode, respBody, proc.stderr())
-	}
-
-	var minted map[string]interface{}
-	if err := json.Unmarshal(respBody, &minted); err != nil {
-		t.Fatalf("mint response is not JSON: %v", err)
-	}
-	for _, f := range []string{"invite_id", "bus_id", "bus_cert_fingerprint", "invite_secret", "created_at", "expires_at"} {
-		if s, _ := minted[f].(string); s == "" {
-			t.Fatalf("mint response field %q missing or empty; fields present: %v", f, keysOf(minted))
-		}
-	}
-	if _, ok := minted["secret_unavailable"]; ok {
-		t.Fatalf("a first mint carries secret_unavailable; fields present: %v", keysOf(minted))
-	}
-	if got := minted["bus_cert_fingerprint"]; got != busFP {
-		t.Fatalf("mint bus_cert_fingerprint = %v, want the bus certificate's %s", got, busFP)
-	}
-	if got := minted["bus_id"]; got != fields["bus_id"] {
-		t.Fatalf("mint bus_id = %v, want %s", got, fields["bus_id"])
+	if minted.BusID != fields["bus_id"] {
+		t.Fatalf("mint bus_id = %s, want %s", minted.BusID, fields["bus_id"])
 	}
 
 	stopCompiledServer(t, proc)
-	secret, _ := minted["invite_secret"].(string)
-	if strings.Contains(proc.stderr(), secret) {
+	if strings.Contains(proc.stderr(), minted.Secret()) {
 		t.Fatal("the invite secret appears in the bus log")
 	}
 }

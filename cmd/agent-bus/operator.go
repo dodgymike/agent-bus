@@ -173,6 +173,27 @@ const (
 	// the session cache). Refused before any network I/O. Remedy: `operator
 	// keygen` + `operator add`, or fix the permissions.
 	exitOperatorIdentityUnusable = 10
+
+	// Codes 11-14 belong to `operator invite mint` (operator_invite.go,
+	// INVMINT-4). APPENDED, like 7-10.
+
+	// exitOperatorSecretUnavailable: the idempotency key had ALREADY minted an
+	// invite (a retry). The bus names that invite but no longer has its secret,
+	// so no blob was written. Remedy: revoke that invite and mint again with a
+	// new key.
+	exitOperatorSecretUnavailable = 11
+	// exitOperatorKeyReused: the idempotency key was already used for a mint
+	// with a different label or ttl (HTTP 409, no Retry-After). Nothing was
+	// minted. Remedy: a new key, or the original label and ttl.
+	exitOperatorKeyReused = 12
+	// exitOperatorMintInFlight: a mint with this idempotency key was still in
+	// progress on the bus after every retry (HTTP 409 with Retry-After).
+	// Remedy: repeat with the SAME key shortly.
+	exitOperatorMintInFlight = 13
+	// exitOperatorMintRefused: the bus refused the mint on its merits -- an
+	// invalid label or ttl (400), the open-invite cap (429), or a full invite
+	// table (503). Nothing was minted.
+	exitOperatorMintRefused = 14
 )
 
 // runOperatorCommand dispatches `agent-bus operator <subcommand>`.
@@ -195,6 +216,8 @@ func runOperatorCommand(args []string, stdout, stderr io.Writer) int {
 		return runOperatorRevoke(args[1:], stdout, stderr)
 	case "whoami":
 		return runOperatorWhoami(args[1:], stdout, stderr)
+	case "invite":
+		return runOperatorInvite(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorUsage)
 		return exitOperatorOK
@@ -225,12 +248,15 @@ USAGE
   agent-bus operator whoami -bus-url <https-url> -bus-fingerprint <64 hex>
                             [-bus-fingerprint <64 hex>] -operator-id <operator-id>
                             -identity-dir <dir> [-timeout <dur>] [-json]
+  agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
+                            [-idempotency-key <key>] <whoami's connection flags> [-json]
+                            (see: agent-bus operator invite -h)
 
 OFFLINE AND ONLINE. keygen, add, list and revoke are OFFLINE: their authority is
 filesystem access to the data directory, and add/list/revoke need the bus
-STOPPED. whoami is ONLINE: its authority is the operator credential (the
-identity directory keygen wrote, registered by add), and it needs the bus
-RUNNING. To connect to a running bus as an operator: keygen (operator's machine)
+STOPPED. whoami and invite mint are ONLINE: their authority is the operator
+credential (the identity directory keygen wrote, registered by add), and they
+need the bus RUNNING. To connect to a running bus as an operator: keygen (operator's machine)
 -> add (bus host, bus stopped, once) -> start the bus -> whoami.
 
 KEYGEN AND ADD ARE SEPARATE COMMANDS ON PURPOSE. keygen runs on the OPERATOR's
@@ -318,6 +344,16 @@ EXIT CODES
      operator, or a certificate that is not the one registered for it
   10 (whoami) -identity-dir is not a usable operator identity (missing,
      incomplete -- an AGENT identity directory is refused here -- or not private)
+  11 (invite mint) the idempotency key already minted an invite; the bus no
+     longer has its secret and no blob was written. Revoke it and mint again
+     with a new key
+  12 (invite mint) the idempotency key was used before with a different label
+     or ttl; nothing was minted
+  13 (invite mint) a mint with this idempotency key is still in progress;
+     repeat with the same key shortly
+  14 (invite mint) the bus refused the mint (invalid label or ttl, open-invite
+     cap, invite table full); nothing was minted
+  Codes 7-10 also apply to invite mint.
 `
 
 // ---------------------------------------------------------------------------

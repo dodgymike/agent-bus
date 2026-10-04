@@ -1242,7 +1242,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, 2026-10-04)
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, 2026-10-04; `invite mint` added by `INVMINT-4`, 2026-10-04)
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1261,6 +1261,8 @@ agent-bus operator revoke -data-dir <dir> -id <operator-id> -reason <text> [-jso
 agent-bus operator whoami -bus-url <https-url> -bus-fingerprint <64 hex>
                           [-bus-fingerprint <64 hex>] -operator-id <operator-id>
                           -identity-dir <dir> [-timeout <dur>] [-json]
+agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
+                          [-idempotency-key <key>] <whoami's connection flags> [-json]
 ```
 
 `keygen`, `add`, `list` and `revoke` are on the **server** binary, not `agent-busctl` — the minting
@@ -1270,13 +1272,16 @@ not go on the agent surface. **`whoami` (`INVMINT-10`) is also on `agent-bus`, n
 even though it is ONLINE and speaks HTTP** — `agent-busctl` is the AGENT's client (`AUTH-10`'s
 ruling extends to the online commands: an admin capability does not move to the agent surface just
 because it now dials out). `agent-bus` already links the exported `client` package, so this adds no
-dependency and no new binary; see `cmd/agent-bus/operator_online.go`.
+dependency and no new binary; see `cmd/agent-bus/operator_online.go`. **`invite mint` (`INVMINT-4`)
+is the same way** — it is on `agent-bus`, never `agent-busctl`, for the identical reason, dialling
+out through `client.Operator.MintInvite` (`cmd/agent-bus/operator_invite.go`).
 
 **`add`, `list` and `revoke` require the bus to be STOPPED** — they take the data directory's exclusive
-`dirlock`. `keygen` touches no data directory at all. **`whoami` requires the bus to be RUNNING** — it
-is the first ONLINE operator command: its authority is the operator credential (`keygen` + `add`),
-not filesystem access, and it dials the bus over HTTPS (`client.NewOperator` / `client.Operator.WhoAmI`,
-`client/operator.go`).
+`dirlock`. `keygen` touches no data directory at all. **`whoami` and `invite mint` require the bus to
+be RUNNING** — both are ONLINE operator commands: their authority is the operator credential
+(`keygen` + `add`), not filesystem access, and both dial the bus over HTTPS (`client.NewOperator` /
+`client.Operator.WhoAmI` / `client.Operator.MintInvite`, `client/operator.go`,
+`client/operatorinvite.go`).
 
 #### `keygen` and `add` are separate on purpose
 
@@ -1364,12 +1369,74 @@ session token or any key, in `--json` or human output.
 shape every other operator subcommand uses, plus `"warnings":[…]` (omitted when empty) when the client
 hit a non-fatal condition before failing.
 
+#### `invite mint` — mint an invite on a running bus (`INVMINT-4`, 2026-10-04)
+
+`invite mint` is the second ONLINE operator command, built on the same `whoami` connection flags and
+the same cached operator session. It mints an invite through the operator plane's
+`client.(*Operator).MintInvite` (`client/operatorinvite.go`; full contract: `CONTRACTS-AGENT.md`)
+against `POST /v1/operator/invites/mint` (`internal/httpapi/operatorinvites.go`), so an operator does
+not have to stop the bus the way the offline `agent-bus invite mint` does.
+
+```
+agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
+                          [-idempotency-key <key>] -bus-url <https-url>
+                          -bus-fingerprint <64 hex> -operator-id <operator-id>
+                          -identity-dir <dir> [-timeout <dur>] [-json]
+```
+
+The invite secret is written **only** to `-out`: a **new** file created `O_EXCL` mode `0600` (an
+existing path is refused, never overwritten) before the request is sent, or stdout when `-out` is
+`-`. It is never in the `--json` result, the human output, an error, or a log line.
+
+**`-idempotency-key`** default: a fresh random key per run. Repeating a run with the key it reported
+tells you whether that mint happened — the bus answers with the SAME invite, WITHOUT its secret
+(exit `11`): the bus keeps only a digest of the secret, so it cannot be recovered. Two different
+`409`s are told apart ONLY by whether the bus set `Retry-After` on them
+(`client.ErrInviteMintKeyReused` vs `client.ErrInviteMintInFlight`): a key reused with a different
+`-label`/`-ttl` has no `Retry-After` and maps to exit `12`, never retried; a mint still in progress
+has `Retry-After` and maps to exit `13` after the client's own retries (up to `maxInviteMintAttempts`
+= 4 requests, all under the ONE idempotency key — a retry can never mint a second invite, invariant
+10). The bus refusing the mint on its merits (`400`/`429`/`503`) is exit `14`.
+
+`-out -` behaviour: stdout IS the invite blob and nothing else — no banner, no trailing JSON object —
+so it can be piped straight into `agent-busctl enrol --invite-file -` (the `-` form reads stdin;
+`--invite-file /dev/stdin` is REFUSED, because `client.LoadInviteFile` accepts only a regular file).
+
+`--json` success (`operatorInviteMintResult`, `cmd/agent-bus/operator_invite.go`) — **no `invite_secret`
+field, ever**:
+
+```json
+{"ok":true,"invite_id":"inv-…","bus_id":"bus-…","bus_address":"https://…",
+ "bus_cert_fingerprint":"<64 hex>","created_at":"<RFC3339Nano>","expires_at":"<RFC3339Nano>",
+ "label":"…","out":"./invite.json","idempotency_key":"opmint-<32 hex>","warnings":["…"]}
+```
+
+`label` and `warnings` are omitted when empty. This object is printed only with `-out <path>`. With
+`-out -`, stdout carries only the blob, with or without `-json`; without `-json` a one-line summary
+naming the invite id (never the secret) goes to stderr.
+
+The exit-`11` shape (`secret_unavailable`, a RETRY naming the invite the key already minted):
+
+```json
+{"ok":false,"invite_id":"inv-…","bus_id":"bus-…","bus_address":"https://…",
+ "bus_cert_fingerprint":"<64 hex>","created_at":"<RFC3339Nano>","expires_at":"<RFC3339Nano>",
+ "idempotency_key":"opmint-<32 hex>","secret_unavailable":true,
+ "error":"idempotency key … already minted invite …; the bus no longer has its secret, so no invite blob was written",
+ "remedy":"…revoke invite … and mint a new invite: omit -idempotency-key, or pass a new one","exit_code":11}
+```
+
+Every other failure (exit `1`, `2`, `7`-`10`, `12`-`14`) uses the same `{"ok":false,"error":…,
+"remedy":…,"exit_code":N}` shape as every other operator subcommand.
+
+Offline `agent-bus invite mint` is unchanged by this and remains the bootstrap path: it is the only
+way onto a bus with no operator credential yet, and the only way while the bus is stopped.
+
 #### Flags — CONTRACT
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-data-dir` | `./data` | The bus's data directory, for `add`/`list`/`revoke`. **Never created**, and neither is any part of the bus identity in it — it must already hold the `bus-id` file (exit `4` otherwise, with nothing written, not even `bus.lock`). Takes the directory's exclusive `dirlock`, so **the bus must be stopped**. |
-| `-identity-dir` | *(none — REQUIRED)* | `keygen` AND `whoami`. For `keygen` it is the **operator's own machine**, not the bus host: receives `client-tls/` (via `client.LoadOrCreateClientCertificate`) and `operator-auth-key.pem`, created `0700`; an existing directory looser than that is **tightened to `0700` and the change is warned about**, naming both modes; existing material is LOADED, never overwritten. For `whoami` (`INVMINT-10`) it is READ, never created: the directory `keygen` wrote, and the one place whoami writes is the session cache `operator-session.json` inside it (mode `0600`). An AGENT identity directory has no `operator-auth-key.pem` and is refused (exit `10`). |
+| `-identity-dir` | *(none — REQUIRED)* | `keygen`, `whoami` and `invite mint` (the last two read it identically). For `keygen` it is the **operator's own machine**, not the bus host: receives `client-tls/` (via `client.LoadOrCreateClientCertificate`) and `operator-auth-key.pem`, created `0700`; an existing directory looser than that is **tightened to `0700` and the change is warned about**, naming both modes; existing material is LOADED, never overwritten. For `whoami` (`INVMINT-10`) it is READ, never created: the directory `keygen` wrote, and the one place whoami writes is the session cache `operator-session.json` inside it (mode `0600`). An AGENT identity directory has no `operator-auth-key.pem` and is refused (exit `10`). |
 | `-name` | *(none — REQUIRED)* | `add` only. Matches `^[a-z0-9][a-z0-9_-]{0,63}$`. It is the human half of the minted id, **not** the id: the same name added twice yields two different principals. |
 | `-auth-pub` | *(none — REQUIRED)* | `add` only. The operator's Ed25519 **session-signing public key**, standard base64, exactly 32 bytes decoded. Printed by `keygen`. Distinct from the TLS key — see the two-keys note above. |
 | `-cert-fingerprint` | *(none — REQUIRED)* | `add` only. 64 lowercase hex = SHA-256 over the operator's client-certificate DER. **Mandatory**, unlike an agent's binding; refused if already live on an enrolled agent or another operator. |
@@ -1377,12 +1444,16 @@ hit a non-fatal condition before failing.
 | `-reason` | *(none — REQUIRED)* | `revoke` only. **Required, not optional**: invariant 6 wants an operator action attributable, and an unattributed revocation is the one an incident review cannot reconstruct. Durable, and rendered with `%q` in human output so a control-sequence-bearing reason cannot reach a terminal. |
 | `-label` | *(empty)* | `add` only. An operator note recorded on the principal. Shown by `list`; it authorises nothing. |
 | `-all` | off | `list` only. Include REVOKED operators, with the revocation instant and reason. |
-| `-bus-url` | *(none — REQUIRED)* | `whoami` only (`INVMINT-10`). The running bus's `https://` URL. Env `AGENT_BUS_OPERATOR_URL`. |
-| `-bus-fingerprint` | *(none — REQUIRED)* | `whoami` only. SHA-256 of the bus certificate, 64 lowercase hex, as `add` printed it (`bus_cert_fingerprint`) or as the bus logs it at startup. Repeatable — give it twice during a certificate rotation (`client.MaxBusPins`). **No trust-on-first-use** (invariant 11): a missing value is exit `2`, a wrong one is exit `8` with nothing sent. Env `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated, at most two). |
-| `-operator-id` | *(none — REQUIRED)* | `whoami` only. NAMES the id `add` printed; it selects an id the bus already minted and can never choose one (contrast `add`, which has no `-operator-id` flag at all — see below). Env `AGENT_BUS_OPERATOR_ID`. |
-| `-timeout` | `30s` (`client.DefaultOperatorTimeout`) | `whoami` only. Bound on the whole command, handshake included. Must be positive (exit `2` otherwise). |
-| `-json` | off | *(all five)* Emit one JSON object on **stdout** — for success **and** failure, so a caller that discarded stderr still gets a parseable answer. |
-| `-log-level` | `warn` | *(`add`, `list`, `revoke` — NOT `keygen` or `whoami`)* Severity floor for recovery/durability lines on stderr (`debug`, `info`, `warn`, `error`). `keygen` opens no log and has neither this nor `-data-dir`; `whoami` opens no durability log either. |
+| `-bus-url` | *(none — REQUIRED)* | `whoami` (`INVMINT-10`) and `invite mint` (`INVMINT-4`). The running bus's `https://` URL. Env `AGENT_BUS_OPERATOR_URL`. |
+| `-bus-fingerprint` | *(none — REQUIRED)* | `whoami` and `invite mint`. SHA-256 of the bus certificate, 64 lowercase hex, as `add` printed it (`bus_cert_fingerprint`) or as the bus logs it at startup. Repeatable — give it twice during a certificate rotation (`client.MaxBusPins`). **No trust-on-first-use** (invariant 11): a missing value is exit `2`, a wrong one is exit `8` with nothing sent. Env `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated, at most two). |
+| `-operator-id` | *(none — REQUIRED)* | `whoami` and `invite mint`. NAMES the id `add` printed; it selects an id the bus already minted and can never choose one (contrast `add`, which has no `-operator-id` flag at all — see below). Env `AGENT_BUS_OPERATOR_ID`. |
+| `-timeout` | `30s` (`client.DefaultOperatorTimeout`) | `whoami` and `invite mint`. Bound on the whole command, handshake and retries included. Must be positive (exit `2` otherwise). |
+| `-out` | *(none — REQUIRED)* | `invite mint` only (`INVMINT-4`). Where the invite blob is written: a **new** file, `O_EXCL` mode `0600` (an existing path is refused, exit `2`), or `-` for stdout. Created BEFORE the mint request is sent. |
+| `-label` | *(empty)* | `invite mint` only. An operator note recorded with the invite, at most 128 bytes; never shown to whoever redeems it. Distinct from `add`'s `-label`, which labels an operator record instead. |
+| `-ttl` | `0` = bus default (24h) | `invite mint` only. Invite lifetime, whole seconds (e.g. `30m`, `2h`); refused above the bus maximum (168h) rather than clamped. |
+| `-idempotency-key` | generated per run | `invite mint` only. 1-128 bytes of `[A-Za-z0-9._-]`. Repeating a run with the key it reported answers whether that mint happened — exit `11`, naming the invite, with no secret. |
+| `-json` | off | *(all six)* Emit one JSON object on **stdout** — for success **and** failure, so a caller that discarded stderr still gets a parseable answer. |
+| `-log-level` | `warn` | *(`add`, `list`, `revoke` — NOT `keygen`, `whoami` or `invite mint`)* Severity floor for recovery/durability lines on stderr (`debug`, `info`, `warn`, `error`). `keygen` opens no log and has neither this nor `-data-dir`; `whoami` and `invite mint` open no durability log either. |
 
 **`add` has no `-operator-id` flag and none may be added to it** — see above; `MintOperatorID` has no
 parameter for one, which makes it structural rather than a rule this file has to remember. `whoami`'s
@@ -1416,8 +1487,10 @@ NAMES an id `add` already minted.
 > operator, so revocation still reaches a running bus only after a restart.
 
 Codes `0`–`6` are numbered to **match** `invite` and `peer`, so an operator scripting against all
-three needs one table. Codes `7`–`10` are **appended** by `INVMINT-10` for the ONLINE command
-(`whoami`) and do not reuse or renumber anything above.
+three needs one table. Codes `7`–`10` are **appended** by `INVMINT-10` for the ONLINE commands
+(`whoami`, and `invite mint` which shares the same connection path) and do not reuse or renumber
+anything above. Codes `11`–`14` are **appended** by `INVMINT-4`, specific to `invite mint`, and
+likewise do not renumber anything above.
 
 | Code | Meaning | Remedy |
 |---|---|---|
@@ -1428,10 +1501,18 @@ three needs one table. Codes `7`–`10` are **appended** by `INVMINT-10` for the
 | `4` | The data directory does not hold a usable bus identity (missing, not a directory, or no `bus-id` file). **Nothing is written**, including no `bus.lock`. | Start the bus once if it has never run; restore `bus-id` from backup if it has. |
 | `5` | The named operator is not registered. | `agent-bus operator list -all` |
 | `6` | (`list` only) The data directory holds no `wal-mac.key`, so the write-ahead log cannot be authenticated (invariant 6); the operator registry was **NOT read** and **no key was created**. **Nothing is written**, including no `bus.lock` — the refusal is pre-lock. Deliberately not `5`: `log`/`outbox` use `5` for "unverifiable", but `5` is already "operator not registered" here, and one code with two meanings breaks a scripted caller. | Restore `wal-mac.key` from backup; do not start the bus or let anything mint a key here first (a fresh key turns a recoverable "missing" into an unrecoverable "mismatch"). |
-| `7` | (`whoami` only, `INVMINT-10`) The bus could not be reached: connection refused, timeout, DNS failure, or a TLS failure that is NOT a pin mismatch. | Check `-bus-url` and that the bus is running. |
-| `8` | (`whoami` only) The bus certificate failed the pin check — a different certificate from `-bus-fingerprint`, no certificate at all, or the pinned one outside its validity window. **Nothing was sent.** | Confirm the fingerprint out of band (`add`'s `bus_cert_fingerprint`, or the bus's startup log); never re-pin to whatever answered. |
-| `9` | (`whoami` only) The bus refused the operator credential: HTTP `401`/`403` — unknown operator id, a revoked operator, or a client certificate that is not the one registered for this operator. **One code for all three, indistinguishable by design** (the same shape as invariant 10's `409 no-matching-reservation`). | Re-check `-operator-id` and the identity directory; re-run `operator add` if the operator was never registered. |
-| `10` | (`whoami` only) `-identity-dir` is not a usable operator identity — missing, incomplete (an AGENT identity directory has no `operator-auth-key.pem` and is refused here), or its permissions expose a key or the session cache. **Refused before any network I/O.** | `agent-bus operator keygen` + `operator add`, or fix the directory's permissions. |
+| `7` | (`whoami` and `invite mint`; `INVMINT-10`) The bus could not be reached: connection refused, timeout, DNS failure, or a TLS failure that is NOT a pin mismatch. | Check `-bus-url` and that the bus is running. |
+| `8` | (`whoami` and `invite mint`) The bus certificate failed the pin check — a different certificate from `-bus-fingerprint`, no certificate at all, or the pinned one outside its validity window. **Nothing was sent.** | Confirm the fingerprint out of band (`add`'s `bus_cert_fingerprint`, or the bus's startup log); never re-pin to whatever answered. |
+| `9` | (`whoami` and `invite mint`) The bus refused the operator credential: HTTP `401`/`403` — unknown operator id, a revoked operator, or a client certificate that is not the one registered for this operator. **One code for all three, indistinguishable by design** (the same shape as invariant 10's `409 no-matching-reservation`). | Re-check `-operator-id` and the identity directory; re-run `operator add` if the operator was never registered. |
+| `10` | (`whoami` and `invite mint`) `-identity-dir` is not a usable operator identity — missing, incomplete (an AGENT identity directory has no `operator-auth-key.pem` and is refused here), or its permissions expose a key or the session cache. **Refused before any network I/O.** | `agent-bus operator keygen` + `operator add`, or fix the directory's permissions. |
+| `11` | (`invite mint` only, `INVMINT-4`) The idempotency key **already minted** an invite (a retry). The bus names that invite but no longer has its secret, so **no blob was written**. | Revoke that invite (`agent-bus operator invite revoke`, `INVMINT-5`, where available) and mint again with a new key. |
+| `12` | (`invite mint` only) The idempotency key was used before with a **different** `-label` or `-ttl` (HTTP `409`, no `Retry-After`) — a protocol violation. **Nothing was minted, never retried.** | Use a new key (omit `-idempotency-key`), or resend with the ORIGINAL label and ttl. |
+| `13` | (`invite mint` only) A mint with this idempotency key was still **in progress** on the bus after every retry (HTTP `409` WITH `Retry-After`). | Repeat the SAME command with the SAME key shortly. |
+| `14` | (`invite mint` only) The bus refused the mint on its merits: an invalid `-label`/`-ttl` (`400`), the open-invite cap (`429`), or a full invite table (`503`). **Nothing was minted.** | Read the message; for `429`/`503`, revoke unused invites or retry later. |
+
+Codes `7`-`10` — bus unreachable, pin mismatch, operator rejected, unusable identity directory —
+also apply to `invite mint`: it shares `whoami`'s connection flags and its `operatorConnFlags.connect`
+path, so the same four refusals are reachable before the mint request is ever sent.
 
 #### `--json` shapes — CONTRACT
 

@@ -734,3 +734,105 @@ drift would fail every handshake closed, not open). It also asserts the operator
 from the agent plane's `SessionSigningContext`, and that `client.LoadOperatorIdentity` reads exactly
 what `agent-bus operator keygen` writes (fingerprint and public key round-trip through
 `agent-bus operator add`'s printed values).
+
+## Operator invite minting — `client.(*Operator).MintInvite` (`INVMINT-4`, 2026-10-04)
+
+Package `client` (`client/operatorinvite.go`), on the `Operator` type `INVMINT-9` built
+(`client/operator.go`). It mints an invite on a RUNNING bus through the operator's already-pinned
+mutual-TLS session, so an operator does not have to stop the bus the way the offline `agent-bus
+invite mint` does. The CLI it backs is `agent-bus operator invite mint`
+(`cmd/agent-bus/operator_invite.go`) — see `CONTRACTS-CLI.md`. The route is `POST
+/v1/operator/invites/mint` (`internal/httpapi/operatorinvites.go`; see `CONTRACTS-HTTP.md`).
+
+### Exported API
+
+```go
+func (o *Operator) MintInvite(ctx context.Context, opts OperatorInviteMintOptions) (*OperatorMintedInvite, error)
+
+type OperatorInviteMintOptions struct {
+	Label          string        // optional operator note, at most invite.MaxLabelLen bytes
+	TTL            time.Duration // 0 -> bus default (24h); must be a whole number of seconds
+	IdempotencyKey string        // "" -> MintInvite generates one from crypto/rand ("opmint-<32 hex>")
+}
+
+type OperatorMintedInvite struct {
+	InviteID           string
+	BusID              string
+	BusAddress         string // OperatorConfig.BusURL, canonical form
+	BusCertFingerprint string // 64 lowercase hex, as the bus reported it
+	CreatedAt          time.Time
+	ExpiresAt          time.Time
+	Label              string // the label sent, not echoed by the bus
+	IdempotencyKey     string // the key the mint was sent under, generated or given
+	SecretUnavailable  bool   // true: this is a RETRY of an already-minted invite
+	Attempts           int    // requests this call sent; 1 unless it retried
+	// secret unexported
+}
+func (m *OperatorMintedInvite) Secret() string          // "" when SecretUnavailable
+func (m *OperatorMintedInvite) Invite() *Invite         // nil when SecretUnavailable; the blob agent-busctl enrol --invite-file redeems
+
+var ErrInviteMintKeyReused error // wrapped: key reused with a different label/ttl (409, no Retry-After)
+var ErrInviteMintInFlight  error // wrapped: a mint under this key is still in progress (409 WITH Retry-After)
+```
+
+`OperatorMintedInvite.String()`/`GoString()` never render the secret: `SecretUnavailable` prints
+`secret:unavailable`, otherwise `secret:[REDACTED]`. `Secret()` is the only way to read it, and
+`Invite()` is the only way to turn a minted invite into the blob format `agent-busctl enrol
+--invite-file` and offline `agent-bus invite mint -json` both use.
+
+There is no field for an invite id or a secret in `OperatorInviteMintOptions`: the bus mints both
+(invariant 1).
+
+### Retry policy
+
+`MintInvite` sends at most `maxInviteMintAttempts` = **4** requests, ALL under the SAME idempotency
+key (generated once, before the first request, if the caller passed none) — invariant 10: a retry
+can never mint a second invite, at worst it returns the first one back without its secret. It
+retries on:
+
+- a `409` the bus marked **in-flight** (`Retry-After` header present) — waits `Retry-After` if given,
+  else an exponential backoff (`inviteMintBackoff` = 250ms, doubled per attempt, capped at
+  `maxInviteMintBackoff` = 2s);
+- a network failure (`Kind == KindNetwork`) that is not the caller's own `context.Canceled` or
+  `context.DeadlineExceeded` — those are never retried, because retrying past the caller's own
+  cancellation would not change the outcome and would spend another attempt pointlessly.
+
+A `409` WITHOUT `Retry-After` (key reused with a different payload) and every other refusal are
+never retried — the first is a protocol violation by the caller, not a transient condition; the rest
+(`400`/`429`/`503`) are the bus refusing the mint on its merits and resending would not change that.
+
+### Errors
+
+A non-nil error is always a `*Error`. `*Error.IdempotencyKey` is set on **every** error once a key
+exists (generated or given) — before the first request goes out — so a caller can always repeat the
+call with that same key to learn whether an earlier attempt minted anyway, even when the error is
+`KindNetwork` and the request may never have reached the bus.
+
+The two `409`s are told apart ONLY by the `Retry-After` header, which the bus sets ONLY on the
+in-flight refusal (`internal/httpapi/operatorinvites.go`):
+
+| Condition | wraps | `Retry-After` present | retried |
+|---|---|---|---|
+| key reused with a different `label`/`ttl_seconds` | `ErrInviteMintKeyReused` | no | never |
+| a mint under this key still in progress | `ErrInviteMintInFlight` | yes | yes, up to the attempt cap |
+
+A `404` on the route is `KindVersionSkew` (the bus predates online minting, or started without its
+certificate fingerprint and logged "NOT mounting the online invite-mint route" — see
+`internal/httpapi/operatorinvites.go`'s `mountOperatorInvites`). A `429` (open-invite cap) carries a mint-specific remedy and a `503` (invite table full) the
+generic one; neither is retried by the client itself — the caller decides
+whether to wait and mint again.
+
+### Post-201 validation
+
+A `201`/`200` body is validated before `MintInvite` returns it: well-formed `invite_id` and `bus_id`
+(`serverIDPattern`, within `MaxInviteIDLen`/length bounds), a parseable `bus_cert_fingerprint`
+(`ParseBusFingerprint`), parseable `created_at`/`expires_at` (RFC3339Nano), exactly one of
+`invite_secret` or `secret_unavailable` set (never both, never neither), and a secret within
+`MaxSecretLen`. On success without `SecretUnavailable`, the assembled `Invite()` is additionally run
+through the SAME `Invite.Validate()` offline-minted and redeemed invites use, so a blob this method
+returns is guaranteed to be one `agent-busctl enrol --invite-file` accepts.
+
+**A `201` that fails this validation is a `KindServer` error, and it NEVER carries the secret** — the
+bus minted something this client cannot safely hand on, so the error names the invite id (when it is
+itself well-formed) for the operator to revoke, and drops the secret on the floor rather than
+surfacing a value nothing downstream can use safely.
