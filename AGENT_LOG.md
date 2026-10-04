@@ -8874,3 +8874,34 @@ feature-runner (opus), base c455034 (worktree fast-forwarded from 5ccb7e0). Oper
 ## 2026-10-02 — spec mirror regenerated after the TUI/LIVE/CONV wave (generator output only)
 
 spec-keeper (sonnet) ran `bash scripts/gen-spec-mirror.sh` (default, with relations) after closing the wave's tasks and filing CONV-2..6, TUI-29/30. 76 paths, all `SPEC.md` / `SPEC/**` (56 modified, 20 new task directories). reviewer — not applicable (generated mirror, no hand edits); security — SKIPPED under the docs-and-tests carve-out; paths: SPEC.md, SPEC/, AGENT_LOG.md.
+
+## 2026-10-04 — INVMINT-1 settled: operator principal authorises all operator actions
+
+spec-keeper (sonnet). Operator ruling (2026-10-04, verbatim): "Operator, for all operator actions is
+my decision." Recorded as a dated `DECISIONS.md` section settling INVMINT-1 (`1bed65a8…`): online
+operator actions, invite mint first, are authorised by a non-agent operator client certificate,
+cross-checked against any token per invariant 11; scope is all operator actions, not invite-specific.
+Supersedes E4 for the online invite-mint path and FEDERATION (e) as a future direction for peer
+configuration; existing offline commands (`agent-bus invite mint`, `agent-bus peer`) stay valid and
+are not removed. Confirms the 2026-08-16 D6 overrule. States the constraints that still bind: no
+agent credential may authorise an operator action, invariant 11's cross-check applies unnarrowed,
+invariant 1 stays structural on the mint route (no client-supplied invite id/secret field), invariant
+7 requires the CLI subcommand and AGENT_PROTOCOL.md entry in the same task, and the invite secret in
+an HTTP response needs the same care as the 0600 file. Noted as stale (not edited, append-only) the
+2026-10-01 TUI entry's line describing ADMIN-10 as still blocked by D6.
+
+Spec Server: posted `kind=response` on INVMINT-1 with the ruling; set its `proof_cmd` to a
+`doc-check.sh section` assertion pinning the new heading and a phrase from the ruling, confirmed RED
+against HEAD and PASS on the working tree via `proof-check.sh`; left `status=todo` (not completed —
+completion needs the commit). On ADMIN-10: posted `kind=report` noting D6 was overruled 2026-08-16 and
+INVMINT-1 is now ruled, so its "blocked by D6" status is stale; flipped `status` from `blocked` to
+`todo`; added `blocks` relations INVMINT-3 → ADMIN-10 and INVMINT-4 → ADMIN-10 (the relation kinds in
+this project are `blocks|supersedes|relates|follow_up`, directional; there is no `blocked_by` kind, so
+"ADMIN-10 is blocked by INVMINT-3/-4" is recorded as INVMINT-3/-4 `blocks` ADMIN-10, matching the
+direction AUTH-10-WIRING's own `blocks → INVMINT-3` edge already uses). AUTH-10-WIRING (which blocks
+INVMINT-3) is `status=done`, landed at `dc04a95b`; INVMINT-3 carries no further blocker from that
+edge. INVMINT-3 and INVMINT-4 are both `status=todo` and otherwise unblocked.
+
+Skip recorded (docs-and-tests carve-out, no guard file, no control-plane file): reviewer and security
+both SKIPPED for this task. Paths touched: `DECISIONS.md`, `AGENT_LOG.md`. No mirror regen (per
+brief).

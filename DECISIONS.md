@@ -10353,3 +10353,57 @@ Invariants read: 1 (server-authoritative membership and ids), 2 (fully-qualified
 partition check), 4 (nothing acknowledged before durable — the cross-bus and partition resolves run
 before any write), 9 (the signed set must agree with the delivered set), 10 (the three
 retry/violation/replay cases, and the new "do not disconnect" refusals).
+
+## 2026-10-04 — INVMINT-1: operator actions are authorised by the operator principal; scope is all operator actions
+
+**Operator ruling (2026-10-04, the user's own words to the orchestrator, verbatim): "Operator, for
+all operator actions is my decision."**
+
+Context: this settles INVMINT-1 (task `1bed65a8-46a3-4d3c-9ed5-32ace3805ee8`), which required a
+decision, in writing and before any code, on whether invite-minting authority may move from
+filesystem access onto the network, and required reconciling the answer with E4, FEDERATION (e) and
+ADMIN D6.
+
+**Decision.** Online operator actions — invite mint is the first instance — are authorised by a
+non-agent OPERATOR PRINCIPAL: an operator client certificate, cross-checked against any bearer
+token presented alongside it, per invariant 11. The scope of this ruling is not invite-specific: it
+is stated as covering ALL operator actions, present and future, including peer configuration and
+any later admin surface.
+
+**What this supersedes.**
+- E4 (2026-08-02, "the first invite is minted server-side", filesystem-access authority) is
+  SUPERSEDED for the online path: an invite may now also be minted over the network, authorised by
+  the operator principal rather than by filesystem access to the data directory. The offline
+  `agent-bus invite mint` command stays valid and is not removed by this ruling — it remains the
+  bootstrap path (there is no operator credential before the bus has an identity) and the
+  documented fallback.
+- FEDERATION (e) (2026-08-08, "peer configuration is an offline `agent-bus peer` subcommand under
+  the dirlock, not a new online admin route") is SUPERSEDED AS A FUTURE DIRECTION ONLY: this ruling
+  establishes that an online peer-configuration surface, if and when one is built, is authorised the
+  same way (the operator principal), not that one exists today. The existing offline `agent-bus
+  peer` commands stay valid and are not removed by this ruling.
+
+**What this confirms.** The 2026-08-16 operator ruling that overruled ADMIN D6 ("online invite mint
+is now allowed") stands. This ruling supplies the authority model that overrule left open: an online
+mint route must authenticate the OPERATOR PRINCIPAL, never any enrolled agent's credential.
+
+**Constraints that still bind** (unchanged by this ruling; carried forward from the INVMINT epic and
+invariants 1, 7 and 11):
+- No agent credential may authorise an operator action. The operator principal must be distinct in
+  kind from an agent principal, not merely a permission flag on one.
+- Invariant 11's cross-check applies unnarrowed: a token presented over a connection whose client
+  certificate belongs to a different principal is rejected.
+- Invariant 1 stays structural on any mint route: the request struct carries no client-supplied
+  invite id or secret field, and unknown fields are rejected, so a client cannot smuggle one in.
+- Invariant 7: every operator capability ships its CLI subcommand and its AGENT_PROTOCOL.md entry in
+  the same task.
+- The invite secret in an HTTP response body needs the same care the 0600 file gets today: never
+  logged, never echoed on a retry, never placed in an error message.
+
+**Stale cross-reference, not corrected in place.** The 2026-10-01 "TUI: terminal interface vs the
+browser console" entry above (around line 9843) still describes ADMIN-10 as "no online invite mint,
+ruled out by D6 — still true, still blocked". That statement was already stale when written — D6 was
+overruled on 2026-08-16, before that entry's date — and is more clearly stale now that INVMINT-1 is
+ruled. DECISIONS.md is append-only; that line is left exactly as written and flagged stale here
+rather than edited. The ADMIN-10 task's `blocked` status in the Spec Server is being corrected
+separately, through the API, as part of this same work.
