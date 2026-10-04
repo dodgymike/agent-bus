@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dodgymike/agent-bus/internal/auth"
+	"github.com/dodgymike/agent-bus/internal/buscert"
 	"github.com/dodgymike/agent-bus/internal/hub"
 	"github.com/dodgymike/agent-bus/internal/invite"
 	"github.com/dodgymike/agent-bus/internal/logging"
@@ -368,6 +369,13 @@ type Options struct {
 	// Auth service. nil mounts none of them, and the paths then fall to the
 	// agent arm and are refused 401 (fail closed).
 	Operators *auth.OperatorService
+
+	// BusCertFingerprint is SHA-256 of this bus's own TLS certificate, the
+	// value the invite blob pins (invariant 11). The online invite-mint route
+	// (INVMINT-3, POST /v1/operator/invites/mint) returns it, and is mounted
+	// ONLY when it is non-zero AND Operators AND Invites are set: an invite blob
+	// without the fingerprint would leave the redeeming agent nothing to pin.
+	BusCertFingerprint buscert.Fingerprint
 }
 
 // Server is the HTTP surface of the bus. It implements http.Handler, so main
@@ -462,6 +470,9 @@ type Server struct {
 	operators      *auth.OperatorService
 	operatorRoutes map[string]operatorRouteClass
 
+	// busCertFingerprint is Options.BusCertFingerprint; read-only after New.
+	busCertFingerprint buscert.Fingerprint
+
 	// federationExpected records whether this bus has peer records on disk; see
 	// Options.FederationExpected. It is the input GET /v1/readyz uses to tell a
 	// bus that never meant to federate apart from one that meant to and did not
@@ -550,7 +561,8 @@ func New(opts Options) *Server {
 		// Options.FederationExpected and handleReadyz.
 		federationExpected: opts.FederationExpected,
 
-		operators: opts.Operators,
+		operators:          opts.Operators,
+		busCertFingerprint: opts.BusCertFingerprint,
 	}
 	if s.identity == nil {
 		s.identity = StaticIdentity(DefaultBusID)
@@ -789,6 +801,7 @@ func New(opts Options) *Server {
 	// The operator plane (INVMINT-8). AFTER the peer surface, so
 	// mountOperatorRoute can refuse a path that is already a peer route.
 	s.mountOperatorSurface(mux)
+	s.mountOperatorInvites(mux) // INVMINT-3; operatorinvites.go
 
 	// The catch-all (CORE-8). Registered LAST for readability only --
 	// http.ServeMux resolves by longest matching pattern, not by registration

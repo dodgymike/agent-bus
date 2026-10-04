@@ -9007,3 +9007,41 @@ Files: cmd/agent-bus/invite.go, cmd/agent-bus/invitecount_test.go (new), cmd/age
 Gates: reviewer PASS (delta re-verified PASS); security PASS (low findings fixed; delta re-verified PASS); reliability-reviewer CHANGES-REQUIRED (poisoned Close discarded durable invites; mintErr dropped; fault test bypassed the WAL latch) -> fixed, TestInviteMintCountRealWALFault added (RED with the fix disabled: exit 1 "NONE is reported"; GREEN with it) -> re-verified PASS; documentation done. No tier skipped.
 Proofs (HEAD overlay, overlay's proof-check.sh): INVMINT-6 verdict=PASS tests_run=13 top_level=3 failed=0 skipped=0; INVMINT-7 verdict=PASS. Both verdict=FAIL before the change. Full `go test -race ./... -timeout 40m` on working tree @ 701fecf with the final staged change: EXIT=0, 23 packages ok. E2E with compiled binaries against a real TLS bus: `>` under umask 002 -> mode 664, enrol exit 3; recipe with -count 3 -> three 0600 files, all enrolled against the running bus without a restart; re-redeem exit 4; -count 0/1001 exit 2.
 Follow-ups (not filed): no test for a non-poison Close failure with count>1; no test for a commit-fsync failure leaving invite k as a durable orphan.
+## 2026-10-04 — INVMINT-3: online invite-mint route — docs for the shipped code (documentation)
+
+Task `8555e659-597e-46b1-8571-032626c41271`. Code and tests already landed; this pass documents the
+new `POST /v1/operator/invites/mint` route and the invite record's new on-disk fields. No code
+touched. Invariants read in full: 1 (no client-chosen id/secret on the mint request), 3
+(invite-only enrolment, the invite blob as trust anchor), 4 (fsync before acknowledgement), 5
+(memory/disk), 6 (log records metadata only, loud discard), 10 (idempotency/retry/disconnect rules,
+narrowed here per `DECISIONS.md`), 11 (mTLS + bearer cross-check, the fingerprint pin, no
+`InsecureSkipVerify` touched).
+
+Files changed:
+- `CONTRACTS-HTTP.md`: new Routes row for `POST /v1/operator/invites/mint`; new subsection
+  `### POST /v1/operator/invites/mint` under the Operator session plane heading (auth, request
+  fields, response fields, retry/idempotency, capacity table, mount condition, the
+  `Options.BusCertFingerprint` field, and that `cmd/agent-bus/main.go` does not yet set it so the
+  route is unmounted in the shipped binary); updated the stale forward-reference that called
+  INVMINT-3 not-yet-landed; noted INVMINT-4 owns the CLI, separately from INVMINT-9/10.
+- `CONTRACTS-ONDISK.md`: added `minted_by`/`mint_key_sha256`/`mint_payload_sha256` to the invite
+  record's JSON shape and field table (all-or-none, `omitempty`); raised `MaxRecordBytes` 2 KiB ->
+  2.5 KiB and `MaxRetainedBytes` 16 MiB -> 20 MiB in place, each marked "(INVMINT-3, 2026-10-04)",
+  with `MaxInvites` called out as unchanged at 8192 because both the numerator and denominator rose
+  together; added `MaxOpenInvites = 256` and `MaxMintedByLen = 149`; added the rollback-cost
+  paragraph (older binary discards online-minted records loudly via `DecodeRecord`'s unknown-field
+  refusal; offline records unaffected); corrected the now-false "nothing in this section is
+  reachable by an agent today" line (INVITE-GATE and now INVMINT-3 both reach it over HTTP).
+
+Proof: `go test -race -count=1 -run 'TestInviteMintRoute|TestInviteMintRejectsClientSuppliedSecret'
+./internal/httpapi ./internal/invite` -> `proof-check verdict=PASS tests_run=24 failed=0` (re-run
+today to confirm the code this pass documents is green; RED before the implementation landed:
+`verdict=VACUOUS tests_run=0`, per the task brief). `bash scripts/doc-check.sh budget` ->
+PASS (3 files within ceiling; `CONTRACTS-HTTP.md`/`CONTRACTS-ONDISK.md` are not budgeted files).
+
+Gate results: see task notes — reviewer, reliability-reviewer and security are run by
+feature-runner for this task; this note does not claim their verdicts.
+
+Follow-up for another task: `cmd/agent-bus/main.go` needs
+`BusCertFingerprint: busMaterial.Fingerprint()` added to its `httpapi.Options{...}` construction
+before this route is reachable on a real bus; the CLI half is INVMINT-4.

@@ -1201,9 +1201,10 @@ that store — `internal/invite`'s `record.go` (`RecordKind`, `State`, `Record`,
 shape, `Encode`/`DecodeRecord`), `retention.go` (the derived bounds) and `store.go` (`Store`, the
 in-memory table `wal.Applier` rebuilds by replay, and the mint/lookup/redeem/revoke lifecycle). Read
 `internal/invite/doc.go` for the full model and the honest statement of its one fail-open exception;
-this section documents only the on-disk shape. **Nothing in this section is reachable by an agent
-today** — this package registers no HTTP route (that is `INVITE-GATE`'s task) and ships no operator
-wrapper (`INVITE-MINT` / `INVITE-REVOKE`); it is the state machine and its durability, nothing more.
+this section documents only the on-disk shape. Redemption is reachable by an agent via `POST
+/v1/enroll` (`INVITE-GATE`, 2026-08-14) and a mint is reachable by an operator via `POST
+/v1/operator/invites/mint` (`INVMINT-3`, 2026-10-04, see `CONTRACTS-HTTP.md`'s operator-plane
+section) — this section still documents only the on-disk shape, not those routes.
 
 **NO new WAL record type and NO `ondisk-format-version` bump. Nothing was reserved.**
 `wal.Entry.Kind = "invite"` (`invite.RecordKind`) is, exactly as `auth.RecordKind = "agent"` is
@@ -1237,7 +1238,10 @@ kind's records as damage.
  "result":<opaque JSON>,                         // omitted when empty/absent
  "cert_sha256":"<hex, 32 bytes>",                // present only when state=="redeemed" AND a cert was bound
  "revoked_at":"<RFC3339Nano UTC>",                // present only when state=="revoked"
- "revoked_reason":"<operator text>"}              // present only when state=="revoked" and non-empty
+ "revoked_reason":"<operator text>",              // present only when state=="revoked" and non-empty
+ "minted_by":"<operator id>",                     // present only on an invite minted through the ONLINE route (INVMINT-3, 2026-10-04); absent on an offline `agent-bus invite mint`
+ "mint_key_sha256":"<hex, idem.FingerprintSize bytes>",    // all-or-none with minted_by/mint_payload_sha256 (INVMINT-3)
+ "mint_payload_sha256":"<hex, idem.FingerprintSize bytes>"}// all-or-none with minted_by/mint_key_sha256 (INVMINT-3)
 ```
 
 | field | Go type | on-disk encoding | omitted when |
@@ -1257,6 +1261,9 @@ kind's records as damage.
 | `cert_sha256` | `[DigestSize]byte` | **hex** — `sha256.Sum256(cert.Raw)` of the client certificate bound at redemption | `CertFingerprint` is the zero value (DEFINED BUT UNUSED, see below) |
 | `revoked_at` | `time.Time` | `RFC3339Nano`, UTC | `State != StateRevoked` |
 | `revoked_reason` | `string` | operator note, `<= MaxReasonLen` (128), never echoed to a client | `State != StateRevoked` or empty |
+| `minted_by` | `string` | **NEW (INVMINT-3, 2026-10-04).** The operator id (`op:<bus-id>.<name>-<suffix>`) that minted this invite through `POST /v1/operator/invites/mint`, `<= MaxMintedByLen` (149), printable ASCII only, server-set from the authenticated operator principal, never from a request body | offline-minted invite (`agent-bus invite mint`); ALL-OR-NONE with `mint_key_sha256`/`mint_payload_sha256` — `Record.validateMint` refuses one present without the other two |
+| `mint_key_sha256` | `idem.Fingerprint` | **NEW (INVMINT-3).** **hex** — `invite.MintKeyDigest(operator_id, idempotency_key)`, the durable half of the online mint route's idempotency (invariant 10); the idempotency key itself is never stored | offline-minted invite; all-or-none, see above |
+| `mint_payload_sha256` | `idem.Fingerprint` | **NEW (INVMINT-3).** **hex** — `invite.MintPayloadDigest(label, ttl_seconds)` of the request that minted it; same `mint_key_sha256` + same `mint_payload_sha256` is a legitimate retry, same key + different payload is `ErrKeyReuse` | offline-minted invite; all-or-none, see above |
 
 Times are `RFC3339Nano` in UTC and digests are hex, matching the precedent `idem.Record` and
 `auth.RosterEntry` already set on this log — an operator reading any of the three record kinds off
@@ -1297,19 +1304,34 @@ fingerprint and still needs no schema change to start doing so.
 **The bounds and retention, cited from `retention.go`'s own derivations rather than restated as picked
 numbers:**
 
-- `MaxRecordBytes = 2 KiB` — one retained record's worst-case footprint, summed field by field
-  (`retention.go`'s comment carries the full arithmetic: id, bus, three digests, redeemed_by,
-  redeem_key, result, label, revoked_reason, four timestamps, the state string, JSON punctuation and
-  Go map/struct overhead).
-- `MaxRetainedBytes = 16 MiB`, a QUARTER of `idem.MaxRetainedBytes` (64 MiB) — the difference is the
-  ARRIVAL RATE, not the record size: applied-key records arrive at client speed, invites are
-  operator-minted through the filesystem (`INVITE-MINT`), so a budget sized for machine-driven
-  traffic would be four times larger than any plausible use.
-- `MaxInvites = MaxRetainedBytes / MaxRecordBytes = 8192` — the hard cap on retained records. It
-  **fails closed and evicts nothing**, exactly as `idem.ErrCapacity` does, and is easier to justify
-  here: an evicted invite is an unknown, unredeemable one, so eviction could never produce a second
-  redemption — it would only make a live invite silently stop working, and a refused mint is loud and
-  recoverable instead.
+- `MaxRecordBytes = 2.5 KiB` (**raised from 2 KiB, INVMINT-3, 2026-10-04** — worst case 1886 B ->
+  2223 B) — one retained record's worst-case footprint, summed field by field (`retention.go`'s
+  comment carries the full arithmetic: id, bus, three digests, redeemed_by, redeem_key, result,
+  label, revoked_reason, four timestamps, the state string, `minted_by`, the two mint digests, JSON
+  punctuation and Go map/struct overhead). The three online-mint fields (`minted_by`,
+  `mint_key_sha256`, `mint_payload_sha256`) added the headroom.
+- `MaxRetainedBytes = 20 MiB` (**raised from 16 MiB, INVMINT-3**), against `idem.MaxRetainedBytes`
+  (64 MiB) — the difference from `idem`'s budget is the ARRIVAL RATE, not the record size:
+  applied-key records arrive at client speed, invites are operator-minted — through the filesystem
+  (`INVITE-MINT`) or through the online route (`INVMINT-3`), both at an operator's rate, not a
+  client's — so a budget sized for machine-driven traffic would be several times larger than any
+  plausible use. The raise exists only to hold `MaxInvites` steady against the larger record (see
+  below).
+- `MaxInvites = MaxRetainedBytes / MaxRecordBytes = 8192` — **unchanged (INVMINT-3 raised both the
+  numerator and the denominator so this quotient stays exactly 8192)**: a lower `MaxInvites` would
+  discard, on replay, records an older binary had already accepted. The hard cap on retained
+  records. It **fails closed and evicts nothing**, exactly as `idem.ErrCapacity` does, and is easier
+  to justify here: an evicted invite is an unknown, unredeemable one, so eviction could never
+  produce a second redemption — it would only make a live invite silently stop working, and a
+  refused mint is loud and recoverable instead.
+- `MaxOpenInvites = 256` — **NEW (INVMINT-3).** Caps OPEN, UNEXPIRED invites (plus mints in flight)
+  the ONLINE mint route (`Store.MintOnline`) will create; over it the route answers `429`
+  (`invite.ErrOpenCapacity`). A legitimate retry (same idempotency key, same payload) is answered
+  before this cap is checked. The offline `agent-bus invite mint` is not subject to it, but invites
+  it mints count toward it. See `DECISIONS.md` (2026-10-04, INVMINT-3) for the 256 judgement.
+- `MaxMintedByLen = 149` — **NEW (INVMINT-3).** Bounds `Record.MintedBy`: `auth.MaxOperatorIDLen`
+  restated (`3 + 64 + 1 + 64 + 1 + 16`), because this package does not import `internal/auth`; a
+  test in `internal/httpapi`, which imports both, asserts the two constants are equal.
 - `SpentRetention = idem.RetentionWindow` (50h10m22s) — cited BY REFERENCE from `IDEM-11`'s own
   derivation, not re-derived, because the retry it must outlive (a client that never saw its
   acknowledgement and is still retrying) is the same kind of retry `idem`'s window already covers.
@@ -1327,6 +1349,15 @@ numbers:**
   it back to open would admit a second redemption of an invite the log already says is spent. After
   `Consume` only `Commit` or `Abort` resolves it, and an abandoned one stays locked until restart,
   which is fail-closed.
+
+**Rollback cost of the three online-mint fields (INVMINT-3).** `invite.DecodeRecord` disallows
+unknown fields, so an older binary — one built before `minted_by`/`mint_key_sha256`/
+`mint_payload_sha256` existed — DISCARDS every online-minted invite record on replay, loudly (an
+ERROR line naming the record it could not decode), and that invite becomes UNKNOWN and
+unredeemable. Offline-minted records (which never carry the three fields; `omitempty`) are
+unaffected and decode exactly as before. An agent that already redeemed an online-minted invite
+before the rollback is unaffected either way — its enrolment lives in the roster, not the invite
+record.
 
 **THE FAIL-CLOSED RULE, AND ITS ONE HONEST EXCEPTION** (doc.go section 5, not flattened here). Dropping
 a whole invite makes it UNKNOWN, and an unknown invite is rejected — that covers expiry, the capacity

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -131,6 +132,17 @@ type Store struct {
 	// in-memory bound.
 	pendingMints int
 
+	// mintKeys indexes online-minted invites by Record.MintKey (INVMINT-3). It
+	// is rebuilt from the records on replay, so it survives restart exactly as
+	// long as the record it points at is retained (invariant 10). It is
+	// maintained only in upsertLocked (insert) and sweepLocked (drop).
+	mintKeys map[idem.Fingerprint]string
+
+	// pendingMintKeys holds the idempotency digests of mints that passed the
+	// key lookup but are not yet folded in. A second request with the same
+	// digest is refused ErrMintInFlight rather than minting a second invite.
+	pendingMintKeys map[idem.Fingerprint]struct{}
+
 	// dummyDigest is compared against when an invite id is UNKNOWN, so the
 	// hash-and-compare work Begin does is identical either way and the id's
 	// existence is not handed over by timing. It is per-store crypto/rand
@@ -177,6 +189,9 @@ func NewStore(o StoreOptions) (*Store, error) {
 		reservationTTL: o.ReservationTTL,
 		invites:        make(map[string]Record),
 		inflight:       make(map[string]*transition),
+
+		mintKeys:        make(map[idem.Fingerprint]string),
+		pendingMintKeys: make(map[idem.Fingerprint]struct{}),
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -282,7 +297,57 @@ type MintRequest struct {
 	// issuing a shorter-lived credential than the operator asked for is how an
 	// invite mysteriously stops working.
 	TTL time.Duration
+
+	// The three fields below are SERVER-SET by the online mint route
+	// (INVMINT-3) and are zero for the offline `agent-bus invite mint`. None of
+	// them is an id or a secret, and none can carry, seed or derive one:
+	// MintedBy is the authenticated operator id, and the two digests are
+	// one-way hashes of the request computed by the server. They are on the
+	// allowed list of TestInviteMintRejectsClientSuppliedSecret by name.
+
+	// MintedBy is the operator id from the authenticated operator principal,
+	// never from a request body. Recorded as Record.MintedBy.
+	MintedBy string
+
+	// IdempotencyDigest is MintKeyDigest(operator id, idempotency key). When
+	// non-zero, Mint looks it up first: a match with the same PayloadDigest
+	// returns the ORIGINAL invite with Minted.Replayed set and NO secret; a
+	// match with a different PayloadDigest is ErrKeyReuse. Zero means "no
+	// idempotency", which is the offline mint.
+	IdempotencyDigest idem.Fingerprint
+
+	// PayloadDigest is MintPayloadDigest(label, ttl_seconds) of the request.
+	// Required when IdempotencyDigest is set.
+	PayloadDigest idem.Fingerprint
 }
+
+// MintKeyDigest is the digest the store keys online-mint idempotency on. The
+// operator id is part of it so that one operator's key never matches another
+// operator's mint. It is idem.ComputeFingerprint (length-prefixed SHA-256 over
+// the fields), the same helper every other idempotency fingerprint here uses.
+func MintKeyDigest(operatorID, key string) idem.Fingerprint {
+	return idem.ComputeFingerprint([]byte(operatorID), []byte(key))
+}
+
+// MintPayloadDigest is the digest of an online mint request's payload: the
+// label and the requested lifetime in seconds AS SENT (0 meaning "default").
+// It is compared, never trusted; two requests that differ in either field
+// differ here.
+func MintPayloadDigest(label string, ttlSeconds int64) idem.Fingerprint {
+	return idem.ComputeFingerprint([]byte(label), []byte(strconv.FormatInt(ttlSeconds, 10)))
+}
+
+// ErrOpenCapacity reports that MintOnline refused because MaxOpenInvites open,
+// unexpired invites already exist. Nothing was written. The remedy is to revoke
+// unused invites or wait for some to expire or be redeemed.
+var ErrOpenCapacity = errors.New("invite: too many open invites")
+
+// ErrMintInFlight reports that another mint carrying the same idempotency key
+// is between its key lookup and its durable write. Nothing was written for
+// THIS request; retrying after a moment returns the other request's result.
+// Without this refusal two concurrent retries of one request could both miss
+// the key index and mint two invites.
+var ErrMintInFlight = errors.New("invite: a mint with this idempotency key is already in flight")
 
 // Minted is the result of a successful mint: the durable record and the
 // plaintext secret.
@@ -299,7 +364,16 @@ type Minted struct {
 	// invite blob is the TRUST ANCHOR). Treat it with session-token discipline:
 	// never log it, never include it in an error, never write it to a
 	// world-readable file.
+	//
+	// It is EMPTY when Replayed is true.
 	Secret string
+
+	// Replayed is true when this is the ORIGINAL invite returned for a retried
+	// online mint (same idempotency key, same payload). Record is that original
+	// invite and Secret is empty: only the secret's digest is durable, so the
+	// secret cannot be disclosed a second time (DECISIONS.md 2026-10-04,
+	// INVMINT-3). No second invite was minted.
+	Replayed bool
 }
 
 // String renders the minted invite with the SECRET REDACTED, so the one value
@@ -324,6 +398,44 @@ func (m Minted) GoString() string { return m.String() }
 // check refuses BEFORE anything is generated or written, and the record is
 // folded into memory only after Durable.Write has fsynced both phases.
 func (s *Store) Mint(req MintRequest) (Minted, error) {
+	return s.mint(req, 0)
+}
+
+// MintOnline is Mint for the online route (INVMINT-3,
+// POST /v1/operator/invites/mint). It differs from Mint in two ways:
+//
+//   - it REQUIRES MintedBy, IdempotencyDigest and PayloadDigest, so an
+//     online-minted invite always carries its attribution and its idempotency
+//     record (invariant 10, durable across restart);
+//   - it refuses with ErrOpenCapacity when maxOpen open, unexpired invites
+//     (plus mints in flight) already exist. maxOpen <= 0 means MaxOpenInvites.
+//
+// A legitimate retry (same key, same payload) is answered BEFORE the open cap
+// is consulted, so a retry is never refused for capacity the original mint
+// already used.
+func (s *Store) MintOnline(req MintRequest, maxOpen int) (Minted, error) {
+	if req.MintedBy == "" || req.IdempotencyDigest == (idem.Fingerprint{}) || req.PayloadDigest == (idem.Fingerprint{}) {
+		return Minted{}, fmt.Errorf("%w: an online mint must carry the operator id and both idempotency digests", ErrInvalidRecord)
+	}
+	if maxOpen <= 0 {
+		maxOpen = MaxOpenInvites
+	}
+	return s.mint(req, maxOpen)
+}
+
+// openLocked counts OPEN, UNEXPIRED invites. The caller must hold mu.
+func (s *Store) openLocked(now time.Time) int {
+	n := 0
+	for _, r := range s.invites {
+		if r.State == StateOpen && !r.Expired(now) {
+			n++
+		}
+	}
+	return n
+}
+
+// mint is Mint and MintOnline. maxOpen == 0 disables the open-invite cap.
+func (s *Store) mint(req MintRequest, maxOpen int) (Minted, error) {
 	// Captured ONCE, under the lock, and used for both the check and the Write
 	// below: Attach may set it concurrently. See durableLog.
 	durable := s.durableLog()
@@ -357,9 +469,40 @@ func (s *Store) Mint(req MintRequest) (Minted, error) {
 
 	// The capacity slot is RESERVED here and released after the fold, so that
 	// concurrent mints cannot all pass a check only one of them had room for.
+	keyed := req.IdempotencyDigest != (idem.Fingerprint{})
+	if keyed && req.PayloadDigest == (idem.Fingerprint{}) {
+		return Minted{}, fmt.Errorf("%w: a keyed mint must carry a payload digest", ErrInvalidRecord)
+	}
+
 	now := s.now().UTC()
 	s.mu.Lock()
 	s.sweepLocked(now)
+	if keyed {
+		// THE IDEMPOTENCY CHECK COMES FIRST, before either capacity check: a
+		// retry is answered from the record the original mint already made
+		// durable, and must not be refused for room that mint is occupying.
+		if id, seen := s.mintKeys[req.IdempotencyDigest]; seen {
+			if orig, ok := s.invites[id]; ok {
+				orig = copyRecord(orig)
+				s.mu.Unlock()
+				if orig.MintPayload != req.PayloadDigest {
+					return Minted{}, fmt.Errorf("%w: online mint key already minted invite %s with a different label or lifetime", ErrKeyReuse, id)
+				}
+				return Minted{Record: orig, Replayed: true}, nil
+			}
+		}
+		if _, busy := s.pendingMintKeys[req.IdempotencyDigest]; busy {
+			s.mu.Unlock()
+			return Minted{}, ErrMintInFlight
+		}
+	}
+	if maxOpen > 0 {
+		if open := s.openLocked(now); open+s.pendingMints >= maxOpen {
+			pending := s.pendingMints
+			s.mu.Unlock()
+			return Minted{}, fmt.Errorf("%w: %d open invites exist and %d more are being written, against a limit of %d for the online mint route; revoke unused invites or let them expire", ErrOpenCapacity, open, pending, maxOpen)
+		}
+	}
 	if len(s.invites)+s.pendingMints >= s.maxInvites {
 		// Both counts are read UNDER the lock and only then formatted: reading
 		// s.pendingMints after the unlock would be a data race on the field this
@@ -377,11 +520,20 @@ func (s *Store) Mint(req MintRequest) (Minted, error) {
 		return Minted{}, fmt.Errorf("%w: generated invite id %q is already in use", ErrInvalidInviteID, id)
 	}
 	s.pendingMints++
+	if keyed {
+		s.pendingMintKeys[req.IdempotencyDigest] = struct{}{}
+	}
 	s.mu.Unlock()
 
+	// Released AFTER foldIn below (defers run after the return expression), so
+	// a concurrent retry sees either the pending key or the indexed record,
+	// never neither.
 	defer func() {
 		s.mu.Lock()
 		s.pendingMints--
+		if keyed {
+			delete(s.pendingMintKeys, req.IdempotencyDigest)
+		}
 		s.mu.Unlock()
 	}()
 
@@ -393,6 +545,9 @@ func (s *Store) Mint(req MintRequest) (Minted, error) {
 		CreatedAt:    now,
 		ExpiresAt:    now.Add(ttl),
 		State:        StateOpen,
+		MintedBy:     req.MintedBy,
+		MintKey:      req.IdempotencyDigest,
+		MintPayload:  req.PayloadDigest,
 	})
 	if err != nil {
 		return Minted{}, err
@@ -1065,6 +1220,7 @@ func (s *Store) upsertLocked(r Record, source string) error {
 			return fmt.Errorf("%w: %d invites are retained, the limit; this record is DISCARDED, which makes the invite UNKNOWN and therefore unredeemable", ErrCapacity, s.maxInvites)
 		}
 		s.invites[r.ID] = copyRecord(r)
+		s.indexMintKeyLocked(r, source)
 		return nil
 	}
 
@@ -1077,6 +1233,12 @@ func (s *Store) upsertLocked(r Record, source string) error {
 	}
 	if existing.BusID != r.BusID {
 		return fmt.Errorf("%w: the record binds invite %s to a different bus", ErrInvalidRecord, r.ID)
+	}
+	if existing.MintedBy != r.MintedBy || existing.MintKey != r.MintKey || existing.MintPayload != r.MintPayload {
+		// The mint attribution is fixed at mint time. A later record that
+		// changes it would re-point the idempotency index or re-attribute the
+		// invite; neither is a transition this table performs.
+		return fmt.Errorf("%w: the record carries different mint attribution for invite %s", ErrInvalidRecord, r.ID)
 	}
 
 	switch {
@@ -1118,6 +1280,27 @@ func (s *Store) upsertLocked(r Record, source string) error {
 		return fmt.Errorf("%w: refusing a NON-MONOTONIC transition %s -> %s for invite %s; a spent invite is never resurrected",
 			ErrInvalidRecord, existing.State, r.State, r.ID)
 	}
+}
+
+// indexMintKeyLocked records a newly inserted online-minted invite in the
+// idempotency index. The caller must hold mu.
+//
+// A digest already indexed to a DIFFERENT invite cannot come from this
+// store's own mint path (the key is looked up and reserved before the write),
+// so it means corruption or a forged record. The record is KEPT, because it is
+// durable and an operator may hold its secret, but the index keeps pointing at
+// the FIRST invite, so a retry keeps getting the answer it got before. Logged
+// at ERROR: it is not silent.
+func (s *Store) indexMintKeyLocked(r Record, source string) {
+	if r.MintKey == (idem.Fingerprint{}) {
+		return
+	}
+	if prev, ok := s.mintKeys[r.MintKey]; ok && prev != r.ID {
+		s.log.Error("two invite records carry the same online-mint idempotency digest; the first stays indexed and the second is retained but cannot answer a retry",
+			"indexed_invite_id", prev, "invite_id", r.ID, "source", source)
+		return
+	}
+	s.mintKeys[r.MintKey] = r.ID
 }
 
 // sameEvent reports whether two records in the same terminal state describe the
@@ -1164,6 +1347,12 @@ func (s *Store) sweepLocked(now time.Time) {
 			continue
 		}
 		delete(s.invites, id)
+		if r.MintKey != (idem.Fingerprint{}) && s.mintKeys[r.MintKey] == id {
+			// The idempotency memory lasts exactly as long as the record. A
+			// retry after this point mints a fresh invite; see DECISIONS.md
+			// (2026-10-04, INVMINT-3) for why that horizon is acceptable.
+			delete(s.mintKeys, r.MintKey)
+		}
 		s.log.Debug("dropping an invite record past its retention; the invite is now UNKNOWN and can never be redeemed",
 			"invite_id", id, "state", r.State.String())
 	}

@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dodgymike/agent-bus/internal/idem"
 	"github.com/dodgymike/agent-bus/internal/logging"
 	"github.com/dodgymike/agent-bus/internal/wal"
 )
@@ -163,7 +164,29 @@ func TestInviteMintRejectsClientSuppliedSecret(t *testing.T) {
 
 	t.Run("MintRequest carries no id or secret field", func(t *testing.T) {
 		rt := reflect.TypeOf(MintRequest{})
-		allowed := map[string]bool{"Label": true, "TTL": true}
+		// MintedBy, IdempotencyDigest and PayloadDigest were added DELIBERATELY
+		// by INVMINT-3 (DECISIONS.md 2026-10-04). All three are SERVER-SET:
+		// the operator id from the authenticated principal and two one-way
+		// digests the server computes. None carries, seeds or derives an id or
+		// a secret. Their types are pinned below so a later edit cannot turn
+		// one into a free-form carrier under the same name.
+		allowed := map[string]bool{"Label": true, "TTL": true, "MintedBy": true, "IdempotencyDigest": true, "PayloadDigest": true}
+		wantType := map[string]reflect.Type{
+			"Label":             reflect.TypeOf(""),
+			"TTL":               reflect.TypeOf(time.Duration(0)),
+			"MintedBy":          reflect.TypeOf(""),
+			"IdempotencyDigest": reflect.TypeOf(idem.Fingerprint{}),
+			"PayloadDigest":     reflect.TypeOf(idem.Fingerprint{}),
+		}
+		if rt.NumField() != len(allowed) {
+			t.Errorf("MintRequest has %d fields, want exactly %d (%v)", rt.NumField(), len(allowed), allowed)
+		}
+		for i := 0; i < rt.NumField(); i++ {
+			f := rt.Field(i)
+			if want, ok := wantType[f.Name]; ok && f.Type != want {
+				t.Errorf("MintRequest.%s has type %s, want %s", f.Name, f.Type, want)
+			}
+		}
 		for i := 0; i < rt.NumField(); i++ {
 			f := rt.Field(i)
 			if !allowed[f.Name] {

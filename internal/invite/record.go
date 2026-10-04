@@ -176,6 +176,30 @@ type Record struct {
 	// RevokedReason is an optional operator note, at most MaxReasonLen bytes.
 	// Operator text, like Label: never echoed to a client.
 	RevokedReason string
+
+	// MintedBy is the operator id ("op:<bus-id>.<name>-<suffix>") that minted
+	// this invite through the online route (INVMINT-3). It is SERVER-SET from
+	// the authenticated operator principal and never from a request body. It is
+	// EMPTY on an invite minted offline by `agent-bus invite mint`, which has no
+	// authenticated operator to name.
+	//
+	// It and the two mint digests below are ALL PRESENT or ALL ABSENT; validate
+	// enforces that. They are identity fields: they never change after the mint,
+	// and upsertLocked refuses a record that claims an existing invite id with
+	// different values.
+	MintedBy string
+
+	// MintKey is MintKeyDigest(operator id, idempotency key) of the online mint
+	// that created this invite. It is the durable half of invariant 10 for the
+	// mint route: the store rebuilds its key index from it on replay, so a retry
+	// after a restart finds the original invite instead of minting a second.
+	// The key itself is not stored, only its digest.
+	MintKey idem.Fingerprint
+
+	// MintPayload is MintPayloadDigest(label, ttl_seconds) of that mint request.
+	// Same MintKey + same MintPayload is a legitimate retry; same MintKey +
+	// different MintPayload is ErrKeyReuse.
+	MintPayload idem.Fingerprint
 }
 
 // recordJSON is the wire shape: compact, no HTML escaping, omitempty on
@@ -201,6 +225,15 @@ type recordJSON struct {
 	CertFingerprint   string          `json:"cert_sha256,omitempty"`
 	RevokedAt         string          `json:"revoked_at,omitempty"`
 	RevokedReason     string          `json:"revoked_reason,omitempty"`
+	// The three online-mint fields (INVMINT-3). omitempty, so an offline-minted
+	// record encodes byte-for-byte as it did before they existed and an older
+	// binary still reads it. An older binary REFUSES a record carrying them
+	// (DecodeRecord disallows unknown fields): after a rollback an
+	// online-minted invite is discarded on replay, loudly, and is therefore
+	// unredeemable. That is fail-closed and is recorded in DECISIONS.md.
+	MintedBy    string `json:"minted_by,omitempty"`
+	MintKey     string `json:"mint_key_sha256,omitempty"`
+	MintPayload string `json:"mint_payload_sha256,omitempty"`
 }
 
 // Expired reports whether the invite's validity window has closed.
@@ -261,6 +294,9 @@ func (r Record) validate() error {
 	}
 	if !r.ExpiresAt.After(r.CreatedAt) {
 		return fmt.Errorf("%w: expires_at (%s) is not after created_at (%s), so the invite was never valid", ErrInvalidRecord, r.ExpiresAt.UTC().Format(time.RFC3339Nano), r.CreatedAt.UTC().Format(time.RFC3339Nano))
+	}
+	if err := r.validateMint(); err != nil {
+		return err
 	}
 	switch r.State {
 	case StateOpen:
@@ -323,6 +359,35 @@ func (r Record) validate() error {
 	return nil
 }
 
+// validateMint enforces the online-mint attribution fields: all three present
+// or all three absent, the operator id bounded and printable, and neither
+// digest zero when present. A zero digest is refused for the reason a zero
+// redeem_fp is: the key index treats a matching digest as a legitimate retry,
+// so a stored zero would match a request that carried none.
+func (r Record) validateMint() error {
+	hasBy := r.MintedBy != ""
+	hasKey := r.MintKey != (idem.Fingerprint{})
+	hasPayload := r.MintPayload != (idem.Fingerprint{})
+	if !hasBy && !hasKey && !hasPayload {
+		return nil
+	}
+	if !hasBy || !hasKey || !hasPayload {
+		return fmt.Errorf("%w: an online-minted invite must carry minted_by, mint_key_sha256 and mint_payload_sha256 together (minted_by present=%v, key present=%v, payload present=%v)", ErrInvalidRecord, hasBy, hasKey, hasPayload)
+	}
+	if len(r.MintedBy) > MaxMintedByLen {
+		return fmt.Errorf("%w: minted_by is %d bytes, but an operator id is at most %d; it is not echoed here because it is oversized", ErrInvalidRecord, len(r.MintedBy), MaxMintedByLen)
+	}
+	for i := 0; i < len(r.MintedBy); i++ {
+		if c := r.MintedBy[i]; c <= ' ' || c >= 0x7f {
+			// Operator ids are printable ASCII with no spaces
+			// (auth.ParseOperatorID). Anything else is corruption or injected
+			// text, and it is not quoted back into an operator's log.
+			return fmt.Errorf("%w: minted_by contains a byte that is not printable ASCII at offset %d", ErrInvalidRecord, i)
+		}
+	}
+	return nil
+}
+
 // mustHaveNoRedemption enforces "these fields exist only on a redeemed record".
 func (r Record) mustHaveNoRedemption() error {
 	switch {
@@ -377,6 +442,12 @@ func (r Record) Encode() (json.RawMessage, error) {
 		ExpiresAt:    r.ExpiresAt.UTC().Format(time.RFC3339Nano),
 		State:        r.State.String(),
 		Result:       result,
+		MintedBy:     r.MintedBy,
+	}
+	if r.MintKey != (idem.Fingerprint{}) {
+		// validate has already required all three or none.
+		j.MintKey = hex.EncodeToString(r.MintKey[:])
+		j.MintPayload = hex.EncodeToString(r.MintPayload[:])
 	}
 	// The terminal fields are written ONLY for the state that owns them, so the
 	// encoder cannot produce a record its own validate would refuse on the way
@@ -466,6 +537,7 @@ func DecodeRecord(b []byte) (Record, error) {
 		RedeemKey:     j.RedeemKey,
 		Result:        j.Result,
 		RevokedReason: j.RevokedReason,
+		MintedBy:      j.MintedBy,
 	}
 	if err := parseDigest("secret_sha256", j.SecretDigest, r.SecretDigest[:]); err != nil {
 		return Record{}, err
@@ -477,6 +549,16 @@ func DecodeRecord(b []byte) (Record, error) {
 	}
 	if j.RedeemFingerprint != "" {
 		if err := parseDigest("redeem_fp", j.RedeemFingerprint, r.RedeemFingerprint[:]); err != nil {
+			return Record{}, err
+		}
+	}
+	if j.MintKey != "" {
+		if err := parseDigest("mint_key_sha256", j.MintKey, r.MintKey[:]); err != nil {
+			return Record{}, err
+		}
+	}
+	if j.MintPayload != "" {
+		if err := parseDigest("mint_payload_sha256", j.MintPayload, r.MintPayload[:]); err != nil {
 			return Record{}, err
 		}
 	}

@@ -336,6 +336,15 @@ func assertRecordEqual(t *testing.T, ctx string, got, want invite.Record) {
 	if got.RevokedReason != want.RevokedReason {
 		t.Errorf("%s: RevokedReason = %q, want %q", ctx, got.RevokedReason, want.RevokedReason)
 	}
+	if got.MintedBy != want.MintedBy {
+		t.Errorf("%s: MintedBy = %q, want %q", ctx, got.MintedBy, want.MintedBy)
+	}
+	if got.MintKey != want.MintKey {
+		t.Errorf("%s: MintKey = %x, want %x", ctx, got.MintKey, want.MintKey)
+	}
+	if got.MintPayload != want.MintPayload {
+		t.Errorf("%s: MintPayload = %x, want %x", ctx, got.MintPayload, want.MintPayload)
+	}
 }
 
 // mustLookup fetches a retained record and fails if it has been dropped.

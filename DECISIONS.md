@@ -10441,3 +10441,63 @@ choices were made that the task did not fully fix.
 On a 401 from an operator-authenticated route the client drops the token (memory and the cache
 file, if it still holds that token), re-handshakes once and retries once. A 403 (certificate
 cross-check failure) is not retried.
+## 2026-10-04 — INVMINT-3: online invite mint route — retry semantics, open-invite cap, record fields, rollback cost
+
+Context: `POST /v1/operator/invites/mint` (`internal/httpapi/operatorinvites.go`) lets the running
+bus mint an invite, authenticated by the operator principal (INVMINT-1, INVMINT-8). Four decisions.
+
+**1. A retried mint returns the original invite WITHOUT its secret. This narrows invariant 10's
+"return the original result" for this one route.** Operator ruling, 2026-10-04 (task note,
+`author=main`). Same `idempotency_key` + same payload (`label`, `ttl_seconds` as sent) answers
+`200` with the ORIGINAL `invite_id`, `created_at` and `expires_at`, `secret_unavailable: true`, and
+no `invite_secret` field. No second invite is minted and nothing is written. The fresh mint answers
+`201` with the secret. Reason: only `HashSecret(secret)` is durable (`invite.Minted`,
+`internal/invite/store.go`); the bus cannot re-disclose a secret it does not hold. Holding plaintext
+secrets in memory for replay was considered and rejected: it keeps a bearer credential in the
+serving process for the retry window and still loses it on restart, so the retry answer would differ
+before and after a restart. An operator whose first response was lost revokes that invite and mints
+another with a new key. Same key + different payload is `409`, logged at WARN, and does NOT
+disconnect (invariant 10 as narrowed 2026-08-08). A second request with the same key while the first
+is between its key lookup and its durable write is `409` with `Retry-After: 1`
+(`invite.ErrMintInFlight`), so two concurrent retries cannot mint two invites. Keys are scoped to the
+operator: the stored digest is `idem.ComputeFingerprint(operator_id, key)`.
+
+Idempotency horizon: the key is remembered for as long as the invite record is retained
+(open: `expires_at + SpentRetention`; redeemed/revoked: per `retiredAt`). A retry after the record is
+swept mints a fresh invite. That horizon is longer than the invite's own lifetime, which bounds any
+retry that could still matter.
+
+**2. Open-invite cap: 256 (`invite.MaxOpenInvites`).** The online route refuses with `429` and a
+fixed body when 256 OPEN, UNEXPIRED invites (plus mints in flight) already exist. A retry is answered
+before the cap is checked. Offline-minted invites count toward the cap; the offline
+`agent-bus invite mint` is not refused by it. Reason for 256: each open invite is a live bearer
+credential admitting one agent; 256 outstanding is well above an operator's hand-out rate and keeps
+an authenticated runaway caller far below `invite.MaxInvites` (8192) and the roster's capacity, which
+is the failure INVITE-GATE-ENFORCE (`3cedcb7`) closed for the anonymous case.
+
+**3. On-disk: the invite record gains `minted_by`, `mint_key_sha256`, `mint_payload_sha256`.** All
+three present (online mint) or all three absent (offline mint); `omitempty`, so an offline-minted
+record encodes byte-for-byte as before. `minted_by` is set from the authenticated principal, never
+from the body. The idempotency key itself is not stored, only its digest. No record-type reservation
+is needed: `invite` is a free-form `wal.Entry.Kind`. `invite.MaxRecordBytes` rises from 2 KiB to
+2.5 KiB (worst case 1886 B -> 2223 B) and `invite.MaxRetainedBytes` from 16 MiB to 20 MiB, so
+`invite.MaxInvites` stays exactly 8192; a lower cap would discard, on replay, records an older binary
+had accepted. `invite.MintRequest` gains three SERVER-SET fields (`MintedBy`, `IdempotencyDigest`,
+`PayloadDigest`) and still has no id or secret field; `TestInviteMintRejectsClientSuppliedSecret`
+lists them by name and pins their types.
+
+**4. Rollback cost: older binaries discard online-minted invites, loudly. Fail-closed, accepted.**
+`invite.DecodeRecord` disallows unknown fields. After a rollback to a binary without these fields,
+every online-minted invite record is DISCARDED on replay with an ERROR line ("DISCARDING an invite
+record that could not be decoded"), so those invites are unknown and cannot be redeemed. Offline
+minted invites stay readable. A rollback therefore costs the online-minted invites still unredeemed;
+agents that already redeemed one are unaffected (their enrolment is in the roster, not the invite
+record). The alternative, a lenient decoder, is the failure `DecodeRecord`'s strictness exists to
+prevent: it could reinstate a spent invite as open. The loss lasts only while the older binary runs:
+the records stay in the log, so rolling forward again restores those invites. That stops being true
+if checkpoint compaction of the `invite` kind is ever wired (reliability review, 2026-10-04).
+
+**Mount condition.** The route is mounted only when `httpapi.Options` carries an operator service,
+an invite store AND `BusCertFingerprint`; without the fingerprint the blob would pin nothing
+(invariant 11), so the route is left unmounted and an ERROR is logged. The path is not `/v1/mint`,
+which is message-id minting (`RouteMint`).

@@ -57,17 +57,27 @@ const (
 //	state          <= len("redeemed") rounded             8 B
 //	JSON keys, quotes, colons, commas, braces           192 B
 //	map bucket + string/slice headers + struct pad      200 B
+//	minted_by      <= MaxMintedByLen  (INVMINT-3)       149 B
+//	mint_key_sha256     == idem.FingerprintSize, hex     64 B
+//	mint_payload_sha256 == idem.FingerprintSize, hex     64 B
+//	the three keys above, quotes, colons, commas         60 B
 //	                                                 -------
-//	                                                  1886 B  ->  rounded up to 2 KiB
+//	                                                  2223 B  ->  rounded up to 2.5 KiB
+//
+// It was 1886 B -> 2 KiB until INVMINT-3 added the three online-mint fields.
+// MaxRetainedBytes grew from 16 MiB to 20 MiB in the same change so that
+// MaxInvites stays exactly 8192: a lower cap would discard, on replay, records
+// an older binary had accepted.
 //
 // The worst case deliberately counts fields that are mutually exclusive in
 // practice (a redeemed record carries no revocation reason), because a bound
 // that assumed the exclusion would have to be re-derived every time the state
 // machine grew a state.
 //
-// # Why the budget is a QUARTER of idem's
+// # Why the budget is a FRACTION of idem's
 //
-// MaxRetainedBytes is 16 MiB against idem.MaxRetainedBytes' 64 MiB, and the
+// MaxRetainedBytes is 20 MiB (16 MiB before INVMINT-3, see above) against
+// idem.MaxRetainedBytes' 64 MiB, and the
 // reason is the ARRIVAL RATE, not the record size. Applied-key records arrive
 // at the rate clients send; invites are OPERATOR-minted, through the filesystem
 // (INVITE-MINT), so their arrival rate is bounded by a human with a shell. A
@@ -84,13 +94,33 @@ const (
 const (
 	// MaxRecordBytes is one retained record's worst-case footprint. See the
 	// arithmetic above.
-	MaxRecordBytes = 2 << 10
+	MaxRecordBytes = 5 << 9
 
 	// MaxRetainedBytes is the memory budget for the whole invite table.
-	MaxRetainedBytes = 16 << 20
+	MaxRetainedBytes = 20 << 20
 
 	// MaxInvites is the hard cap on retained invite records: 8192.
 	MaxInvites = MaxRetainedBytes / MaxRecordBytes
+)
+
+// The ONLINE-MINT bounds (INVMINT-3).
+const (
+	// MaxMintedByLen bounds Record.MintedBy. It is auth.MaxOperatorIDLen
+	// restated (3 + 64 + 1 + 64 + 1 + 16 = 149), for the reason MaxBusIDLen is
+	// restated: this package does not import internal/auth. A test in
+	// internal/httpapi, which imports both, asserts they are equal.
+	MaxMintedByLen = 149
+
+	// MaxOpenInvites caps how many OPEN, UNEXPIRED invites may exist when the
+	// online mint route (Store.MintOnline) mints another. Over it the route
+	// answers 429. 256 is a judgement, recorded in DECISIONS.md (2026-10-04,
+	// INVMINT-3): each open invite is a live bearer credential that admits one
+	// agent, 256 outstanding at once is well above any operator's hand-out rate,
+	// and it keeps an authenticated-but-runaway caller far below MaxInvites and
+	// the roster's capacity. The OFFLINE `agent-bus invite mint` is not subject
+	// to it (it runs on a stopped bus, at the rate of a human with a shell), but
+	// the invites it mints COUNT toward it.
+	MaxOpenInvites = 256
 )
 
 // The TIME WINDOWS, each derived from something that already exists rather than
