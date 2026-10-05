@@ -159,6 +159,11 @@ const (
 	opForm
 	opSecret
 	opSavePath
+	// INVMINT-11: the invite list, the revoke reason prompt, and the y/n
+	// confirmation (operator_invites.go).
+	opInvites
+	opRevokeReason
+	opRevokeConfirm
 )
 
 type (
@@ -184,6 +189,11 @@ type operatorView struct {
 	problem      string
 	conn         opConn
 	mint         opMintFunc
+	list         opListFunc
+	revoke       opRevokeFunc
+
+	// The invite list and revoke flow (INVMINT-11).
+	inv opInviteState
 
 	// Connection status (WhoAmI).
 	whoInFlight bool
@@ -201,6 +211,9 @@ type operatorView struct {
 	minting    bool
 	pendingKey string // idempotency key of the request last sent and not yet answered with success
 	pendingFor string // the label/ttl pair pendingKey was issued for
+	// pendingMaybeMinted: the last attempt under pendingKey got no conclusive
+	// answer (network, server, still in flight), so the bus may have minted.
+	pendingMaybeMinted bool
 
 	// Safe results that may stay on screen.
 	lastInviteID string
@@ -262,6 +275,8 @@ func newOperatorView(ctx context.Context, s operatorSettings, agentDir string) o
 	}
 	ov.conn = op
 	ov.mint = mintVia(op)
+	ov.list = listVia(op)
+	ov.revoke = revokeVia(op)
 	return ov
 }
 
@@ -410,6 +425,7 @@ func (ov *operatorView) mintDone(msg opMintMsg) {
 	ov.minting = false
 	if msg.err != nil {
 		ov.formErr = mintErrorText(msg.err)
+		ov.pendingMaybeMinted = mintMaybeApplied(msg.err)
 		if errors.Is(msg.err, client.ErrInviteMintKeyReused) {
 			// The bus holds this key for a different label/TTL; the next
 			// Enter must carry a new one.
@@ -419,15 +435,15 @@ func (ov *operatorView) mintDone(msg opMintMsg) {
 	}
 	// Answered: the key is spent. The next mint, even with the same inputs,
 	// is a new invite.
-	ov.pendingKey, ov.pendingFor = "", ""
+	ov.pendingKey, ov.pendingFor, ov.pendingMaybeMinted = "", "", false
 	ov.lastInviteID = truncate(client.TerminalSafe(msg.res.inviteID, false), opErrMax)
 	ov.lastExpires = truncate(client.TerminalSafe(msg.res.expiresAt, false), opErrMax)
 	ov.label, ov.ttl, ov.field = nil, nil, 0
 	if msg.res.secretUnavailable || len(msg.res.blob) == 0 {
 		ov.mode = opBrowse
 		ov.notice = "The bus had already minted invite " + ov.lastInviteID + " for this request and no longer holds its secret, so it cannot be shown. " +
-			"No second invite was minted. Revoke invite " + ov.lastInviteID + " (`agent-bus operator invite revoke`, where that command is available; " +
-			"otherwise it stays redeemable by whoever holds the secret until it expires at " + ov.lastExpires + ") and mint again: m starts a new request with a new key."
+			"No second invite was minted. Revoke invite " + ov.lastInviteID + " (i lists invites, d revokes the selected one; or `agent-bus operator invite revoke`) -- " +
+			"otherwise it stays redeemable by whoever holds the secret until it expires at " + ov.lastExpires + " -- and mint again: m starts a new request with a new key."
 		return
 	}
 	ov.opSecret = msg.res.blob
@@ -459,10 +475,27 @@ func mintErrorText(err error) string {
 	case errors.Is(err, client.ErrInviteMintInFlight):
 		return "the bus is still processing an earlier attempt of this request. Enter retries the SAME request: it returns the invite that attempt minted, without its secret if that answer was already delivered"
 	case client.KindOf(err) == client.KindNetwork, client.KindOf(err) == client.KindServer:
-		return text + ". Enter retries the SAME request; the bus returns the original invite rather than minting a second one"
+		return text + ". Enter retries the SAME request; the bus returns the original invite rather than minting a second one -- " +
+			"without its secret if the bus already delivered that answer, in which case revoke it and mint again"
 	}
 	return text
 }
+
+// mintMaybeApplied reports whether a failed mint may nonetheless have minted:
+// the bus gave no conclusive answer, or an earlier attempt is still running.
+func mintMaybeApplied(err error) bool {
+	if errors.Is(err, client.ErrInviteMintInFlight) {
+		return true
+	}
+	k := client.KindOf(err)
+	return k == client.KindNetwork || k == client.KindServer
+}
+
+// editWarning is the form text after an edit that abandons a request the bus
+// may already have applied: the next Enter is a NEW request with a new key,
+// and the earlier attempt's invite, if it was minted, is not retried.
+const editWarning = "the earlier attempt may already have minted an invite; after this edit Enter sends a NEW request and that attempt is not retried. " +
+	"Restore the earlier label and TTL to retry it instead, or check the invite list (Esc, then i) and revoke any invite you do not want"
 
 // dismiss clears the secret from the model: the bytes are zeroed in place,
 // which every copy of the model sees, and the slice is dropped.
@@ -515,6 +548,10 @@ func (m *model) updateOperator(msg tea.Msg) (tea.Cmd, bool) {
 	case opMintMsg:
 		ov.mintDone(msg)
 		return nil, true
+	case opInvitesMsg:
+		return ov.invitesDone(msg), true
+	case opRevokeMsg:
+		return ov.revokeDone(msg), true
 	case tea.KeyMsg:
 		if !ov.active {
 			// Only from browse mode: in a composer "5" is text.
@@ -531,8 +568,15 @@ func (m *model) updateOperator(msg tea.Msg) (tea.Cmd, bool) {
 			return ov.keySavePath(msg), true
 		case opForm:
 			return ov.keyForm(msg), true
+		case opInvites, opRevokeReason, opRevokeConfirm:
+			return ov.keyInvites(msg)
 		}
 		switch msg.String() {
+		case "i":
+			if ov.list != nil {
+				return ov.openInvites(), true
+			}
+			return nil, true
 		case "m":
 			if ov.mint != nil && !ov.minting {
 				ov.mode, ov.formErr, ov.notice = opForm, "", ""
@@ -611,6 +655,13 @@ func (ov *operatorView) keyForm(k tea.KeyMsg) tea.Cmd {
 		ov.label = editRunes(ov.label, k, opMaxLabelBytes)
 	} else {
 		ov.ttl = editRunes(ov.ttl, k, opMaxTTLInput)
+	}
+	if ov.pendingKey != "" && ov.pendingMaybeMinted {
+		if string(ov.label)+"\x00"+strings.TrimSpace(string(ov.ttl)) != ov.pendingFor {
+			ov.formErr = editWarning
+		} else if ov.formErr == editWarning {
+			ov.formErr = ""
+		}
 	}
 	return nil
 }
@@ -739,6 +790,9 @@ func (ov *operatorView) rows(agentDir string, width int) (lines []string, keys s
 		return lines, "Tab switch field · Enter mint · Esc cancel"
 	}
 	keys = "r reconnect · 1-4/Tab back · q quit"
+	if ov.list != nil {
+		keys = "i invites · " + keys
+	}
 	if ov.mint != nil {
 		keys = "m mint invite · " + keys
 	}
@@ -780,13 +834,19 @@ func (ov *operatorView) secretRows(width int) ([]string, string) {
 // render draws the view within the terminal height.
 func (ov *operatorView) render(p *participant, agentDir string, reserved int) string {
 	header := []string{fitWidth("  1 inbox    2 agents    3 conversations    4 monitor   [5 operator]", p.width), ""}
-	lines, keys := ov.rows(agentDir, p.width)
-	footer := []string{"", dimStyle.Render(fitWidth(keys, p.width))}
 	height := p.height
 	if height <= 0 {
 		height = defaultHeight
 	}
-	budget := height - reserved - len(header) - len(footer)
+	budget := height - reserved - len(header) - 2 // the footer's two lines
+	var lines []string
+	var keys string
+	if ov.inviteMode() {
+		lines, keys = ov.inviteRows(p.width, budget)
+	} else {
+		lines, keys = ov.rows(agentDir, p.width)
+	}
+	footer := []string{"", dimStyle.Render(fitWidth(keys, p.width))}
 	secret := ov.mode == opSecret || ov.mode == opSavePath
 	if len(lines) > budget {
 		if secret {

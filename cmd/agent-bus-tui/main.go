@@ -148,8 +148,9 @@ from the same environment variables and identity directory agent-busctl uses
 
 Views: 1 inbox (live), 2 agents (roster), 3 conversations; Tab cycles.
 4 opens the read-only monitor (roster, bus, your inbox flow; no bodies).
-5 opens the operator view: mint an invite on the running bus as the
-OPERATOR, not as your agent identity. It needs a separate operator identity
+5 opens the operator view: mint (m), list (i) and revoke (d in the list,
+with a required reason and a y confirmation) invites on the running bus as
+the OPERATOR, not as your agent identity. It needs a separate operator identity
 directory and these flags, or the AGENT_BUS_OPERATOR_* variables that
 agent-bus operator whoami reads; without them it shows the setup commands:
   -operator-identity-dir <dir>       AGENT_BUS_OPERATOR_IDENTITY_DIR

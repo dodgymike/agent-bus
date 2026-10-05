@@ -9283,3 +9283,47 @@ internal/httpapi/server.go middleware-order comment; DECISIONS.md 2026-10-05 INV
 Both tasks ship in ONE commit at the orchestrator's direction. The full-suite
 TestMissingSeqFloorWithADamagedLogRefusesToStart failure is the known intermittent flake
 (DUR 435f63da / 18eac796), not a new break. Reviewer re-review requested on the whole change.
+
+## 2026-10-05 — INVMINT-11 — TUI operator view lists and revokes invites
+
+Task e0e64bd8-b13e-41c2-ab2f-dd6776d7c67f. Key `i` in the operator view opens a list of every
+invite the bus retains (`client.(*Operator).ListInvites`, paged `GET /v1/operator/invites`,
+INVMINT-5); `d` on the selected row revokes it (`client.(*Operator).RevokeInvite`) after a REQUIRED
+reason (1..`client.MaxInviteRevokeReasonLen`=128 bytes, no control characters, not blank) and an
+explicit `y` confirmation. Every bus-chosen string goes through `client.TerminalSafe` before it is
+stored in a row; the list carries no invite secret or digest (`client.OperatorInvite` has neither
+field). Outcomes told apart: revoked; already revoked (shows the ORIGINAL reason, nothing changed,
+this reason not recorded — invariant 10); unknown (404); already redeemed (409, refused, enrolled
+agent unaffected); busy (409, retry, reason kept); network/server (inconclusive, retry safe, reason
+kept); other refusal. The list reloads after any answer.
+
+Folds in the three ADMIN-10 LOWs named in that entry's "Remaining LOWs not fixed" line: the
+network/server mint-retry text now says the retry may come back without its secret (reviewer L1);
+editing the label/TTL after an inconclusive mint failure (`pendingMaybeMinted`) now warns that the
+earlier attempt may already have minted and will not be retried, clearing only when the original
+inputs are restored (security L1). The THIRD — participant.go/monitor.go tab legends not listing
+key `5` — is NOT fixed here: both files are outside this task's boundary (`cmd/agent-bus-tui/
+operator*.go` + `main.go`); filing it again as a follow-up for whichever task next touches those
+two files.
+
+Invariants read: 3 (operator session auth, unaffected but the list/revoke routes sit behind it), 6
+(the bus log, not touched, but the invite record states this screen reads are metadata/routing),
+7 (CLI surface — list/revoke reach the bus only through `client.Operator`, no hand-built request),
+10 (idempotency/disconnects — the three revoke outcomes above are exactly invariant 10's taxonomy;
+no disconnect on any of them).
+
+Files: cmd/agent-bus-tui/operator_invites.go (new), operator_invites_test.go (new), operator.go,
+operator_e2e_test.go, operator_test.go, main.go, CONTRACTS-CLI.md, AGENT_LOG.md.
+
+Proof: `go test -race -count=1 -run 'TestTUIOperatorInvites' ./cmd/agent-bus-tui` — verdict PASS,
+13 leaf tests (`TestTUIOperatorInvitesEndToEnd`, real bus, 7.57s; `TestTUIOperatorInvitesListRevoke`
+and its 12 subtests, model-level) under 2 top-level funcs.
+
+No AGENT_PROTOCOL.md change: the TUI is for a person, not an agent; the agent-facing equivalents
+(`agent-bus operator invite list`/`revoke`) were already documented by INVMINT-5.
+
+Gates: reviewer COMPLETED PASS (4 LOWs; LOWs 1-3 fixed — reload after a list answer that was in
+flight when a revoke landed, detail line wrapped, reason prompt names `revID` — and re-verified PASS;
+LOW 4, participant.go/monitor.go tab legends lacking key 5, is out of boundary and left as a
+follow-up). security COMPLETED PASS (1 LOW, same as reviewer LOW 3, fixed and re-verified PASS).
+Full `go test -race ./... -timeout 40m` after the fixes: EXIT=0, 23 packages ok, 0 FAIL.

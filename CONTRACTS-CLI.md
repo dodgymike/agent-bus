@@ -149,7 +149,11 @@ Three binaries live here:
   separate OPERATOR principal (`AUTH-10`), never as the agent identity the rest of the TUI uses:
   invariant 11's pinned mutual TLS and the mTLS/session-token cross-check apply to it exactly as
   they do to `agent-bus operator whoami`, through the same `client.Operator` (never a hand-written
-  request, invariant 7).
+  request, invariant 7). From the configured operator view, `m` mints an invite, `i` lists invites
+  and `d` (inside the list) revokes the selected one — see "Minting an invite is wired" and
+  "Listing and revoking invites" below. The `--help` text for key `5` (`cmd/agent-bus-tui/main.go`)
+  names all three: "mint (m), list (i) and revoke (d in the list, with a required reason and a y
+  confirmation)".
 
   Configuration is the same four values `agent-bus operator whoami` takes (`INVMINT-10`), each a
   flag or its `AGENT_BUS_OPERATOR_*` variable — deliberately not the agent client's
@@ -202,16 +206,30 @@ Three binaries live here:
   dropped, and the next Enter uses a fresh one; a mint with this key is still in flight on the bus
   (`client.ErrInviteMintInFlight`, 409 + `Retry-After`, surfacing only after the client's own up to
   four retries) — Enter retries the SAME key; a network or server failure — Enter also retries the
-  SAME key, since the bus may already have minted; any other refusal (bad label or TTL, capacity,
-  auth, an old bus) — the message and remedy are shown with no same-request retry wording, because
-  retrying unchanged would fail the same way. In every case the text is the failing
-  `client.Error`'s Op, Message and Remedy, run through `client.TerminalSafe` and bounded; a failed
-  mint carries no secret.
+  SAME key, since the bus may already have minted (`INVMINT-11`, 2026-10-05: the text now also says
+  the retry may come back **without** its secret if the bus already delivered that answer, in which
+  case revoke the invite — `i` then `d`, or `agent-bus operator invite revoke` — and mint again); any
+  other refusal (bad label or TTL, capacity, auth, an old bus) — the message and remedy are shown
+  with no same-request retry wording, because retrying unchanged would fail the same way. In every
+  case the text is the failing `client.Error`'s Op, Message and Remedy, run through
+  `client.TerminalSafe` and bounded; a failed mint carries no secret.
 
   A `secret_unavailable` answer — the bus already minted this exact request and no longer holds the
-  secret — shows the invite id and its expiry, names `agent-bus operator invite revoke` ("where
-  that command is available") as how to revoke it before it expires, and says `m` starts a new
-  request with a new key. No second invite is minted and no secret is shown.
+  secret — shows the invite id and its expiry, names revoking it (`i` lists invites, `d` revokes the
+  selected one; or `agent-bus operator invite revoke` — `INVMINT-11` replaced the earlier "where that
+  command is available" wording now that the TUI itself can revoke) as how to do so before it
+  expires, and says `m` starts a new request with a new key. No second invite is minted and no
+  secret is shown.
+
+  **Editing after an inconclusive mint failure warns (`INVMINT-11`, 2026-10-05,
+  `TestTUIOperatorMintRetryWarnings`).** A network failure, a server failure, or `ErrInviteMintInFlight`
+  all leave `pendingMaybeMinted` set — the bus gave no conclusive answer, so it may have minted.
+  Editing the label or TTL in that state (which, per invariant 10, starts a NEW request with a new
+  key, abandoning the pending one) now shows a warning that the earlier attempt may already have
+  minted and will not be retried; restoring the label and TTL to exactly what the abandoned attempt
+  held clears the warning and keeps the original key, so Enter still retries that SAME request. A
+  mint abandoned after a CONCLUSIVE refusal (a 400, for example) carries no such warning — there is
+  nothing pending to lose.
 
   A successful mint replaces the whole view with a one-time panel: the invite id, its expiry, and
   the secret blob — `client.Invite` marshalled as JSON (`invite_id`, `bus_id`, `bus_address`,
@@ -230,6 +248,55 @@ Three binaries live here:
   secret is also cleared this way on exit: `runProgram` (which `startProgram` wraps) zeroes it after
   `tea.Program.Run` returns, best-effort for the same reason. No new HTTP route, record kind or wire
   field beyond what `INVMINT-10` and `INVMINT-4` already define.
+
+  **Listing and revoking invites (`INVMINT-11`, 2026-10-05).** `i` in the configured operator view
+  opens the invite list (`cmd/agent-bus-tui/operator_invites.go`). It is a thin shell over
+  `client.(*Operator).ListInvites` (invariant 7: no request is built here) — the client itself pages
+  `GET /v1/operator/invites`, documented in `CONTRACTS-HTTP.md` (`INVMINT-5`) — and renders the
+  result newest first. Columns: id, state, expires, label. State is one of `open`, `expired`,
+  `redeemed`, `revoked` (an unexpired-but-past-TTL invite is shown as `expired`, computed from the
+  bus's own `Expired` flag, not recomputed client-side). The selected invite's detail line adds what
+  the table does not: who minted it and when; for `open`/`expired`, how long it is (or was)
+  redeemable; for `redeemed`, who redeemed it and when; for `revoked`, when and with what reason.
+  Every bus-chosen string (label, `minted_by`, `redeemed_by`, `revoked_reason`, the id itself) is run
+  through `client.TerminalSafe` before it is stored in a row, not only at render time. The list
+  carries no invite secret and no digest — `client.OperatorInvite` has no field for either, so
+  nothing on this screen is a credential.
+
+  Keys in the list: `↑`/`↓` or `k`/`j` move one row, `PgUp`/`PgDn` move ten, `Home`/`g` and `End`/`G`
+  jump to the ends; `r` reloads (a failed reload keeps the old rows on screen and shows the error,
+  never blanks the list); `d` revokes the selected invite; `Esc` returns to the operator view; `q`
+  quits (the global quit, same as elsewhere).
+
+  Revoke is `client.(*Operator).RevokeInvite`. `d` opens a reason prompt — REQUIRED, 1 to
+  `client.MaxInviteRevokeReasonLen` (128) bytes of valid UTF-8, no control characters including the
+  C1 range, not all-blank — checked client-side (`revokeReasonProblem`) before any round trip, the
+  same bound the bus itself enforces. `Esc` from the prompt discards what was typed. `Enter` with a
+  valid reason shows a confirmation naming the invite and the reason; only `y` sends the revoke,
+  `n`/`Esc` cancel back to the list with the reason kept (so a mis-pressed `n` does not lose it).
+
+  Outcomes, each worded so the operator does not need to know the taxonomy: revoked — the invite can
+  no longer be redeemed; already revoked — the bus's ORIGINAL revocation (time + reason) is shown,
+  nothing changed, and this attempt's reason was not recorded (`invariant 10`: a retry of an
+  already-accepted revoke is not re-applied); unknown (`invite_unknown`, 404) — the bus has no such
+  invite; already redeemed (`invite_already_redeemed`, 409) — cannot be revoked, the agent it
+  enrolled keeps its access, nothing changed; busy (`invite_busy`, 409) — a redemption or revocation
+  of the same invite is already in flight, retry, the reason is kept; a network or server failure —
+  the bus may or may not have applied the revoke, retrying is safe (a revoke it did apply answers as
+  already-revoked on retry) and the reason is kept; any other refusal shows the message and remedy.
+  After any answer — success or refusal — the list reloads so it reflects the bus's current state. If a
+  list load is already in flight when that reload is asked for, its answer is applied and exactly one
+  more load follows, so a list fetched before the revoke landed does not stay on screen. The reason
+  prompt names the invite being revoked even if a reload moves the selection; the selected invite's
+  detail line wraps to the terminal width.
+
+  Proof: `TestTUIOperatorInvitesListRevoke` (model-level: rendering, terminal-safety, the reason
+  bounds, every outcome told apart, scrolling, a failed reload keeping old rows) and
+  `TestTUIOperatorInvitesEndToEnd` (against a REAL running bus: mints two invites from the TUI,
+  redeems one with the compiled `agent-busctl`, the list shows `open`/`redeemed` correctly, revokes
+  the open one, a second revoke of it reports "already revoked" with the original reason, revoking
+  the redeemed one is refused and changes nothing, and enrolling with the revoked invite afterwards
+  fails with `refused invite <id>`).
 
 ---
 

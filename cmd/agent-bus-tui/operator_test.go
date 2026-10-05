@@ -600,3 +600,46 @@ func TestTUIRunProgramClearsTheFinalSecret(t *testing.T) {
 		t.Fatalf("the final model's secret was not cleared on exit: %q", backing)
 	}
 }
+
+// TestTUIOperatorMintRetryWarnings covers two ADMIN-10 follow-ups fixed with
+// INVMINT-11: the retry text says a same-key retry may return the invite
+// WITHOUT its secret, and editing the label/TTL after an inconclusive failure
+// warns that the earlier attempt may have minted and will not be retried
+// (restoring the inputs clears the warning and keeps the key). A conclusive
+// refusal (400) does not warn.
+func TestTUIOperatorMintRetryWarnings(t *testing.T) {
+	netErr := &client.Error{Kind: client.KindNetwork, Op: "operator invite mint", Message: "connection reset"}
+	bad := &client.Error{Kind: client.KindRejected, Op: "operator invite mint", Status: 400, Message: "bad label"}
+	fm := &fakeMinter{answers: []fakeMintAnswer{{err: netErr}, {err: netErr}, {err: bad}}}
+	h := operatorHarness(t, &fakeOpConn{}, fm.mint)
+	h.key(runeKey("5"))
+	h.key(runeKey("m"))
+	h.typ("a")
+	h.press(tea.KeyEnter)
+	h.until("the network failure", func(m model) bool { return fm.count() == 1 && !m.op.minting })
+	if !strings.Contains(h.m.op.formErr, "without its secret") {
+		t.Fatalf("retry text does not say the invite may come back without its secret: %q", h.m.op.formErr)
+	}
+	h.typ("b")
+	if !strings.Contains(h.m.op.formErr, "may already have minted") || !strings.Contains(h.m.op.formErr, "not retried") {
+		t.Fatalf("editing after an inconclusive failure did not warn: %q", h.m.op.formErr)
+	}
+	h.press(tea.KeyBackspace)
+	if h.m.op.formErr == editWarning {
+		t.Fatalf("restoring the inputs left the warning up")
+	}
+	h.press(tea.KeyEnter)
+	h.until("the retry", func(m model) bool { return fm.count() == 2 && !m.op.minting })
+	if fm.keys[1] != fm.keys[0] {
+		t.Fatalf("restored inputs did not retry with the same key")
+	}
+
+	// After a conclusive refusal an edit carries no warning.
+	h.typ("c")
+	h.press(tea.KeyEnter)
+	h.until("the 400", func(m model) bool { return fm.count() == 3 && !m.op.minting })
+	h.typ("d")
+	if strings.Contains(h.m.op.formErr, "may already have minted") {
+		t.Fatalf("an edit after a conclusive refusal warned: %q", h.m.op.formErr)
+	}
+}

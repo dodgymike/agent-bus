@@ -232,3 +232,160 @@ func TestTUIOperatorMintEndToEnd(t *testing.T) {
 		t.Fatalf("enrol printed the invite secret")
 	}
 }
+
+// e2eMintFromTUI mints one invite from the operator view, saves the blob at
+// path, dismisses the panel and returns the invite id.
+func e2eMintFromTUI(h *harness, label, path string) string {
+	h.t.Helper()
+	h.key(runeKey("m"))
+	h.typ(label)
+	h.press(tea.KeyTab)
+	h.typ("1h")
+	h.press(tea.KeyEnter)
+	h.until("the mint of "+label, func(m model) bool { return !m.op.minting && (m.op.mode == opSecret || m.op.formErr != "") })
+	if h.m.op.mode != opSecret {
+		h.t.Fatalf("mint %q failed: %s", label, h.m.op.formErr)
+	}
+	var blob struct {
+		InviteID string `json:"invite_id"`
+	}
+	if err := json.Unmarshal(h.m.op.opSecret, &blob); err != nil || blob.InviteID == "" {
+		h.t.Fatalf("the panel's blob is not an invite: %v", err)
+	}
+	h.key(runeKey("s"))
+	h.typ(path)
+	h.press(tea.KeyEnter)
+	if h.m.op.saveErr != "" {
+		h.t.Fatalf("save: %s", h.m.op.saveErr)
+	}
+	h.key(runeKey("x"))
+	return blob.InviteID
+}
+
+// TestTUIOperatorInvitesEndToEnd is INVMINT-11's end-to-end proof against a
+// RUNNING bus: two invites are minted from the TUI; one is redeemed with the
+// compiled agent-busctl; the list shows both with their states; the open one
+// is revoked from the list (reason + y) and then refuses redemption; revoking
+// it again reports "already revoked"; revoking the redeemed one reports that
+// it cannot be revoked and changes nothing.
+func TestTUIOperatorInvitesEndToEnd(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a real bus; skipped under -short")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	bus, op := startE2EOperatorBus(t)
+	env := map[string]string{
+		client.EnvIdentityDir:  t.TempDir(),
+		envOperatorIdentityDir: op.identityDir,
+		envOperatorURL:         "https://" + bus.addr,
+		envOperatorFingerprint: op.busFingerprint,
+		envOperatorID:          op.operatorID,
+	}
+	m, err := newModel(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	if err != nil {
+		t.Fatalf("newModel: %v", err)
+	}
+	if m.op.list == nil || m.op.revoke == nil {
+		t.Fatalf("the configured operator view has no list/revoke action (problem %q)", m.op.problem)
+	}
+	h := &harness{t: t, m: m, msgs: make(chan tea.Msg, 256), done: make(chan struct{})}
+	t.Cleanup(func() { close(h.done); h.m.stop() })
+	h.m.p.width, h.m.p.height = 200, 40
+
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl := filepath.Join(t.TempDir(), "agent-busctl-test")
+	build := exec.Command("go", "build", "-o", ctl, "./cmd/agent-busctl")
+	build.Dir = repoRoot
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building ./cmd/agent-busctl: %v\n%s", err, out)
+	}
+	enrol := func(path, name string) (string, error) {
+		c := exec.Command(ctl, "enrol", "--invite-file", path, "--name", name, "--json")
+		c.Env = append(os.Environ(), client.EnvIdentityDir+"="+t.TempDir())
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+
+	h.key(runeKey("5"))
+	h.until("whoami", func(m model) bool { return m.op.who != nil || m.op.whoErr != "" })
+	if h.m.op.whoErr != "" {
+		t.Fatalf("whoami: %s", h.m.op.whoErr)
+	}
+	dir := t.TempDir()
+	revokePath, redeemPath := filepath.Join(dir, "revoke-me.json"), filepath.Join(dir, "redeem-me.json")
+	revokeID := e2eMintFromTUI(h, "to revoke", revokePath)
+	redeemID := e2eMintFromTUI(h, "to redeem", redeemPath)
+	if out, err := enrol(redeemPath, "redeemed-agent"); err != nil {
+		t.Fatalf("enrol with the invite to redeem: %v\n%s", err, out)
+	}
+
+	// The list shows both, with their states.
+	h.key(runeKey("i"))
+	h.until("the invite list", func(m model) bool { return m.op.inv.loaded && !m.op.inv.loading })
+	if h.m.op.inv.listErr != "" {
+		t.Fatalf("list: %s", h.m.op.inv.listErr)
+	}
+	stateOf := func(id string) string {
+		for _, r := range h.m.op.inv.rows {
+			if r.id == id {
+				return r.state
+			}
+		}
+		return "(absent)"
+	}
+	if s := stateOf(revokeID); s != "open" {
+		t.Fatalf("invite %s state %q, want open\n%s", revokeID, s, h.m.View())
+	}
+	if s := stateOf(redeemID); s != "redeemed" {
+		t.Fatalf("invite %s state %q, want redeemed\n%s", redeemID, s, h.m.View())
+	}
+	if v := h.m.View(); !strings.Contains(v, revokeID) || !strings.Contains(v, "to revoke") || !strings.Contains(v, redeemID) {
+		t.Fatalf("list view does not show the minted invites:\n%s", v)
+	}
+
+	revoke := func(id, reason string) string {
+		t.Helper()
+		selectInvite(h, id)
+		h.key(runeKey("d"))
+		h.m.op.inv.revReason = nil
+		h.typ(reason)
+		h.press(tea.KeyEnter)
+		if h.m.op.mode != opRevokeConfirm {
+			t.Fatalf("no confirmation step for %s: %s", id, h.m.op.inv.revErr)
+		}
+		h.key(runeKey("y"))
+		h.until("the revoke of "+id, func(m model) bool { return !m.op.inv.revoking && !m.op.inv.loading })
+		return h.m.op.inv.outcome
+	}
+
+	if out := revoke(revokeID, "e2e revoke"); !strings.Contains(out, "REVOKED invite "+revokeID) {
+		t.Fatalf("revoke outcome: %q", out)
+	}
+	if s := stateOf(revokeID); s != "revoked" {
+		t.Fatalf("after revoke the list shows %s as %q, want revoked", revokeID, s)
+	}
+	if out := revoke(revokeID, "again"); !strings.Contains(out, "ALREADY revoked") || !strings.Contains(out, "e2e revoke") {
+		t.Fatalf("second revoke outcome: %q", out)
+	}
+	if out := revoke(redeemID, "too late"); !strings.Contains(out, "already REDEEMED") || !strings.Contains(out, "keeps its access") {
+		t.Fatalf("revoke of a redeemed invite: %q", out)
+	}
+	if s := stateOf(redeemID); s != "redeemed" {
+		t.Fatalf("a refused revoke changed the redeemed invite to %q", s)
+	}
+
+	// The revoked invite no longer admits an agent; the bus refuses it as an
+	// invite, not for some other reason.
+	out, err := enrol(revokePath, "should-not-enrol")
+	if err == nil {
+		t.Fatalf("enrol with a revoked invite succeeded:\n%s", out)
+	}
+	if !strings.Contains(out, "refused invite "+revokeID) {
+		t.Fatalf("enrol with the revoked invite failed for another reason:\n%s", out)
+	}
+}
