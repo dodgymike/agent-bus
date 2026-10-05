@@ -9213,3 +9213,37 @@ after, comment/doc only); reliability-reviewer CHANGES-REQUIRED -> PASS; securit
 CHANGES-REQUIRED -> PASS (1 LOW filed); documentation. No tier skipped.
 DOCS-11: online revoke now exists; offline `agent-bus invite revoke` still does not; the
 cmd/agent-bus/invite.go orphan remedies are stale (follow-up filed).
+
+## 2026-10-04 — ADMIN-10 (feature-runner, opus): TUI operator view — mint an invite on a running bus
+
+Task 958d66e8-ca91-474d-882a-019cab86d468. Key `5` in agent-bus-tui opens an operator view that
+authenticates as the OPERATOR principal through `client.Operator` (INVMINT-9), never the agent
+identity. Settings: `-operator-identity-dir|-operator-bus-url|-operator-bus-fingerprint|-operator-id`
+or INVMINT-10's `AGENT_BUS_OPERATOR_*` env (flag wins). Unconfigured: only the offline setup
+commands. Partial/unusable config, or the operator dir equal to the agent identity dir: the problem
+plus the setup commands. Configured: WhoAmI status; pin failures get an out-of-band remedy.
+Mint: label + TTL form -> `client.(*Operator).MintInvite` (INVMINT-4, 0f66fb6) via `mintVia`
+(operator_mint.go); the TUI's idempotency key is kept for an in-flight/network/server failure,
+dropped on ErrInviteMintKeyReused, replaced on any edit; secret_unavailable shows revoke-and-mint
+guidance. The blob (JSON of client.Invite, the fields `agent-busctl enrol --invite-file` reads) is
+shown once in a panel that replaces the view; `x` zeroes it (best-effort; render copies remain for
+the GC); `s` saves O_EXCL 0600; Esc is refused while a mint is in flight; `runProgram` clears the
+final model's secret on exit.
+Invariants read: 3, 7, 10, 11.
+Files: cmd/agent-bus-tui/{operator.go,operator_mint.go,operator_test.go,operator_e2e_test.go,main.go},
+CONTRACTS-CLI.md (agent-bus-tui entry), AGENT_LOG.md.
+Gates: reviewer (opus) PASS and security (opus) PASS on the first, unwired version; their LOWs fixed.
+Second pass on the WHOLE wired change, including those fixes: reviewer (opus) PASS, security (opus)
+PASS. Remaining LOWs not fixed (text only): the network/server retry text does not warn that editing
+the inputs abandons an attempt that may have minted (security L1) nor that a retry may return the
+invite without its secret (reviewer L1); the tab legends in participant.go/monitor.go (outside this
+boundary) do not list key 5.
+Proof: `go test -race -count=1 -run 'TestTUIOperatorMint' ./cmd/agent-bus-tui` via proof-check.sh in
+HEAD overlays: RED (tests only) verdict=FAIL; mutants (Esc guard off, runProgram clearing off,
+key-reused key drop off, dismiss zeroing off) each FAIL; unmutated
+`-run 'TestTUIOperatorMint|TestTUIRunProgramClearsTheFinalSecret'` verdict=PASS tests_run=10.
+TestTUIOperatorMintEndToEnd: a real bus, mint from the TUI model, save 0600, compiled
+`agent-busctl enrol --invite-file` succeeds, no restart.
+Full suite: `go test -race -count=1 -timeout 40m ./...`, working tree @ 0f66fb6 + all ADMIN-10 Go
+files: exit 0, 23 packages ok.
+Not done here: AGENT_PROTOCOL.md TUI entry (named by the task, outside this boundary).

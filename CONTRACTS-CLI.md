@@ -12,7 +12,8 @@ Three binaries live here:
   an agent **embedding** the Go package it is a thin shell over.
 - **`cmd/agent-bus-tui`** — added `TUI-3`, 2026-10-01. The interactive terminal UI, **for a person,
   not an agent**: it reaches the bus only through the `client` package (enforced by
-  `TestTUIUsesClientPackageOnly`) and is never part of `agent-busctl`. Flags: `--version`, `--help`;
+  `TestTUIUsesClientPackageOnly`) and is never part of `agent-busctl`. Flags: `--version`, `--help`,
+  and — since `ADMIN-10` (2026-10-04) — the operator view's four `-operator-*` flags (see below);
   any other argument is a usage error. Env vars are the same ones `agent-busctl` reads
   (`AGENT_BUS_URL`, `AGENT_BUS_IDENTITY`, etc. — see below) via `client.DefaultConfig().ApplyEnv`.
   **Requires a terminal** — it exits `1` if it cannot open one (e.g. `could not open a new TTY: open
@@ -141,6 +142,94 @@ Three binaries live here:
   the current roster lists, is never refused regardless of the count (security finding: the
   per-refresh-only prune did not close the growth gap in those two windows). No new flag, env var,
   route or on-disk file.
+  `ADMIN-10` (2026-10-04) added the operator view, key `5` — from the browse view, and from the
+  monitor (the monitor does not change `m.p.mode`, which the key check reads), but not from a
+  composer, where `5` is typed text like `1`-`4`. `1`-`3`, `Tab`, `Shift-Tab` and `4` leave it for
+  their own view; `q`/`Esc` quit and `Ctrl-C` always quits, same as elsewhere. It authenticates as a
+  separate OPERATOR principal (`AUTH-10`), never as the agent identity the rest of the TUI uses:
+  invariant 11's pinned mutual TLS and the mTLS/session-token cross-check apply to it exactly as
+  they do to `agent-bus operator whoami`, through the same `client.Operator` (never a hand-written
+  request, invariant 7).
+
+  Configuration is the same four values `agent-bus operator whoami` takes (`INVMINT-10`), each a
+  flag or its `AGENT_BUS_OPERATOR_*` variable — deliberately not the agent client's
+  `AGENT_BUS_URL`/`_FINGERPRINT`/`_IDENTITY`, so an operator identity is never picked up by accident
+  from the agent's own environment — a flag wins when both are given:
+
+  | Flag | Env |
+  | --- | --- |
+  | `-operator-identity-dir` | `AGENT_BUS_OPERATOR_IDENTITY_DIR` |
+  | `-operator-bus-url` | `AGENT_BUS_OPERATOR_URL` |
+  | `-operator-bus-fingerprint` (repeatable — one per certificate during a rotation) | `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated) |
+  | `-operator-id` | `AGENT_BUS_OPERATOR_ID` |
+
+  Each flag takes one or two leading dashes and either `-flag value` or `-flag=value`; a flag given
+  without its value is a usage error, exit `2`, same as a genuinely unknown argument. There is no
+  `-timeout` flag here (unlike `agent-bus operator whoami`): every call the view makes is bounded by
+  the fixed `client.DefaultOperatorTimeout` (30s).
+
+  The view has three states. **Unconfigured** — none of the four values set — shows only the
+  offline setup commands (`agent-bus operator keygen`, `agent-bus operator add`, then restart with
+  the flags or env vars) and takes no action. **Problem** — some but not all four set, a value
+  `client.NewOperator` rejects (an unusable identity directory, more than `client.MaxBusPins` (2)
+  fingerprints), or the operator identity directory resolving to the SAME directory as the TUI's own
+  agent identity directory (compared after symlink resolution and, as a fallback, `os.SameFile`) —
+  refused because one certificate naming both an agent and an operator would let one key holder
+  satisfy an admin check with an agent credential — shows the problem plus the same setup commands,
+  and takes no action. **Configured** — all four set and usable — runs the WhoAmI connection check
+  (`client.Operator.WhoAmI`, the same handshake `operator whoami` performs) once on first open and
+  shows the connected operator id and session expiry, or the error and its remedy; `r` re-checks. A
+  pinning failure shows an out-of-band remedy — confirm the fingerprint `agent-bus operator add`
+  printed, never the fingerprint the connection just presented, which the agent-plane remedy would
+  otherwise hand back as a command (invariant 11: no trust-on-first-use).
+
+  **Minting an invite is wired** (second pass of `ADMIN-10`, 2026-10-04):
+  `cmd/agent-bus-tui/operator_mint.go`'s `mintVia` calls `client.(*Operator).MintInvite` with
+  `client.OperatorInviteMintOptions{Label, TTL, IdempotencyKey}`, the key the view itself generated
+  and holds. `TestTUIOperatorMintEndToEnd` mints from the TUI model against a running bus, saves the
+  result at `0600`, and enrols with the compiled `agent-busctl` from that file — no bus restart.
+
+  `m` opens a form of two fields, label and TTL (`Tab`/`Shift-Tab`/`up`/`down` switch field); the
+  label is capped at 128 bytes (the server's `invite.MaxLabelLen`) and the TTL is a Go duration in
+  whole seconds (e.g. `1h`, `90m`), or empty for the bus default. Enter mints, carrying an
+  idempotency key the view generates itself (32 hex characters) and keeps across a failed attempt,
+  so Enter retries the SAME request rather than minting a second invite (invariant 10); editing the
+  label or TTL discards that key, so the next Enter is a new request.
+
+  A failed mint's text (`mintErrorText`) depends on which refusal it was, so Enter does the right
+  thing without the operator having to know the taxonomy: the idempotency key was reused for a
+  DIFFERENT label/TTL (`client.ErrInviteMintKeyReused`, 409) — nothing was minted, the key is
+  dropped, and the next Enter uses a fresh one; a mint with this key is still in flight on the bus
+  (`client.ErrInviteMintInFlight`, 409 + `Retry-After`, surfacing only after the client's own up to
+  four retries) — Enter retries the SAME key; a network or server failure — Enter also retries the
+  SAME key, since the bus may already have minted; any other refusal (bad label or TTL, capacity,
+  auth, an old bus) — the message and remedy are shown with no same-request retry wording, because
+  retrying unchanged would fail the same way. In every case the text is the failing
+  `client.Error`'s Op, Message and Remedy, run through `client.TerminalSafe` and bounded; a failed
+  mint carries no secret.
+
+  A `secret_unavailable` answer — the bus already minted this exact request and no longer holds the
+  secret — shows the invite id and its expiry, names `agent-bus operator invite revoke` ("where
+  that command is available") as how to revoke it before it expires, and says `m` starts a new
+  request with a new key. No second invite is minted and no secret is shown.
+
+  A successful mint replaces the whole view with a one-time panel: the invite id, its expiry, and
+  the secret blob — `client.Invite` marshalled as JSON (`invite_id`, `bus_id`, `bus_address`,
+  `bus_cert_fingerprint`, `invite_secret`, `expires_at`): exactly the fields
+  `agent-busctl enrol --invite-file` reads — wrapped to the terminal width, never truncated. While
+  it is open only `s` (save) and `x` (dismiss) act — `Ctrl-C` still quits globally — so the panel
+  cannot be left by a stray key with the secret still resident. `s` prompts for a path and writes
+  the secret there with `O_CREATE|O_WRONLY|O_EXCL` at mode `0600`; it refuses a path that already
+  exists (including a symlink) and removes a partial file on a write failure. `x` zeroes the backing
+  bytes in place (every copy of the model shares that array) and drops the slice; this is
+  best-effort, since each render makes string copies that only the garbage collector reclaims. `Esc`
+  does not leave the form while a mint is in flight, so the answer cannot arrive with the view
+  closed. The secret lives in exactly one field (`opSecret`) and is rendered ONLY in this panel —
+  never in the inbox, a status line, or an error string — and every bus-sourced string the operator
+  view shows, this one included, goes through `client.TerminalSafe`. The program's FINAL model's
+  secret is also cleared this way on exit: `runProgram` (which `startProgram` wraps) zeroes it after
+  `tea.Program.Run` returns, best-effort for the same reason. No new HTTP route, record kind or wire
+  field beyond what `INVMINT-10` and `INVMINT-4` already define.
 
 ---
 

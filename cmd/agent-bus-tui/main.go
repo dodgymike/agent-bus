@@ -61,14 +61,26 @@ func main() {
 // parameter of run so tests can exercise everything up to the terminal
 // without owning one.
 func startProgram(m tea.Model) error {
-	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+	return runProgram(tea.NewProgram(m, tea.WithAltScreen()))
+}
+
+// runProgram runs p and then clears any invite secret the FINAL model still
+// holds. run's deferred stop() holds the STARTING model; a secret minted
+// during the session lives only in the final one.
+func runProgram(p *tea.Program) error {
+	final, err := p.Run()
+	if fm, ok := final.(model); ok {
+		fm.op.dismiss()
+	}
 	return err
 }
 
 // run is main without the process: arguments, output streams, the
 // environment and the terminal program are injected.
 func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool), start func(tea.Model) error) int {
-	for _, a := range args {
+	var opFlags operatorSettings
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
 		case "-version", "--version", "version":
 			fmt.Fprintf(stdout, "agent-bus-tui %s\n", version)
@@ -76,13 +88,45 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 		case "-h", "-help", "--help", "help":
 			fmt.Fprint(stdout, usage)
 			return exitOK
-		default:
+		}
+		// The operator view's flags (ADMIN-10): -name value or -name=value,
+		// one or two dashes. Anything else is a usage error, as before.
+		name, val, hasVal := strings.TrimLeft(a, "-"), "", false
+		if j := strings.IndexByte(name, '='); j >= 0 {
+			name, val, hasVal = name[:j], name[j+1:], true
+		}
+		var dst *string
+		switch {
+		case !strings.HasPrefix(a, "-"):
+		case name == flagOperatorIdentityDir:
+			dst = &opFlags.identityDir
+		case name == flagOperatorURL:
+			dst = &opFlags.busURL
+		case name == flagOperatorID:
+			dst = &opFlags.operatorID
+		case name == flagOperatorFingerprint:
+			dst = new(string)
+		}
+		if dst == nil {
 			fmt.Fprintf(stderr, "agent-bus-tui: unknown argument %q\n%s", a, usage)
 			return exitUsage
 		}
+		if !hasVal {
+			if i+1 >= len(args) {
+				fmt.Fprintf(stderr, "agent-bus-tui: %s needs a value\n%s", a, usage)
+				return exitUsage
+			}
+			i++
+			val = args[i]
+		}
+		*dst = strings.TrimSpace(val)
+		if name == flagOperatorFingerprint && *dst != "" {
+			// Repeatable, one fingerprint per flag, for a certificate rotation.
+			opFlags.pins = append(opFlags.pins, *dst)
+		}
 	}
 
-	m, err := newModel(lookupEnv)
+	m, err := newModelOperator(lookupEnv, opFlags)
 	if err != nil {
 		fmt.Fprintf(stderr, "agent-bus-tui: %v\n", err)
 		return exitUsage
@@ -104,6 +148,14 @@ from the same environment variables and identity directory agent-busctl uses
 
 Views: 1 inbox (live), 2 agents (roster), 3 conversations; Tab cycles.
 4 opens the read-only monitor (roster, bus, your inbox flow; no bodies).
+5 opens the operator view: mint an invite on the running bus as the
+OPERATOR, not as your agent identity. It needs a separate operator identity
+directory and these flags, or the AGENT_BUS_OPERATOR_* variables that
+agent-bus operator whoami reads; without them it shows the setup commands:
+  -operator-identity-dir <dir>       AGENT_BUS_OPERATOR_IDENTITY_DIR
+  -operator-bus-url <https-url>      AGENT_BUS_OPERATOR_URL
+  -operator-bus-fingerprint <hex>    AGENT_BUS_OPERATOR_FINGERPRINT (repeatable)
+  -operator-id <op:...>              AGENT_BUS_OPERATOR_ID
 Keys: Enter replies/composes to the selection, d DMs a fully qualified id,
 c resumes a kept draft, r refreshes, q or Esc quits, Ctrl-C always quits.
 
@@ -118,12 +170,19 @@ type model struct {
 	cancel      context.CancelFunc
 	p           participant
 	mon         monitor
+	op          operatorView
 }
 
 // newModel resolves the client configuration through the client package:
 // defaults, then the environment, and opens the client on it. It performs no
 // network I/O; the first request is made from Init.
 func newModel(lookupEnv func(string) (string, bool)) (model, error) {
+	return newModelOperator(lookupEnv, operatorSettings{})
+}
+
+// newModelOperator is newModel plus the operator view's flag values, which
+// win over their AGENT_BUS_OPERATOR_* variables.
+func newModelOperator(lookupEnv func(string) (string, bool), opFlags operatorSettings) (model, error) {
 	cfg, err := client.DefaultConfig().ApplyEnv(lookupEnv)
 	if err != nil {
 		return model{}, err
@@ -143,6 +202,7 @@ func newModel(lookupEnv func(string) (string, bool)) (model, error) {
 	}
 	m = newModelWith(c)
 	m.busURL, m.identityDir = cfg.BusURL, cfg.IdentityDir
+	m.op = newOperatorView(m.op.ctx, opFlags.withEnv(lookupEnv), m.identityDir)
 	if w := c.Store().Warnings(); len(w) > 0 {
 		m.p.status = "WARNING: " + strings.Join(w, "; ")
 	}
@@ -152,11 +212,15 @@ func newModel(lookupEnv func(string) (string, bool)) (model, error) {
 // newModelWith builds the model over any busClient; tests pass a fake.
 func newModelWith(bus busClient) model {
 	ctx, cancel := context.WithCancel(context.Background())
-	return model{cancel: cancel, p: newParticipant(ctx, bus), mon: newMonitor(ctx, bus)}
+	return model{cancel: cancel, p: newParticipant(ctx, bus), mon: newMonitor(ctx, bus),
+		op: operatorView{ctx: ctx, unconfigured: true}}
 }
 
 // stop cancels the inbox watch and in-flight calls.
 func (m model) stop() {
+	// Clears an invite secret held by THIS copy of the model. The program's
+	// final model is cleared in startProgram.
+	m.op.dismiss()
 	if m.cancel != nil {
 		m.cancel()
 	}
@@ -167,6 +231,9 @@ func (m model) Init() tea.Cmd { return m.p.initCmd() }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlC {
 		return m, tea.Quit
+	}
+	if cmd, handled := m.updateOperator(msg); handled {
+		return m, cmd
 	}
 	if cmd, handled := m.updateMonitor(msg); handled {
 		return m, cmd
@@ -198,5 +265,14 @@ func (m model) View() string {
 	// the terminal height.
 	return titleStyle.Render("agent-bus-tui "+version) + "\n" +
 		"bus: " + client.TerminalSafe(bus, false) + "   identity: " + client.TerminalSafe(m.identityDir, false) + "\n" +
-		m.renderBody(2)
+		m.body()
+}
+
+// body draws the active view: the operator view (ADMIN-10) when it is open,
+// otherwise renderBody's monitor or participant view.
+func (m model) body() string {
+	if m.op.active {
+		return m.op.render(&m.p, m.identityDir, 2)
+	}
+	return m.renderBody(2)
 }
