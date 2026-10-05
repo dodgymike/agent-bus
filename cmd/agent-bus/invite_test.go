@@ -122,8 +122,12 @@ func TestInviteMintSubcommand(t *testing.T) {
 		if got := exp.Sub(created); got != 2*time.Hour {
 			t.Errorf("expires_at - created_at = %s, want 2h (the requested -ttl)", got)
 		}
-		if blob.Label != "for the deploy runner" {
-			t.Errorf("label = %q, want the -label value", blob.Label)
+		// INVMINT-4-FU-LABEL-IN-BLOB: -label is an operator note and must never
+		// travel with the credential. The -json output IS the blob, so "label"
+		// must be absent from it, bytes and all — not merely omitted by the
+		// struct, but genuinely not on the wire.
+		if strings.Contains(stdout, `"label"`) || strings.Contains(stdout, "for the deploy runner") {
+			t.Errorf("-json output carries the -label value; it must never leave the blob/-json output:\n%s", stdout)
 		}
 
 		// DURABILITY IS THE FEATURE. Reopen the data directory in a second
@@ -306,8 +310,9 @@ func TestInviteMintSubcommand(t *testing.T) {
 			t.Errorf("the label is not shown at all:\n%s", stdout)
 		}
 
-		// --json is safe by construction (encoding/json escapes < 0x20), and the
-		// round trip must return the label verbatim.
+		// --json is the blob: the label must not be in it at all
+		// (INVMINT-4-FU-LABEL-IN-BLOB), so there is no round trip to assert here
+		// any more — only its absence, hostile bytes included.
 		code, stdout, _ = runMint(t, "-data-dir", dir, "-bus-address", "https://bus.example:8443", "-label", nasty, "-json")
 		if code != exitInviteOK {
 			t.Fatalf("exit = %d", code)
@@ -315,12 +320,12 @@ func TestInviteMintSubcommand(t *testing.T) {
 		if strings.Contains(stdout, "\x1b") {
 			t.Error("--json output contains a raw escape byte")
 		}
+		if strings.Contains(stdout, `"label"`) || strings.Contains(stdout, "RED") {
+			t.Errorf("--json output carries the -label value; it must never leave the blob/-json output:\n%s", stdout)
+		}
 		var blob inviteBlob
 		if err := json.Unmarshal([]byte(stdout), &blob); err != nil {
 			t.Fatalf("unmarshal: %v", err)
-		}
-		if blob.Label != nasty {
-			t.Errorf("label round-tripped as %q, want %q", blob.Label, nasty)
 		}
 	})
 

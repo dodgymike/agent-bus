@@ -10663,3 +10663,22 @@ validation error. The route now looks the key up first (`invite.Store.ReplayMint
 mints, validates and writes nothing) and falls through to the existing `400` only on a miss; the
 store's own `mint()` performs the identical lookup before its own label/TTL checks. A key reused
 with a DIFFERENT payload is still `409`, whatever the payload's own validity.
+
+## 2026-10-05 — INVMINT-4-FU-LABEL-IN-BLOB: the operator label is not in any invite blob
+
+Decision: the operator's `-label` is removed from every invite blob. This includes the offline
+`agent-bus invite mint -json` output, because that output is the blob.
+
+Reason: the label is a note for the operator. The blob is handed to the agent that redeems the
+invite, so a label in it reaches that agent. The usage text and the server docs already said the
+label is never shown to whoever redeems the invite; the blob contradicted them.
+
+Nothing reads a `label` key from a blob: `client.Invite` ignores unknown keys, `scripts/fed-smoke.sh`
+and `tests/e2e` do not read it, and the TUI builds its blob from `client.Invite`, which never had it.
+
+Where the label is still shown: the offline command's human output (rendered with `%q`), the online
+`agent-bus operator invite mint --json` result, and `agent-bus operator invite list`.
+
+Effect on callers: offline `-json` output without `-label` is byte-identical to before. With
+`-label`, the `label` key is gone. No on-disk or wire format changes; the label is still recorded
+on the invite.

@@ -133,6 +133,43 @@ func runOperatorInvite(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+// inviteMintFingerprintWarning checks whether the bus's REPORTED certificate
+// fingerprint (minted.BusCertFingerprint) is one of the pins this command
+// connected with (-bus-fingerprint, already env-applied by connect), and
+// returns a warning describing the mismatch, or "" when it matches one of
+// them.
+//
+// This NEVER refuses the mint: the invite is already durable on the bus, and
+// refusing here would lose the secret for nothing — a certificate rotation can
+// legitimately report a new fingerprint mid-rollover (invariant 11 requires
+// the bus to serve TWO certificates during one). It only warns, because the
+// invite blob carries the REPORTED fingerprint (not the pin this command
+// connected with), so a redeeming agent ends up pinning whatever the bus just
+// said, and an operator handing that blob on deserves to know it did not match
+// what they expected.
+//
+// A pin or fingerprint that fails to parse is not reported here: connect()
+// already validated the pins before the request was ever sent, and an
+// unparseable minted.BusCertFingerprint is caught elsewhere (mintedFromResponse
+// in client/operatorinvite.go refuses the mint outright).
+func inviteMintFingerprintWarning(pins []string, reportedFP string) string {
+	pinSet, err := client.ParseBusPinSet(pins)
+	if err != nil {
+		return ""
+	}
+	fp, err := client.ParseBusFingerprint(reportedFP)
+	if err != nil {
+		return ""
+	}
+	if pinSet.Contains(fp) {
+		return ""
+	}
+	return "the bus reported certificate fingerprint " + reportedFP +
+		", which is not one of the -bus-fingerprint pins this command connected with (" + pinSet.String() + "); " +
+		"the invite blob carries the reported fingerprint, so a redeeming agent will pin that certificate; " +
+		"if the bus is not mid-rotation, check the bus before handing the blob over"
+}
+
 // secretUnavailableRemedy is what the operator is told on exit 11.
 func secretUnavailableRemedy(inviteID, expiresAt string) string {
 	return "the bus keeps only a digest of the secret, so it cannot be recovered. Revoke invite " + inviteID +
@@ -223,6 +260,12 @@ func runOperatorInviteMint(args []string, stdout, stderr io.Writer) int {
 		cmdErr.warnings = warnings
 		return operatorFail(stdout, stderr, asJSON, sub, cmdErr)
 	}
+	// INVMINT-4-FU-FP-PINSET-WARN: applies on BOTH paths below (a fresh mint and
+	// a SecretUnavailable retry answer), because both report
+	// minted.BusCertFingerprint and both could be mid-rotation.
+	if w := inviteMintFingerprintWarning(conn.pins, minted.BusCertFingerprint); w != "" {
+		warnings = append(warnings, w)
+	}
 
 	res := operatorInviteMintResult{
 		OK:                 true,
@@ -266,7 +309,6 @@ func runOperatorInviteMint(args []string, stdout, stderr io.Writer) int {
 		InviteSecret:       minted.Secret(),
 		CreatedAt:          res.CreatedAt,
 		ExpiresAt:          res.ExpiresAt,
-		Label:              label,
 		TransportInsecure:  strings.HasPrefix(minted.BusAddress, "http://"),
 	}
 	raw, err := json.Marshal(blob)
@@ -282,10 +324,13 @@ func runOperatorInviteMint(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return lostSecret(stdout, stderr, asJSON, sub, minted, err, warnings)
 		}
+		// Warnings go to stderr with or without -json: on this path stdout is
+		// the blob, so no JSON result exists to carry them, and a pin-set
+		// mismatch the operator never sees is a warning that does not exist.
+		for _, w := range warnings {
+			fmt.Fprintf(stderr, "agent-bus operator %s: warning: %s\n", sub, w)
+		}
 		if !asJSON {
-			for _, w := range warnings {
-				fmt.Fprintf(stderr, "agent-bus operator %s: warning: %s\n", sub, w)
-			}
 			fmt.Fprintf(stderr, "Minted invite %s on bus %s; it expires at %s. The invite blob on stdout holds its secret.\n",
 				res.InviteID, res.BusID, res.ExpiresAt)
 		}

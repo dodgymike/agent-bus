@@ -548,8 +548,8 @@ unrecognised `Entry.Kind`), but nothing consumes it yet.
 | `-bus-address` | *(none — REQUIRED)* | The base URL an agent dials, e.g. `https://bus.example:8443`. **No default**, deliberately: a guessed address produces an invite pointing somewhere the operator did not mean. Validated and canonicalised by the same rule as `agent-busctl --bus`: scheme `http` or `https`; **`http` ONLY to a loopback host** (`localhost`, or an IP literal `net.IP.IsLoopback` accepts); userinfo, query and fragment rejected. Canonicalised identically to `client.parseBusURL` — scheme and host lower-cased, a default port (`:80`/`:443`) dropped, one trailing `/` trimmed — because the client uses this string as an idempotency **scope key**, so two spellings of one bus would be two scopes. **One deliberate divergence:** an IPv6 literal is re-bracketed when a default port is dropped (`https://[::1]:443` → `https://[::1]`, not `https://::1`), because the unbracketed form is not a parseable URL host and would put an undiallable address in the trust anchor. `client.canonicalHost` still has that bug and fails closed; filed as a follow-up against `client/`. |
 | `-count` | `1` | How many invites to mint in this one process start (one `dirlock` acquisition, one WAL open for the whole run). Range `1`-`1000` (`maxInviteMintCount`): an eighth of `invite.MaxInvites` (`8192`), so a mistyped extra digit cannot fill the invite table, and each mint costs two `fsync`s so the maximum keeps the stopped-bus window short. `0`, negative, or over `1000` is **REFUSED, not clamped** (exit `2`), checked **before the `dirlock` is taken** — like every other usage error, a refused `-count` writes nothing, not even `bus.lock`. Every invite in the run shares `-ttl` and `-label`. A pool larger than `1000` is a second run in the same stopped window. |
 | `-ttl` | `24h` (`invite.DefaultTTL`) | How long the invite stays redeemable. Maximum `168h` (`invite.MaxTTL`); an over-long value is **REFUSED, not clamped** (exit `1`). |
-| `-label` | *(empty)* | An operator note recorded on the invite, ≤ 128 bytes (`invite.MaxLabelLen`). **Never shown to whoever redeems the invite** — it is echoed only in this command's own output. |
-| `-json` | off | Emit each invite blob as one JSON object **per line** on stdout (JSON Lines). With the default `-count 1` this is exactly one object and one trailing newline — byte-identical to the pre-`INVMINT-6` output — so `agent-bus invite mint -json ... \| agent-busctl enrol --invite-file -` keeps working unchanged. A file holding more than one object is refused by `enrol --invite-file` (content after the first JSON object is refused), so a pool minted with `-count N` > 1 must be split one invite per file before redemption — see [the pre-minted pool recipe in `AGENT_PROTOCOL.md`](AGENT_PROTOCOL.md#operators--pre-mint-a-pool-of-invites-in-one-stopped-window). |
+| `-label` | *(empty)* | An operator note recorded on the invite, ≤ 128 bytes (`invite.MaxLabelLen`). **Never in the invite blob or in `-json` output, so it never reaches whoever redeems it** — it is echoed only in this command's own **human** output, and by `agent-bus operator invite list` (ONLINE, requires the bus running). |
+| `-json` | off | Emit each invite blob as one JSON object **per line** on stdout (JSON Lines). With the default `-count 1` this is exactly one object and one trailing newline — byte-identical to the pre-`INVMINT-6` output when `-label` is not passed (with `-label`, the `label` key that output used to carry is gone: `INVMINT-4-FU-LABEL-IN-BLOB`) — so `agent-bus invite mint -json ... \| agent-busctl enrol --invite-file -` keeps working unchanged. A file holding more than one object is refused by `enrol --invite-file` (content after the first JSON object is refused), so a pool minted with `-count N` > 1 must be split one invite per file before redemption — see [the pre-minted pool recipe in `AGENT_PROTOCOL.md`](AGENT_PROTOCOL.md#operators--pre-mint-a-pool-of-invites-in-one-stopped-window). |
 | `-log-level` | `warn` | Severity floor for recovery/durability lines on stderr (`debug`, `info`, `warn`, `error`). |
 
 **There is no `-invite-id` and no `-invite-secret` flag, and none may be added.** Invariant 1: the
@@ -665,7 +665,6 @@ load-bearing.
   "invite_secret": "<43-char base64url>",
   "created_at": "2026-08-07T12:00:00Z",
   "expires_at": "2026-08-08T12:00:00Z",
-  "label": "for the deploy runner",
   "transport_insecure": true
 }
 ```
@@ -677,9 +676,11 @@ load-bearing.
 - `invite_secret` is 32 bytes of `crypto/rand` in `base64.RawURLEncoding`. It is **printed exactly
   once and is not recoverable**: only its SHA-256 digest is durable, and the plaintext is never in the
   WAL, a log line or an error. A lost secret means revoke and re-mint.
-- `label` is omitted when empty. In the **human** output it is rendered with `%q`, so control/ANSI
-  bytes in an operator-supplied label cannot reach the terminal raw; `--json` needs no equivalent
-  because `encoding/json` escapes everything below `0x20`, and it round-trips the label verbatim.
+- **There is deliberately no `label` key in this blob.** `-label` is an operator note, and an
+  operator note must not travel with the credential — nothing on the redeeming side
+  (`client.Invite`, `scripts/fed-smoke.sh`) reads a `label` key. The label is shown instead in this
+  command's **human** output, rendered with `%q` so control/ANSI bytes in an operator-supplied label
+  cannot reach the terminal raw, and by `agent-bus operator invite list` (ONLINE).
 - `transport_insecure` is **omitted unless true**, so it is only ever a positive assertion of risk. It
   is `true` when `bus_address` is plaintext `http`, meaning the invite secret will cross the wire in
   cleartext at redemption and `bus_cert_fingerprint` pins **nothing** over that connection (invariant
@@ -1566,6 +1567,11 @@ The invite secret is written **only** to `-out`: a **new** file created `O_EXCL`
 existing path is refused, never overwritten) before the request is sent, or stdout when `-out` is
 `-`. It is never in the `--json` result, the human output, an error, or a log line.
 
+**The blob written to `-out` never carries `-label`**, the same rule as offline `agent-bus invite
+mint`'s blob above and for the same reason: an operator note must not travel with the credential.
+The `--json` **result** object (below) is a different thing from the blob and still carries
+`label`, because that object is operator-facing and never reaches whoever redeems the invite.
+
 **`-idempotency-key`** default: a fresh random key per run. Repeating a run with the key it reported
 tells you whether that mint happened — the bus answers with the SAME invite, WITHOUT its secret
 (exit `11`): the bus keeps only a digest of the secret, so it cannot be recovered. Two different
@@ -1575,6 +1581,18 @@ tells you whether that mint happened — the bus answers with the SAME invite, W
 has `Retry-After` and maps to exit `13` after the client's own retries (up to `maxInviteMintAttempts`
 = 4 requests, all under the ONE idempotency key — a retry can never mint a second invite, invariant
 10). The bus refusing the mint on its merits (`400`/`429`/`503`) is exit `14`.
+
+**`warnings` can carry more than a connection-level notice.** Since `INVMINT-4-FU-FP-PINSET-WARN`
+this command also checks the bus's REPORTED `bus_cert_fingerprint` against the `-bus-fingerprint`
+pin set it connected with (`inviteMintFingerprintWarning`, `cmd/agent-bus/operator_invite.go`), and
+appends a warning when it is not one of them — because the invite blob carries the REPORTED
+fingerprint, not the pin this command connected with, so a redeeming agent ends up pinning whatever
+the bus just said. **This never refuses the mint**: the invite is already durable, a certificate
+rotation can legitimately report a new fingerprint mid-rollover (invariant 11), and refusing here
+would lose the secret for nothing. It applies on **both** exit `0` and exit `11` (both report
+`bus_cert_fingerprint`), and the exit code is unchanged either way. **It is checked only by this CLI
+command, not by the client library** — `client.Operator.MintInvite` does not compare; an embedder
+calling it directly must make the comparison itself (see `CONTRACTS-AGENT.md`).
 
 `-out -` behaviour: stdout IS the invite blob and nothing else — no banner, no trailing JSON object —
 so it can be piped straight into `agent-busctl enrol --invite-file -` (the `-` form reads stdin;
@@ -1591,7 +1609,9 @@ field, ever**:
 
 `label` and `warnings` are omitted when empty. This object is printed only with `-out <path>`. With
 `-out -`, stdout carries only the blob, with or without `-json`; without `-json` a one-line summary
-naming the invite id (never the secret) goes to stderr.
+naming the invite id (never the secret) goes to stderr. Warnings (including the pin-set warning above)
+go to stderr as `agent-bus operator invite mint: warning: …` lines on that path **with or without
+`-json`**, since no JSON result object exists there to carry them.
 
 The exit-`11` shape (`secret_unavailable`, a RETRY naming the invite the key already minted):
 
@@ -1600,8 +1620,12 @@ The exit-`11` shape (`secret_unavailable`, a RETRY naming the invite the key alr
  "bus_cert_fingerprint":"<64 hex>","created_at":"<RFC3339Nano>","expires_at":"<RFC3339Nano>",
  "idempotency_key":"opmint-<32 hex>","secret_unavailable":true,
  "error":"idempotency key … already minted invite …; the bus no longer has its secret, so no invite blob was written",
- "remedy":"…revoke invite … and mint a new invite: omit -idempotency-key, or pass a new one","exit_code":11}
+ "remedy":"…revoke invite … and mint a new invite: omit -idempotency-key, or pass a new one",
+ "exit_code":11,"warnings":["…"]}
 ```
+
+`warnings` is omitted here too when empty — the same field, and the same fingerprint-pin-mismatch
+check described above, apply on this RETRY path as much as on a fresh mint.
 
 Every other failure (exit `1`, `2`, `7`-`10`, `12`-`14`) uses the same `{"ok":false,"error":…,
 "remedy":…,"exit_code":N}` shape as every other operator subcommand.
@@ -1627,7 +1651,7 @@ way onto a bus with no operator credential yet, and the only way while the bus i
 | `-operator-id` | *(none — REQUIRED)* | `whoami` and `invite mint`. NAMES the id `add` printed; it selects an id the bus already minted and can never choose one (contrast `add`, which has no `-operator-id` flag at all — see below). Env `AGENT_BUS_OPERATOR_ID`. |
 | `-timeout` | `30s` (`client.DefaultOperatorTimeout`) | `whoami` and `invite mint`. Bound on the whole command, handshake and retries included. Must be positive (exit `2` otherwise). |
 | `-out` | *(none — REQUIRED)* | `invite mint` only (`INVMINT-4`). Where the invite blob is written: a **new** file, `O_EXCL` mode `0600` (an existing path is refused, exit `2`), or `-` for stdout. Created BEFORE the mint request is sent. |
-| `-label` | *(empty)* | `invite mint` only. An operator note recorded with the invite, at most 128 bytes; never shown to whoever redeems it. Distinct from `add`'s `-label`, which labels an operator record instead. |
+| `-label` | *(empty)* | `invite mint` only. An operator note recorded with the invite, at most 128 bytes; never in the `-out` blob or the invite itself, so it never reaches whoever redeems it — it is in the `--json` result (`label`, below) and shown by `agent-bus operator invite list`. Distinct from `add`'s `-label`, which labels an operator record instead. |
 | `-ttl` | `0` = bus default (24h) | `invite mint` only. Invite lifetime, whole seconds (e.g. `30m`, `2h`); refused above the bus maximum (168h) rather than clamped. |
 | `-idempotency-key` | generated per run | `invite mint` only. 1-128 bytes of `[A-Za-z0-9._-]`. Repeating a run with the key it reported answers whether that mint happened — exit `11`, naming the invite, with no secret. |
 | `-json` | off | *(all six)* Emit one JSON object on **stdout** — for success **and** failure, so a caller that discarded stderr still gets a parseable answer. |
@@ -3294,8 +3318,10 @@ check and the read:**
   holding two concatenated blobs is ambiguous about which one is redeemed;
 - unknown/extra JSON keys are **ignored on purpose** (`json.Decoder` without
   `DisallowUnknownFields`) — forward compatibility with `agent-bus invite mint -json`, which already
-  emits operator-facing keys (`ok`, `created_at`, `label`, `transport_insecure`) this client does not
-  need and may add more.
+  emits operator-facing keys (`ok`, `created_at`, `transport_insecure`) this client does not need and
+  may add more. (`label` was one such key until it was removed from the blob entirely — see the
+  invite-blob section above; it never reached this client either way, since nothing on this path
+  reads a `label` key.)
 
 Any of the above failing is `KindConfig`, exit `3`. Malformed invite JSON is reported by offset and
 type only — **no error from this path ever quotes the file's content**, because the content is a

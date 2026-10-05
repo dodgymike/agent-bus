@@ -29,8 +29,9 @@ import (
 // byte for byte on every key spelled here.
 //
 // json.Decoder.DisallowUnknownFields is deliberately NOT used. The mint already
-// emits `ok`, `created_at`, `label` and `transport_insecure`, which are
-// operator-facing and none of this client's business, and it may add more. A
+// emits `ok`, `created_at` and `transport_insecure`, which are operator-facing
+// and none of this client's business, and it may add more. (It no longer emits
+// the operator's `label`: INVMINT-4-FU-LABEL-IN-BLOB.) A
 // client that refused a blob because the mint gained a field would break on the
 // next mint change, in the field, at the one moment an operator is trying to get
 // an agent onto a bus. Extra keys are ignored; the ones below are required and

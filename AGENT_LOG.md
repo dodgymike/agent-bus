@@ -9387,3 +9387,46 @@ security: PASS (note on 59a5a44d). reliability-reviewer: PASS with follow-ups (n
 ### 2026-10-05 — gate round 2 on the three invite-store follow-ups (986fb189, 59a5a44d, fa75953c)
 
 After the tombstone fix: full suite `go test -race ./... -timeout 40m`, working-tree @ fb68614, exit 0, 23 packages ok. proof-check.sh: TerminalSurvivesRestart PASS (5), RetryBeforeValidate PASS (3), ReplayDiscard PASS (8). reviewer: PASS (986fb189). reliability-reviewer: PASS (fa75953c). security: PASS (59a5a44d). Follow-ups filed, not done here: snapshot DiscardCounts at Attach and expose it to operators; tombstone the mint key when an undecodable record precedes its OPEN record (no current writer produces that order).
+
+## 2026-10-05 — INVMINT CLI follow-ups (feature-runner, opus): label out of the blob, pin-set warning, invite-id shape, revoke remedy text
+
+Tasks: INVMINT-4-FU-LABEL-IN-BLOB (9faae0c1-3289-4afb-b37f-b8c9dce72ca9),
+INVMINT-4-FU-FP-PINSET-WARN (4e00e5e3-a736-403b-a14a-c6df399c087d),
+b813eaeb-351c-4287-870b-a1684e085b88 (exit-11 remedy invite id shape),
+f4ff80c3-a8a5-4fcb-afbd-07ef40d6d7a9 (stale INVITE-REVOKE remedy strings). One change.
+Invariants read: 1, 3, 7, 11.
+- Label: `inviteBlob` (cmd/agent-bus/invite.go) has no `Label` field, so neither the offline
+  `agent-bus invite mint -json` output (which IS the blob) nor the online `operator invite mint`
+  blob (`-out <file>` / `-out -`) carries `label`. Offline human output still prints it (`%q`); the
+  online `--json` result still carries it. Nothing on the redeeming side read it (client.Invite
+  ignores unknown keys; scripts/fed-smoke.sh and tests/e2e do not read it; the TUI blob is built
+  from client.Invite and never had it).
+- Pin-set warning: CLI only (`inviteMintFingerprintWarning`, cmd/agent-bus/operator_invite.go);
+  warns, never refuses, on exit 0 and 11; on `-out -` warnings go to stderr with or without `-json`
+  (security LOW on the first pass, fixed). Not in client.MintInvite: client.Operator does not keep
+  its pins and client/operator.go was outside this boundary. Proof name moved from ./client to
+  ./cmd/agent-bus via spec-keeper.
+- Invite id: client/operatorinvite.go mintedFromResponse validates and quotes `invite_id` only when
+  it matches `inviteIDShape` (`^inv-[a-z2-7]{16,32}$`), not serverIDPattern. Test fixture id
+  `inv-stubreplay0000000` renamed (`0` is not base32).
+- Remedies: the three offline orphan/lost-secret remedies name
+  `agent-bus operator invite revoke -id <id> -reason <why>` (bus must be running; no offline revoke).
+Files: client/operatorinvite.go, client/operatorinvite_test.go, cmd/agent-bus/{invite.go,
+invite_test.go, invitecount_test.go, operator_invite.go, operator_invite_test.go},
+AGENT_PROTOCOL.md, CONTRACTS-AGENT.md, CONTRACTS-CLI.md, AGENT_LOG.md.
+RED: TestInviteBlobOmitsLabel and TestOperatorInviteMintWarnsOnUnpinnedReportedFingerprint failed
+on assertions against HEAD fb68614 production code; TestMintInviteRefusesNonInviteShapedID failed
+10 subtests before the fix; the grep proof failed before (3 INVITE-REVOKE hits); the `-out - -json`
+subtest failed against the pre-fix staged code.
+Gates: reviewer (opus) CHANGES-REQUESTED on 9faae0c1 only — (1) stale comment client/invite.go:31-32
+still lists `label` among the keys the mint emits, (2) no DECISIONS.md entry for removing `label`
+from the offline -json output. BOTH are outside this change's file boundary and are handed to the
+orchestrator, not fixed here. Nit (CONTRACTS-CLI.md "byte-identical" claim) fixed. Security (opus)
+PASS with one LOW (warnings dropped on `-out - -json`), fixed and re-verified (see report).
+Follow-ups: client/invite.go Validate still accepts a blob invite_id by serverIDPattern (security,
+informational); the TUI mint (cmd/agent-bus-tui/operator_mint.go) does no pin-set comparison.
+Round 3 (boundary widened by the orchestrator): merged main @ 0318b71 (fast-forward, then the
+staged change re-applied; only AGENT_LOG.md conflicted, both sides appends, kept both). Reviewer
+open items closed: client/invite.go comment no longer lists `label`; DECISIONS.md has the dated
+INVMINT-4-FU-LABEL-IN-BLOB section. Four proofs re-run on the merged worktree via proof-check.sh:
+PASS (4), PASS (6), PASS (12), PASS (grep).

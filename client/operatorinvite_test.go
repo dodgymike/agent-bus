@@ -199,6 +199,78 @@ func TestInviteMintOnlineRejectsAnInconsistentResponse(t *testing.T) {
 	}
 }
 
+// mintWithID answers a mint with an operator-chosen invite_id, used by
+// TestMintInviteRefusesNonInviteShapedID to drive ids that pass
+// serverIDPattern but not inviteIDShape.
+func mintWithID(id string, secretUnavailable bool) mintScript {
+	return func(w http.ResponseWriter, _ map[string]interface{}, fp string) {
+		resp := map[string]interface{}{
+			"invite_id": id, "bus_id": "testbus", "bus_cert_fingerprint": fp,
+			"created_at": "2026-10-04T12:00:00Z", "expires_at": "2026-10-05T12:00:00Z",
+		}
+		status := http.StatusCreated
+		if secretUnavailable {
+			resp["secret_unavailable"] = true
+			status = http.StatusOK
+		} else {
+			resp["invite_secret"] = testInviteSecret
+		}
+		stubWriteJSON(w, status, resp)
+	}
+}
+
+// TestMintInviteRefusesNonInviteShapedID is
+// b813eaeb-351c-4287-870b-a1684e085b88: mintedFromResponse must validate
+// resp.InviteID against inviteIDShape (`^inv-[a-z2-7]{16,32}$`), not the
+// looser serverIDPattern every other server-returned id uses — because this
+// id is interpolated into the exit-11 / lostSecret remedy
+// (secretUnavailableRemedy) as a literal `agent-bus operator invite revoke
+// -id <id> -reason <why>` command line, and serverIDPattern alone would admit
+// a value shaped like a flag or an injected argument there.
+func TestMintInviteRefusesNonInviteShapedID(t *testing.T) {
+	cases := []struct {
+		name string
+		id   string
+	}{
+		{"uppercase", "inv-ABCDEFGHIJKLMNOP"},
+		{"too short", "inv-abc"},
+		{"no inv- prefix", "x.y-z"},
+		{"bad base32 digit", "inv-abcdefghijklmnop1"},
+		{"too long", "inv-" + strings.Repeat("a", 33)},
+	}
+	for _, tc := range cases {
+		for _, secretUnavailable := range []bool{false, true} {
+			name := tc.name + "/201"
+			if secretUnavailable {
+				name = tc.name + "/200 secret_unavailable"
+			}
+			t.Run(name, func(t *testing.T) {
+				_, op, _ := newMintStubBus(t, mintWithID(tc.id, secretUnavailable))
+				_, err := op.MintInvite(context.Background(), OperatorInviteMintOptions{})
+				if err == nil {
+					t.Fatalf("MintInvite succeeded with a non-invite-shaped id %q", tc.id)
+				}
+				if KindOf(err) != KindServer {
+					t.Errorf("Kind = %v, want KindServer: %v", KindOf(err), err)
+				}
+				if strings.Contains(err.Error(), tc.id) {
+					t.Errorf("error names the bad id %q, which must not reach a remedy that interpolates it: %v", tc.id, err)
+				}
+			})
+		}
+	}
+	t.Run("a well-formed id passes", func(t *testing.T) {
+		_, op, _ := newMintStubBus(t, mintOK(testInviteSecret, false))
+		m, err := op.MintInvite(context.Background(), OperatorInviteMintOptions{})
+		if err != nil {
+			t.Fatalf("MintInvite: %v", err)
+		}
+		if m.InviteID != "inv-abcdefghijklmnop" {
+			t.Errorf("InviteID = %q", m.InviteID)
+		}
+	})
+}
+
 func TestInviteMintOnlinePinMismatchIsNotRetried(t *testing.T) {
 	dir, priv, certDER := writeTestOperatorIdentity(t)
 	b := newOperatorStubBus(t, priv.Public().(ed25519.PublicKey), certDER, testOperatorID)

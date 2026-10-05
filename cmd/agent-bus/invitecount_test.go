@@ -156,8 +156,8 @@ func TestInviteMintCount(t *testing.T) {
 				t.Errorf("invite id or secret repeated across the pool: %s", b.InviteID)
 			}
 			seenID[b.InviteID], seenSecret[b.InviteSecret] = true, true
-			if b.BusID != busID || b.BusCertFingerprint != material.Fingerprint().String() || b.Label != "pool" {
-				t.Errorf("pool member %s does not carry this bus's trust anchor and label: %+v", b.InviteID, b)
+			if b.BusID != busID || b.BusCertFingerprint != material.Fingerprint().String() {
+				t.Errorf("pool member %s does not carry this bus's trust anchor: %+v", b.InviteID, b)
 			}
 			blobs = append(blobs, b)
 			ids = append(ids, b.InviteID)
@@ -165,6 +165,13 @@ func TestInviteMintCount(t *testing.T) {
 		assertReportedAreDurableAndRedeemable(t, dir, busID, blobs)
 		if got := walInviteIDs(t, dir); !reflect.DeepEqual(sortedCopy(got), sortedCopy(ids)) {
 			t.Errorf("the log holds %v, want exactly the five reported ids %v", got, ids)
+		}
+		// INVMINT-4-FU-LABEL-IN-BLOB: -label is an operator note and must never
+		// travel with the credential. The -json output IS the blob, so "label"
+		// must not appear in it at all, not even as an omitted-when-empty field
+		// with the wrong value.
+		if strings.Contains(stdout, `"label"`) || strings.Contains(stdout, "pool") {
+			t.Errorf("-json output carries the -label value; it must never leave the blob/-json output:\n%s", stdout)
 		}
 	})
 

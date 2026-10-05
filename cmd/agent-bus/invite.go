@@ -187,7 +187,10 @@ FLAGS
                      not clamped.
   -ttl <dur>         how long the invite stays redeemable (default 24h, max 168h).
                      Refused if over the maximum rather than silently clamped.
-  -label <text>      an operator note recorded with the invite. NEVER shown to
+  -label <text>      an operator note recorded with the invite. It is shown in
+                     this command's human output and by
+                     "agent-bus operator invite list", and is NEVER in the
+                     invite blob or in -json output, so it never reaches
                      whoever redeems it.
   -json              emit each invite blob as one JSON object on its own line of
                      stdout (JSON Lines). With the default -count 1 that is
@@ -241,7 +244,7 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&dataDir, "data-dir", defaultDataDir, "the bus's data directory; it must already hold this bus's identity")
 	fs.StringVar(&busAddress, "bus-address", "", "REQUIRED: the base URL an agent dials, e.g. https://bus.example:8080")
 	fs.DurationVar(&ttl, "ttl", 0, "how long the invite stays redeemable; empty means the default")
-	fs.StringVar(&label, "label", "", "an operator note recorded with the invite; never shown to whoever redeems it")
+	fs.StringVar(&label, "label", "", "an operator note recorded with the invite; shown in the human output and by `operator invite list`, never in the blob or -json output")
 	fs.BoolVar(&asJSON, "json", false, "emit each invite blob as one JSON object per line on stdout")
 	fs.IntVar(&count, "count", 1, fmt.Sprintf("how many invites to mint in this run (1-%d)", maxInviteMintCount))
 	fs.StringVar(&logLevel, "log-level", "warn", "minimum log severity for durability lines on stderr ("+logging.Levels+")")
@@ -344,7 +347,7 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 				// The invites ARE durable at this point; only the report failed. Say
 				// so exactly, because "mint failed" would be a lie that costs
 				// invites.
-				fmt.Fprintf(stderr, "agent-bus invite mint: %d invite(s) were minted and ARE durable (%s), but writing the JSON blob for %s failed: %v. The secrets of %s and of every invite after it in that list are now UNRECOVERABLE — mint replacements; revoke the lost ones once INVITE-REVOKE exists, and until then they expire at their -ttl.\n",
+				fmt.Fprintf(stderr, "agent-bus invite mint: %d invite(s) were minted and ARE durable (%s), but writing the JSON blob for %s failed: %v. The secrets of %s and of every invite after it in that list are now UNRECOVERABLE — mint replacements; revoke the lost ones with `agent-bus operator invite revoke -id <id> -reason <why>` (requires the bus RUNNING; there is no offline revoke), and until revoked they expire at their -ttl.\n",
 					len(minted), mintedIDs(minted), minted[i].ID, err, minted[i].ID)
 				return exitInviteFailed
 			}
@@ -375,7 +378,6 @@ func newInviteBlob(m invite.Minted, busID, busURL string, fp buscert.Fingerprint
 
 		CreatedAt: m.CreatedAt.UTC().Format(time.RFC3339Nano),
 		ExpiresAt: m.ExpiresAt.UTC().Format(time.RFC3339Nano),
-		Label:     m.Label,
 
 		TransportInsecure: strings.HasPrefix(busURL, "http://"),
 	}
@@ -470,10 +472,13 @@ type inviteBlob struct {
 	// positive assertion of risk.
 	TransportInsecure bool `json:"transport_insecure,omitempty"`
 
-	// Label is the operator's own note. It is echoed back here because this
-	// output goes to the OPERATOR; it must never be shown to whoever redeems the
-	// invite, and internal/invite does not put it on any client-facing path.
-	Label string `json:"label,omitempty"`
+	// There is deliberately NO Label field here. -label is an operator note,
+	// and an operator note must not travel with the credential: nothing on the
+	// redeeming side (client.Invite, scripts/fed-smoke.sh) reads a "label" key,
+	// so a blob that carried it would be exposing an operator's own annotation
+	// to whoever holds the secret for no reason. The label is shown instead in
+	// this command's HUMAN output (writeInviteFields, passed separately from
+	// invite.Minted.Label) and by `agent-bus operator invite list`.
 }
 
 // inviteError is the --json failure shape. `ok` is the field a caller branches
@@ -526,7 +531,7 @@ func writeInviteHuman(w io.Writer, blobs []inviteBlob, minted []invite.Minted) {
 	if len(blobs) == 1 {
 		fmt.Fprintf(w, "Invite minted. It is SINGLE USE and expires %s (in %s).\n\n",
 			blobs[0].ExpiresAt, time.Until(minted[0].ExpiresAt).Round(time.Second))
-		writeInviteFields(w, blobs[0])
+		writeInviteFields(w, blobs[0], minted[0].Label)
 	} else {
 		// Each invite's clock starts at its own mint, so the expiries differ by
 		// the time the run took; the header states the lifetime and the
@@ -535,7 +540,7 @@ func writeInviteHuman(w io.Writer, blobs []inviteBlob, minted []invite.Minted) {
 			len(blobs), minted[0].ExpiresAt.Sub(minted[0].CreatedAt), blobs[0].ExpiresAt, time.Until(minted[0].ExpiresAt).Round(time.Second))
 		for i := range blobs {
 			fmt.Fprintf(w, "\n  invite %d of %d\n", i+1, len(blobs))
-			writeInviteFields(w, blobs[i])
+			writeInviteFields(w, blobs[i], minted[i].Label)
 		}
 	}
 	if blobs[0].TransportInsecure {
@@ -550,20 +555,22 @@ func writeInviteHuman(w io.Writer, blobs []inviteBlob, minted []invite.Minted) {
 		"can substitute them can point an agent at a bus of their choosing.\n")
 }
 
-// writeInviteFields prints one invite's fields.
-func writeInviteFields(w io.Writer, b inviteBlob) {
+// writeInviteFields prints one invite's fields. label is passed separately
+// from blob (invite.Minted.Label, NOT a blob field — see inviteBlob's doc
+// comment: the label never travels in the blob or -json output).
+func writeInviteFields(w io.Writer, b inviteBlob, label string) {
 	fmt.Fprintf(w, "  invite id             %s\n", b.InviteID)
 	fmt.Fprintf(w, "  bus id                %s\n", b.BusID)
 	fmt.Fprintf(w, "  bus address           %s\n", b.BusAddress)
 	fmt.Fprintf(w, "  bus cert fingerprint  %s\n", b.BusCertFingerprint)
 	fmt.Fprintf(w, "  invite secret         %s\n", b.InviteSecret)
-	if b.Label != "" {
+	if label != "" {
 		// %q, NOT %s. The label is operator argv, length-bounded but not
 		// charset-validated, so raw ANSI/control bytes would otherwise reach the
 		// terminal verbatim — and the label is durable, so a future `invite list`
 		// would replay them. %q renders them as escapes. The --json path needs no
 		// equivalent: encoding/json already escapes everything below 0x20.
-		fmt.Fprintf(w, "  label                 %q\n", b.Label)
+		fmt.Fprintf(w, "  label                 %q\n", label)
 	}
 }
 
@@ -859,7 +866,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *
 				// storage a "just mint again" remedy leaks a slot per attempt, and an
 				// operator who is not told the id cannot reclaim it.
 				remedy: "check the data directory and the underlying storage, then mint again; invite " + minted[0].ID +
-					" is now an unusable ORPHAN holding a slot in the invite table — revoke it (INVITE-REVOKE) once that surface exists",
+					" is now an unusable ORPHAN holding a slot in the invite table — revoke it with `agent-bus operator invite revoke -id <id> -reason <why>` (requires the bus RUNNING; there is no offline revoke), or it expires at its -ttl",
 				cause: err,
 			}
 		}
@@ -868,7 +875,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *
 			code: exitInviteFailed,
 			msg:  fmt.Sprintf("%d invites were written (%s), but closing the write-ahead log failed, so their durability is not trustworthy; NONE is reported and every secret is discarded%s", len(minted), ids, also),
 			remedy: "check the data directory and the underlying storage, then mint again; invites " + ids +
-				" are now unusable ORPHANS holding slots in the invite table — revoke them (INVITE-REVOKE) once that surface exists",
+				" are now unusable ORPHANS holding slots in the invite table — revoke them with `agent-bus operator invite revoke -id <id> -reason <why>` (requires the bus RUNNING; there is no offline revoke), or they expire at their -ttl",
 			cause: err,
 		}
 	}

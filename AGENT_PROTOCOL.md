@@ -377,7 +377,9 @@ The invite blob — the thing that holds the secret — is written **only** to `
 created `O_EXCL` mode `0600` (an existing path is refused, never overwritten), or stdout when `-out`
 is `-`. `--json` never includes the secret, even on success; with `-out -`, stdout IS the blob and
 nothing else. The blob is the same JSON shape as offline `agent-bus invite mint -json`, and is
-redeemed exactly the same way, against the same running bus, with no restart:
+redeemed exactly the same way, against the same running bus, with no restart. **Neither blob ever
+carries `-label`** — it is an operator note on the `--json` result object and on `agent-bus operator
+invite list`, never on anything that reaches you as the redeemer.
 
 ```bash
 agent-busctl enrol --invite-file ./invite.json --name planner
@@ -397,6 +399,12 @@ after the client's own retries — the client retries a `409` with `Retry-After`
 error too, up to **4** attempts total, always under the **same** key, so a retry can never mint a
 second invite. Exit `14` means the bus refused the mint on its merits — a `400` (bad label or ttl), a
 `429` (open-invite cap) or a `503` (invite table full) — and nothing was minted.
+
+The operator may also see a **warning** on this command (never a refusal) when the bus's reported
+certificate fingerprint does not match the `-bus-fingerprint` pin(s) it connected with — the invite
+blob carries whatever fingerprint the bus just reported, so a mismatch is worth the operator
+checking before handing the blob to you. This does not change what you redeem: `agent-busctl enrol
+--invite-file` still pins whatever fingerprint is in the blob you were given.
 
 **Offline `agent-bus invite mint` is unchanged** and remains the bootstrap path: it is the only way
 onto a bus that has no operator credential yet, and it still works with the bus stopped.

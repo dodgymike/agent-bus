@@ -824,15 +824,39 @@ whether to wait and mint again.
 
 ### Post-201 validation
 
-A `201`/`200` body is validated before `MintInvite` returns it: well-formed `invite_id` and `bus_id`
-(`serverIDPattern`, within `MaxInviteIDLen`/length bounds), a parseable `bus_cert_fingerprint`
-(`ParseBusFingerprint`), parseable `created_at`/`expires_at` (RFC3339Nano), exactly one of
-`invite_secret` or `secret_unavailable` set (never both, never neither), and a secret within
+A `201`/`200` body is validated before `MintInvite` returns it: `invite_id` must match
+`inviteIDShape` (`^inv-[a-z2-7]{16,32}$`, the shape `internal/invite` itself mints — tighter than the
+general `serverIDPattern`) and be within `MaxInviteIDLen`; `bus_id` is checked against the looser
+`serverIDPattern`, within its own length bound; a parseable `bus_cert_fingerprint`
+(`ParseBusFingerprint`); parseable `created_at`/`expires_at` (RFC3339Nano); exactly one of
+`invite_secret` or `secret_unavailable` set (never both, never neither); and a secret within
 `MaxSecretLen`. On success without `SecretUnavailable`, the assembled `Invite()` is additionally run
 through the SAME `Invite.Validate()` offline-minted and redeemed invites use, so a blob this method
 returns is guaranteed to be one `agent-busctl enrol --invite-file` accepts.
 
+`invite_id` is held to `inviteIDShape` rather than the looser `serverIDPattern`
+(`[A-Za-z0-9._-]{1,256}`) because the CLI built on this method
+(`agent-bus operator invite mint`'s `secretUnavailableRemedy`,
+`cmd/agent-bus/operator_invite.go`) interpolates the id into a literal
+`agent-bus operator invite revoke -id <id> -reason <why>` command line; the looser pattern would
+admit a value shaped like a flag or an injected argument there. Before `b813eaeb-351c-4287-870b-
+a1684e085b88` this method accepted any `serverIDPattern`-shaped `invite_id`; it now refuses
+(`KindServer`, CLI exit `1`) a `201` whose `invite_id` does not have the `inv-` shape.
+
 **A `201` that fails this validation is a `KindServer` error, and it NEVER carries the secret** — the
-bus minted something this client cannot safely hand on, so the error names the invite id (when it is
-itself well-formed) for the operator to revoke, and drops the secret on the floor rather than
-surfacing a value nothing downstream can use safely.
+bus minted something this client cannot safely hand on, so the error names the invite id for the
+operator to revoke, and drops the secret on the floor rather than surfacing a value nothing
+downstream can use safely. **The id is quoted into the error/remedy text only when it matches
+`inviteIDShape`** (same reasoning as above: an unshaped value is not safe to echo into text a
+caller may paste into a command line).
+
+### The bus-certificate pin-set comparison is NOT done here
+
+`MintInvite` validates that `bus_cert_fingerprint` *parses* (above), but it does **not** compare the
+bus's REPORTED fingerprint against the pin set the caller connected with. That comparison, and the
+warning it produces on a mismatch, is done only by the CLI built on this method
+(`agent-bus operator invite mint`'s `inviteMintFingerprintWarning`,
+`cmd/agent-bus/operator_invite.go`; see `CONTRACTS-CLI.md`'s `invite mint` section) — never a
+refusal, because a certificate rotation can legitimately report a new fingerprint mid-rollover
+(invariant 11), only a non-fatal warning added to the CLI's `warnings` output. **An embedder calling
+`MintInvite` directly gets no such check and must make the comparison itself** if it wants one.

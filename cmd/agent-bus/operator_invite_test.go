@@ -109,6 +109,11 @@ func TestInviteMintOnline(t *testing.T) {
 		res["bus_id"] != busID || res["bus_cert_fingerprint"] != busFP || res["bus_address"] != url {
 		t.Fatalf("mint --json = %s", out)
 	}
+	// INVMINT-4-FU-LABEL-IN-BLOB: the operator's --json RESULT (not the blob
+	// handed to the redeeming agent) keeps the label.
+	if res["label"] != "e2e" {
+		t.Fatalf("mint --json result does not carry the operator's label: %v", res["label"])
+	}
 
 	fi, err := os.Stat(blobPath)
 	if err != nil {
@@ -121,15 +126,23 @@ func TestInviteMintOnline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// INVMINT-4-FU-LABEL-IN-BLOB: the blob handed to the redeeming agent must
+	// NEVER carry the operator's -label. DisallowUnknownFields on a struct with
+	// no Label field makes "label" present in the bytes a decode ERROR, not a
+	// silently-dropped field, so this also catches the field reappearing with a
+	// different json tag.
 	var blob inviteBlob
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&blob); err != nil {
-		t.Fatalf("the blob is not the offline `invite mint -json` shape: %v", err)
+		t.Fatalf("the blob is not the offline `invite mint -json` shape (or carries a field it must not, such as label): %v\n%s", err, raw)
 	}
 	if blob.InviteID != inviteID || blob.InviteSecret == "" || blob.BusAddress != url || blob.BusCertFingerprint != busFP ||
-		blob.BusID != busID || !blob.OK || blob.Label != "e2e" || blob.TransportInsecure {
-		t.Fatalf("blob fields wrong (secret omitted): id=%s bus=%s addr=%s fp=%s label=%s", blob.InviteID, blob.BusID, blob.BusAddress, blob.BusCertFingerprint, blob.Label)
+		blob.BusID != busID || !blob.OK || blob.TransportInsecure {
+		t.Fatalf("blob fields wrong (secret omitted): id=%s bus=%s addr=%s fp=%s", blob.InviteID, blob.BusID, blob.BusAddress, blob.BusCertFingerprint)
+	}
+	if bytes.Contains(raw, []byte(`"label"`)) || bytes.Contains(raw, []byte("e2e")) {
+		t.Fatalf("the invite blob file carries the operator's -label; it must never reach the redeeming agent:\n%s", raw)
 	}
 	created, _ := time.Parse(time.RFC3339Nano, blob.CreatedAt)
 	expires, _ := time.Parse(time.RFC3339Nano, blob.ExpiresAt)
@@ -310,7 +323,7 @@ func stubInFlight(w http.ResponseWriter) {
 func stubReplay(fp string) func(w http.ResponseWriter) {
 	return func(w http.ResponseWriter) {
 		writeStubJSON(w, http.StatusOK, map[string]interface{}{
-			"invite_id": "inv-stubreplay0000000", "bus_id": "bus-stub", "bus_cert_fingerprint": fp,
+			"invite_id": "inv-stubreplayzzzzzzz", "bus_id": "bus-stub", "bus_cert_fingerprint": fp,
 			"created_at": time.Now().UTC().Format(time.RFC3339Nano), "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 			"secret_unavailable": true,
 		})
@@ -355,7 +368,7 @@ func TestOperatorInviteMintCLI409(t *testing.T) {
 			},
 			wantCode:  exitOperatorSecretUnavailable,
 			wantReqs:  2,
-			wantInOut: []string{`"secret_unavailable":true`, "cannot be recovered", "Revoke invite inv-stubreplay0000000", "mint a new invite"},
+			wantInOut: []string{`"secret_unavailable":true`, "cannot be recovered", "Revoke invite inv-stubreplayzzzzzzz", "mint a new invite"},
 		},
 		{
 			name: "open-invite cap: 429 is exit 14, not retried",
@@ -434,6 +447,267 @@ func TestOperatorInviteMintCLI409(t *testing.T) {
 		}
 		if _, err := os.Lstat(outPath); !os.IsNotExist(err) {
 			t.Fatalf("a failed mint left a file at -out (%v)", err)
+		}
+	})
+}
+
+// stubMint201 answers a fresh, successful mint (never a retry): a 201 with a
+// fresh secret, used by TestInviteBlobOmitsLabel's online subtests.
+func stubMint201(fp string) func(w http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		writeStubJSON(w, http.StatusCreated, map[string]interface{}{
+			"invite_id": "inv-stubmintcreatedxx", "bus_id": "bus-stub", "bus_cert_fingerprint": fp,
+			"invite_secret": base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)),
+			"created_at":    time.Now().UTC().Format(time.RFC3339Nano),
+			"expires_at":    time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+		})
+	}
+}
+
+// TestOperatorInviteMintWarnsOnUnpinnedReportedFingerprint is
+// INVMINT-4-FU-FP-PINSET-WARN. The mint is never refused over this — the
+// secret would be lost, and rotation can legitimately report a new
+// certificate — but the operator must be told the bus answered with a
+// certificate fingerprint this command did not connect expecting.
+func TestOperatorInviteMintWarnsOnUnpinnedReportedFingerprint(t *testing.T) {
+	identityDir := filepath.Join(t.TempDir(), "op")
+	var kgOut, kgErr bytes.Buffer
+	if code := runOperatorCommand([]string{"keygen", "-identity-dir", identityDir, "-json"}, &kgOut, &kgErr); code != exitOperatorOK {
+		t.Fatalf("keygen exit %d: %s", code, kgErr.String())
+	}
+	const operatorID = "op:bus-stub.minter-abcdef"
+
+	otherSum := sha256.Sum256([]byte("a different certificate entirely"))
+	otherFP := hex.EncodeToString(otherSum[:])
+
+	mintWith := func(t *testing.T, reportedFP string) map[string]interface{} {
+		t.Helper()
+		stub := newMintStub(t, operatorID)
+		stub.mu.Lock()
+		stub.script = []func(http.ResponseWriter){stubMint201(reportedFP)}
+		stub.mu.Unlock()
+
+		outPath := filepath.Join(t.TempDir(), "invite.json")
+		var stdout, stderr bytes.Buffer
+		code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL, "-bus-fingerprint", stub.pin(),
+			"-operator-id", operatorID, "-identity-dir", identityDir, "-out", outPath, "-json"}, &stdout, &stderr)
+		if code != exitOperatorOK {
+			t.Fatalf("exit = %d, want %d (the mint must never be refused over an unpinned reported fingerprint)\nstdout: %s\nstderr: %s",
+				code, exitOperatorOK, stdout.String(), stderr.String())
+		}
+		var res map[string]interface{}
+		if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+			t.Fatalf("mint --json: %v\n%s", err, stdout.String())
+		}
+		return res
+	}
+
+	t.Run("reported fingerprint is not one of the -bus-fingerprint pins: warns", func(t *testing.T) {
+		res := mintWith(t, otherFP)
+		warnings, _ := res["warnings"].([]interface{})
+		var found string
+		for _, w := range warnings {
+			if s, ok := w.(string); ok && strings.Contains(s, otherFP) {
+				found = s
+			}
+		}
+		if found == "" {
+			t.Fatalf("--json result carries no warning naming the unpinned reported fingerprint %s: %v", otherFP, res["warnings"])
+		}
+		if !strings.Contains(found, "-bus-fingerprint") {
+			t.Errorf("the warning does not name -bus-fingerprint: %q", found)
+		}
+	})
+
+	t.Run("control: reported fingerprint matches the connected pin: no warning", func(t *testing.T) {
+		stub := newMintStub(t, operatorID)
+		pin := stub.pin()
+		res := func() map[string]interface{} {
+			stub.mu.Lock()
+			stub.script = []func(http.ResponseWriter){stubMint201(pin)}
+			stub.mu.Unlock()
+			outPath := filepath.Join(t.TempDir(), "invite.json")
+			var stdout, stderr bytes.Buffer
+			code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL, "-bus-fingerprint", pin,
+				"-operator-id", operatorID, "-identity-dir", identityDir, "-out", outPath, "-json"}, &stdout, &stderr)
+			if code != exitOperatorOK {
+				t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+			}
+			var r map[string]interface{}
+			if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
+				t.Fatalf("mint --json: %v\n%s", err, stdout.String())
+			}
+			return r
+		}()
+		if w, ok := res["warnings"]; ok && len(w.([]interface{})) > 0 {
+			t.Errorf("a reported fingerprint matching the connected pin must not warn: %v", w)
+		}
+	})
+
+	t.Run("secret_unavailable retry (exit 11) also carries the warning", func(t *testing.T) {
+		// INVMINT-4-FU-FP-PINSET-WARN's comment says the warning "applies on
+		// BOTH paths": a fresh mint AND a SecretUnavailable retry answer. Both
+		// report minted.BusCertFingerprint, so both must be checked.
+		stub := newMintStub(t, operatorID)
+		stub.mu.Lock()
+		stub.script = []func(http.ResponseWriter){stubReplay(otherFP)}
+		stub.mu.Unlock()
+
+		outPath := filepath.Join(t.TempDir(), "invite.json")
+		var stdout, stderr bytes.Buffer
+		code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL, "-bus-fingerprint", stub.pin(),
+			"-operator-id", operatorID, "-identity-dir", identityDir, "-out", outPath, "-json"}, &stdout, &stderr)
+		if code != exitOperatorSecretUnavailable {
+			t.Fatalf("exit = %d, want %d\nstdout: %s\nstderr: %s", code, exitOperatorSecretUnavailable, stdout.String(), stderr.String())
+		}
+		var res map[string]interface{}
+		if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+			t.Fatalf("mint --json: %v\n%s", err, stdout.String())
+		}
+		warnings, _ := res["warnings"].([]interface{})
+		var found string
+		for _, w := range warnings {
+			if s, ok := w.(string); ok && strings.Contains(s, otherFP) {
+				found = s
+			}
+		}
+		if found == "" {
+			t.Fatalf("the secret_unavailable (exit 11) --json result carries no warning naming the unpinned reported fingerprint %s: %v", otherFP, res["warnings"])
+		}
+	})
+
+	t.Run("two-pin rotation set: reported fingerprint is the SECOND pin: no warning", func(t *testing.T) {
+		// A rotation set is -bus-fingerprint given twice (old pin, new pin).
+		// The bus's reported fingerprint matching EITHER one must not warn,
+		// not only the first.
+		stub := newMintStub(t, operatorID)
+		pin := stub.pin()
+		stub.mu.Lock()
+		stub.script = []func(http.ResponseWriter){stubMint201(pin)}
+		stub.mu.Unlock()
+
+		outPath := filepath.Join(t.TempDir(), "invite.json")
+		var stdout, stderr bytes.Buffer
+		code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL,
+			"-bus-fingerprint", otherFP, "-bus-fingerprint", pin,
+			"-operator-id", operatorID, "-identity-dir", identityDir, "-out", outPath, "-json"}, &stdout, &stderr)
+		if code != exitOperatorOK {
+			t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+		}
+		var res map[string]interface{}
+		if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+			t.Fatalf("mint --json: %v\n%s", err, stdout.String())
+		}
+		if w, ok := res["warnings"]; ok && len(w.([]interface{})) > 0 {
+			t.Errorf("a reported fingerprint matching the SECOND pin in a rotation set must not warn: %v", w)
+		}
+	})
+
+	t.Run("-out - -json: stdout is only the blob, the warning goes to stderr", func(t *testing.T) {
+		// Security LOW on this change: with -out - there is no JSON result
+		// object, so before the fix -json dropped every warning on this path.
+		stub := newMintStub(t, operatorID)
+		stub.mu.Lock()
+		stub.script = []func(http.ResponseWriter){stubMint201(otherFP)}
+		stub.mu.Unlock()
+
+		var stdout, stderr bytes.Buffer
+		code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL, "-bus-fingerprint", stub.pin(),
+			"-operator-id", operatorID, "-identity-dir", identityDir, "-out", "-", "-json"}, &stdout, &stderr)
+		if code != exitOperatorOK {
+			t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "warning: ") || !strings.Contains(stderr.String(), otherFP) {
+			t.Fatalf("-out - -json: stderr carries no warning naming the unpinned reported fingerprint %s:\n%s", otherFP, stderr.String())
+		}
+		if strings.Contains(stdout.String(), "warning") {
+			t.Errorf("-out - -json: stdout must be the blob only, got a warning in it:\n%s", stdout.String())
+		}
+	})
+}
+
+// TestInviteBlobOmitsLabel is INVMINT-4-FU-LABEL-IN-BLOB: an operator -label is
+// an operator note, and it must never travel in the invite blob handed to the
+// redeeming agent, offline or online — only in the operator-facing output
+// (the offline command's human output, and the online command's --json
+// RESULT, which is NOT the blob).
+func TestInviteBlobOmitsLabel(t *testing.T) {
+	const label = "do-not-leak-this-label"
+
+	t.Run("offline: -json output IS the blob and carries no label", func(t *testing.T) {
+		dir, _, _ := initDataDir(t)
+		code, stdout, stderr := runMint(t, "-data-dir", dir, "-bus-address", "https://bus.example:8443", "-label", label, "-json")
+		if code != exitInviteOK {
+			t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+		}
+		if strings.Contains(stdout, `"label"`) || strings.Contains(stdout, label) {
+			t.Fatalf("offline -json output carries the -label value:\n%s", stdout)
+		}
+		var blob inviteBlob
+		if err := json.Unmarshal([]byte(stdout), &blob); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+	})
+
+	t.Run("online: -out <file> blob carries no label, but the --json RESULT does", func(t *testing.T) {
+		identityDir := filepath.Join(t.TempDir(), "op")
+		var kgOut, kgErr bytes.Buffer
+		if code := runOperatorCommand([]string{"keygen", "-identity-dir", identityDir, "-json"}, &kgOut, &kgErr); code != exitOperatorOK {
+			t.Fatalf("keygen exit %d: %s", code, kgErr.String())
+		}
+		const operatorID = "op:bus-stub.minter-abcdef"
+		stub := newMintStub(t, operatorID)
+		stub.mu.Lock()
+		stub.script = []func(http.ResponseWriter){stubMint201(stub.pin())}
+		stub.mu.Unlock()
+
+		outPath := filepath.Join(t.TempDir(), "invite.json")
+		var stdout, stderr bytes.Buffer
+		code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL, "-bus-fingerprint", stub.pin(),
+			"-operator-id", operatorID, "-identity-dir", identityDir, "-out", outPath, "-label", label, "-json"}, &stdout, &stderr)
+		if code != exitOperatorOK {
+			t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+		}
+		var res map[string]interface{}
+		if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal result: %v\n%s", err, stdout.String())
+		}
+		if res["label"] != label {
+			t.Fatalf("--json RESULT does not carry the operator's label: %v", res["label"])
+		}
+		raw, err := os.ReadFile(outPath)
+		if err != nil {
+			t.Fatalf("reading blob file: %v", err)
+		}
+		if bytes.Contains(raw, []byte(`"label"`)) || bytes.Contains(raw, []byte(label)) {
+			t.Fatalf("the blob FILE carries the -label value; it must never reach the redeeming agent:\n%s", raw)
+		}
+	})
+
+	t.Run("online: -out - blob on stdout carries no label", func(t *testing.T) {
+		identityDir := filepath.Join(t.TempDir(), "op")
+		var kgOut, kgErr bytes.Buffer
+		if code := runOperatorCommand([]string{"keygen", "-identity-dir", identityDir, "-json"}, &kgOut, &kgErr); code != exitOperatorOK {
+			t.Fatalf("keygen exit %d: %s", code, kgErr.String())
+		}
+		const operatorID = "op:bus-stub.minter-abcdef"
+		stub := newMintStub(t, operatorID)
+		stub.mu.Lock()
+		stub.script = []func(http.ResponseWriter){stubMint201(stub.pin())}
+		stub.mu.Unlock()
+
+		var stdout, stderr bytes.Buffer
+		code := runOperatorCommand([]string{"invite", "mint", "-bus-url", stub.srv.URL, "-bus-fingerprint", stub.pin(),
+			"-operator-id", operatorID, "-identity-dir", identityDir, "-out", "-", "-label", label}, &stdout, &stderr)
+		if code != exitOperatorOK {
+			t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+		}
+		if strings.Contains(stdout.String(), `"label"`) || strings.Contains(stdout.String(), label) {
+			t.Fatalf("-out - stdout (the blob) carries the -label value:\n%s", stdout.String())
+		}
+		var stdoutBlob client.Invite
+		if err := json.Unmarshal(stdout.Bytes(), &stdoutBlob); err != nil || stdoutBlob.InviteSecret == "" {
+			t.Fatalf("-out - stdout is not a blob with a secret (err %v): %s", err, stdout.String())
 		}
 	})
 }

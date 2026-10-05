@@ -322,13 +322,19 @@ func (o *Operator) mintedFromResponse(resp operatorInviteMintResponse, label, ke
 		e := newError(KindServer, operatorInviteMintOp,
 			"the bus answered the mint with "+what,
 			"check the bus URL points at an agent-bus server; if an invite id is named here, revoke it")
-		if serverIDPattern.MatchString(resp.InviteID) && len(resp.InviteID) <= MaxInviteIDLen {
+		// inviteIDShape, NOT the looser serverIDPattern (b813eaeb-351c-4287-870b-
+		// a1684e085b88): this id is interpolated into the exit-11 / lostSecret
+		// remedy (cmd/agent-bus/operator_invite.go's secretUnavailableRemedy) as a
+		// literal `agent-bus operator invite revoke -id <id> -reason <why>`
+		// command line, and serverIDPattern's [A-Za-z0-9._-]{1,256} would admit a
+		// value shaped like a flag or an injected argument there.
+		if len(resp.InviteID) <= MaxInviteIDLen && inviteIDShape.MatchString(resp.InviteID) {
 			e.Message += " (invite " + resp.InviteID + ")"
 		}
 		e.IdempotencyKey = key
 		return e
 	}
-	if resp.InviteID == "" || len(resp.InviteID) > MaxInviteIDLen || !serverIDPattern.MatchString(resp.InviteID) {
+	if resp.InviteID == "" || len(resp.InviteID) > MaxInviteIDLen || !inviteIDShape.MatchString(resp.InviteID) {
 		return nil, bad("a missing or malformed invite_id")
 	}
 	if resp.BusID == "" || len(resp.BusID) > maxDetailBytes || !serverIDPattern.MatchString(resp.BusID) {
