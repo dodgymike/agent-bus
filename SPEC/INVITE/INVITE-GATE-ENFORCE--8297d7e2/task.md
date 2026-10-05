@@ -88,7 +88,7 @@ OPERATIONAL CONSEQUENCE TO DOCUMENT (CONTRACTS-CLI.md / AGENT_PROTOCOL.md as app
 - [INVITE-GATE-ENFORCE-FU-DISCOVERCMD](../INVITE-GATE-ENFORCE-FU-DISCOVERCMD--4873518e/task.md) — INVITE-GATE-ENFORCE-FU-DISCOVERCMD: add an agent-busctl subcommand to fetch the discovery… (todo)
 - [INVITE-GATE-ENFORCE-FU-INVITEDOCS](../INVITE-GATE-ENFORCE-FU-INVITEDOCS--47c7bae9/task.md) — INVITE-GATE-ENFORCE-FU-INVITEDOCS: correct internal/invite doc comments now the gate is e… (todo)
 - [INVITE-GATE-ENFORCE-FU-OPERATORHINTS](../INVITE-GATE-ENFORCE-FU-OPERATORHINTS--2b654b83/task.md) — INVITE-GATE-ENFORCE-FU-OPERATORHINTS: fix README.md and bus-serve.sh operator hints that… (todo)
-- [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (todo)
+- [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
 - [ORCH-1](../../ORCH/ORCH-1--e22449ec/task.md) — ORCH-1: DECIDE the network posture for sidecar/k8s — CONSENT-GATED, and the compose ratio… (todo)
 
 ---

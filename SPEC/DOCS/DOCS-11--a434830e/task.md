@@ -54,7 +54,7 @@ close in this repo. Run it through `bash scripts/proof-check.sh` and quote the v
 > task's own field.
 
 
-_None recorded._
+- **relates to** [INVMINT-5](../../INVMINT/INVMINT-5--18f15aa9/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -74,6 +74,7 @@ _None recorded._
 
 
 - [DOCS-30](../DOCS-30--a311a067/task.md) — DOCS-30: clientcert help says the bus ignores the client certificate; the bus refuses 409… (todo)
+- [INVMINT-5](../../INVMINT/INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (done)
 
 ---
 

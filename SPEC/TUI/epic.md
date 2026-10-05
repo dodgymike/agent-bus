@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**7 open / 37 total.** Full records live in `SPEC/TUI/<task>/task.md`.
+**8 open / 38 total.** Full records live in `SPEC/TUI/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (7)
+## Open tasks (8)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | TUI-23 | TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands | todo | P3 | [task.md](TUI-23--677db9a9/task.md) | blocked by [ADMIN-C3](../ADMIN/ADMIN-C3--ca0653e3/task.md)<br>follow-up of [TUI-4](TUI-4--11898d9b/task.md) | [TUI-4](TUI-4--11898d9b/task.md) [ADMIN-C3](../ADMIN/ADMIN-C3--ca0653e3/task.md) |
 | TUI-29 | TUI-29: variation selector after a combining mark still passes TerminalSafe and watch pla… | todo | P3 | [task.md](TUI-29--fb18e182/task.md) | follow-up of [TUI-16-FU-VSANDDOCS](TUI-16-FU-VSANDDOCS--4221f4e1/task.md) | [TUI-16-FU-VSANDDOCS](TUI-16-FU-VSANDDOCS--4221f4e1/task.md) |
 | TUI-30 | TUI-30: artifact receive --json entry.error and top-level error can carry multi-line git… | todo | P3 | [task.md](TUI-30--9a2d72bd/task.md) | follow-up of [TUI-28](TUI-28--c2942376/task.md) | [TUI-28](TUI-28--c2942376/task.md) |
+| TUI-31 | TUI-31: participant.go/monitor.go tab legends do not list key 5 (operator view) | todo | P3 | [task.md](TUI-31--e853c875/task.md) | follow-up of [ADMIN-10](../ADMIN/ADMIN-10--958d66e8/task.md) | [ADMIN-10](../ADMIN/ADMIN-10--958d66e8/task.md) |
 
 ## Closed tasks (30) — done, cancelled, superseded
 

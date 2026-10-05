@@ -106,7 +106,7 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 - [ADMIN-4](../../ADMIN/ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (todo)
 - [ADMIN-5](../../ADMIN/ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (todo)
 - [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
-- [INVMINT-6](../../INVMINT/INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
+- [INVMINT-6](../../INVMINT/INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
 - [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 - [LIVE-8](../../LIVE/LIVE-8--742dd0ec/task.md) — LIVE-8: Durable status-change notifications, cursors and idempotency (superseded)

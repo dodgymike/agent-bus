@@ -33,7 +33,7 @@ Revocation must survive restart (same durable store as INVITE-STORE). BLOCKED ON
 > task's own field.
 
 
-_None recorded._
+- **relates to** [INVMINT-5](../../INVMINT/INVMINT-5--18f15aa9/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -57,6 +57,7 @@ _None recorded._
 - [INVITE-GATE](../INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 - [INVITE-GATE-FU-MINTAPPLIER](../INVITE-GATE-FU-MINTAPPLIER--da4bfed0/task.md) — INVITE-GATE-FU-MINTAPPLIER: agent-bus invite mint opens the WAL without the composite exp… (todo)
 - [INVITE-STORE](../INVITE-STORE--a9ef92de/task.md) — INVITE-STORE: durable single-use invite record (mint/lookup/consume/expire), recovered by… (done)
+- [INVMINT-5](../../INVMINT/INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (done)
 
 ---
 

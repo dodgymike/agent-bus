@@ -63,6 +63,7 @@ Mirrors the existing deliberate indistinguishability of the 401 and 404 surfaces
 - [INVITE-GATE](../INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 - [INVITE-GATE-ENFORCE-FU-INVITEDOCS](../INVITE-GATE-ENFORCE-FU-INVITEDOCS--47c7bae9/task.md) — INVITE-GATE-ENFORCE-FU-INVITEDOCS: correct internal/invite doc comments now the gate is e… (todo)
 - [INVITE-HARDEN-FU-GUARDHOLES](../INVITE-HARDEN-FU-GUARDHOLES--fbb31afb/task.md) — INVITE-HARDEN-FU-GUARDHOLES: guard comparator checks must resolve aliased imports (done)
+- [INVMINT-5](../../INVMINT/INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (done)
 
 ---
 

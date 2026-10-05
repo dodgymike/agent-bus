@@ -5,23 +5,35 @@
 | Public id | `8555e659-597e-46b1-8571-032626c41271` |
 | Key | INVMINT-3 |
 | Epic | [INVMINT](../epic.md) |
-| Status | todo |
-| Priority | P3 |
+| Status | done |
+| Priority | P1 |
 | Component | BE |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T07:46:05.883274+00:00 |
-| Updated | 2026-08-15T07:46:05.883274+00:00 |
-| Completed | — |
+| Updated | 2026-10-04T15:37:07.149670+00:00 |
+| Completed | 2026-10-04T15:37:07.149654+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestInviteMintRoute' ./internal/httpapi ./internal/invite
+go test -race -count=1 -run 'TestInviteMintRoute|TestInviteMintRejectsClientSuppliedSecret' ./internal/httpapi ./internal/invite
 ```
 
 ## Description
 
+## UPDATED 2026-10-04 (planner) — supersedes the dependency and authentication text below where they conflict
+- INVMINT-1 is DECIDED (DECISIONS.md 2026-10-04: operator principal, all operator actions). INVMINT-2 is superseded by AUTH-10 (done); AUTH-10-WIRING is done. The real blocker is now INVMINT-8 (the operator session plane + authmw operator arm). Relations updated accordingly.
+- PATH: POST /v1/operator/invites/mint, mounted through INVMINT-8's operator mount helper as an ACTION route (operator bearer + certificate cross-check). The principal is read with OperatorPrincipalFromContext; an agent principal can never reach the handler. Not /v1/mint (message-id minting) — say why in the code comment.
+- REQUEST STRUCT: {label, ttl_seconds, idempotency_key} and NOTHING else; DisallowUnknownFields; no map/RawMessage/any; a test pins the field set (as TestInviteMintRejectsClientSuppliedSecret pins invite.MintRequest).
+- RESPONSE: {invite_id, bus_id, bus_cert_fingerprint, invite_secret, created_at, expires_at} — the same field names `agent-bus invite mint --json` uses (cmd/agent-bus/invite.go:329-362), so the CLI (INVMINT-4) can assemble the same invite blob `agent-busctl enrol` already accepts, filling bus_address from its own -bus-url.
+- ATTRIBUTION: the invite record gains `minted_by` (the operator id, server-set from the principal, never from the body). On-disk change: CONTRACTS-ONDISK.md. invite.DecodeRecord uses DisallowUnknownFields (internal/invite/record.go:437), so an OLDER binary will DISCARD (loudly) any record carrying a new field after a rollback. Offline-minted invites never carry it (omitempty) and stay readable; online-minted ones become unredeemable after a rollback — fail-closed. Record that in DECISIONS.md.
+- IDEMPOTENCY (invariant 10) — OPEN DECISION, recommendation: store a digest of (operator id, idempotency_key) and of the payload in the record (`mint_key_sha256`, `mint_payload_sha256`). Same key + same payload -> return the ORIGINAL invite_id/expires_at with `invite_secret` OMITTED and `secret_unavailable: true`: only the secret's digest is durable (invite.Minted, store.go:289-312), so the original secret cannot be re-disclosed after the first response — the operator revokes and re-mints. Same key + different payload -> 409, logged, no disconnect. This narrows "return the original result" for this one route and needs a DECISIONS.md entry; holding plaintext secrets in memory for retry was considered and rejected.
+- BOUND: cap OPEN (unredeemed, unexpired) invites per bus (constant, documented); over the cap -> 429 with a fixed body. Decide the number in the DECISIONS.md entry.
+- MintRequest (internal/invite/store.go:273) may gain server-set fields only (minted_by, idempotency digests); it must still have NO id and NO secret field. Editing the structural pin test makes this a GUARD change -> security gate mandatory.
+- FILE BOUNDARY: internal/httpapi/operatorinvites.go (new) + its test, one mount line in internal/httpapi/server.go, internal/invite/{store.go,record.go,mint_test.go}, CONTRACTS-HTTP.md, CONTRACTS-ONDISK.md. Serial after INVMINT-8 (shared internal/httpapi/server.go). Can run IN PARALLEL with INVMINT-9/INVMINT-10 (disjoint files).
+
+---
 Add the HTTP route that lets the RUNNING bus mint an invite, authenticated by the operator principal from
 INVMINT-2. BLOCKED ON INVMINT-1 and INVMINT-2.
 
@@ -98,11 +110,15 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 > task's own field.
 
 
-- **blocked by** [AUTH-10-WIRING](../../AUTH/AUTH-10-WIRING--b11ef24c/task.md)
 - **blocked by** [INVMINT-1](../INVMINT-1--1bed65a8/task.md)
-- **blocked by** [INVMINT-2](../INVMINT-2--ef18b37a/task.md)
+- **blocked by** [INVMINT-8](../INVMINT-8--6cf2f907/task.md)
+- **blocks** [ADMIN-10](../../ADMIN/ADMIN-10--958d66e8/task.md)
 - **blocks** [INVMINT-4](../INVMINT-4--ea948fb0/task.md)
 - **blocks** [INVMINT-5](../INVMINT-5--18f15aa9/task.md)
+- **follow-up** [INVMINT-3-FU-409-DISAMBIG](../INVMINT-3-FU-409-DISAMBIG--15837cb4/task.md)
+- **follow-up** [INVMINT-3-FU-WIRE-FP](../INVMINT-3-FU-WIRE-FP--322c061f/task.md)
+- **follow-up** [INVMINT-3-FU-RETRY-BEFORE-VALIDATE](../INVMINT-3-FU-RETRY-BEFORE-VALIDATE--59a5a44d/task.md)
+- **follow-up** [INVMINT-3-FU-TERMINAL-RESTART](../INVMINT-3-FU-TERMINAL-RESTART--986fb189/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -111,10 +127,15 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [AUTH-10](../../AUTH/AUTH-10--37993b49/task.md) — AUTH-10: An operator/admin principal -- the missing noun blocking AUTH-7, INVMINT and CON… (done)
+- [AUTH-10-WIRING](../../AUTH/AUTH-10-WIRING--b11ef24c/task.md) — AUTH-10-WIRING: wire the operator principal into cmd/agent-bus/main.go — until this lands… (done)
 - [INVITE-GATE-ENFORCE](../../INVITE/INVITE-GATE-ENFORCE--8297d7e2/task.md) — INVITE-GATE-ENFORCE: enforce invite-only enrolment (P0: anonymous roster exhaustion) (in_progress)
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
+- [INVMINT-10](../INVMINT-10--741d43af/task.md) — INVMINT-10: \`agent-bus operator whoami\` — the CLI for the online operator plane; \`operato… (done)
 - [INVMINT-2](../INVMINT-2--ef18b37a/task.md) — INVMINT-2: introduce an OPERATOR PRINCIPAL — a bus-scoped, non-agent identity that can au… (superseded)
-- [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (todo)
+- [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (done)
+- [INVMINT-8](../INVMINT-8--6cf2f907/task.md) — INVMINT-8: operator ONLINE session plane, server side — /v1/operator/session/{begin,compl… (done)
+- [INVMINT-9](../INVMINT-9--a1b1adba/task.md) — INVMINT-9: operator ONLINE session plane, client side — exported operator handshake in pa… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -123,9 +144,11 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
-- [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (todo)
-- [INVMINT-5](../INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (todo)
+- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
+- [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (done)
+- [INVMINT-5](../INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (done)
+- [INVMINT-8](../INVMINT-8--6cf2f907/task.md) — INVMINT-8: operator ONLINE session plane, server side — /v1/operator/session/{begin,compl… (done)
 
 ---
 

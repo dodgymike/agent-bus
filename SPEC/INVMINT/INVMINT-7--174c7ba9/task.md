@@ -5,14 +5,14 @@
 | Public id | `174c7ba9-334e-40e7-9fbc-1530e37a9095` |
 | Key | INVMINT-7 |
 | Epic | [INVMINT](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | DOCS |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T07:46:07.094347+00:00 |
-| Updated | 2026-08-15T07:46:07.094347+00:00 |
-| Completed | — |
+| Updated | 2026-10-04T15:36:54.325272+00:00 |
+| Completed | 2026-10-04T15:36:54.325254+00:00 |
 
 ## Proof command
 
@@ -92,7 +92,7 @@ have spec-keeper update the pinned strings rather than loosening them.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
+- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -101,9 +101,9 @@ have spec-keeper update the pinned strings rather than loosening them.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
-- [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (todo)
-- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
+- [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (done)
+- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
 - [ORCH-2](../../ORCH/ORCH-2--5ffeb926/task.md) — ORCH-2: certificate and invite PROVISIONING under an orchestrator — no CA, no TOFU, 0600,… (todo)
 
 ---

@@ -84,7 +84,6 @@ counter row exists and only burns numbers).
 
 - **blocks** [AUTH-7](../AUTH-7--4ba67a7b/task.md)
 - **blocks** [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md)
-- **blocks** [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md)
 - **follow-up** [AUTH-10](../AUTH-10--37993b49/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -109,6 +108,7 @@ counter row exists and only burns numbers).
 
 - [AUTH-10](../AUTH-10--37993b49/task.md) — AUTH-10: An operator/admin principal -- the missing noun blocking AUTH-7, INVMINT and CON… (done)
 - [AUTH-10-WIRING-DOCS](../AUTH-10-WIRING-DOCS--82724d91/task.md) — AUTH-10-WIRING-DOCS: six published sites still say the operator plane is unwired - correc… (done)
+- [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
 - [b5089ddf-5a5a-41e0-8278-036f6a195e2a](../agent-bus-operator-list-mints-wal-mac.key-as-a-side-effe--b5089ddf/task.md) — agent-bus operator list mints wal-mac.key as a side effect of a read-only command (done)
 
 ---

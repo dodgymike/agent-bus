@@ -9430,3 +9430,47 @@ staged change re-applied; only AGENT_LOG.md conflicted, both sides appends, kept
 open items closed: client/invite.go comment no longer lists `label`; DECISIONS.md has the dated
 INVMINT-4-FU-LABEL-IN-BLOB section. Four proofs re-run on the merged worktree via proof-check.sh:
 PASS (4), PASS (6), PASS (12), PASS (grep).
+
+## 2026-10-05 — spec-keeper: complete 11 committed tasks, file 5 P3 follow-ups, regenerate mirror
+
+Completed (verified via `bash scripts/proof-check.sh` in a clean `git archive <sha> | tar -x`
+overlay of the owning commit, not the live tree) and flipped to `done` on the Spec Server, each
+with `on_behalf_of=feature-runner`, `commit_sha`, `test_summary` (verdict + tests_run; "live after
+bus rebuild" appended for anything touching `internal/*` or `cmd/agent-bus` — the deployed
+container — not for the two `cmd/agent-bus-tui`-only tasks), cleared `status_note`, and spec-keeper
+`kind=report`+`kind=model` notes:
+- fb68614: ADMIN-10 (958d66e8) — PASS tests_run=9.
+- 445e786: INVMINT-12 (2c8bea3f) PASS tests_run=6; INVMINT-13 (1101f093) PASS tests_run=1.
+- 814180d: INVMINT-11 (e0e64bd8) — PASS tests_run=17.
+- 0318b71: INVMINT-3-FU-TERMINAL-RESTART (986fb189) PASS tests_run=5; INVMINT-3-FU-RETRY-BEFORE-VALIDATE
+  (59a5a44d) PASS tests_run=3; INVMINT-3-FU-REPLAY-DISCARD-COUNT (fa75953c) PASS tests_run=8.
+- 5a251c2: INVMINT-4-FU-LABEL-IN-BLOB (9faae0c1) PASS tests_run=4; INVMINT-4-FU-FP-PINSET-WARN
+  (4e00e5e3) PASS tests_run=6; EXIT-11-REMEDY-SERVERIDPATTERN (b813eaeb) PASS tests_run=12;
+  INVITE-REVOKE-STALE-STRINGS (f4ff80c3) PASS class=other exit=0 (grep proof, not a Go test).
+All 11 already had reviewer PASS (and security/documentation/reliability-reviewer where
+applicable) recorded by prior agents; this pass only re-verified the proof and completed the task.
+
+Filed 5 P3 follow-ups (key reserved via `POST /reservations` before creation; `follow_up` relation
+from the named parent; `proof_cmd` confirmed RED by direct code inspection + running the command
+before filing):
+- TUI-31 (task-key-TUI #31, from ADMIN-10/958d66e8): participant.go/monitor.go tab legends omit
+  key 5 (operator view).
+- INVMINT-14 (task-key-INVMINT #14, from INVMINT-4-FU-FP-PINSET-WARN/4e00e5e3): TUI mint
+  (cmd/agent-bus-tui/operator_mint.go) does no pin-set comparison of the bus-reported fingerprint;
+  consider moving the check into client.(*Operator).
+- INVMINT-15 (task-key-INVMINT #15, from EXIT-11-REMEDY-SERVERIDPATTERN/b813eaeb): client/invite.go
+  Invite.Validate still checks InviteID against the looser serverIDPattern, not inviteIDShape.
+- INVMINT-16 (task-key-INVMINT #16, from INVMINT-12/2c8bea3f): five stale "three credential routes"
+  comments (internal/httpapi/server.go:351-353/497-498/585-587, cmd/agent-bus/main.go:56-59/220-223)
+  after INVMINT-12 added the two operator handshake routes to the same limiter.
+- ADMIN-12 (task-key-ADMIN #12, from ADMIN-10/958d66e8): AGENT_PROTOCOL.md has no OPERATOR-FACING
+  section for the TUI operator view (mint/list/revoke), unlike the three CLI operator sections it
+  already has.
+
+Ran `bash scripts/gen-spec-mirror.sh` (default, with relations; ~112s, 982 tasks). Result:
+`SPEC.md 6654 -> 6655 bytes; SPEC/ holds 1014 files (509 open, 473 closed tasks)`.
+`git status --porcelain` afterward: 63 entries (24 `??`, 39 `M`), every one under `SPEC.md` or
+`SPEC/**` — confirmed by `sed`-normalising each path and uniq'ing the result to exactly
+`SPEC.md` and `SPEC/...`. Not committed (left for the caller/integrator).
+
+security — SKIPPED under the docs-and-tests carve-out; paths: SPEC.md, SPEC/, AGENT_LOG.md.

@@ -85,8 +85,8 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-6](../../INVMINT/INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
-- [INVMINT-7](../../INVMINT/INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (todo)
+- [INVMINT-6](../../INVMINT/INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
+- [INVMINT-7](../../INVMINT/INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (done)
 - [ORCH-1](../ORCH-1--e22449ec/task.md) — ORCH-1: DECIDE the network posture for sidecar/k8s — CONSENT-GATED, and the compose ratio… (todo)
 
 ## Referenced by other tasks (derived, not authoritative)

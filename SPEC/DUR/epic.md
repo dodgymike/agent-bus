@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**37 open / 55 total.** Full records live in `SPEC/DUR/<task>/task.md`.
+**38 open / 56 total.** Full records live in `SPEC/DUR/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (37)
+## Open tasks (38)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DUR-12-FU-READONLYKEY | DUR-12-FU-READONLYKEY: read-only fsck paths (ScanAll, Replay) create wal-mac.key as a sid… | todo | P3 | [task.md](DUR-12-FU-READONLYKEY--6816a914/task.md) | — | — |
 | DUR-13 | DUR-13: noteRecoveredIdentities' startup ERROR text says "enrolment records were lost" ev… | todo | P3 | [task.md](DUR-13--06f045d0/task.md) | follow-up of [AUTH-11](../AUTH/AUTH-11--6161c139/task.md) | [AUTH-11](../AUTH/AUTH-11--6161c139/task.md) [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) |
 | DUR-7 | DUR-7: Snapshot/compaction follow-up (bounds WAL replay time) | todo | P3 | [task.md](DUR-7--ba6739e6/task.md) | — | — |
+| dfd46bd6-343b-4359-83e7-8c1d085cc3c3 | TestClientCertConcurrentCreationYieldsOne flakes under full-suite load: worker sees a pri… | todo | P3 | [task.md](TestClientCertConcurrentCreationYieldsOne-flakes-under-f--dfd46bd6/task.md) | follow-up of [INVMINT-5](../INVMINT/INVMINT-5--18f15aa9/task.md) | [INVMINT-5](../INVMINT/INVMINT-5--18f15aa9/task.md) |
 
 ## Closed tasks (18) — done, cancelled, superseded
 

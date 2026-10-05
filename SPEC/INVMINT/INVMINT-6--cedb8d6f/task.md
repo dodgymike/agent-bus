@@ -5,19 +5,19 @@
 | Public id | `cedb8d6f-c875-4094-963c-7a439705476e` |
 | Key | INVMINT-6 |
 | Epic | [INVMINT](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T07:46:06.757694+00:00 |
-| Updated | 2026-08-15T07:47:21.636178+00:00 |
-| Completed | — |
+| Updated | 2026-10-04T15:36:37.009363+00:00 |
+| Completed | 2026-10-04T15:36:37.009347+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestInviteMintCount' ./cmd/agent-bus && grep -n 'agent-bus invite mint -data-dir' CONTRACTS-CLI.md | grep -q '\[-count' && echo INVMINT6_OK
+go test -race -run 'TestInviteMintCount' ./cmd/agent-bus && grep -n 'agent-bus invite mint -data-dir' CONTRACTS-CLI.md | grep -q '[-count' && echo INVMINT6_OK
 ```
 
 ## Description
@@ -109,8 +109,8 @@ template and refuses.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
-- [INVMINT-7](../INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
+- [INVMINT-7](../INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -119,8 +119,8 @@ template and refuses.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
-- [INVMINT-7](../INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
+- [INVMINT-7](../INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (done)
 - [ORCH-2](../../ORCH/ORCH-2--5ffeb926/task.md) — ORCH-2: certificate and invite PROVISIONING under an orchestrator — no CA, no TOFU, 0600,… (todo)
 - [ORCH-3](../../ORCH/ORCH-3--d75a3b68/task.md) — ORCH-3: first-boot ordering — a bus's first-ever boot can enrol NOBODY, and an orchestrat… (todo)
 - [ORCH-4](../../ORCH/ORCH-4--282a2e9c/task.md) — ORCH-4: restart semantics under an orchestrator — sessions are IN-MEMORY, so every pod re… (todo)

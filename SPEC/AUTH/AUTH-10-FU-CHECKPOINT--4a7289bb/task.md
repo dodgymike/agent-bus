@@ -35,6 +35,7 @@ CONTRACTS-ONDISK.md "WAL checkpoint generations (format version 7)" for the part
 
 
 - **follow-up** [AUTH-10](../AUTH-10--37993b49/task.md)
+- **relates to** [INVMINT-8](../../INVMINT/INVMINT-8--6cf2f907/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -44,6 +45,15 @@ CONTRACTS-ONDISK.md "WAL checkpoint generations (format version 7)" for the part
 
 
 - [AUTH-10](../AUTH-10--37993b49/task.md) — AUTH-10: An operator/admin principal -- the missing noun blocking AUTH-7, INVMINT and CON… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [INVMINT-8](../../INVMINT/INVMINT-8--6cf2f907/task.md) — INVMINT-8: operator ONLINE session plane, server side — /v1/operator/session/{begin,compl… (done)
 
 ---
 

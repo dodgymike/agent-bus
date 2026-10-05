@@ -5,19 +5,19 @@
 | Public id | `1bed65a8-46a3-4d3c-9ed5-32ace3805ee8` |
 | Key | INVMINT-1 |
 | Epic | [INVMINT](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | PROCESS |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T07:46:05.417690+00:00 |
-| Updated | 2026-08-15T07:46:05.417690+00:00 |
-| Completed | — |
+| Updated | 2026-10-04T12:55:39.318166+00:00 |
+| Completed | 2026-10-04T12:55:39.318149+00:00 |
 
 ## Proof command
 
 ```sh
-grep -q '^## 2026-.*INVMINT: invite-minting authority' DECISIONS.md && grep -q 'ADMIN ruling D6' DECISIONS.md && grep -qE 'supersedes E4|reaffirms E4' DECISIONS.md && echo INVMINT1_DECISION_RECORDED
+bash scripts/doc-check.sh section DECISIONS.md "## 2026-10-04 — INVMINT-1: operator actions are authorised by the operator principal; scope is all operator actions" "Operator, for all operator actions is my decision"
 ```
 
 ## Description
@@ -103,9 +103,9 @@ DECISIONS.md` = 0. Re-confirm RED before editing -- a doc proof never observed f
 
 
 - [INVMINT-2](../INVMINT-2--ef18b37a/task.md) — INVMINT-2: introduce an OPERATOR PRINCIPAL — a bus-scoped, non-agent identity that can au… (superseded)
-- [INVMINT-3](../INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (todo)
-- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
-- [INVMINT-7](../INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (todo)
+- [INVMINT-3](../INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
+- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
+- [INVMINT-7](../INVMINT-7--174c7ba9/task.md) — INVMINT-7: document the pre-minted-invite pool recipe, with the 0600 mode built in (quick… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -114,12 +114,15 @@ DECISIONS.md` = 0. Re-confirm RED before editing -- a doc proof never observed f
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ADMIN-10](../../ADMIN/ADMIN-10--958d66e8/task.md) — ADMIN-10: TUI operator view — mint an invite from the TUI on a running bus, using the ope… (done)
 - [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) — CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… (blocked)
 - [CONV-SUCCESSION](../../CONV/CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)
 - [INVMINT-2](../INVMINT-2--ef18b37a/task.md) — INVMINT-2: introduce an OPERATOR PRINCIPAL — a bus-scoped, non-agent identity that can au… (superseded)
-- [INVMINT-3](../INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (todo)
-- [INVMINT-5](../INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (todo)
-- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (todo)
+- [INVMINT-3](../INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
+- [INVMINT-5](../INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (done)
+- [INVMINT-6](../INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
+- [INVMINT-8](../INVMINT-8--6cf2f907/task.md) — INVMINT-8: operator ONLINE session plane, server side — /v1/operator/session/{begin,compl… (done)
+- [INVMINT-9](../INVMINT-9--a1b1adba/task.md) — INVMINT-9: operator ONLINE session plane, client side — exported operator handshake in pa… (done)
 - [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 
 ---

@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**13 open / 14 total.** Full records live in `SPEC/ADMIN/<task>/task.md`.
+**13 open / 15 total.** Full records live in `SPEC/ADMIN/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -15,8 +15,8 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | ADMIN-4 | ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… | todo | P2 | [task.md](ADMIN-4--e12b4149/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [ADMIN-3](ADMIN-3--76bfce36/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-5 | ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… | todo | P2 | [task.md](ADMIN-5--fc0b4a88/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [ADMIN-4](ADMIN-4--e12b4149/task.md) [ADMIN-6](ADMIN-6--f92aa33f/task.md) [ADMIN-7](ADMIN-7--2147523d/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-6 | ADMIN-6: bounded, tail-tolerant STREAMING audit reader in internal/wal (no dir lock, torn… | todo | P2 | [task.md](ADMIN-6--f92aa33f/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [ADMIN-1](ADMIN-1--db334b3c/task.md) [ADMIN-7](ADMIN-7--2147523d/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
-| ADMIN-10 | ADMIN-10: online invite mint from the console (BLOCKED -- ruled out for now by D6; filed… | blocked | P3 | [task.md](ADMIN-10--958d66e8/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-11 | ADMIN-11: remove an agent from the console (BLOCKED on AUTH-4) | blocked | P3 | [task.md](ADMIN-11--07926508/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [AUTH-4](../AUTH/AUTH-4--a853261d/task.md) [ADMIN-4](ADMIN-4--e12b4149/task.md) [ADMIN-C3](ADMIN-C3--ca0653e3/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
+| ADMIN-12 | ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) | todo | P3 | [task.md](ADMIN-12--f7078389/task.md) | follow-up of [ADMIN-10](ADMIN-10--958d66e8/task.md) | [ADMIN-10](ADMIN-10--958d66e8/task.md) [INVMINT-11](../INVMINT/INVMINT-11--e0e64bd8/task.md) [TUI-31](../TUI/TUI-31--e853c875/task.md) [INVMINT-3](../INVMINT/INVMINT-3--8555e659/task.md) |
 | ADMIN-7 | ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) | todo | P3 | [task.md](ADMIN-7--2147523d/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [ADMIN-6](ADMIN-6--f92aa33f/task.md) [ADMIN-4](ADMIN-4--e12b4149/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-8 | ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… | todo | P3 | [task.md](ADMIN-8--7f550309/task.md) | blocks [TUI-22](../TUI/TUI-22--01d7b2ec/task.md)<br>relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md)<br>supersedes [CORE-5](../CORE/CORE-5--06c5b1f5/task.md) | [ADMIN-2](ADMIN-2--786e0de1/task.md) [CORE-5](../CORE/CORE-5--06c5b1f5/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-9 | ADMIN-9: the console enrols by redeeming an invite blob (BLOCKED on INVITE-GATE) | blocked | P3 | [task.md](ADMIN-9--8bb10db2/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [ADMIN-3](ADMIN-3--76bfce36/task.md) [ADMIN-4](ADMIN-4--e12b4149/task.md) |
@@ -24,10 +24,11 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | ADMIN-C2 | ADMIN-C2: \`agent-busctl report\` -- the node reporter: allow-list check, refuse-with-reaso… | todo | P3 | [task.md](ADMIN-C2--d31d77ff/task.md) | relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [ADMIN-C1](ADMIN-C1--9074f7f2/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-C3 | ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… | todo | P3 | [task.md](ADMIN-C3--ca0653e3/task.md) | blocks [TUI-23](../TUI/TUI-23--677db9a9/task.md)<br>relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [ADMIN-C2](ADMIN-C2--d31d77ff/task.md) [ADMIN-4](ADMIN-4--e12b4149/task.md) [ADMIN-2](ADMIN-2--786e0de1/task.md) [ADMIN-8](ADMIN-8--7f550309/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 
-## Closed tasks (1) — done, cancelled, superseded
+## Closed tasks (2) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
+| ADMIN-10 | ADMIN-10: TUI operator view — mint an invite from the TUI on a running bus, using the ope… | done | P1 | [task.md](ADMIN-10--958d66e8/task.md) | blocked by [INVMINT-3](../INVMINT/INVMINT-3--8555e659/task.md)<br>blocked by [INVMINT-4](../INVMINT/INVMINT-4--ea948fb0/task.md)<br>blocks [INVMINT-11](../INVMINT/INVMINT-11--e0e64bd8/task.md)<br>follow-up [TUI-31](../TUI/TUI-31--e853c875/task.md)<br>follow-up [ADMIN-12](ADMIN-12--f7078389/task.md)<br>relates to [TUI-4](../TUI/TUI-4--11898d9b/task.md) | [INVMINT-1](../INVMINT/INVMINT-1--1bed65a8/task.md) [INVMINT-10](../INVMINT/INVMINT-10--741d43af/task.md) [INVMINT-4](../INVMINT/INVMINT-4--ea948fb0/task.md) [INVMINT-5](../INVMINT/INVMINT-5--18f15aa9/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 | ADMIN-3 | ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… | superseded | P2 | [task.md](ADMIN-3--76bfce36/task.md) | relates to [TUI-1](../TUI/TUI-1--3ea68265/task.md)<br>superseded by [TUI-1](../TUI/TUI-1--3ea68265/task.md) | [ADMIN-1](ADMIN-1--db334b3c/task.md) [ADMIN-2](ADMIN-2--786e0de1/task.md) [ADMIN-4](ADMIN-4--e12b4149/task.md) [ADMIN-C2](ADMIN-C2--d31d77ff/task.md) [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) |
 
 ## Epic description

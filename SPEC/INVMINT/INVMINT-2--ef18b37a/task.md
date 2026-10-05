@@ -91,7 +91,6 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 - **blocked by** [AUTH-10](../../AUTH/AUTH-10--37993b49/task.md)
 - **blocked by** [INVMINT-1](../INVMINT-1--1bed65a8/task.md)
 - **blocks** [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md)
-- **blocks** [INVMINT-3](../INVMINT-3--8555e659/task.md)
 - **superseded by** [AUTH-10](../../AUTH/AUTH-10--37993b49/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -101,7 +100,7 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -114,8 +113,8 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 - [AUTH-7](../../AUTH/AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (todo)
 - [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) — CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… (blocked)
 - [CONV-SUCCESSION](../../CONV/CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)
-- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (todo)
-- [INVMINT-3](../INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (todo)
+- [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
+- [INVMINT-3](../INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
 
 ---
 

@@ -108,6 +108,7 @@ Decide, and record the decision.
 
 - **blocked by** [AUTH-10](../AUTH-10--37993b49/task.md)
 - **blocked by** [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md)
+- **relates to** [INVMINT-8](../../INVMINT/INVMINT-8--6cf2f907/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -156,6 +157,8 @@ Decide, and record the decision.
 - [DOCS-7](../../DOCS/DOCS-7--a98ffca6/task.md) — DOCS-7: Doc-truth sweep: enrolment is invite-gated (11 passages, 5 files) (todo)
 - [DOCS-8](../../DOCS/DOCS-8--1f955f09/task.md) — DOCS-8: Doc-truth sweep: relay is mounted, live and imported (17 passages) — incl. 3 \`MUS… (todo)
 - [DOCS-9](../../DOCS/DOCS-9--873417cb/task.md) — DOCS-9: P0-adjacent: reserve a relay wire-protocol version — the envelope is on the wire… (todo)
+- [INVMINT-8](../../INVMINT/INVMINT-8--6cf2f907/task.md) — INVMINT-8: operator ONLINE session plane, server side — /v1/operator/session/{begin,compl… (done)
+- [INVMINT-9](../../INVMINT/INVMINT-9--a1b1adba/task.md) — INVMINT-9: operator ONLINE session plane, client side — exported operator handshake in pa… (done)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 - [LIVE-6-FU-REVOKE-TOMBSTONE](../../LIVE/LIVE-6-FU-REVOKE-TOMBSTONE--578091f8/task.md) — LIVE-6-FU-REVOKE-TOMBSTONE: operator revocation must tombstone liveness (call Liveness().… (done)
 

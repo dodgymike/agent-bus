@@ -108,6 +108,7 @@ not put an admin capability on the agent surface.
 - **follow-up of** [AUTH-10-FU-ENROLSEAM](../AUTH-10-FU-ENROLSEAM--a83e9a13/task.md)
 - **follow-up of** [AUTH-10-FU-LABELAGREE](../AUTH-10-FU-LABELAGREE--7336077e/task.md)
 - **follow-up of** [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md)
+- **relates to** [INVMINT-8](../../INVMINT/INVMINT-8--6cf2f907/task.md)
 - **supersedes** [INVMINT-2](../../INVMINT/INVMINT-2--ef18b37a/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -134,6 +135,8 @@ not put an admin capability on the agent surface.
 - [AUTH-10-FU-ENROLSEAM](../AUTH-10-FU-ENROLSEAM--a83e9a13/task.md) — AUTH-10-FU-ENROLSEAM: cross-plane certificate uniqueness is one-directional — Service.Enr… (todo)
 - [AUTH-10-FU-LABELAGREE](../AUTH-10-FU-LABELAGREE--7336077e/task.md) — AUTH-10-FU-LABELAGREE: no test asserts the label-differs-still-silent path that two docum… (todo)
 - [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md) — AUTH-10-WIRING: wire the operator principal into cmd/agent-bus/main.go — until this lands… (done)
+- [INVMINT-10](../../INVMINT/INVMINT-10--741d43af/task.md) — INVMINT-10: \`agent-bus operator whoami\` — the CLI for the online operator plane; \`operato… (done)
+- [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
 - [a1b59f8e-57f6-42f1-8b2d-187efdbf3575](../../PROCESS/Spec-Server-fresh-namespace-reservation-auto-seed-missed--a1b59f8e/task.md) — Spec Server: fresh-namespace reservation auto-seed missed existing AUTH-9/AUTH-10 keys (todo)
 - [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](../../UNASSIGNED/Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) — Reservation counters silently drift stale and hand out COLLIDING task keys (RELAY, DOCS,… (todo)
 
