@@ -156,4 +156,12 @@ var (
 	// of them would be redeemable again. A Store with no log may still be
 	// READ (Lookup) and REBUILT (Apply), because neither claims durability.
 	ErrNotDurable = errors.New("invite: this invite store has no durable log")
+
+	// ErrMintWithdrawn reports an online mint retry whose idempotency key
+	// minted an invite that replay later WITHDREW, because a record for it
+	// could not be decoded (Store.Apply; it may have been revoked or redeemed
+	// by a newer binary). The key stays bound to that invite, so the retry is
+	// REFUSED rather than answered with a second invite: one key, one invite
+	// (invariant 10). Nothing was written. The remedy is a new idempotency key.
+	ErrMintWithdrawn = errors.New("invite: the invite this mint key created was withdrawn")
 )

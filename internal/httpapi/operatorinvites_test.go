@@ -530,3 +530,179 @@ func TestInviteMintRouteMountRequiresFingerprintAndStore(t *testing.T) {
 		t.Fatal("the mint route is not mounted on a fully configured server")
 	}
 }
+
+// TestInviteMintRouteRetryBeforeValidate: a request this route's limits now
+// reject is still answered as a RETRY when its key already minted an invite
+// with the same payload (INVMINT-3-FU-RETRY-BEFORE-VALIDATE, invariant 10).
+// The original is seeded through Apply as a record minted by an earlier binary
+// whose maximum lifetime was longer than invite.MaxTTL.
+func TestInviteMintRouteRetryBeforeValidate(t *testing.T) {
+	r, ml := newMemMintRig(t)
+	op := r.addOperator("oldretrier")
+	tok := r.handshake(op)
+
+	overTTL := int64(invite.MaxTTL/time.Second) + 3600
+	now := time.Now().UTC().Truncate(time.Second)
+	seed := invite.Record{
+		ID:           "inv-oooooooooooooooo",
+		BusID:        opTestBusID,
+		SecretDigest: invite.HashSecret("the earlier binary's secret"),
+		Label:        "old",
+		CreatedAt:    now,
+		ExpiresAt:    now.Add(time.Duration(overTTL) * time.Second),
+		State:        invite.StateOpen,
+		MintedBy:     op.id,
+		MintKey:      invite.MintKeyDigest(op.id, "k-old"),
+		MintPayload:  invite.MintPayloadDigest("old", overTTL),
+	}
+	body, err := seed.Encode()
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	if err := r.invites.Apply(wal.Committed{PrepareIndex: 1, CommitIndex: 2, Entry: wal.Entry{Kind: invite.RecordKind, Body: body}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	// Same key, same over-limit payload: 200 with the ORIGINAL invite.
+	again := r.mint(op.client, tok, mintBody("old", overTTL, "k-old"))
+	if again.status != http.StatusOK {
+		t.Fatalf("retry of an over-limit original = %d, want 200; body %s", again.status, again.body)
+	}
+	var rep OperatorInviteMintResponse
+	opDecode(t, again.body, &rep)
+	if !rep.SecretUnavailable || rep.InviteID != seed.ID || rep.InviteSecret != "" {
+		t.Fatalf("retry body %+v, want the original %s with secret_unavailable and no secret", rep, seed.ID)
+	}
+
+	// Same key, different over-limit payload: 409 key reuse, not 400.
+	if got := r.mint(op.client, tok, mintBody("other", overTTL, "k-old")); got.status != http.StatusConflict || got.body != `{"error":"`+inviteMintKeyReuse+`"}`+"\n" {
+		t.Fatalf("key reuse with an over-limit payload = %d %s, want 409 key reuse", got.status, got.body)
+	}
+	// Same key, invalid label: 409 key reuse as well.
+	if got := r.mint(op.client, tok, mintBody("a\x1bb", 60, "k-old")); got.status != http.StatusConflict {
+		t.Fatalf("key reuse with an invalid label = %d %s, want 409", got.status, got.body)
+	}
+	// A fresh key with the same over-limit lifetime, or an invalid label: 400.
+	if got := r.mint(op.client, tok, mintBody("old", overTTL, "k-fresh")); got.status != http.StatusBadRequest || !strings.Contains(got.body, inviteMintBadTTL) {
+		t.Fatalf("fresh over-limit mint = %d %s, want 400 bad ttl", got.status, got.body)
+	}
+	if got := r.mint(op.client, tok, mintBody("a\x1bb", 60, "k-fresh2")); got.status != http.StatusBadRequest || !strings.Contains(got.body, inviteMintBadLabel) {
+		t.Fatalf("fresh invalid-label mint = %d %s, want 400 bad label", got.status, got.body)
+	}
+	// Operator B's identical key text is a different key: 400.
+	opB := r.addOperator("otherop")
+	tokB := r.handshake(opB)
+	if got := r.mint(opB.client, tokB, mintBody("old", overTTL, "k-old")); got.status != http.StatusBadRequest {
+		t.Fatalf("another operator's over-limit mint with the same key text = %d %s, want 400", got.status, got.body)
+	}
+	if ml.writes() != 0 {
+		t.Fatalf("durable writes = %d, want 0: a retry or a refusal wrote an invite", ml.writes())
+	}
+}
+
+// TestInviteMintRouteConcurrentIdenticalRequestsMintOnce sends the SAME body
+// over several concurrent HTTP requests, so they all carry the same
+// idempotency key and the same payload. Run under -race: exactly one request
+// must mint (201), every other must be answered either with the original
+// invite (200, the legitimate retry) or ErrMintInFlight (409, a retry caught
+// between the key lookup and the durable write) -- and never a second durable
+// write (invariant 10, INVMINT-3-FU-RETRY-BEFORE-VALIDATE's ReplayMint lookup
+// and MintOnline's own race-closing lock are exercised together here, through
+// the handler rather than directly against the store).
+func TestInviteMintRouteConcurrentIdenticalRequestsMintOnce(t *testing.T) {
+	r, ml := newMemMintRig(t)
+	op := r.addOperator("httpracer")
+	tok := r.handshake(op)
+	body := mintBody("race", 600, "k-http-race")
+
+	const n = 12
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ids := map[string]bool{}
+	created := 0
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got := r.mint(op.client, tok, body)
+			mu.Lock()
+			defer mu.Unlock()
+			switch got.status {
+			case http.StatusCreated:
+				created++
+				var rep OperatorInviteMintResponse
+				opDecode(t, got.body, &rep)
+				ids[rep.InviteID] = true
+			case http.StatusOK:
+				var rep OperatorInviteMintResponse
+				opDecode(t, got.body, &rep)
+				ids[rep.InviteID] = true
+			case http.StatusConflict:
+				// ErrMintInFlight: legitimate, nothing minted by this request.
+			default:
+				t.Errorf("concurrent identical mint = %d, want 201, 200 or 409; body %s", got.status, got.body)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if created != 1 {
+		t.Fatalf("%d of %d concurrent identical requests returned 201, want exactly 1", created, n)
+	}
+	if len(ids) != 1 {
+		t.Fatalf("%d distinct invite ids returned across %d concurrent requests, want 1", len(ids), n)
+	}
+	if ml.writes() != 1 {
+		t.Fatalf("durable writes = %d, want 1: a concurrent retry or in-flight refusal minted a second invite", ml.writes())
+	}
+}
+
+// TestInviteMintRouteRetryBeforeValidateWithdrawnKey: when replay withdrew the
+// invite an idempotency key minted (a later record for it could not be
+// decoded), a retry with that key is 409, not a second invite.
+func TestInviteMintRouteRetryBeforeValidateWithdrawnKey(t *testing.T) {
+	r, ml := newMemMintRig(t)
+	op := r.addOperator("withdrawnkey")
+	tok := r.handshake(op)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	seed := invite.Record{
+		ID:           "inv-wwwwwwwwwwwwwwww",
+		BusID:        opTestBusID,
+		SecretDigest: invite.HashSecret("withdrawn secret"),
+		Label:        "w",
+		CreatedAt:    now,
+		ExpiresAt:    now.Add(time.Hour),
+		State:        invite.StateOpen,
+		MintedBy:     op.id,
+		MintKey:      invite.MintKeyDigest(op.id, "k-withdrawn"),
+		MintPayload:  invite.MintPayloadDigest("w", 3600),
+	}
+	body, err := seed.Encode()
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	if err := r.invites.Apply(wal.Committed{PrepareIndex: 1, CommitIndex: 2, Entry: wal.Entry{Kind: invite.RecordKind, Body: body}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	undecodable := []byte(`{"id":"` + seed.ID + `","state":"revoked","revoked_by":"op:newer-binary"}`)
+	if err := r.invites.Apply(wal.Committed{PrepareIndex: 3, CommitIndex: 4, Entry: wal.Entry{Kind: invite.RecordKind, Body: undecodable}}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	for _, b := range []map[string]interface{}{mintBody("w", 3600, "k-withdrawn"), mintBody("w", int64(invite.MaxTTL/time.Second)+1, "k-withdrawn")} {
+		got := r.mint(op.client, tok, b)
+		if got.status != http.StatusConflict || got.body != `{"error":"`+inviteMintWithdrawn+`"}`+"\n" {
+			t.Fatalf("retry with a withdrawn invite's key = %d %s, want 409 %q", got.status, got.body, inviteMintWithdrawn)
+		}
+		if strings.EqualFold(got.header.Get("Connection"), "close") {
+			t.Fatal("the refusal set Connection: close; invariant 10 forbids disconnecting here")
+		}
+	}
+	if ml.writes() != 0 {
+		t.Fatalf("durable writes = %d, want 0: a second invite was minted under a withdrawn key", ml.writes())
+	}
+	if got := r.mint(op.client, tok, mintBody("w", 3600, "k-new")); got.status != http.StatusCreated {
+		t.Fatalf("a new key = %d %s, want 201", got.status, got.body)
+	}
+}

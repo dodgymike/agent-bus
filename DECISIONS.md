@@ -10615,3 +10615,51 @@ Accepted. Not keyed on the client-certificate fingerprint: a caller can mint unl
 certificates, so that key would not limit anything. Remaining limitation (security LOW-3): clients
 sharing the operator's source address share the operator bucket; documented in CONTRACTS-HTTP.md and
 CONTRACTS-CLI.md.
+
+## 2026-10-05 — Three invite-store follow-ups: a mismatched-attribution closing record now closes, an undecodable record now withdraws the invite it names, and a keyed retry is answered before validation
+
+Context: `INVMINT-3-FU-TERMINAL-RESTART` (task `986fb189`), `INVMINT-3-FU-RETRY-BEFORE-VALIDATE`
+(task `59a5a44d`), and `fa75953c` (counting what replay discards; withdrawing an invite named by an
+undecodable record) — `internal/invite/store.go`, `record.go`, `internal/httpapi/operatorinvites.go`.
+
+**(i) A closing record with mismatched mint attribution now closes the invite instead of being
+refused.** This narrows INVMINT-3's attribution check (2026-10-04 entry above, "the record carries
+different mint attribution... is refused") for the open-to-terminal direction only; when the existing record is terminal, or the
+incoming record is open, the refusal is unchanged.
+Before this change, a revocation or redemption whose `minted_by`/`mint_key_sha256`/
+`mint_payload_sha256` did not match the existing OPEN record's — including one carrying none of the
+three at all — was refused on replay, and the invite came back OPEN and redeemable after a restart: fail-open. The
+record is now applied; the invite closes; the ORIGINAL attribution is kept, so neither the mint key
+index nor `minted_by` moves. A closing record with no attribution logs WARN; one with different
+attribution logs ERROR. Fail-closed beats a strict attribution check here: availability of a
+correctly CLOSED invite wins over refusing a record that disagrees about who minted it.
+
+**(ii) Undecodable invite records now withdraw the invite they name.** Before this, a record
+`DecodeRecord` refused was a no-op for the invite it was for: it kept whatever state an earlier
+record had given it, which left it OPEN if the undecodable record was its only closing record — the
+same fail-open shape as (i), reached by a format change instead of mismatched attribution. Now: if
+the undecodable body's `"id"` field (read leniently, trusting nothing else in the body) names a
+well-formed invite id, that invite is WITHDRAWN — an OPEN record for it is removed from the table
+(it becomes UNKNOWN and is refused), and the id is remembered for the rest of the process's life so
+a later, readable OPEN record cannot re-open it. A REDEEMED/REVOKED record is left as is. This is
+fail-closed for a rollback past a record-format change: the cost is availability of that one
+invite. If it was online-minted, its mint key is KEPT as a tombstone pointing at the withdrawn id,
+and a retry with that key is refused `ErrMintWithdrawn` (409) instead of minting a second invite.
+(The first version of this change deleted the key, so a retry minted a fresh invite; reviewer and
+reliability-reviewer both rejected that: a withdrawal can happen while the invite is still live,
+unlike the retention sweep's `expires_at + SpentRetention` horizon, so one key could admit two
+agents — invariant 10's "no operation may be applied twice".) Nothing on disk changes: the withdrawn-id set is memory only, rebuilt by replay
+on every start, bounded at `invite.MaxInvites`; an overflow is logged at ERROR and counted, not
+silently dropped.
+
+**(iii) A keyed mint now answers a legitimate retry before validating the label and TTL.**
+Previously the route, and the store underneath it, checked `label`/`ttl_seconds` against the
+current limits before ever looking at the idempotency key, so a retry of a request that was VALID
+when it was minted could be refused `400` if a limit had since been lowered — a smaller `MaxTTL`
+across a restart, for example. That collapses invariant 10's "same key, same payload is a legitimate
+retry" into "same key, same payload, AND still within TODAY's limits": the original mint is never
+re-validated against limits that postdate it, so the retry must return the original invite, not a
+validation error. The route now looks the key up first (`invite.Store.ReplayMint`, read-only — it
+mints, validates and writes nothing) and falls through to the existing `400` only on a miss; the
+store's own `mint()` performs the identical lookup before its own label/TTL checks. A key reused
+with a DIFFERENT payload is still `409`, whatever the payload's own validity.

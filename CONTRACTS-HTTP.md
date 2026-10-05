@@ -2894,6 +2894,29 @@ idempotency_key is in progress; retry"}` with **`Retry-After: 1`**
 (`invite.ErrMintInFlight`) — so two concurrent retries cannot mint two invites. The retry check runs
 BEFORE the open-invite cap, so a retry is never refused for capacity the original mint is using.
 
+**The retry check now also runs BEFORE this route's own `label`/`ttl_seconds` validation
+(`INVMINT-3-FU-RETRY-BEFORE-VALIDATE`, 2026-10-05) — read this before assuming a `400` above is
+decided first.** A request whose `label` or `ttl_seconds` fails the table above is no longer refused
+`400` outright: the route looks the idempotency key up first (`invite.Store.ReplayMint`, read-only —
+it mints, validates and writes nothing). Same key + same payload (computed over the `label`/
+`ttl_seconds` as sent, before validation) is **200** with the original invite, exactly as the
+paragraph above describes. Same key + different payload is **409** key-reuse, exactly as above. Only
+a MISS — the key has not minted a retained invite — falls through to the `400` the table above
+describes. `invite.Store.MintOnline` applies the identical ordering internally, so the rule holds for
+any other caller of the store, not just this route: a retry of a request that was valid when it was
+MADE still returns the original invite even if a limit has since been tightened to exclude it — for
+example a lowered `invite.MaxTTL` across a restart (invariant 10: the original is never re-validated
+against limits that postdate it). This cannot mint something the limits in force at mint time would
+have refused — `ReplayMint`'s hit still requires the SAME payload digest the original invite was
+minted with, so the request that gets through is the same request that was accepted before.
+
+**409 withdrawn key (2026-10-05, task `fa75953c-59aa-4825-8ecf-ce34825eb335`).** If the invite a key
+minted was WITHDRAWN at replay (a later record for it could not be decoded; see
+`CONTRACTS-ONDISK.md`, "Replay narrows the fail-open exception above"), a request with that key —
+any payload, valid or not — is **409** with body `{"error":"the invite this idempotency_key minted
+was withdrawn when the bus started; mint with a new idempotency_key"}`, logged at WARN, connection
+kept, nothing written (`invite.ErrMintWithdrawn`). One key never mints two invites.
+
 **Capacity.**
 
 | Status | Body | When |

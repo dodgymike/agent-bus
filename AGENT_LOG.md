@@ -9327,3 +9327,63 @@ flight when a revoke landed, detail line wrapped, reason prompt names `revID` �
 LOW 4, participant.go/monitor.go tab legends lacking key 5, is out of boundary and left as a
 follow-up). security COMPLETED PASS (1 LOW, same as reviewer LOW 3, fixed and re-verified PASS).
 Full `go test -race ./... -timeout 40m` after the fixes: EXIT=0, 23 packages ok, 0 FAIL.
+
+## 2026-10-05 — Three invite-store follow-ups: INVMINT-3-FU-TERMINAL-RESTART, INVMINT-3-FU-RETRY-BEFORE-VALIDATE, fa75953c (count invite records discarded on WAL replay; withdraw an invite named by an undecodable record)
+
+Tasks `986fb189-eee6-4e17-8ebf-9894368b4dbc`, `59a5a44d-444d-4937-843e-64f56a9ba875`,
+`fa75953c-59aa-4825-8ecf-ce34825eb335`. Invariants read in full: 1, 4, 5, 6, 10.
+
+Files changed: `internal/invite/store.go`, `internal/invite/record.go`,
+`internal/invite/store_test.go`, `internal/invite/invmint3fu_test.go` (new),
+`internal/httpapi/operatorinvites.go`, `internal/httpapi/operatorinvites_test.go`,
+`cmd/agent-bus/main.go` (one attribute added to the "invite table recovered" startup log line).
+
+Behaviour, three pieces sharing the replay path:
+
+- A terminal (revoked/redeemed) record whose mint attribution differs from the existing OPEN
+  record's — including one carrying no attribution at all — is now APPLIED (closes the invite) with
+  the ORIGINAL attribution kept, logging WARN when the closing record's attribution is absent and
+  ERROR when it differs. Previously refused, which left the invite OPEN across a restart.
+- `Store.Apply` now reads an undecodable record's raw `"id"` field leniently; if it passes
+  `ValidateInviteID`, the invite it names is WITHDRAWN — an existing OPEN record is removed from
+  memory (becomes UNKNOWN, refused) and the id is remembered for the process's life (bounded at
+  `MaxInvites`, overflow logged ERROR and counted) so a later OPEN record for the same id is also
+  refused. A REDEEMED/REVOKED record is left as is. Nothing on disk changes; no new field, no
+  format/version bump.
+- `Store.Discards()` reports `Undecodable`/`Unattributed`/`Refused`/`Withdrawn`/`Unremembered`;
+  `Attach` logs one ERROR summary when `Total() > 0`; the server's "invite table recovered" startup
+  INFO line gains `invite_records_discarded`.
+- `POST /v1/operator/invites/mint`: a request whose `label`/`ttl_seconds` fails this route's
+  validation now consults `Store.ReplayMint` FIRST — same key + same payload is `200` with the
+  original invite, same key + different payload is `409` key-reuse, a miss falls through to the
+  existing `400`. `invite.Store.mint()` applies the identical ordering internally, so a retry of a
+  mint made under a since-lowered `MaxTTL` still returns the original rather than being revalidated
+  against the new limit.
+
+RED-first evidence (quoted from the pre-fix failures, per task):
+- `TestInviteMintRouteTerminalSurvivesRestart`: `"after restart the online-minted invite is open,
+  want revoked"`.
+- `TestInviteMintRouteRetryBeforeValidate`: `ErrInvalidTTL`, `"40h0m0s exceeds the maximum invite
+  lifetime of 24h0m0s"` on a retry that should have returned the original.
+- `TestInviteReplayDiscard`: discard counts at zero / the invite still present in the table after an
+  undecodable closing record.
+- `internal/httpapi` route test: `"retry of an over-limit original = 400, want 200"`.
+
+Gates: see task notes (reviewer and security runs are still in progress as of this entry).
+
+Docs updated: `CONTRACTS-ONDISK.md` (new subsection under "The durable invite record" — the
+narrowed attribution check, the withdraw-on-undecodable-record rule, `Store.Discards()`/`Attach`'s
+summary line, and the "invite table recovered" startup line's new field, which was previously
+undocumented in this file); `CONTRACTS-HTTP.md` (`POST /v1/operator/invites/mint`'s idempotency
+paragraph — the retry check now also precedes label/TTL validation); `DECISIONS.md` (2026-10-05
+entry, three numbered decisions). `AGENT_PROTOCOL.md` and the CLI were not touched: no new route,
+flag, or agent-facing capability — the behaviour change is entirely in replay and in an existing
+route's validation order.
+
+### 2026-10-05 — gate round 1 on the three invite-store follow-ups (986fb189, 59a5a44d, fa75953c)
+
+security: PASS (note on 59a5a44d). reliability-reviewer: PASS with follow-ups (note on fa75953c). reviewer: CHANGES-REQUESTED (note on 986fb189): withdrawing an online-minted invite deleted its mint key, so a retry with that key minted a second invite (invariant 10), and DECISIONS (ii) wrongly called that the same horizon as the retention sweep. Fixed: the mint key is kept as a tombstone; `replayMintLocked` returns `invite.ErrMintWithdrawn`, mapped to 409 on `POST /v1/operator/invites/mint`. New tests: `TestInviteReplayDiscard/across_a_real_restart` (assertion reversed: retry now refused, nothing written) and `TestInviteMintRouteRetryBeforeValidateWithdrawnKey`. DECISIONS (ii), CONTRACTS-ONDISK (b) and CONTRACTS-HTTP updated. Also replaced the bare `fa75953c` in code comments with the full task UUID. Re-review requested from reviewer and reliability-reviewer.
+
+### 2026-10-05 — gate round 2 on the three invite-store follow-ups (986fb189, 59a5a44d, fa75953c)
+
+After the tombstone fix: full suite `go test -race ./... -timeout 40m`, working-tree @ fb68614, exit 0, 23 packages ok. proof-check.sh: TerminalSurvivesRestart PASS (5), RetryBeforeValidate PASS (3), ReplayDiscard PASS (8). reviewer: PASS (986fb189). reliability-reviewer: PASS (fa75953c). security: PASS (59a5a44d). Follow-ups filed, not done here: snapshot DiscardCounts at Attach and expose it to operators; tombstone the mint key when an undecodable record precedes its OPEN record (no current writer produces that order).

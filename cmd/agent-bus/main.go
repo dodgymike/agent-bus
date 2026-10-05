@@ -1277,6 +1277,7 @@ func run(cfg Config) error {
 	lg.Info("invite table recovered and REDEEMABLE, and ENROLMENT IS NOW INVITE-ONLY (invariant 3): POST /v1/enroll presenting NO invite is refused 403, and a presented invite is spent atomically with the enrolment it authorises in ONE durable transaction. Agents already enrolled are UNAFFECTED and do not re-enrol. To admit a NEW agent you must STOP the bus, run `agent-bus invite mint`, and restart -- minting takes the data directory's exclusive lock that this process is holding",
 		"bus_id", busID,
 		"invites_recovered", inviteStore.Len(),
+		"invite_records_discarded", inviteStore.Discards().Total(),
 		"enrolment_invite_required", enrolmentInviteRequired,
 	)
 	// The operator plane's own recovery line, and it is EVIDENCE, not decoration:

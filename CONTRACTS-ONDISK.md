@@ -1412,6 +1412,85 @@ which leaves a bug in this package as the realistic cause. It is bounded, not el
 operator seeing that ERROR line should revoke the named invite rather than assume the discard was
 safe.
 
+### Replay narrows the fail-open exception above, and counts what it discards (`fa75953c` / `INVMINT-3-FU-TERMINAL-RESTART` / `INVMINT-3-FU-RETRY-BEFORE-VALIDATE`, 2026-10-05)
+
+**(a) A closing record with mismatched mint attribution now CLOSES the invite instead of being
+refused — narrowing the attribution check above, for the open->terminal direction only.**
+`upsertLocked` still refuses ANY record whose `minted_by`/`mint_key_sha256`/`mint_payload_sha256`
+disagrees with the record already in the table when the existing record is TERMINAL or the incoming
+record is OPEN. It is narrowed for exactly one shape: an existing OPEN record followed by a TERMINAL
+(revoked/redeemed) record whose attribution differs — including a terminal record carrying NONE of
+the three fields at all, which is what a from-scratch terminal record or a hand-damaged record
+would look like. That terminal
+record is now APPLIED, the invite closes, and the ORIGINAL (open) record's attribution is KEPT —
+neither the mint idempotency index nor `minted_by` moves. A closing record with NO attribution logs
+WARN; one with DIFFERENT attribution logs ERROR. Reason: refusing it left the invite OPEN and
+redeemable after a restart — the same fail-open shape the paragraph above already names, reached
+here by a mismatched-attribution record rather than an undecodable one. `Revoke`/`Redeem` already
+copy the original attribution onto the record they write today, so this path is reached only by a
+record built some other way (a hand-damaged one, or a future writer that does not copy attribution).
+
+**(b) An invite record `DecodeRecord` refuses is no longer a no-op for the invite it names — it is
+WITHDRAWN.** `DecodeRecord` still refuses the same shapes it always did (an unknown field, a
+malformed timestamp, a redemption missing its fingerprint, and so on), and the record is still
+discarded. What changed is what happens to the invite it was for: `Store.Apply` reads the raw JSON
+body leniently for an `"id"` field alone, trusting nothing else in the body. If that id passes
+`ValidateInviteID` (the same shape check a client-supplied id is held to), the invite it names is
+WITHDRAWN:
+
+- an OPEN record already in the table for that id is REMOVED — the invite becomes UNKNOWN, `Begin`
+  refuses it `ErrUnknownInvite`. Its mint idempotency key is KEPT as a tombstone pointing at the
+  withdrawn id: a later online mint retry presenting that key, with any payload, is refused
+  `invite.ErrMintWithdrawn` (HTTP 409) and nothing is written, so one key never mints two invites
+  (invariant 10). The tombstone lives as long as the withdrawn-set entry; if the id could not be
+  remembered (set full), the key is dropped too;
+- the id is remembered in memory for the rest of the process's life, bounded at `invite.MaxInvites`
+  (the same cap `Store.invites` itself is bounded at), so a LATER, READABLE open record for the same
+  id is also refused rather than re-opening it;
+- a REDEEMED or REVOKED record already in the table is left exactly as it is — it is already closed,
+  and keeping it keeps its own retry answerable.
+
+If the undecodable body carries no readable id (not JSON, or an id failing `ValidateInviteID`),
+nothing is withdrawn — unchanged from before this task. **Nothing on disk changes.** The
+withdrawn-id set is pure memory, rebuilt from scratch by replay every time the process starts; this
+is not a new field, record kind, or format/version bump. If the set fills — more distinct withdrawn
+ids in one replay than `MaxInvites`, reachable only by a log holding far more undecodable records
+than the retained-invite cap — the overflow id is NOT remembered, and is logged at ERROR naming the
+id and the limit; an open record for that id arriving later in the log would then not be refused.
+
+Reason: an undecodable record is most often one a NEWER binary wrote — a revocation or redemption
+carrying a field this binary does not know — read after a rollback. It was previously a pure no-op:
+the invite kept whatever state replay had already given it, which left it OPEN if the undecodable
+record was its only closing record — fail-open, the same shape (a) above closes for a mismatched
+but DECODABLE record. Withdrawing it is fail-closed instead: the cost is availability of that one
+invite, not a second redemption.
+
+**(c) `Store.Discards()` and the `Attach` ERROR summary.** `Store.Discards() DiscardCounts` reports,
+since the store was built: `Undecodable` (every record `DecodeRecord` refused), `Unattributed` (the
+subset of `Undecodable` naming no readable invite id, so nothing could be withdrawn), `Refused`
+(every record `upsertLocked` itself refused — a backwards transition, differing attribution in the
+NOT-narrowed direction, the capacity bound, an OPEN record for an already-withdrawn id),
+`Withdrawn` (OPEN invites removed by (b); NOT added to `Total()`, since the undecodable record that
+caused it is already counted there), and `Unremembered` (undecodable records naming an id the
+withdrawn set was too full to remember; also not added to `Total()`). `Total()` is
+`Undecodable + Refused`. `Store.Attach` — which runs once, right after `wal.Open` has replayed the
+log into this store — logs ONE line at ERROR when `Total() > 0`, carrying all five counts
+(`invite_records_discarded`, `undecodable`, `undecodable_without_invite_id`, `refused`,
+`open_invites_withdrawn`, `withdrawn_ids_not_remembered`); nothing is logged when nothing was
+discarded. Each individual discard already has its own ERROR line from `Apply`/
+`discardUndecodableLocked`; this is the total, so a rollback past a record-format change is visible
+at startup even without grepping for the per-record lines.
+
+`cmd/agent-bus/main.go`'s own startup line — `"invite table recovered and REDEEMABLE..."`, INFO,
+previously undocumented in this file — now also carries `invite_records_discarded`
+(`inviteStore.Discards().Total()`), alongside the existing `invites_recovered` (`inviteStore.Len()`).
+See `## The write-ahead log at startup` above for the generic `wal.Open` recovery line this one sits
+beside at process start; the invite line is bus-specific (`cmd/agent-bus/main.go`), not part of
+`internal/wal`'s own line, and is not otherwise documented in that section.
+
+No new record field, `ondisk-format-version` bump, or WAL record type. `DecodeRecord`'s accepted
+field set is unchanged.
+
 **No new HTTP route, CLI flag, env var, or header was introduced by this task.** `INVITE-GATE` owns
 the `POST /v1/enroll` wire shape that will present an invite secret; `INVITE-MINT`/`INVITE-REVOKE` own
 the operator-facing surface for minting and revoking one. Nothing in this section is reachable by an

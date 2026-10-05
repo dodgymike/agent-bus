@@ -184,7 +184,10 @@ type Record struct {
 	// record for the same invite stays in force: rollback would re-open a
 	// revoked invite (fail-open). The operator that revoked online is in the
 	// bus log line "online invite revoke" instead. DECISIONS.md 2026-10-04
-	// (INVMINT-5).
+	// (INVMINT-5). Binaries from task fa75953c-59aa-4825-8ecf-ce34825eb335 (2026-10-05) on WITHDRAW an invite
+	// named by an undecodable record (Store.Apply), which closes this hole for
+	// rollbacks to them; binaries older than that still have it, so the rule
+	// against new fields here stands.
 	RevokedReason string
 
 	// MintedBy is the operator id ("op:<bus-id>.<name>-<suffix>") that minted

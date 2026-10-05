@@ -2353,39 +2353,27 @@ func TestInviteApplyDiscardsARedeemedRecordWithoutItsFingerprint(t *testing.T) {
 				t.Fatalf("Apply returned err = %v, want nil ALWAYS", err)
 			}
 
-			// THE EFFECT FIRST, the log line second: if the refusal is ever
-			// removed, the failure an operator should read is "the invite was
-			// spent", not "nothing was logged".
+			// THE EFFECT FIRST, the log line second: if DecodeRecord ever stops
+			// refusing this record, the failure an operator should read is "the
+			// invite was spent", not "nothing was logged".
+			// Both shapes end the same way (task
+			// fa75953c-59aa-4825-8ecf-ce34825eb335): an undecodable record
+			// that names an invite WITHDRAWS it, so a seeded OPEN invite becomes
+			// UNKNOWN rather than staying redeemable, and with no earlier record it
+			// stays unknown. Either way the zero fingerprint is never matched: there
+			// is no stored result to hand anybody, and Begin refuses.
 			rec, found := st.Lookup(id)
-			if tc.seedOpen {
-				if !found {
-					t.Fatalf("the seeded open record disappeared; a refused record must leave the state already in memory")
+			if found {
+				t.Fatalf("after a redeemed record with no payload fingerprint the invite is still in the table (%s); it must be withdrawn (UNKNOWN), and it must never be spent by that record", rec.State)
+			}
+			for _, fp := range []idem.Fingerprint{{}, fingerprintOf("payload")} {
+				r, err := st.Begin(invite.RedeemRequest{InviteID: id, Secret: secret, Key: testKey, Fingerprint: fp})
+				if !errors.Is(err, invite.ErrUnknownInvite) {
+					t.Fatalf("Begin with fingerprint %x after the discard: (%v, %v), want ErrUnknownInvite; a request carrying an ALL-ZERO fingerprint must never be answered as a legitimate retry", fp[:4], r, err)
 				}
-				if rec.State != invite.StateOpen {
-					t.Fatalf("a redeemed record with no payload fingerprint SPENT the invite (state %s); Store.Begin would then replay the original enrolment result to a request carrying no fingerprint at all", rec.State)
-				}
-				// The exploit shape, refused at the source: a request carrying the
-				// ZERO fingerprint is not handed a stored result, because there is
-				// no stored result to hand it.
-				r, err := st.Begin(invite.RedeemRequest{InviteID: id, Secret: secret, Key: testKey})
-				if err != nil {
-					t.Fatalf("Begin against the surviving open record: %v", err)
-				}
-				if r.Outcome() != invite.OutcomeReserved {
-					t.Fatalf("a request carrying an ALL-ZERO fingerprint got outcome %s, want %s: it was answered as a legitimate retry", r.Outcome(), invite.OutcomeReserved)
-				}
-				if got := r.Result(); got != nil {
-					t.Fatalf("a request carrying an ALL-ZERO fingerprint was replayed a stored result: %s", got)
-				}
-				r.Abort()
-			} else {
-				if found {
-					t.Fatalf("a redeemed record with no payload fingerprint was APPLIED: %+v", rec)
-				}
-				// Fail-closed: the invite is UNKNOWN and therefore unredeemable.
-				if _, err := st.Begin(invite.RedeemRequest{InviteID: id, Secret: secret, Key: testKey, Fingerprint: fingerprintOf("payload")}); !errors.Is(err, invite.ErrUnknownInvite) {
-					t.Fatalf("an invite discarded at replay answers %v, want ErrUnknownInvite", err)
-				}
+			}
+			if d := st.Discards(); d.Undecodable != 1 || (tc.seedOpen && d.Withdrawn != 1) {
+				t.Fatalf("Discards() = %+v, want the record counted as undecodable (and the seeded open invite as withdrawn)", d)
 			}
 
 			// Silent discard is the defect, not discard itself.

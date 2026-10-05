@@ -143,6 +143,18 @@ type Store struct {
 	// digest is refused ErrMintInFlight rather than minting a second invite.
 	pendingMintKeys map[idem.Fingerprint]struct{}
 
+	// withdrawn holds the ids named by invite records Apply could NOT decode
+	// (task fa75953c-59aa-4825-8ecf-ce34825eb335). Such a record may be a revocation or a redemption written by
+	// a newer binary, so the invite it names is treated as possibly closed: an
+	// OPEN record for it is removed from the table, and a later OPEN record is
+	// refused. It is rebuilt by replay on every start and bounded at
+	// maxInvites; see Apply.
+	withdrawn map[string]struct{}
+
+	// discards counts what Apply discarded, for the startup report. See
+	// Discards.
+	discards DiscardCounts
+
 	// dummyDigest is compared against when an invite id is UNKNOWN, so the
 	// hash-and-compare work Begin does is identical either way and the id's
 	// existence is not handed over by timing. It is per-store crypto/rand
@@ -192,6 +204,7 @@ func NewStore(o StoreOptions) (*Store, error) {
 
 		mintKeys:        make(map[idem.Fingerprint]string),
 		pendingMintKeys: make(map[idem.Fingerprint]struct{}),
+		withdrawn:       make(map[string]struct{}),
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -250,7 +263,54 @@ func (s *Store) Attach(d DurableLog) error {
 		return errors.New("invite: attaching the durable log: already attached; a store is bound to exactly one durable log, and a second would give one in-memory invite table two durable histories")
 	}
 	s.durable = d
+	// Attach runs once, after wal.Open has replayed the log into this store,
+	// so this is the end of replay: report what it discarded. Each discard
+	// already has its own ERROR line from Apply; this one line is the total,
+	// so a rollback past a record-format change is visible at startup.
+	if d := s.discards; d.Total() > 0 {
+		s.log.Error("invite replay DISCARDED records; see the per-record ERROR lines above for each one. An undecodable record may be a revocation or redemption written by a newer binary: an open invite it named has been made UNKNOWN (refused) rather than left open",
+			"invite_records_discarded", d.Total(),
+			"undecodable", d.Undecodable,
+			"undecodable_without_invite_id", d.Unattributed,
+			"refused", d.Refused,
+			"open_invites_withdrawn", d.Withdrawn,
+			"withdrawn_ids_not_remembered", d.Unremembered,
+		)
+	}
 	return nil
+}
+
+// DiscardCounts is what Store.Apply discarded. Read right after replay, it is
+// the replay's discard count; the server reports it at startup (task fa75953c-59aa-4825-8ecf-ce34825eb335).
+type DiscardCounts struct {
+	// Undecodable is how many invite records could not be decoded.
+	Undecodable int
+	// Unattributed is how many of those carried no readable invite id, so no
+	// invite could be withdrawn for them. A subset of Undecodable.
+	Unattributed int
+	// Refused is how many decoded records the table refused (a backwards
+	// transition, a second different redemption, the capacity bound, an OPEN
+	// record for a withdrawn id, and so on).
+	Refused int
+	// Withdrawn is how many OPEN invites were removed from the table because a
+	// later record for them could not be decoded. Not added to Total: the
+	// undecodable record that caused it is already counted.
+	Withdrawn int
+	// Unremembered is how many undecodable records named an invite id that
+	// could not be remembered because the withdrawn set was full. An OPEN
+	// record for such an id that arrives AFTER it would not be refused. Each
+	// one is logged at ERROR. Not added to Total.
+	Unremembered int
+}
+
+// Total is the number of records discarded: Undecodable + Refused.
+func (d DiscardCounts) Total() int { return d.Undecodable + d.Refused }
+
+// Discards reports what Apply has discarded since the store was built.
+func (s *Store) Discards() DiscardCounts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.discards
 }
 
 // durableLog reads the attached log under the lock.
@@ -445,6 +505,20 @@ func (s *Store) mint(req MintRequest, maxOpen int) (Minted, error) {
 	if s.busID == "" {
 		return Minted{}, fmt.Errorf("%w: this invite store was built without a bus id, so it cannot say which bus an invite admits to", ErrInvalidRecord)
 	}
+	keyed := req.IdempotencyDigest != (idem.Fingerprint{})
+	if keyed {
+		// THE RETRY IS ANSWERED BEFORE THE LABEL AND TTL ARE VALIDATED
+		// (INVMINT-3-FU-RETRY-BEFORE-VALIDATE). The original request was valid
+		// under the limits in force when it was minted; if a limit has since
+		// been lowered (a smaller MaxTTL across a restart), a legitimate retry
+		// must still get the original invite, not ErrInvalidTTL (invariant 10).
+		// Same key + different payload is ErrKeyReuse whatever the payload.
+		// The lookup is repeated under the lock below, which is what closes the
+		// race with a concurrent mint of the same key.
+		if m, found, err := s.ReplayMint(req.IdempotencyDigest, req.PayloadDigest); found || err != nil {
+			return m, err
+		}
+	}
 	if len(req.Label) > MaxLabelLen {
 		return Minted{}, fmt.Errorf("%w: label is %d bytes, but a label is at most %d; it is not echoed here because it is oversized", ErrInvalidRecord, len(req.Label), MaxLabelLen)
 	}
@@ -469,11 +543,6 @@ func (s *Store) mint(req MintRequest, maxOpen int) (Minted, error) {
 
 	// The capacity slot is RESERVED here and released after the fold, so that
 	// concurrent mints cannot all pass a check only one of them had room for.
-	keyed := req.IdempotencyDigest != (idem.Fingerprint{})
-	if keyed && req.PayloadDigest == (idem.Fingerprint{}) {
-		return Minted{}, fmt.Errorf("%w: a keyed mint must carry a payload digest", ErrInvalidRecord)
-	}
-
 	now := s.now().UTC()
 	s.mu.Lock()
 	s.sweepLocked(now)
@@ -481,15 +550,9 @@ func (s *Store) mint(req MintRequest, maxOpen int) (Minted, error) {
 		// THE IDEMPOTENCY CHECK COMES FIRST, before either capacity check: a
 		// retry is answered from the record the original mint already made
 		// durable, and must not be refused for room that mint is occupying.
-		if id, seen := s.mintKeys[req.IdempotencyDigest]; seen {
-			if orig, ok := s.invites[id]; ok {
-				orig = copyRecord(orig)
-				s.mu.Unlock()
-				if orig.MintPayload != req.PayloadDigest {
-					return Minted{}, fmt.Errorf("%w: online mint key already minted invite %s with a different label or lifetime", ErrKeyReuse, id)
-				}
-				return Minted{Record: orig, Replayed: true}, nil
-			}
+		if m, found, err := s.replayMintLocked(req.IdempotencyDigest, req.PayloadDigest); found {
+			s.mu.Unlock()
+			return m, err
 		}
 		if _, busy := s.pendingMintKeys[req.IdempotencyDigest]; busy {
 			s.mu.Unlock()
@@ -511,7 +574,11 @@ func (s *Store) mint(req MintRequest, maxOpen int) (Minted, error) {
 		s.mu.Unlock()
 		return Minted{}, fmt.Errorf("%w: %d invites are retained and %d more are being written, against a limit of %d; nothing is evicted to make room, because an evicted invite is an unknown one and an operator's live invite would silently stop working", ErrCapacity, held, pending, s.maxInvites)
 	}
-	if _, clash := s.invites[id]; clash {
+	_, clash := s.invites[id]
+	if _, w := s.withdrawn[id]; w {
+		clash = true
+	}
+	if clash {
 		// Unreachable in practice (inviteIDRandBytes is 80 bits of crypto/rand)
 		// and refused rather than assumed away: an id collision would REPLACE a
 		// live invite's secret digest, which is the one edit this table must
@@ -559,6 +626,52 @@ func (s *Store) mint(req MintRequest, maxOpen int) (Minted, error) {
 	}
 	s.foldIn(rec, "mint")
 	return Minted{Record: rec, Secret: secret}, nil
+}
+
+// ReplayMint looks up an online mint by its idempotency digest WITHOUT
+// minting, validating or writing anything (INVMINT-3-FU-RETRY-BEFORE-VALIDATE).
+//
+//   - found, nil error: same key, same payload. m is the ORIGINAL invite with
+//     Replayed set and no Secret — the legitimate retry (invariant 10).
+//   - found, ErrKeyReuse: same key, different payload. Nothing is returned.
+//   - not found, nil error: the key has not minted a retained invite.
+//
+// It is what MintOnline consults before validating the label and lifetime,
+// and what the HTTP route consults before refusing a request its own limits
+// reject, so a retry of a request that was valid when it was made is answered
+// even if a limit has since been lowered. key and payload are MintKeyDigest
+// and MintPayloadDigest; both must be non-zero.
+func (s *Store) ReplayMint(key, payload idem.Fingerprint) (m Minted, found bool, err error) {
+	if key == (idem.Fingerprint{}) || payload == (idem.Fingerprint{}) {
+		return Minted{}, false, fmt.Errorf("%w: a keyed mint must carry both the key digest and the payload digest", ErrInvalidRecord)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked(s.now().UTC())
+	return s.replayMintLocked(key, payload)
+}
+
+// replayMintLocked is ReplayMint's lookup. The caller must hold mu and must
+// have swept.
+func (s *Store) replayMintLocked(key, payload idem.Fingerprint) (Minted, bool, error) {
+	id, seen := s.mintKeys[key]
+	if !seen {
+		return Minted{}, false, nil
+	}
+	orig, ok := s.invites[id]
+	if !ok {
+		if _, w := s.withdrawn[id]; w {
+			// A TOMBSTONE: the key minted an invite that replay withdrew.
+			// Minting again under the same key would apply one operation
+			// twice (invariant 10), so the retry is refused instead.
+			return Minted{}, true, fmt.Errorf("%w: online mint key minted invite %s, which was withdrawn at replay because a record for it could not be decoded; use a new idempotency key", ErrMintWithdrawn, id)
+		}
+		return Minted{}, false, nil
+	}
+	if orig.MintPayload != payload {
+		return Minted{}, true, fmt.Errorf("%w: online mint key already minted invite %s with a different label or lifetime", ErrKeyReuse, id)
+	}
+	return Minted{Record: copyRecord(orig), Replayed: true}, true, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1171,18 +1284,89 @@ func (s *Store) Apply(c wal.Committed) error {
 	}
 	rec, err := DecodeRecord(c.Entry.Body)
 	if err != nil {
-		s.log.Error("DISCARDING an invite record that could not be decoded; the invite keeps whatever state an earlier record gave it (UNKNOWN if none) -- if this record was a REVOCATION written by a newer binary, the invite may still be OPEN and redeemable",
-			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", err)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.discardUndecodableLocked(c, err)
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.upsertLocked(rec, "replay"); err != nil {
+		s.discards.Refused++
 		s.log.Error("DISCARDING an invite record that could not be applied; the invite keeps the state already in memory",
 			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
 			"invite_id", rec.ID, "state", rec.State.String(), "err", err)
 	}
 	return nil
+}
+
+// discardUndecodableLocked handles an invite record DecodeRecord refused
+// (task fa75953c-59aa-4825-8ecf-ce34825eb335). The caller must hold mu.
+//
+// Such a record is most likely one written by a NEWER binary (a field this one
+// does not know) read after a rollback, and it may be a revocation or a
+// redemption. Ignoring it would leave the invite OPEN and redeemable when the
+// newer binary had closed it — fail-open. So, FAIL-CLOSED: if the body names a
+// well-formed invite id, that id is WITHDRAWN —
+//
+//   - an OPEN record for it is removed from the table, so the invite becomes
+//     UNKNOWN and is refused (the same outcome as any other discard here);
+//   - the id is remembered, so a readable OPEN record that comes later cannot
+//     re-open it (upsertLocked refuses it);
+//   - a REDEEMED or REVOKED record for it is left as it is: it is already
+//     closed, and keeping a redemption keeps its retry answerable.
+//
+// The id is read with a lenient decode of the "id" field alone. Nothing else
+// in the body is trusted, and the worst a misread id can do is make one invite
+// unusable. The WAL entry carrying it is MAC-protected, so the body is what
+// this bus (or a newer build of it) wrote.
+func (s *Store) discardUndecodableLocked(c wal.Committed, decodeErr error) {
+	s.discards.Undecodable++
+	var probe struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(c.Entry.Body, &probe) != nil || ValidateInviteID(probe.ID) != nil {
+		s.discards.Unattributed++
+		s.log.Error("DISCARDING an invite record that could not be decoded and names no readable invite id; the invite it was for keeps whatever state an earlier record gave it (UNKNOWN if none) -- if it was a REVOCATION written by a newer binary, that invite may still be OPEN and redeemable",
+			"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex, "err", decodeErr)
+		return
+	}
+	id := probe.ID
+
+	remembered := true
+	if _, ok := s.withdrawn[id]; !ok {
+		if len(s.withdrawn) >= s.maxInvites {
+			remembered = false
+			s.discards.Unremembered++
+		} else {
+			s.withdrawn[id] = struct{}{}
+		}
+	}
+
+	prior := "none"
+	if cur, ok := s.invites[id]; ok {
+		prior = cur.State.String()
+		if cur.State == StateOpen {
+			delete(s.invites, id)
+			// The mint key is KEPT, pointing at the withdrawn id, as a
+			// tombstone: a retry with it gets ErrMintWithdrawn rather than a
+			// second invite (replayMintLocked). It lives as long as the
+			// withdrawn-set entry, so it is dropped only when the id could not
+			// be remembered.
+			if !remembered && cur.MintKey != (idem.Fingerprint{}) && s.mintKeys[cur.MintKey] == id {
+				delete(s.mintKeys, cur.MintKey)
+			}
+			s.discards.Withdrawn++
+		}
+	}
+	s.log.Error("DISCARDING an invite record that could not be decoded; it may be a revocation or redemption written by a newer binary, so the invite it names is WITHDRAWN: an open invite is made UNKNOWN (refused) and a later open record for it is refused; a redeemed or revoked invite is left as it is",
+		"prepare_index", c.PrepareIndex, "commit_index", c.CommitIndex,
+		"invite_id", id, "state_before", prior, "withdrawn", prior == StateOpen.String(),
+		"remembered", remembered, "err", decodeErr)
+	if !remembered {
+		s.log.Error("the withdrawn-invite set is FULL; this invite id is NOT remembered, so an open record for it that appears LATER in the log would not be refused",
+			"invite_id", id, "limit", s.maxInvites)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1218,6 +1402,12 @@ func (s *Store) upsertLocked(r Record, source string) error {
 
 	existing, ok := s.invites[r.ID]
 	if !ok {
+		if _, w := s.withdrawn[r.ID]; w && r.State == StateOpen {
+			// See discardUndecodableLocked: an undecodable record named this
+			// invite, and it may have closed it. An open record must not
+			// re-open it. A terminal record is still accepted: it closes.
+			return fmt.Errorf("%w: invite %s was withdrawn because a record for it could not be decoded (possibly a revocation or redemption from a newer binary); an open record cannot re-open it", ErrInvalidRecord, r.ID)
+		}
 		// The cap is enforced on EVERY path, including replay: it is a MEMORY
 		// bound, and a bound one path could exceed is not a bound. A live mint
 		// cannot be refused here because Mint reserved its slot in pendingMints
@@ -1244,7 +1434,25 @@ func (s *Store) upsertLocked(r Record, source string) error {
 		// The mint attribution is fixed at mint time. A later record that
 		// changes it would re-point the idempotency index or re-attribute the
 		// invite; neither is a transition this table performs.
-		return fmt.Errorf("%w: the record carries different mint attribution for invite %s", ErrInvalidRecord, r.ID)
+		if existing.State != StateOpen || r.State == StateOpen {
+			return fmt.Errorf("%w: the record carries different mint attribution for invite %s", ErrInvalidRecord, r.ID)
+		}
+		// EXCEPT that a TERMINAL record for an OPEN invite still closes it
+		// (INVMINT-3-FU-TERMINAL-RESTART). Refusing it would leave the invite
+		// open and redeemable after a restart — fail-open. Revoke and Redeem
+		// copy the attribution today, so this is reached only by a record
+		// built some other way (a future from-scratch terminal record, or a
+		// damaged one). The transition is applied with the ORIGINAL
+		// attribution kept, so neither the index nor the attribution moves.
+		if r.MintedBy == "" && r.MintKey == (idem.Fingerprint{}) && r.MintPayload == (idem.Fingerprint{}) {
+			s.log.Warn("an invite's closing record does not repeat its mint attribution; the invite is closed and keeps the attribution it was minted with",
+				"invite_id", r.ID, "state", r.State.String(), "source", source)
+		} else {
+			s.log.Error("an invite's closing record carries DIFFERENT mint attribution; the invite is closed (fail-closed) and keeps the attribution it was minted with",
+				"invite_id", r.ID, "state", r.State.String(), "source", source)
+		}
+		r = copyRecord(r)
+		r.MintedBy, r.MintKey, r.MintPayload = existing.MintedBy, existing.MintKey, existing.MintPayload
 	}
 
 	switch {

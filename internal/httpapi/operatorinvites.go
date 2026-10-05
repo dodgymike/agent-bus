@@ -98,6 +98,7 @@ const (
 	inviteMintBadKey       = "idempotency_key is required: 1-128 bytes of [A-Za-z0-9_.-]"
 	inviteMintKeyReuse     = "idempotency_key was already used for a mint with a different label or ttl_seconds"
 	inviteMintInFlight     = "a mint with this idempotency_key is in progress; retry"
+	inviteMintWithdrawn    = "the invite this idempotency_key minted was withdrawn when the bus started; mint with a new idempotency_key"
 	inviteMintOpenCapacity = "too many open invites; revoke unused invites or wait for some to expire or be redeemed"
 	inviteMintTableFull    = "the invite table is full, retry later"
 )
@@ -154,30 +155,45 @@ func (s *Server) handleOperatorInviteMint(w http.ResponseWriter, r *http.Request
 		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: inviteMintBadKey})
 		return
 	}
-	if !validInviteLabel(body.Label) {
-		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: inviteMintBadLabel})
-		return
-	}
-	// Bounded BEFORE the multiplication so it cannot overflow. The store
-	// applies its own (possibly lower) configured maximum after this.
-	if body.TTLSeconds < 0 || body.TTLSeconds > int64(invite.MaxTTL/time.Second) {
-		s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: inviteMintBadTTL})
-		return
-	}
-
 	logKV := []interface{}{
 		"request_id", RequestIDFromContext(r.Context()),
 		"operator_id", p.OperatorID,
 	}
+	keyDigest := invite.MintKeyDigest(p.OperatorID, body.IdempotencyKey)
+	payloadDigest := invite.MintPayloadDigest(body.Label, body.TTLSeconds)
 
-	minted, err := s.invites.MintOnline(invite.MintRequest{
-		Label: body.Label,
-		TTL:   time.Duration(body.TTLSeconds) * time.Second,
-		// Server-set from the authenticated principal, never from the body.
-		MintedBy:          p.OperatorID,
-		IdempotencyDigest: invite.MintKeyDigest(p.OperatorID, body.IdempotencyKey),
-		PayloadDigest:     invite.MintPayloadDigest(body.Label, body.TTLSeconds),
-	}, invite.MaxOpenInvites)
+	var minted invite.Minted
+	var err error
+	// Bounded BEFORE the multiplication so it cannot overflow. The store
+	// applies its own (possibly lower) configured maximum after this.
+	labelOK := validInviteLabel(body.Label)
+	ttlOK := body.TTLSeconds >= 0 && body.TTLSeconds <= int64(invite.MaxTTL/time.Second)
+	if !labelOK || !ttlOK {
+		// A request this route's limits reject may still be the RETRY of a
+		// mint that was valid under the limits in force when it was made
+		// (INVMINT-3-FU-RETRY-BEFORE-VALIDATE, invariant 10). Look the key up
+		// first; only a miss is refused 400. The lookup mints and writes
+		// nothing, and the digests need no multiplication.
+		var found bool
+		minted, found, err = s.invites.ReplayMint(keyDigest, payloadDigest)
+		if !found && err == nil {
+			if !labelOK {
+				s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: inviteMintBadLabel})
+			} else {
+				s.writeJSON(w, r, http.StatusBadRequest, ErrorResponse{Error: inviteMintBadTTL})
+			}
+			return
+		}
+	} else {
+		minted, err = s.invites.MintOnline(invite.MintRequest{
+			Label: body.Label,
+			TTL:   time.Duration(body.TTLSeconds) * time.Second,
+			// Server-set from the authenticated principal, never from the body.
+			MintedBy:          p.OperatorID,
+			IdempotencyDigest: keyDigest,
+			PayloadDigest:     payloadDigest,
+		}, invite.MaxOpenInvites)
+	}
 	if err != nil {
 		// The error text never contains the secret (Mint never puts it in an
 		// error) or the idempotency key, and it is never sent to the client.
@@ -189,6 +205,12 @@ func (s *Server) handleOperatorInviteMint(w http.ResponseWriter, r *http.Request
 			// track of its keys.
 			s.log.Warn("online invite mint refused: idempotency key reused with a different payload", logKV...)
 			s.writeJSON(w, r, http.StatusConflict, ErrorResponse{Error: inviteMintKeyReuse})
+		case errors.Is(err, invite.ErrMintWithdrawn):
+			// One key, one invite (invariant 10): the key's invite was
+			// withdrawn at replay, and a second invite is not minted under it.
+			// Not a disconnect.
+			s.log.Warn("online invite mint refused: the idempotency key's invite was withdrawn at replay", logKV...)
+			s.writeJSON(w, r, http.StatusConflict, ErrorResponse{Error: inviteMintWithdrawn})
 		case errors.Is(err, invite.ErrMintInFlight):
 			w.Header().Set("Retry-After", "1")
 			s.log.Info("online invite mint refused: the same idempotency key is in flight", logKV...)
