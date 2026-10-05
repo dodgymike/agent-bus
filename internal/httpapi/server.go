@@ -848,10 +848,13 @@ func New(opts Options) *Server {
 	// It is not a gate and refuses nothing; see its doc for why absence of a
 	// client certificate is an ordinary case on this build.
 	// rateLimitMiddleware is INNERMOST, closest to the mux and inside
-	// authMiddleware. The three routes it guards are on authMiddleware's
-	// allow-list, so auth passes them straight through and the throttle is the
-	// only gate they meet -- and placing it here means every OTHER route is a
-	// pass-through with a single map lookup, never a bucket allocation. It does
+	// authMiddleware. The three AGENT credential routes it guards are on
+	// authMiddleware's allow-list, so auth passes them straight through and the
+	// throttle is the only gate they meet. The two OPERATOR handshake routes it
+	// guards (INVMINT-12) are NOT on the allow-list: the operator arm refuses a
+	// request with no client certificate first, then the throttle runs before
+	// the handler. Placing it here means every OTHER route is a pass-through
+	// with a single map lookup, never a bucket allocation. It does
 	// not touch, read or widen the allow-list (invariant 3); it sits in front of
 	// it. A throttled request is answered 429 + Retry-After, never disconnected
 	// (invariant 10). See ratelimit.go.

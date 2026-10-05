@@ -10601,3 +10601,17 @@ locations as they read on this date:
 There is still no offline `agent-bus invite revoke` that runs against a stopped data directory
 without starting the bus; an invite minted offline can only be revoked by starting the bus and using
 the online route above.
+
+## 2026-10-05 — INVMINT-12: operator handshake routes rate-limited in their own per-source bucket
+
+`/v1/operator/session/begin` and `/complete` are throttled by the existing per-source auth limiter
+(`internal/httpapi/ratelimit.go`, same `-auth-rate-limit` / `-auth-rate-burst`), but the bucket key is
+`<plane>|<remoteHost>` with planes `agent` and `operator`, so each source has one bucket per plane.
+Reason: `remoteHost` collapses every client behind a shared NAT or the Docker bridge into one source.
+With one shared bucket, agent enrol/session traffic from that source would 429 the operator's own
+handshake, and the operator plane is what an operator uses to deal with such an incident.
+Cost: one source can send up to two bursts in total (60 agent + 60 operator requests by default).
+Accepted. Not keyed on the client-certificate fingerprint: a caller can mint unlimited self-signed
+certificates, so that key would not limit anything. Remaining limitation (security LOW-3): clients
+sharing the operator's source address share the operator bucket; documented in CONTRACTS-HTTP.md and
+CONTRACTS-CLI.md.

@@ -350,6 +350,17 @@ func (s *Server) writeOperatorAuthError(w http.ResponseWriter, r *http.Request, 
 	}, logKV...)
 
 	switch {
+	case errors.Is(err, auth.ErrOperatorChallengeCertMismatch):
+		// INVMINT-13. Logged at Warn as the invariant 11 cross-check failure it
+		// is, but ANSWERED exactly as an unknown token (same status, same
+		// WWW-Authenticate, same body): a 403 here would tell a caller holding
+		// someone else's pending token whether that operator is live (its
+		// challenge still exists) or revoked (Revoke dropped it, so 401). This
+		// case must stay ABOVE the 401 group below, which would also match it,
+		// only so the log line names the reason.
+		s.log.Warn("operator request refused: the challenge token was presented over a client certificate other than the one it was issued over (invariant 11); answered as an unknown token so the answer does not reveal the operator's state", kv...)
+		s.writeUnauthorized(w, r, wwwAuthenticateInvalidToken, operatorRefusal)
+
 	case isOperatorCertError(err):
 		s.log.Warn("operator request refused: this connection's client certificate is not the one the operator is bound to (invariant 11)", kv...)
 		s.writeJSON(w, r, http.StatusForbidden, ErrorResponse{Error: operatorRefusal})

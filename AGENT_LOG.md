@@ -9247,3 +9247,39 @@ TestTUIOperatorMintEndToEnd: a real bus, mint from the TUI model, save 0600, com
 Full suite: `go test -race -count=1 -timeout 40m ./...`, working tree @ 0f66fb6 + all ADMIN-10 Go
 files: exit 0, 23 packages ok.
 Not done here: AGENT_PROTOCOL.md TUI entry (named by the task, outside this boundary).
+
+## 2026-10-05 — INVMINT-12 + INVMINT-13 (feature-runner): operator handshake rate limit; CompleteSession cert check before revocation
+
+Bundled at the orchestrator's direction; files are grouped per task below so they can commit separately.
+INVMINT-12: `/v1/operator/session/begin|complete` added to the per-source auth limiter
+(`internal/httpapi/ratelimit.go`) in their own bucket per source (`operator|<host>`; agent routes
+`agent|<host>`), so agent traffic from a shared NAT/Docker-bridge source cannot 429 the operator handshake.
+Same `-auth-rate-limit`/`-auth-rate-burst`. 429 + Retry-After, connection kept. whoami not limited.
+INVMINT-13: `auth.OperatorService.CompleteSession` now checks the challenge's certificate before the
+registry read; a mismatch is `ErrOperatorChallengeCertMismatch` (wraps `ErrUnknownSession`), answered
+401 exactly as an unknown token, challenge not deleted. Reordering alone was insufficient: `Revoke`
+drops sessions, so a revoked operator's token is already 401-unknown and a 403 would still mean "live".
+Invariants read: 3, 10, 11.
+Files INVMINT-12: internal/httpapi/ratelimit.go, internal/httpapi/operatorsession_invmint12_test.go,
+CONTRACTS-HTTP.md (429 rows). Files INVMINT-13: internal/auth/operatorsession.go,
+internal/auth/operatorsession_invmint13_test.go, internal/httpapi/operatorsession.go,
+internal/httpapi/operatorsession_invmint13_test.go, CONTRACTS-HTTP.md (401/403 rows).
+Roles: implementer, test-engineer and documentation done inline by feature-runner (not skipped).
+Gates: reviewer (opus) CHANGES-REQUESTED: split commits (test file split done); stale text in
+CONTRACTS-CLI.md:244-270, cmd/agent-bus/main.go:453-454, internal/httpapi/server.go:850-857 is
+OUTSIDE this boundary, reported to the orchestrator as a blocker. Security (opus) PASS; LOW-3
+(shared-source operator bucket) documented in CONTRACTS-HTTP.md; LOW-1 (same oracle in
+OperatorService.Authenticate and the agent-plane enforceCertBinding) is a follow-up.
+Proofs (clean HEAD overlay, proof-check.sh): TestOperatorHandshakeRateLimited verdict=PASS
+tests_run=6; TestOperatorCompleteSessionRevocationBeforeCertBinding verdict=PASS tests_run=1; both
+RED (FAIL) on HEAD logic first.
+Full suite `go test -race -timeout 40m ./...` @ fb68614 + owned Go files: EXIT=1, only
+cmd/agent-bus TestMissingSeqFloorWithADamagedLogRefusesToStart (seqfloormissing_test.go:273, 404
+"unknown agent"), which fails identically on pristine fb68614 — pre-existing.
+Addendum (same day, boundary widened by the orchestrator): Blocker A fixed — CONTRACTS-CLI.md
+(-auth-rate-limit/-auth-rate-burst rows + new "Operator handshake routes" paragraph with security
+LOW-3), cmd/agent-bus/main.go flag help strings for -auth-rate-limit/-auth-rate-burst only,
+internal/httpapi/server.go middleware-order comment; DECISIONS.md 2026-10-05 INVMINT-12 entry.
+Both tasks ship in ONE commit at the orchestrator's direction. The full-suite
+TestMissingSeqFloorWithADamagedLogRefusesToStart failure is the known intermittent flake
+(DUR 435f63da / 18eac796), not a new break. Reviewer re-review requested on the whole change.

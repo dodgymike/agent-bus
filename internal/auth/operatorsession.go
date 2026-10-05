@@ -464,12 +464,48 @@ func (s *OperatorService) BeginSession(operatorID string, certFP [32]byte) (Oper
 	}, nil
 }
 
+// ErrOperatorChallengeCertMismatch is CompleteSession's refusal when the token
+// names a challenge that was issued over a DIFFERENT client certificate than
+// the one on this connection (INVMINT-13).
+//
+// It WRAPS ErrUnknownSession, so errors.Is(err, ErrUnknownSession) holds and a
+// caller that maps sentinels to the wire answers it exactly as an unknown or
+// expired token. That is deliberate: see CompleteSession. It exists as its own
+// value only so the server log can name the invariant 11 cross-check failure.
+var ErrOperatorChallengeCertMismatch = fmt.Errorf("%w: the operator challenge was issued over a different client certificate than the one on this connection", ErrUnknownSession)
+
 // CompleteSession verifies the operator's Ed25519 signature over
 // OperatorSessionSigningContext + token and activates the session.
 //
 // It re-checks the certificate binding and re-checks revocation, both against
 // the registry as it is NOW rather than as it was at BeginSession: an operator
 // revoked in between must not be able to complete a challenge it already holds.
+//
+// # THE CERTIFICATE IS CHECKED BEFORE ANYTHING ABOUT THE OPERATOR (INVMINT-13)
+//
+// The first check after the token resolves is that THIS connection's
+// certificate is the one the challenge was issued over. A mismatch returns
+// ErrOperatorChallengeCertMismatch, which wraps ErrUnknownSession, so the wire
+// answer is the one an unknown or expired token gets. Two reasons, and the
+// order is load-bearing:
+//
+//   - An earlier version checked revocation FIRST, so a caller holding someone
+//     else's pending token over the wrong certificate got ErrOperatorRevoked
+//     (401) for a revoked operator and ErrOperatorCertMismatch (403) for a live
+//     one: an oracle on revocation state to a caller that does not hold the
+//     operator's certificate.
+//   - Moving the certificate check first is not enough on its own. Revoke drops
+//     the operator's sessions (RevokeSessions), so after a revocation the same
+//     caller gets ErrUnknownSession. If the wrong-certificate answer were 403,
+//     "403" would still mean "live" and "401" would still mean "revoked". The
+//     wrong-certificate answer is therefore the unknown-token answer.
+//
+// A mismatch does NOT delete the pending session: a caller that does not hold
+// the certificate must not be able to destroy another operator's challenge.
+// Only after the certificate matches may a specific error (unknown operator,
+// live-binding mismatch, revoked, bad signature) be returned; the caller then
+// holds the certificate the challenge was issued to, and learns nothing it
+// could not learn by completing.
 //
 // # Why this needs no idempotency key, and why ExpiresAt is NEVER extended
 //
@@ -507,6 +543,17 @@ func (s *OperatorService) CompleteSession(token string, signature []byte, certFP
 		return OperatorSession{}, fmt.Errorf("%w: the operator session for the presented token has expired", ErrUnknownSession)
 	}
 
+	// 1. THE CERTIFICATE THE CHALLENGE WAS ISSUED OVER, BEFORE THE REGISTRY IS
+	// READ. See the doc comment: this must stay ahead of the revocation check,
+	// and it must answer exactly as an unknown token does. The session is NOT
+	// deleted. sess.CertFingerprint is never zero (BeginSession refuses the zero
+	// fingerprint), so a zero certFP lands here too.
+	if certFP == ([32]byte{}) || certFP != sess.CertFingerprint {
+		return OperatorSession{}, fmt.Errorf("%w (operator %q)", ErrOperatorChallengeCertMismatch, sess.OperatorID)
+	}
+
+	// --- FROM HERE THE CALLER HOLDS THE CERTIFICATE THE CHALLENGE WAS ISSUED TO -
+
 	o, ok := s.reg.Get(sess.OperatorID)
 	if !ok {
 		// The operator vanished between BeginSession and here. It cannot happen
@@ -516,20 +563,18 @@ func (s *OperatorService) CompleteSession(token string, signature []byte, certFP
 		delete(s.sessions, hash)
 		return OperatorSession{}, fmt.Errorf("%w: %q is no longer registered", ErrUnknownOperator, sess.OperatorID)
 	}
+	// 2. RE-CHECKED against the LIVE binding, not trusted from BeginSession:
+	// invariant 11's cross-check is about THIS connection and the registry as it
+	// is NOW.
+	if err := s.checkCertBinding(o, certFP); err != nil {
+		return OperatorSession{}, err
+	}
+	// 3. Revocation, after both certificate checks.
 	if o.Revoked() {
 		// Revoked between begin and complete. The pending session is dropped:
 		// there is nothing it could ever become.
 		delete(s.sessions, hash)
 		return OperatorSession{}, fmt.Errorf("%w: %q was revoked at %s", ErrOperatorRevoked, sess.OperatorID, o.RevokedAt.UTC().Format(time.RFC3339Nano))
-	}
-	// RE-CHECKED, not trusted from BeginSession: the connection presenting the
-	// signature is not necessarily the connection that took the challenge, and
-	// invariant 11's cross-check is about THIS connection.
-	if err := s.checkCertBinding(o, certFP); err != nil {
-		return OperatorSession{}, err
-	}
-	if certFP != sess.CertFingerprint {
-		return OperatorSession{}, fmt.Errorf("%w: the challenge for operator %q was issued over a different client certificate", ErrOperatorCertMismatch, sess.OperatorID)
 	}
 
 	// The length check that must precede EVERY ed25519.Verify: Verify PANICS on

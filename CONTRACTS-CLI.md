@@ -241,8 +241,8 @@ Three binaries live here:
 | `-data-dir` | `./data` | Directory for the durable store + append-only log; created `0700` if missing |
 | `-poll-timeout` | `30s` | Ceiling on a single long-poll wait (not yet consumed by any handler) |
 | `-log-level` | `info` | `debug`, `warn`, `info`, or `error` |
-| `-auth-rate-limit` | `5` | Sustained per-SOURCE request rate (req/s) of the token bucket in front of the three unauthenticated credential routes `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete` (`AUTH-1-FU-RATELIMIT`). A throttled source is answered **429 + `Retry-After`**, never disconnected (invariant 10). Must be `> 0` when `-auth-rate-burst > 0`. |
-| `-auth-rate-burst` | `60` | Per-SOURCE burst capacity (bucket size) for those three routes. **`0` DISABLES rate limiting entirely** (historical unlimited behaviour). |
+| `-auth-rate-limit` | `5` | Sustained per-SOURCE request rate (req/s) of the token bucket in front of the three unauthenticated credential routes `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete` (`AUTH-1-FU-RATELIMIT`), and of a SEPARATE per-source bucket in front of the two operator handshake routes `/v1/operator/session/begin`, `/v1/operator/session/complete` (`INVMINT-12`). A throttled source is answered **429 + `Retry-After`**, never disconnected (invariant 10). Must be `> 0` when `-auth-rate-burst > 0`. |
+| `-auth-rate-burst` | `60` | Per-SOURCE burst capacity (bucket size), applied to the agent bucket and the operator bucket separately. **`0` DISABLES rate limiting entirely** on both (historical unlimited behaviour). |
 | `-relay-origin-rate-limit` | `16` | **NEW (`RELAY-22` / `48223968`, 2026-09-05).** Sustained per-ORIGIN-AGENT message rate (msg/s) of the token bucket in front of relay ingest (`POST /v1/peer/relay`), keyed on the fully-qualified `sender` inside the signed envelope. An origin-agent over the limit is answered **429 `origin_rate_limited`** (retriable), while its bus-mates behind the same peer and the shared transport are untouched (invariant 10). Must be `> 0` when `-relay-origin-rate-burst > 0`. See the multi-principal-primitive subsection below. |
 | `-relay-origin-rate-burst` | `256` | **NEW (`RELAY-22` / `48223968`, 2026-09-05).** Per-ORIGIN-AGENT burst capacity (bucket size) for relay ingest. **`0` DISABLES per-origin-agent relay rate limiting entirely.** |
 | `-bus-id` | *(empty → placeholder `bus-local`)* | **TEST-ONLY.** Validated against `^[A-Za-z0-9_-]{1,64}$`; `.` rejected (qualification separator, invariant 2). Using it logs a runtime `WARN`. See `DECISIONS.md`. |
@@ -268,6 +268,19 @@ throttled. It sits IN FRONT of the allow-list and does not change its membership
 refusal is a `429` with `Retry-After` and is logged at Info (`request rate-limited: ...`); it is NEVER
 a disconnect (invariant 10). Configuring `-auth-rate-burst > 0` with `-auth-rate-limit <= 0` is
 refused at flag-parse time (a bucket that never refills would 429 forever once drained).
+
+**Operator handshake routes (`INVMINT-12`, 2026-10-05).** The same flags also throttle
+`/v1/operator/session/begin` and `/v1/operator/session/complete`, in a SEPARATE bucket per source
+(keyed `operator|<host>`; the agent routes use `agent|<host>`), so agent traffic from a shared
+address cannot exhaust the operator's allowance. One source can therefore send up to two bursts in
+total, one per plane. These routes are not on the allow-list: the operator arm refuses a request with
+no client certificate first, and the throttle runs before the handler. **Limitation:** every client
+sharing the operator's source address (under Docker port publishing all external clients appear as
+`172.17.0.1`) shares the operator bucket, so one of them presenting any self-signed certificate at
+more than `-auth-rate-limit` per second keeps the operator handshake at 429. Existing operator
+sessions and the operator ACTION routes (`whoami`, invite mint/list/revoke) are not on this limiter.
+Keying on the certificate fingerprint instead was rejected because a caller can mint unlimited
+certificates.
 
 **Per-origin-agent relay rate limit — the multi-principal abuse-control primitive (`RELAY-22` /
 `48223968`).** A relay link MULTIPLEXES AN ENTIRE PEER BUS'S ROSTER over one transport, so a remedy

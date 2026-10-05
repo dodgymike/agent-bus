@@ -10,7 +10,10 @@ import (
 
 // AuthRateLimit configures the per-source token bucket that fronts the three
 // UNAUTHENTICATED credential routes -- /v1/enroll, /v1/session/begin and
-// /v1/session/complete (AUTH-1-FU-RATELIMIT). It is a VALUE, not a pointer, so
+// /v1/session/complete (AUTH-1-FU-RATELIMIT) -- and, in a separate bucket per
+// source, the two operator handshake routes /v1/operator/session/begin and
+// /v1/operator/session/complete (INVMINT-12; see rateLimitedRoutes). The same
+// PerSecond and Burst apply to both planes. It is a VALUE, not a pointer, so
 // there is no typed-nil trap: the zero value (Burst <= 0) simply disables the
 // limiter.
 //
@@ -42,29 +45,53 @@ type AuthRateLimit struct {
 // no limiter at all.
 func (a AuthRateLimit) enabled() bool { return a.Burst > 0 && a.PerSecond > 0 }
 
-// rateLimitedRoutes is the set of paths the per-source limiter guards. It is
-// DERIVED FROM the three credential route constants, not from
-// unauthenticatedRoutes: the limiter guards exactly the three routes named in
-// AUTH-1-FU-RATELIMIT, and must not silently start or stop guarding a route
-// because the allow-list changed for an unrelated reason. /healthz, /v1/info
-// and /v1/discovery are anonymous too but carry no bus state and mutate
-// nothing, so they are deliberately NOT limited.
+// Rate-limit planes. Each guarded route belongs to exactly one, and the bucket
+// key is "<plane>|<source>", so one source holds one bucket PER PLANE.
+//
+// The operator plane has its own bucket (INVMINT-12) so that agent traffic
+// cannot spend an operator's allowance. remoteHost collapses every client
+// behind a shared NAT or the Docker bridge into one source; with a shared
+// bucket, an agent flood on /v1/session/begin from that source would 429 the
+// operator's own handshake, and the operator plane is the one an operator uses
+// to deal with exactly that kind of incident.
+const (
+	rateLimitPlaneAgent    = "agent"
+	rateLimitPlaneOperator = "operator"
+)
+
+// rateLimitedRoutes maps each path the per-source limiter guards to its plane.
+// It is DERIVED FROM route constants, not from unauthenticatedRoutes: the
+// limiter must not silently start or stop guarding a route because the
+// allow-list changed for an unrelated reason. /healthz, /v1/info and
+// /v1/discovery are anonymous too but carry no bus state and mutate nothing,
+// so they are deliberately NOT limited.
+//
+// The agent entries are the three credential routes of AUTH-1-FU-RATELIMIT.
+// The operator entries are the two operator HANDSHAKE routes (INVMINT-12).
+// They are not on the allow-list: authMiddleware's operator arm runs first and
+// refuses a request with no client certificate, so the limiter meets only
+// handshakes that presented one, and throttles them before the handler reaches
+// the operator registry, the session table or ed25519.Verify.
+// RouteOperatorWhoami is NOT here: it is an ACTION route that requires a live
+// operator session, like every other authenticated route.
 //
 // Matching is EXACT string equality against r.URL.Path, the same fail-closed
 // rule authMiddleware uses: a non-canonical spelling is simply not in this set,
 // so it is not rate-limited -- and it is not served either, because it is not a
 // registered route.
-var rateLimitedRoutes = map[string]struct{}{
-	RouteEnroll:          {},
-	RouteSessionBegin:    {},
-	RouteSessionComplete: {},
+var rateLimitedRoutes = map[string]string{
+	RouteEnroll:                  rateLimitPlaneAgent,
+	RouteSessionBegin:            rateLimitPlaneAgent,
+	RouteSessionComplete:         rateLimitPlaneAgent,
+	RouteOperatorSessionBegin:    rateLimitPlaneOperator,
+	RouteOperatorSessionComplete: rateLimitPlaneOperator,
 }
 
-// isRateLimitedRoute reports whether path is one of the three credential routes
-// the per-source limiter guards.
-func isRateLimitedRoute(path string) bool {
-	_, ok := rateLimitedRoutes[path]
-	return ok
+// rateLimitPlane reports whether path is a route the per-source limiter
+// guards, and which plane's bucket it spends from.
+func rateLimitPlane(path string) (string, bool) {
+	plane, ok := rateLimitedRoutes[path]
+	return plane, ok
 }
 
 // tokenBucket is one source's bucket. It is guarded by rateLimiter.mu and holds
@@ -184,9 +211,10 @@ func (rl *rateLimiter) maybeGCLocked(now time.Time) {
 	}
 }
 
-// rateLimitMiddleware throttles the three credential routes per source. It is
-// always in the chain; when the limiter is disabled (s.authRateLimiter == nil)
-// or the path is not one of the three guarded routes, it is a pass-through.
+// rateLimitMiddleware throttles the credential and operator handshake routes
+// (rateLimitedRoutes) per source and plane. It is always in the chain; when the
+// limiter is disabled (s.authRateLimiter == nil) or the path is not a guarded
+// route, it is a pass-through.
 //
 // The source key is remoteHost(r): the TCP peer address with its port stripped,
 // with proxy headers deliberately ignored. HONEST LIMITATION: behind a shared
@@ -201,13 +229,18 @@ func (rl *rateLimiter) maybeGCLocked(now time.Time) {
 // was throttled.
 func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.authRateLimiter == nil || !isRateLimitedRoute(r.URL.Path) {
+		if s.authRateLimiter == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		plane, limited := rateLimitPlane(r.URL.Path)
+		if !limited {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		key := remoteHost(r)
-		ok, retryAfter := s.authRateLimiter.allow(key, s.now())
+		source := remoteHost(r)
+		ok, retryAfter := s.authRateLimiter.allow(plane+"|"+source, s.now())
 		if ok {
 			next.ServeHTTP(w, r)
 			return
@@ -222,11 +255,12 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 		// not an error, but an operator watching for an attack wants it by
 		// default. The token is never involved here -- this runs before any
 		// credential is read -- so there is nothing sensitive to leak.
-		s.log.Info("request rate-limited: per-source cap on an unauthenticated credential route",
+		s.log.Info("request rate-limited: per-source cap on a credential or operator handshake route",
 			"request_id", RequestIDFromContext(r.Context()),
 			"method", r.Method,
 			"path", r.URL.Path,
-			"remote", key,
+			"remote", source,
+			"plane", plane,
 			"retry_after_s", secs,
 		)
 		s.writeJSON(w, r, http.StatusTooManyRequests, ErrorResponse{Error: "rate limit exceeded"})
