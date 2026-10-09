@@ -587,6 +587,20 @@ func TestTUIParticipantErrorsNeverCrash(t *testing.T) {
 	}
 }
 
+// TestTUIParticipantTabsListOperatorKey is TUI-31: the participant view's tab
+// legend must list key 5 (the operator view, ADMIN-10/INVMINT-11) the same
+// way TUI-26 added "4 monitor" to it — neither key is a view/tab in
+// viewNames, so an operator with no prior knowledge has no other on-screen
+// way to discover either.
+func TestTUIParticipantTabsListOperatorKey(t *testing.T) {
+	h := newHarness(t, newFake())
+	h.settle()
+	v := h.m.View()
+	if !strings.Contains(v, "5 operator") {
+		t.Fatalf("participant tabs do not list key 5 (operator):\n%s", v)
+	}
+}
+
 // TestTUIParticipantViewFitsTerminal: the view never draws more lines than the
 // terminal has, so the renderer never drops the top lines — which hold the
 // identity line and the selected message's sender header. A body of newlines

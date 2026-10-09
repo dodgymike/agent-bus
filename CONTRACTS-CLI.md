@@ -155,6 +155,11 @@ Three binaries live here:
   names all three: "mint (m), list (i) and revoke (d in the list, with a required reason and a y
   confirmation)".
 
+  **`TUI-31` (2026-10-09):** the participant view's tab line and the monitor view's header legend
+  now also show `5 operator`, the same discoverability fix `TUI-26` made for `4 monitor` — key `5`
+  is not a view/tab in `viewNames` either, so without this an operator who does not already know the
+  key had no on-screen way to discover it.
+
   Configuration is the same four values `agent-bus operator whoami` takes (`INVMINT-10`), each a
   flag or its `AGENT_BUS_OPERATOR_*` variable — deliberately not the agent client's
   `AGENT_BUS_URL`/`_FINGERPRINT`/`_IDENTITY`, so an operator identity is never picked up by accident

@@ -542,6 +542,22 @@ func TestTUIMonitorModelKeys(t *testing.T) {
 	}
 }
 
+// TestTUIMonitorHeaderListsOperatorKey is TUI-31: the monitor view's header
+// legend must list key 5 (the operator view, ADMIN-10/INVMINT-11) alongside
+// the other keys, the same way it already lists "[4 monitor]" itself.
+func TestTUIMonitorHeaderListsOperatorKey(t *testing.T) {
+	f := &monFake{agents: func(context.Context) (client.AgentList, error) {
+		return client.AgentList{Agents: []client.AgentSummary{{AgentID: selfID}}}, nil
+	}}
+	m := model{p: newParticipant(context.Background(), nil), mon: newMonitor(context.Background(), f)}
+	m.p.mode = modeBrowse
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	m = nm.(model)
+	if !m.mon.active || !strings.Contains(m.View(), "5 operator") {
+		t.Fatalf("monitor header does not list key 5 (operator):\n%s", m.View())
+	}
+}
+
 // TestTUIMonitorModelQuitKeys proves q and Esc quit the WHOLE program while
 // the monitor (key 4) is the active view, not just while a participant view
 // is shown (TestTUIQuitKeys in main_test.go already covers that case).

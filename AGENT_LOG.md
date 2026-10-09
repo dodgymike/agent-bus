@@ -9474,3 +9474,74 @@ Ran `bash scripts/gen-spec-mirror.sh` (default, with relations; ~112s, 982 tasks
 `SPEC.md` and `SPEC/...`. Not committed (left for the caller/integrator).
 
 security — SKIPPED under the docs-and-tests carve-out; paths: SPEC.md, SPEC/, AGENT_LOG.md.
+
+## 2026-10-09 — TUI-31 + ADMIN-12 (feature-runner, sonnet): tab legends list key 5 (operator view); AGENT_PROTOCOL.md documents the TUI operator view
+
+TUI-31 (e853c875-24c1-471a-ba32-d28f5ba5095d): `cmd/agent-bus-tui/participant.go`'s tab legend and
+`cmd/agent-bus-tui/monitor.go`'s header legend omitted key `5` (the operator view, ADMIN-10/
+INVMINT-11). Added `" 5 operator "` / `"5 operator"` to both, unconditionally — the same way TUI-26
+(commit `24d8422`) added `"4 monitor"` to both. Judgment call: the task description said to gate the
+new text "the same way the operator view itself is gated ... only shown/offered when an operator
+identity is configured". Read `cmd/agent-bus-tui/operator.go:555-561` (`updateOperator`): key `5`
+opens the view UNCONDITIONALLY from browse/monitor mode; the view itself then shows offline setup
+instructions when unconfigured rather than refusing entry. Neither `participant.render` nor
+`monitor.render` has access to `model.op.settings` without threading new state through both
+signatures, which would be scope creep for a P3 discoverability fix. Added the legend text
+unconditionally, matching actual key behaviour and the `4 monitor` precedent. Reviewer verified this
+call independently against the same code and the TUI-26 commit and agreed (PASS, no changes
+requested).
+
+ADMIN-12 (f7078389-e6bb-4f8c-bfaa-1c5510b259f0): added a new `## OPERATOR-FACING: the TUI operator
+view -- mint, list and revoke invites` section to `AGENT_PROTOCOL.md`, modeled on the three existing
+`agent-bus operator whoami`/`invite mint`/`invite list|revoke` OPERATOR-FACING sections, sourced from
+`CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry and `cmd/agent-bus-tui/operator*.go` — states plainly
+an agent must never run `agent-bus-tui` and points back to the CLI `agent-bus operator invite
+mint|list|revoke` commands. Also fixed a stale line in `AGENT_PROTOCOL.md`'s "Getting the binary"
+section that said online invite mint (INVMINT-3/4) was "NOT YET SHIPPED" — it shipped, commits
+`0318b71`/`5a251c2`. Added a one-paragraph `TUI-31` note to `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui`
+entry recording the legend change.
+
+Invariants read in full: 7 (CLI is the only client — both changes only add discoverability text/docs
+for an existing CLI-backed capability, no new HTTP call or capability). Reviewer additionally read
+10 (idempotency) to verify the AGENT_PROTOCOL.md idempotency-key claims against `operator.go`, not
+because the diff changes idempotency logic.
+
+Tests added: `TestTUIParticipantTabsListOperatorKey` (participant_test.go),
+`TestTUIMonitorHeaderListsOperatorKey` (monitor_test.go) — both asserted RED against pre-fix source
+(reviewer confirmed by stashing only the two `.go` changes and re-running), PASS after.
+`go build ./cmd/agent-bus-tui/...`, `go vet ./cmd/agent-bus-tui/...` clean;
+`go test -race ./cmd/agent-bus-tui/...` — `ok github.com/dodgymike/agent-bus/cmd/agent-bus-tui` —
+run three times across implementation, a gofmt-triggered re-verify, and the reviewer's own pass, all
+green. `gofmt` (via `"$(go env GOROOT)/bin/gofmt" -l`) clean on all four changed Go files.
+
+Proofs: TUI-31 — `bash -c 'grep -q "5 operator" cmd/agent-bus-tui/monitor.go && grep -q "5 operator"
+cmd/agent-bus-tui/participant.go'` — confirmed RED before the fix (exit 1), `proof-check.sh` verdict
+PASS class=other exit=0 after. ADMIN-12 — `bash scripts/doc-check.sh section AGENT_PROTOCOL.md "##
+OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites" "cmd/agent-bus-tui"` —
+confirmed RED before (heading not found), `proof-check.sh` verdict PASS class=wrapper exit=0 after
+(matched inside lines 440-485). `doc-check.sh budget` still PASS (AGENT_PROTOCOL.md is explicitly
+uncapped in `docs/doc-budgets.tsv`).
+
+Chain: spec-keeper (claimed both tasks: owner=feature-runner, status=in_progress, via `PATCH
+/tasks/<uuid>` with `If-Match`, not `claim-next` — both were pre-assigned by the orchestrator) →
+implementer (this entry's author) → test-engineer (same author) → reviewer (PASS, no changes
+requested) → security (PASS, no findings) → documentation (same author, folded into the ADMIN-12
+work above). Security ran rather than being carved out: `participant.go`/`monitor.go` are product
+code, not docs/tests, so the carve-out does not apply.
+
+Side effects, not committed as part of this task: a spec-keeper sub-agent dispatched for the claim
+step accidentally ran `scripts/gen-spec-mirror.sh` once from the SHARED checkout
+`/mnt/sdb4/mike/mike/source/agent-bus` (outside its assigned worktree — the worktree-isolation guard
+does not intercept a script that shells out to `git` internally) before re-running it correctly in
+its own worktree and reverting that copy's diff with `git checkout -- SPEC.md SPEC/`. The shared
+checkout's `SPEC.md`/`SPEC/` now carries an accurate-but-unrequested uncommitted diff from that first
+run; the sub-agent could not revert it (sandboxed away from that path) and flagged it for whoever
+next runs a completion sweep from that checkout to notice and either commit or discard.
+
+Not yet done, by design: these two tasks are NOT flipped to `done` on the Spec Server. Per this
+repo's "committed != running" / code-complete discipline and the explicit rule that only
+`integrator` commits, `complete` (which wants a `commit_sha`) is left for after the integrator
+commits this diff — spec-keeper was asked only to claim ownership, not complete.
+
+security — ran (not skipped); paths: cmd/agent-bus-tui/participant.go, cmd/agent-bus-tui/monitor.go
+(product code, mandatory per the roster rule).

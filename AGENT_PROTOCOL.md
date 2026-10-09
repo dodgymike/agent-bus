@@ -78,8 +78,8 @@ directory's exclusive lock), but the bus need only stop ONCE to mint several inv
 `-count N` to mint a whole pool in that one stopped window (shipped, `INVMINT-6`; see
 [the pre-minted pool recipe](#operators--pre-mint-a-pool-of-invites-in-one-stopped-window) below),
 exactly as `cmd/agent-bus-tui`'s own end-to-end test does. An ONLINE mint that needs no stop at all
-(`INVMINT-3`, the HTTP route; `INVMINT-4`, its CLI subcommand) is still tracked in the `INVMINT` epic
-and NOT YET SHIPPED.
+has SHIPPED: `INVMINT-3` (the HTTP route) and `INVMINT-4` (its CLI subcommand,
+`agent-bus operator invite mint` — see the OPERATOR-FACING section below).
 
 ## Server lifecycle: `scripts/bus-serve.sh`
 
@@ -436,6 +436,52 @@ revocation racing a redemption of the same invite is exit `17` (`invite_busy`, r
 This is the ONLY way, today, to revoke an invite that leaked before redemption — including one
 minted offline by `agent-bus invite mint` — and it requires the bus to be RUNNING. There is still no
 offline revoke command for a stopped data directory.
+
+## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites
+
+Added by `ADMIN-10` (mint, 2026-10-04) and `INVMINT-11` (list/revoke, 2026-10-05). Full contract:
+`CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry. **This is not something an agent does** — the same
+principal boundary as the three `agent-bus operator …` sections above: it authenticates as the
+separate OPERATOR principal, never as the agent identity the rest of the TUI uses, and **an agent
+must never run `agent-bus-tui`** (see "Getting the binary" above — it blocks on a terminal that is
+never coming). It is documented here so you recognise what an operator did from the TUI and what the
+equivalent `agent-bus operator invite mint|list|revoke` commands above do for you when asked to help.
+
+From the TUI's browse view (not from a composer, where `5` is typed text like `1`-`4`), key `5` opens
+the operator view — from the monitor view too, since the monitor does not change the mode the key
+check reads. It is configured by the same four values `agent-bus operator whoami` takes
+(`INVMINT-10`), each a flag or its `AGENT_BUS_OPERATOR_*` variable, a flag winning when both are
+given — deliberately separate from the agent client's `AGENT_BUS_URL`/`_FINGERPRINT`/`_IDENTITY` so
+an operator identity is never picked up by accident:
+
+| Flag | Env |
+| --- | --- |
+| `-operator-identity-dir` | `AGENT_BUS_OPERATOR_IDENTITY_DIR` |
+| `-operator-bus-url` | `AGENT_BUS_OPERATOR_URL` |
+| `-operator-bus-fingerprint` (repeatable, at most 2) | `AGENT_BUS_OPERATOR_FINGERPRINT` (comma-separated) |
+| `-operator-id` | `AGENT_BUS_OPERATOR_ID` |
+
+With none of the four set, the view shows only the offline setup commands (`agent-bus operator
+keygen`, then `agent-bus operator add`) and takes no action — key `5` always opens the view; nothing
+about the key itself is gated on configuration. With some set, a value `client.NewOperator` rejects,
+or the operator identity directory equal to the TUI's own agent identity directory, it shows the
+problem plus the same setup commands. Fully configured, it runs the same `WhoAmI` handshake
+`agent-bus operator whoami` performs and shows the connected operator id and session expiry.
+
+From the configured view: `m` mints an invite (a two-field form — label, capped at 128 bytes; TTL, a
+Go duration or empty for the bus default), `i` lists invites, and `d` inside that list revokes the
+selected one after a required reason and a `y` confirmation. These are the same operations as
+`agent-bus operator invite mint` / `list` / `revoke` above, through the same `client.Operator`
+(invariant 7) — never a hand-written request — and they carry the same idempotency-key discipline
+(invariant 10): a failed mint keeps its key so retrying with `Enter` cannot mint a second invite, and
+editing the label or TTL discards it, starting a new request. A successful mint replaces the view
+with a one-time panel holding the invite secret; `s` saves it to a path with `O_CREATE|O_EXCL` mode
+`0600` (refusing an existing path), `x` dismisses and best-effort zeroes it, and nothing else acts
+while the panel is open. The secret never reaches the inbox, a status line, or a log; `--json` is not
+how this view talks — it is a terminal, not a script you shell out to.
+
+The CLI commands above remain the way **you** mint, list or revoke an invite when an operator asks
+you to — `agent-bus operator invite mint|list|revoke` — never the TUI.
 
 ## Global `agent-busctl` flags
 
