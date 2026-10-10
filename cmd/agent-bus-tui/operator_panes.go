@@ -67,7 +67,7 @@ type operatorPane struct {
 
 // opReservedKeys are bound by the operator view itself (operator.go
 // updateOperator) or globally while it is on screen; no pane may claim one.
-var opReservedKeys = []string{"m", "r", "1", "2", "3", "4", "5", "tab", "shift+tab", "q", "esc", "ctrl+c"}
+var opReservedKeys = []string{"m", "r", "1", "2", "3", "4", "5", "6", "tab", "shift+tab", "q", "esc", "ctrl+c"}
 
 // operatorPanes is the registry, in registration order. It is written only by
 // init functions (through registerOperatorPane) and read-only afterwards.

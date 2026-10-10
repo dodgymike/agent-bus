@@ -33,7 +33,7 @@ func stubPane(key, legend string) operatorPane {
 // legend, and paneState hands back the same state for the same key.
 func TestTUIOperatorPaneRegistry(t *testing.T) {
 	t.Run("opReservedKeys names the keys the home screen binds", func(t *testing.T) {
-		for _, want := range []string{"m", "r", "1", "2", "3", "4", "tab", "q", "esc"} {
+		for _, want := range []string{"m", "r", "1", "2", "3", "4", "5", "6", "tab", "q", "esc"} {
 			found := false
 			for _, k := range opReservedKeys {
 				if k == want {

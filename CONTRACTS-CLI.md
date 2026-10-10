@@ -169,8 +169,9 @@ Three binaries live here:
   invariant 11's pinned mutual TLS and the mTLS/session-token cross-check apply to it exactly as
   they do to `agent-bus operator whoami`, through the same `client.Operator` (never a hand-written
   request, invariant 7). From the configured operator view, `m` mints an invite, `i` lists invites,
-  `d` (inside the list) revokes the selected one, and `c` clears one agent's sessions — see "Minting
-  an invite is wired", "Listing and revoking invites" and "Clearing one agent's sessions" below. The
+  `d` (inside the list) revokes the selected one, `c` clears one agent's sessions, and `s` shows the
+  bus's status — see "Minting an invite is wired", "Listing and revoking invites", "Clearing one
+  agent's sessions" and "Bus status" below. The
   `--help` text for key `5` (`cmd/agent-bus-tui/main.go`) still names only the first three: "mint
   (m), list (i) and revoke (d in the list, with a required reason and a y confirmation)" — it has
   not been updated for `c` (`TUI-34`).
@@ -507,6 +508,40 @@ Three binaries live here:
   TUI-minted invite is removed from the TUI model, is then refused on its live session and a fresh
   client, a second removal reports it already left the roster, an unknown id is refused with its
   reason, and re-enrolling the same name afterwards gets a DIFFERENT id).
+
+  **Bus status (`TUI-22`, 2026-10-10).** `s` on the configured operator view's home screen opens the
+  status pane (`cmd/agent-bus-tui/operator_status.go`), registered through the `TUI-32` pane
+  registry and offered whenever the view has an operator connection (no separate `available`
+  check, the same default as `c` and `x` above). It is a thin shell over
+  `client.(*Operator).Status` (invariant 7: no request is built here) — the same operation as
+  `agent-bus operator status` below, over `GET /v1/operator/status` (`ADMIN-8`).
+
+  The pane loads on open, on `r`, and every 10s while it is on screen (the operator view is the
+  active one and the pane is what it shows); while not on screen the refresh timer keeps ticking
+  but skips the bus call. Each call runs off the render path under its own 8s timeout, and only one
+  call is ever outstanding. `Esc` leaves the pane; `q` quits; every other key does nothing.
+
+  Shown: bus id, version, uptime, operator session count, message-store counters (retained count
+  and bytes, oldest and head sequence, dropped count), agent counters (enrolled count, session
+  count pending and active together), invites retained, and invite replay-discard counts. A section
+  the bus build does not wire arrives as JSON null and is drawn as "not reported by this bus",
+  never as zeros; a wired section of zeros is drawn as zeros. A nonzero replay-discard count is a
+  highlighted warning line placed above the counter table, with the per-kind counts, so it survives
+  a short terminal's bottom cut. A failed call is drawn as an error naming the time and the
+  client's reason and remedy; the last successful read's values stay on screen, labelled "LAST GOOD
+  VALUES, read at …". Every string the bus supplies goes through `client.TerminalSafe`.
+
+  No new flag, env var, HTTP route or on-disk file: this is the TUI half of the route `ADMIN-8`
+  already defines, documented below under `operator status`. This task also added `6` to
+  `opReservedKeys` (`cmd/agent-bus-tui/operator_panes.go`): the operator home screen has bound `6`
+  to the fleet view since `TUI-33`, and a pane registering `6` would have shadowed it; the registry
+  now panics at start-up instead of allowing the collision.
+
+  Proof: `TestTUIOperatorStatusPane` (model-level, against fakes: loading, the refresh schedule,
+  the not-reported-vs-zero distinction, the replay-discard warning, and a failed call keeping the
+  last good values) and `TestTUIOperatorStatusPaneEndToEnd` (against a REAL running bus: the pane
+  shows the bus's own id, at least one operator session, and a wired invite section; after a mint
+  from this same TUI, `r` shows invites retained one higher).
 
 ---
 

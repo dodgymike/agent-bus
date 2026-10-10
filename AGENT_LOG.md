@@ -10246,3 +10246,49 @@ Not committed — integrator-only. `CONTRACTS-CLI.md` is intentionally untouched
 pass owns it, per the task's file boundary.
 
 No step was skipped.
+
+## 2026-10-10 — TUI-22: operator view gains a bus status pane, key `s` (documentation)
+
+Task `01d7b2ec-c8e6-45c8-a9bb-4f809b1c8acc`. The TUI operator view (key `5`) gains a status pane,
+key `s` ("s bus status" in the home legend), registered through the `TUI-32` pane registry and
+offered whenever the view has an operator connection. Thin shell over `client.(*Operator).Status`
+(`ADMIN-8`, `GET /v1/operator/status`) — same operation as `agent-bus operator status`; invariant 7,
+no request built in the TUI.
+
+Loads on open, on `r`, and every 10s while on screen (operator view active and the pane shown);
+while not on screen the refresh timer ticks without calling the bus. Each call runs off the render
+path under an 8s timeout; only one call outstanding at a time. `Esc` returns to the home screen; `q`
+quits; other keys do nothing. Shows bus id, version, uptime, operator sessions, messages (retained,
+bytes, oldest/head seq, dropped), agents (enrolled, sessions pending+active), invites retained, and
+invite replay-discard counts; a section the bus does not wire is JSON null and is drawn as "not
+reported by this bus", never as zeros. A nonzero replay-discard count is a highlighted warning line
+above the counter table, with per-kind counts. A failed call shows "status unavailable (<time>):
+<reason>" plus the client's remedy; an earlier success's values stay on screen, labelled "LAST GOOD
+VALUES, read at …". Every bus string goes through `client.TerminalSafe`.
+
+Also reserved `6` in `opReservedKeys` (`cmd/agent-bus-tui/operator_panes.go`) — the operator home
+screen has bound `6` to the fleet view since `TUI-33`, and a pane claiming it would have shadowed
+that binding; registration now panics at start-up on the collision instead of allowing it.
+
+No new flag, env var, HTTP route or on-disk file.
+
+Not done in this task (filed as a follow-up): the monitor view's "counters" row
+(`cmd/agent-bus-tui/monitor.go:86`) still reads "unavailable: client/ has no status-counter accessor
+(ADMIN-8)"; a follow-up task should point it at this pane's `client.(*Operator).Status` instead.
+
+Proof: `TestTUIOperatorStatusPane` (model-level, against fakes) and
+`TestTUIOperatorStatusPaneEndToEnd` (against a REAL bus built from the tree: the pane shows the
+bus's own id, at least one operator session, and a wired invite section; after a TUI mint, `r` shows
+invites retained one higher).
+
+Files: `cmd/agent-bus-tui/{operator_status.go,operator_status_test.go,
+operator_status_e2e_test.go,operator_panes.go,operator_panes_test.go}`, `CONTRACTS-CLI.md`,
+`AGENT_PROTOCOL.md`, `AGENT_LOG.md`.
+
+Chain: spec-keeper -> implementer (feature-runner) -> test-engineer -> reviewer PASS (LOW findings
+2-4 fixed: discard warning above the table, every row wrapped, a hidden pane's refresh
+chain pauses instead of ending; reviewer re-verified PASS) -> security PASS (re-verified PASS after
+the fixes) -> documentation. No tier skipped. Follow-up filed: `TUI-22-FU-MONITOR`
+(a9838aec-b2b8-46e8-889c-daea4173d504) for the monitor.go counters row. Full suite
+`go test -race -count=1 ./... -timeout 40m` at working tree @ 5147753 after the fixes: exit 0, 23
+packages ok.

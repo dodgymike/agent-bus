@@ -441,8 +441,8 @@ offline revoke command for a stopped data directory.
 
 ## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites
 
-Added by `ADMIN-10` (mint, 2026-10-04), `INVMINT-11` (list/revoke, 2026-10-05) and `TUI-34` (clear
-agent sessions, 2026-10-10). Full contract:
+Added by `ADMIN-10` (mint, 2026-10-04), `INVMINT-11` (list/revoke, 2026-10-05), `TUI-34` (clear
+agent sessions, 2026-10-10) and `TUI-22` (bus status, 2026-10-10). Full contract:
 `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry. **This is not something an agent does** — the same
 principal boundary as the three `agent-bus operator …` sections above: it authenticates as the
 separate OPERATOR principal, never as the agent identity the rest of the TUI uses, and **an agent
@@ -511,6 +511,19 @@ locked out, tell the operator your fully-qualified id and let them run `c` or th
 `agent-busctl` equivalent, because removal is an operator action on another principal, never an
 agent's own. See `agent-bus operator agent remove` below for what you observe if you are the agent
 removed.
+
+**Bus status** (`TUI-22`, 2026-10-10) is a further key, `s`, on the configured view's home screen
+(distinct from the mint secret panel's own `s`, which only acts while that panel is open). It shows
+the bus's in-process counters — message store, roster and session counts, operator session count,
+invite counts and startup replay-discard counts — the same operation as `agent-bus operator status`
+below, over `client.(*Operator).Status`. It refreshes on open, on `r`, and every 10s while on
+screen; it writes nothing and takes no reason or confirmation. Full contract: `CONTRACTS-CLI.md`'s
+`cmd/agent-bus-tui` entry, "Bus status".
+
+**Reading the bus status is not something you script either**: there is no `agent-busctl`
+equivalent of `s` or of `GET /v1/operator/status` — that route is OPERATOR-only (invariant 3). An
+agent asked for the bus's status has no TUI equivalent to reach for; the operator runs
+`agent-bus operator status` (below) or opens `s` in this TUI view, and tells you what it reports.
 
 ## OPERATOR-FACING: the TUI fleet view -- N buses from one config file
 
