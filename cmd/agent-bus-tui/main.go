@@ -79,6 +79,7 @@ func runProgram(p *tea.Program) error {
 // environment and the terminal program are injected.
 func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool), start func(tea.Model) error) int {
 	var opFlags operatorSettings
+	var fleetPath string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch a {
@@ -106,6 +107,8 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 			dst = &opFlags.operatorID
 		case name == flagOperatorFingerprint:
 			dst = new(string)
+		case name == flagFleetConfig:
+			dst = &fleetPath // ADMIN-4, fleet.go
 		}
 		if dst == nil {
 			fmt.Fprintf(stderr, "agent-bus-tui: unknown argument %q\n%s", a, usage)
@@ -126,7 +129,7 @@ func run(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string
 		}
 	}
 
-	m, err := newModelOperator(lookupEnv, opFlags)
+	m, err := newModelFleet(lookupEnv, opFlags, fleetPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "agent-bus-tui: %v\n", err)
 		return exitUsage
@@ -157,6 +160,11 @@ agent-bus operator whoami reads; without them it shows the setup commands:
   -operator-bus-url <https-url>      AGENT_BUS_OPERATOR_URL
   -operator-bus-fingerprint <hex>    AGENT_BUS_OPERATOR_FINGERPRINT (repeatable)
   -operator-id <op:...>              AGENT_BUS_OPERATOR_ID
+6 opens the read-only fleet view: every bus listed in a config file, polled
+concurrently, each with its own identity directory and pinned certificate; a
+bus that does not answer is shown as NOT RESPONDING or UNREACHABLE while the
+others keep updating. Name the file (JSON, mode 0600) with:
+  -fleet-config <file>               AGENT_BUS_TUI_FLEET_CONFIG
 Keys: Enter replies/composes to the selection, d DMs a fully qualified id,
 c resumes a kept draft, r refreshes, q or Esc quits, Ctrl-C always quits.
 
@@ -172,6 +180,7 @@ type model struct {
 	p           participant
 	mon         monitor
 	op          operatorView
+	fleet       fleetView
 }
 
 // newModel resolves the client configuration through the client package:
@@ -214,7 +223,7 @@ func newModelOperator(lookupEnv func(string) (string, bool), opFlags operatorSet
 func newModelWith(bus busClient) model {
 	ctx, cancel := context.WithCancel(context.Background())
 	return model{cancel: cancel, p: newParticipant(ctx, bus), mon: newMonitor(ctx, bus),
-		op: operatorView{ctx: ctx, unconfigured: true}}
+		op: operatorView{ctx: ctx, unconfigured: true}, fleet: newFleetView(ctx, "", nil)}
 }
 
 // stop cancels the inbox watch and in-flight calls.
@@ -232,6 +241,9 @@ func (m model) Init() tea.Cmd { return m.p.initCmd() }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlC {
 		return m, tea.Quit
+	}
+	if cmd, handled := m.updateFleet(msg); handled {
+		return m, cmd
 	}
 	if cmd, handled := m.updateOperator(msg); handled {
 		return m, cmd
@@ -270,10 +282,14 @@ func (m model) View() string {
 }
 
 // body draws the active view: the operator view (ADMIN-10) when it is open,
-// otherwise renderBody's monitor or participant view.
+// then the fleet view (ADMIN-4), otherwise renderBody's monitor or
+// participant view.
 func (m model) body() string {
 	if m.op.active {
 		return m.op.render(&m.p, m.identityDir, 2)
+	}
+	if m.fleet.active {
+		return m.fleet.render(&m.p, 2)
 	}
 	return m.renderBody(2)
 }
