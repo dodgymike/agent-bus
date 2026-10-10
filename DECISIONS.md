@@ -11039,3 +11039,43 @@ Task `7f550309-9a25-4e60-a949-8a16f363196b`. Decided by feature-runner within th
    parameter a deliberate change.
 6. **Mounted whenever `Options.Operators` is set**, independent of the other sources, so an operator
    can always reach it.
+
+## 2026-10-10 — ADMIN-13: TUI fleet rows show per-bus health status and version (ADMIN-2 follow-up)
+
+`fleetPoll` (`cmd/agent-bus-tui/fleet.go`) now calls `client.Health` and `client.Info` for every bus,
+inside the same per-bus `context.WithTimeout` already used for `Agents`/`Liveness`, and `fleetRow`
+renders the result per bus rather than the single hardcoded "unavailable (ADMIN-2)" line that used to
+replace it.
+
+1. **Agents stays the reachability gate; the other three calls are independent of each other.**
+   `Agents` failing still returns at once — it is authenticated, so its failure means the bus did not
+   answer at all, and spending the rest of the deadline on three more calls to the same unreachable
+   bus would not help. Once `Agents` succeeds, `Liveness`, `Health` and `Info` are each attempted and
+   each recorded on its own, regardless of whether the others failed. This changes `Liveness`'s
+   previous behaviour: before this task a `Liveness` failure returned early because there was nothing
+   else to call; now `Health`/`Info` are called regardless. The reason: `Health` and `Info` are
+   unauthenticated routes (`httpapi.UnauthenticatedRoutes()`, invariant 3) and can succeed when an
+   authenticated call does not, and vice versa — treating them as one unit would hide a real signal
+   (the bus is reachable and serving `/healthz` even though, say, the session handshake is failing).
+2. **A per-call failure degrades to an "unavailable: <reason>" segment, never a blank.** Each of
+   liveness, health and version has its own error field on `fleetMember`, set on failure and cleared
+   on the next success, following the existing `livErr`/`livHasValue` pattern: a stale good value
+   from an earlier poll is never overwritten by a round that never reached that call (e.g. `Agents`
+   failing leaves health/version exactly as they were, same as it already left liveness).
+3. **The single hardcoded fleet-wide health placeholder row is removed.** Health is now per-bus
+   information, not a fleet-wide fact, so a global row no longer makes sense once each row carries
+   its own.
+4. Every bus-supplied string reaching the screen (health status, error text, version) still goes
+   through `client.TerminalSafe` (`safe()`), unchanged from the rest of this file.
+5. **Health and version segments are drawn only when the row is NOT in a warning state** (reviewer
+   fix, same date). `fleetStatus`'s second return value already marks a row UNREACHABLE, NOT
+   RESPONDING or STALE; `fleetRow` now gates the two new segments on that flag. Without this, a bus
+   that answered once and then stopped responding kept showing its last-known health and version
+   next to the warning, which reads as current data from a bus that is not answering. The stored
+   `fleetMember` fields (`healthStatus`, `busVersion`, and their error counterparts) are unchanged —
+   still kept until the next success, per point 2 above — only the rendering in `fleetRow` is gated.
+   The existing agents-count and liveness-summary segments are untouched; this gate applies to the
+   two segments this task added.
+
+No new import beyond `client` (invariant 7); no transport change (invariant 11) — `Health`/`Info`
+already go through the pinned mTLS transport (`client/info.go`'s `unauthenticatedGet` -> `c.do`).

@@ -29,6 +29,12 @@ type fleetFakeBus struct {
 	calls    atomic.Int64
 	inFlight atomic.Int64
 	maxIn    atomic.Int64
+
+	// health and version control Health/Info; empty means a default good
+	// value ("ok" and "0.0.0-test" respectively) so existing callers that
+	// never set these fields are unaffected. healthErr/infoErr, when set,
+	// make the corresponding call fail instead.
+	health, healthErr, version, infoErr string
 }
 
 func (f *fleetFakeBus) enter() func() {
@@ -70,6 +76,36 @@ func (f *fleetFakeBus) Liveness(ctx context.Context) (client.LivenessSnapshot, e
 		{AgentID: "bus.a1", State: client.LivenessStale, AgeS: &age},
 		{AgentID: "bus.a2", State: client.LivenessUnknown},
 	}}, nil
+}
+
+func (f *fleetFakeBus) Health(ctx context.Context) (client.HealthStatus, error) {
+	if f.hang {
+		<-f.release
+		return client.HealthStatus{}, errors.New("released")
+	}
+	if f.healthErr != "" {
+		return client.HealthStatus{}, errors.New(f.healthErr)
+	}
+	status := f.health
+	if status == "" {
+		status = "ok"
+	}
+	return client.HealthStatus{Status: status}, nil
+}
+
+func (f *fleetFakeBus) Info(ctx context.Context) (client.BusInfo, error) {
+	if f.hang {
+		<-f.release
+		return client.BusInfo{}, errors.New("released")
+	}
+	if f.infoErr != "" {
+		return client.BusInfo{}, errors.New(f.infoErr)
+	}
+	version := f.version
+	if version == "" {
+		version = "0.0.0-test"
+	}
+	return client.BusInfo{Version: version}, nil
 }
 
 func fleetHarness(t *testing.T, members []fleetMember, callTimeout, refresh time.Duration) *harness {
@@ -132,6 +168,39 @@ func TestTUIFleetHungBusDoesNotStallOthers(t *testing.T) {
 	}
 }
 
+// TestTUIFleetFakeBusHealthAndVersionSegments: each bus's row carries its own
+// health status and bus version (ADMIN-2 follow-up), and Health/Info
+// failures are shown as "unavailable" rather than blank, independently of
+// each other and of Liveness. The real-bus-backed assertion the task
+// designates lives in fleet_e2e_test.go as TestTUIFleetShowsHealthAndVersion;
+// this is the fake-bus error-path coverage kept under a different name so
+// the two do not collide.
+func TestTUIFleetFakeBusHealthAndVersionSegments(t *testing.T) {
+	good := &fleetFakeBus{agents: 1, health: "degraded", version: "1.2.3"}
+	bad := &fleetFakeBus{agents: 1, healthErr: "health dial refused", infoErr: "info dial refused"}
+	h := fleetHarness(t, []fleetMember{
+		{name: "good", bus: good, busID: "bus-g", agentID: "bus-g.me"},
+		{name: "bad", bus: bad, busID: "bus-b", agentID: "bus-b.me"},
+	}, time.Second, time.Hour)
+	h.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'6'}})
+	h.until("both buses to complete a poll", func(m model) bool {
+		return m.fleet.members[0].polls >= 1 && m.fleet.members[1].polls >= 1
+	})
+	v := h.m.View()
+	if !strings.Contains(v, "health degraded") {
+		t.Fatalf("the good bus's health status is not shown:\n%s", v)
+	}
+	if !strings.Contains(v, "v1.2.3") {
+		t.Fatalf("the good bus's version is not shown:\n%s", v)
+	}
+	if !strings.Contains(v, "health unavailable: health dial refused") {
+		t.Fatalf("the bad bus's health failure is not shown:\n%s", v)
+	}
+	if !strings.Contains(v, "version unavailable: info dial refused") {
+		t.Fatalf("the bad bus's info failure is not shown:\n%s", v)
+	}
+}
+
 // TestTUIFleetBusErrorIsShownNotOmitted: an unreachable bus is rendered as an
 // error, a setup failure as an error, and bus-supplied text is terminal-safe.
 func TestTUIFleetBusErrorIsShownNotOmitted(t *testing.T) {
@@ -151,6 +220,33 @@ func TestTUIFleetBusErrorIsShownNotOmitted(t *testing.T) {
 	}
 	if strings.Contains(v, "\x1b]0;") || strings.Contains(v, "\x1b[2J") || strings.Contains(v, "\x07") {
 		t.Fatalf("bus-supplied control sequences reached the view: %q", v)
+	}
+}
+
+// TestTUIFleetStaleHealthNotShownWhenUnreachable: a bus that answered once
+// (recording a health status and version) and is now UNREACHABLE must not
+// keep showing that earlier poll's health/version text beside the warning —
+// it would read as current data from a bus that is not answering.
+func TestTUIFleetStaleHealthNotShownWhenUnreachable(t *testing.T) {
+	now := time.Now()
+	m := fleetMember{
+		name:         "flaky",
+		busID:        "bus-f",
+		agentID:      "bus-f.me",
+		okAt:         now.Add(-time.Minute),
+		agents:       3,
+		healthStatus: "degraded",
+		busVersion:   "1.2.3",
+		errMsg:       "dial refused",
+		errAt:        now,
+	}
+	s := fleetState{now: now, callTimeout: time.Second, staleAfter: time.Hour}
+	row := fleetRow(s, m, len(m.name))
+	if !strings.Contains(row.text, "UNREACHABLE") {
+		t.Fatalf("the row is not shown as unreachable: %q", row.text)
+	}
+	if strings.Contains(row.text, "health degraded") || strings.Contains(row.text, "v1.2.3") {
+		t.Fatalf("an unreachable row still shows a prior poll's health/version: %q", row.text)
 	}
 }
 

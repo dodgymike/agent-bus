@@ -37,13 +37,18 @@ package main
 // # What is drawn per bus
 //
 // The local identity record (bus id, this console's agent id on that bus, bus
-// URL), reachability, the roster count (client.Agents) and a liveness summary
-// (client.Liveness: counts of alive, stale and unknown). Only counts are kept,
-// so memory per bus does not grow with the size of its roster.
+// URL), reachability, the roster count (client.Agents), a liveness summary
+// (client.Liveness: counts of alive, stale and unknown), a health status
+// (client.Health) and the bus's build version (client.Info). Only counts and
+// short strings are kept, so memory per bus does not grow with the size of
+// its roster.
 //
-// Health and /v1/info are NOT drawn yet: client/ has no Info/Health accessor
-// until ADMIN-2 lands. fleetPoll is the hook: add the call there, carry the
-// result on fleetPollMsg, and render it in fleetRow.
+// Health and Info are unauthenticated routes and are each attempted
+// independently of Liveness and of each other (ADMIN-2 follow-up): one
+// failing does not withhold the others, since an unauthenticated call can
+// succeed when an authenticated one does not, and vice versa. A failure in
+// any of the three is drawn as its own "unavailable: <reason>" segment, never
+// as a blank.
 //
 // # Nothing here writes HTTP or reads the environment for a bus
 //
@@ -279,6 +284,8 @@ func readFleetConfigFile(path string) ([]byte, error) {
 type fleetBus interface {
 	Agents(ctx context.Context) (client.AgentList, error)
 	Liveness(ctx context.Context) (client.LivenessSnapshot, error)
+	Health(ctx context.Context) (client.HealthStatus, error)
+	Info(ctx context.Context) (client.BusInfo, error)
 }
 
 var _ fleetBus = (*client.Client)(nil)
@@ -308,6 +315,11 @@ type fleetMember struct {
 	livThreshS  int64
 	livErr      string
 	livHasValue bool
+
+	healthStatus string
+	healthErr    string
+	busVersion   string
+	versionErr   string
 }
 
 // openFleetMembers builds one client per config entry. An entry that cannot
@@ -397,6 +409,10 @@ type (
 		unknown   int
 		threshS   int64
 		livErr    error
+		health    string
+		healthErr error
+		version   string
+		infoErr   error
 	}
 )
 
@@ -486,9 +502,15 @@ func (fv *fleetView) pollDue(force bool) []tea.Cmd {
 	return cmds
 }
 
-// fleetPoll is one bus's poll: the roster, then the liveness snapshot, under
-// one deadline. It runs on its own goroutine (a tea.Cmd) and touches no view
-// state. Only counts leave it.
+// fleetPoll is one bus's poll, under one deadline. It runs on its own
+// goroutine (a tea.Cmd) and touches no view state. Only counts and strings
+// leave it. Agents is authenticated and is the reachability probe: on
+// failure the call returns at once rather than spending the rest of the
+// deadline on three more calls to the same unreachable bus. Once Agents
+// succeeds, Liveness, Health and Info are each attempted independently and
+// none is skipped because another failed: Health and Info are
+// unauthenticated routes and may succeed (or fail) on their own, separately
+// from the authenticated roster/liveness calls.
 func fleetPoll(parent context.Context, idx int, bus fleetBus, timeout time.Duration) tea.Cmd {
 	if parent == nil {
 		parent = context.Background()
@@ -500,28 +522,36 @@ func fleetPoll(parent context.Context, idx int, bus fleetBus, timeout time.Durat
 		l, err := bus.Agents(ctx)
 		if err != nil {
 			// The bus did not answer the roster call; do not spend the rest
-			// of the deadline on a second call to the same bus.
+			// of the deadline on further calls to the same bus.
 			msg.agentsErr = err
 			return msg
 		}
 		msg.agents = len(l.Agents)
-		snap, err := bus.Liveness(ctx)
-		if err != nil {
+		if snap, err := bus.Liveness(ctx); err != nil {
 			msg.livErr = err
-			return msg
-		}
-		msg.threshS = snap.ThresholdS
-		for _, e := range snap.Agents {
-			switch e.State {
-			case client.LivenessAlive:
-				msg.alive++
-			case client.LivenessStale:
-				msg.stale++
-			default:
-				msg.unknown++
+		} else {
+			msg.threshS = snap.ThresholdS
+			for _, e := range snap.Agents {
+				switch e.State {
+				case client.LivenessAlive:
+					msg.alive++
+				case client.LivenessStale:
+					msg.stale++
+				default:
+					msg.unknown++
+				}
 			}
 		}
-		// Health / info (ADMIN-2) goes here once client/ offers it.
+		if hs, err := bus.Health(ctx); err != nil {
+			msg.healthErr = err
+		} else {
+			msg.health = hs.Status
+		}
+		if info, err := bus.Info(ctx); err != nil {
+			msg.infoErr = err
+		} else {
+			msg.version = info.Version
+		}
 		return msg
 	}
 }
@@ -542,10 +572,20 @@ func (fv *fleetView) pollDone(msg fleetPollMsg) {
 	m.agents = msg.agents
 	if msg.livErr != nil {
 		m.livErr = msg.livErr.Error()
-		return
+	} else {
+		m.livErr, m.livHasValue = "", true
+		m.livAlive, m.livStale, m.livUnknown, m.livThreshS = msg.alive, msg.stale, msg.unknown, msg.threshS
 	}
-	m.livErr, m.livHasValue = "", true
-	m.livAlive, m.livStale, m.livUnknown, m.livThreshS = msg.alive, msg.stale, msg.unknown, msg.threshS
+	if msg.healthErr != nil {
+		m.healthErr = msg.healthErr.Error()
+	} else {
+		m.healthErr, m.healthStatus = "", msg.health
+	}
+	if msg.infoErr != nil {
+		m.versionErr = msg.infoErr.Error()
+	} else {
+		m.versionErr, m.busVersion = "", msg.version
+	}
 }
 
 // updateFleet routes the fleet view's messages and keys. It runs before the
@@ -664,6 +704,24 @@ func fleetRow(s fleetState, m fleetMember, nameWidth int) monitorRow {
 		case m.livHasValue:
 			line += fmt.Sprintf(" · %d alive, %d stale, %d unknown (threshold %ds)", m.livAlive, m.livStale, m.livUnknown, m.livThreshS)
 		}
+		// Health/version are drawn only when the row is not in a warning
+		// state: once a bus is UNREACHABLE, NOT RESPONDING or STALE, a
+		// previous successful poll's health status and version must not
+		// keep appearing next to the warning as if they were current.
+		if !warn {
+			switch {
+			case m.healthErr != "":
+				line += " · health unavailable: " + truncate(safe(m.healthErr), fleetErrMax)
+			case m.healthStatus != "":
+				line += " · health " + safe(m.healthStatus)
+			}
+			switch {
+			case m.versionErr != "":
+				line += " · version unavailable: " + truncate(safe(m.versionErr), fleetErrMax)
+			case m.busVersion != "":
+				line += " · v" + safe(m.busVersion)
+			}
+		}
 	}
 	if m.busID != "" {
 		line += " · bus " + safe(m.busID) + " as " + safe(m.agentID)
@@ -712,9 +770,7 @@ func fleetRows(s fleetState, budget, width int) []monitorRow {
 		if bad > 0 {
 			head.kind = rowWarn
 		}
-		rows = append(rows, head,
-			monitorRow{rowDim, "health     unavailable: client/ has no Info/Health accessor (ADMIN-2)"},
-			monitorRow{rowPlain, ""})
+		rows = append(rows, head, monitorRow{rowPlain, ""})
 		var body []monitorRow
 		for _, m := range s.members {
 			body = append(body, fleetRow(s, m, nameWidth))

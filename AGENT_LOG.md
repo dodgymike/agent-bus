@@ -10144,3 +10144,105 @@ Files: internal/httpapi/{operatorstatus.go,operatorstatus_test.go,server.go,
 operatorsession_invmint8_test.go}, client/{operatorstatus.go,operatorstatus_test.go},
 cmd/agent-bus/{operator_status.go,operator_status_test.go,operator.go,main.go}, DECISIONS.md,
 AGENT_LOG.md, AGENT_PROTOCOL.md, CONTRACTS-{HTTP,CLI,AGENT}.md.
+
+## 2026-10-10 — ADMIN-13 (a9cceae5-b888-47ed-a8e3-8b813c618945): TUI fleet rows show per-bus health
+status and bus version (ADMIN-2 follow-up) (implementer, sonnet)
+
+Wired `fleetPoll` in `cmd/agent-bus-tui/fleet.go` to call `client.Health` and `client.Info`, inside
+the same per-bus `context.WithTimeout` already used for `Agents`/`Liveness`, and `fleetRow` to
+render each per bus instead of the single hardcoded placeholder row. `fleetBus` gained `Health` and
+`Info` to its interface; `fleetMember` gained `healthStatus`/`healthErr`/`busVersion`/`versionErr`.
+`Liveness`, `Health` and `Info` are now each attempted independently once `Agents` succeeds — a
+failure in one no longer withholds the others, since `Health`/`Info` are unauthenticated routes and
+can succeed when an authenticated call does not.
+
+Invariants read in full: 7 (the compiled Go CLI is THE client — only `client.Health`/`client.Info`
+added, no hand-written HTTP, no `internal/relay` import) and 11 (TLS required, mutual, no TOFU —
+confirmed `Health`/`Info` already go through the pinned mTLS transport via `unauthenticatedGet` ->
+`c.do` in `client/info.go`; no transport change made, no `InsecureSkipVerify` touched).
+
+Files changed: `cmd/agent-bus-tui/fleet.go`, `cmd/agent-bus-tui/fleet_test.go` (new
+`TestTUIFleetShowsHealthAndVersion`, plus `Health`/`Info` added to `fleetFakeBus` with
+backward-compatible defaults). `DECISIONS.md` and this file got a new dated section each,
+append-only. `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` are intentionally untouched — the
+documentation pass owns that, per the task's file boundary.
+
+RED-before: `bash scripts/proof-check.sh 'go test -race -run "^TestTUIFleetShowsHealthAndVersion$"
+./cmd/agent-bus-tui'` → `verdict=FAIL class=test exit=1 tests_run=1 top_level=1 skipped=0 failed=1
+empty_pkgs=0` (confirmed before any fleet.go change, with the test and `fleetFakeBus` additions
+only).
+
+GREEN-after, same command: `verdict=PASS class=test exit=0 tests_run=1 top_level=1 skipped=0
+failed=0 empty_pkgs=0`.
+
+Full package, `bash scripts/proof-check.sh 'go test -race ./cmd/agent-bus-tui/...'`: `verdict=PASS
+class=test exit=0 tests_run=190 top_level=51 skipped=0 failed=0 empty_pkgs=0`, including
+`TestTUIFleetHungBusDoesNotStallOthers` and `TestTUIFleetRealBusAndHungEndpoint` (both load-bearing
+"one hung bus must not stall others" proofs) still passing under `-race`.
+
+`go build ./...`: clean. `go vet ./cmd/agent-bus-tui`: clean. `go fmt ./cmd/agent-bus-tui` then
+`/usr/local/go/bin/gofmt -l cmd/agent-bus-tui`: empty output.
+
+Not committed — integrator-only per this task's instructions; handed back for the integrator to
+commit, and for the documentation pass (TUI-33 / this follow-up's doc half) to update
+`CONTRACTS-CLI.md` for the new per-row health/version fields.
+
+No step was skipped.
+
+## 2026-10-10 — ADMIN-13 review fix (a9cceae5-b888-47ed-a8e3-8b813c618945): real-bus test, stale-health gate
+
+Reviewer requested changes against the just-landed ADMIN-13 work (TUI fleet rows show per-bus health
+and version). Fixed the three cited gaps:
+
+1. **Real-bus test for the task-designated name.** The task's `TestTUIFleetShowsHealthAndVersion`
+   requirement says the assertion must run against a real `client.Client`/server pair; the prior
+   implementer's test used `fleetFakeBus`. Renamed that fake-bus test to
+   `TestTUIFleetFakeBusHealthAndVersionSegments` (kept, unchanged behaviour, in
+   `cmd/agent-bus-tui/fleet_test.go`) and added a new `TestTUIFleetShowsHealthAndVersion` to
+   `cmd/agent-bus-tui/fleet_e2e_test.go`, built on `startE2EBus`/`enrolE2E`/`fleetHarness`: it starts
+   one real bus, enrols a real identity, polls it through the fleet view, and asserts the row shows
+   the bus's actual advertised values — `health ok` (`internal/httpapi/server.go`'s `/healthz`
+   handler always sends `"ok"`) and `vdev` (`cmd/agent-bus/main.go`'s unset `version` variable
+   defaults to `"dev"`, and the e2e build has no ldflags) — rather than assuming either string in
+   advance.
+2. **Stale/fabricated health/version on an unreachable row.** `fleetRow` (`cmd/agent-bus-tui/fleet.go`)
+   showed the health and version segments whenever a bus had ever answered once
+   (`!m.okAt.IsZero()`), regardless of whether it was currently UNREACHABLE/NOT RESPONDING/STALE.
+   Gated both segments on `!warn` (the second return of `fleetStatus`, already computed at the top of
+   `fleetRow`): they are now drawn only when the row is not in a warning state. The agents-count and
+   liveness-summary segments are untouched — same scope the task set. Added
+   `TestTUIFleetStaleHealthNotShownWhenUnreachable` in `fleet_test.go` (direct `fleetRow` call, no
+   harness needed) asserting a member with a prior successful poll's `healthStatus`/`busVersion` set
+   and a current `errMsg` renders `UNREACHABLE` without the stale `health degraded` / `v1.2.3` text.
+   `TestTUIFleetShowsHealthAndVersion` also exercises this on the real bus by setting `errMsg`
+   directly on the polled member and re-rendering.
+3. **DECISIONS.md mis-citation.** The ADMIN-13 section's point 4 cited invariant 11 (TLS/pinning) for
+   `client.TerminalSafe`/terminal-sanitizing, which is not an invariant-11 concern. Dropped the
+   citation rather than inventing a correct one; `DECISIONS.md` is otherwise unchanged except for the
+   new point 5 documenting the `!warn` gate above.
+
+Invariants read in full: 7 (the compiled Go CLI is THE client — the new real-bus test still goes
+through `client.Client`, no hand-written HTTP) and 11 (TLS required, mutual, no TOFU — no transport
+change; `Health`/`Info` continue through the pinned mTLS path already in place).
+
+Files changed: `cmd/agent-bus-tui/fleet.go` (the `!warn` gate in `fleetRow`),
+`cmd/agent-bus-tui/fleet_test.go` (rename + new `TestTUIFleetStaleHealthNotShownWhenUnreachable`),
+`cmd/agent-bus-tui/fleet_e2e_test.go` (new `TestTUIFleetShowsHealthAndVersion`), `DECISIONS.md`
+(amended only the still-uncommitted ADMIN-13 section), this file.
+
+`bash scripts/proof-check.sh 'go test -race -run "TestTUIFleetShowsHealthAndVersion|TestTUIFleetHungBusDoesNotStallOthers|TestTUIFleetRealBusAndHungEndpoint" ./cmd/agent-bus-tui'`
+→ `verdict=PASS class=test exit=0 tests_run=3 top_level=3 skipped=0 failed=0 empty_pkgs=0` — confirms
+the real-bus-named test now actually runs (previously swallowed by `-run` alternation on a
+non-existent name).
+
+`bash scripts/proof-check.sh 'go test -race ./cmd/agent-bus-tui/...'` → `verdict=PASS class=test
+exit=0 tests_run=192 top_level=53 skipped=0 failed=0 empty_pkgs=0`, including
+`TestTUIFleetHungBusDoesNotStallOthers` still passing under `-race` (unweakened).
+
+`go vet ./cmd/agent-bus-tui`: clean. `/usr/local/go/bin/gofmt -l cmd/agent-bus-tui`: empty output.
+`go build ./...`: clean.
+
+Not committed — integrator-only. `CONTRACTS-CLI.md` is intentionally untouched; the documentation
+pass owns it, per the task's file boundary.
+
+No step was skipped.

@@ -198,3 +198,49 @@ func TestTUIFleetRealBusAndHungEndpoint(t *testing.T) {
 	before := h.m.fleet.members[1].polls
 	h.until("the live bus to keep polling after the hung call failed", func(m model) bool { return m.fleet.members[1].polls > before })
 }
+
+// TestTUIFleetShowsHealthAndVersion drives the fleet view against a real
+// client.Client/server pair and asserts a fleet row renders the real bus's
+// actual advertised health status and version (ADMIN-13), not a fake. The
+// locally built test binary (startE2EBus, no ldflags) reports health "ok"
+// (internal/httpapi/server.go's healthz handler) and the "dev" default from
+// cmd/agent-bus/main.go's unset version variable; both are asserted as the
+// literal values observed, not assumed in advance.
+func TestTUIFleetShowsHealthAndVersion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs a real bus; skipped under -short")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not on PATH")
+	}
+	_, invites := startE2EBus(t, 1)
+	liveClient, liveID, _ := enrolE2E(t, invites[0], "fleet-console")
+
+	h := fleetHarness(t, []fleetMember{
+		{name: "live", bus: liveClient, busID: liveID.BusID, agentID: liveID.AgentID},
+	}, 5*time.Second, time.Hour)
+	h.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'6'}})
+	h.until("the live bus to complete a poll", func(m model) bool { return m.fleet.members[0].polls >= 1 })
+
+	v := h.m.View()
+	if !strings.Contains(v, "health ok") {
+		t.Fatalf("the real bus's health status is not shown:\n%s", v)
+	}
+	if !strings.Contains(v, "vdev") {
+		t.Fatalf("the real bus's version is not shown:\n%s", v)
+	}
+
+	// An unreachable row must not keep showing this bus's last health/
+	// version once it stops answering (ADMIN-13 fix 2): simulate that by
+	// recording an error directly on the member and re-rendering, the same
+	// path pollDone takes on a later Agents failure.
+	h.m.fleet.members[0].errMsg = "simulated dial failure"
+	h.m.fleet.members[0].errAt = time.Now()
+	v = h.m.View()
+	if !strings.Contains(v, "UNREACHABLE") {
+		t.Fatalf("the row is not shown as unreachable once errMsg is set:\n%s", v)
+	}
+	if strings.Contains(v, "health ok") || strings.Contains(v, "vdev") {
+		t.Fatalf("an unreachable row still shows the real bus's prior health/version:\n%s", v)
+	}
+}

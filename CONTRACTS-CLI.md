@@ -374,16 +374,28 @@ Three binaries live here:
   Polling: each bus with a client and no outstanding call is polled every 15s (`r` polls every such
   bus immediately), under its own 10s deadline, and at most ONE call is ever outstanding per bus — a
   call that ignores its deadline blocks only its own goroutine, so goroutines are bounded by the bus
-  count (≤ 32) and every other bus keeps updating. One poll is `client.Agents` then
-  `client.Liveness` under the one deadline; a roster failure skips the liveness call. Status shown
-  per bus: `connecting…` (no success yet), `ok`, `STALE` (45s — three poll intervals — since the
-  last success), `UNREACHABLE: <error>` (the last call failed), `NOT RESPONDING: <outstanding
-  time>` (a call is past its 10s deadline), or `NOT POLLED: <reason>` for a bus with a setup error.
-  Shown alongside: the roster count, a liveness summary (alive/stale/unknown counts and the bus's
-  own threshold), the bus id and this console's fully-qualified agent id on that bus (invariant 2,
-  read from the local identity record, no network call), and the bus URL. Health and `/v1/info` are
-  not shown yet — `client/` has no accessor for either until `ADMIN-2` lands; the view draws an
-  explicit "unavailable (ADMIN-2)" line meanwhile.
+  count (≤ 32) and every other bus keeps updating. One poll is `client.Agents` (the reachability
+  probe: on failure the rest of the deadline is not spent on further calls to the same bus), then,
+  once it succeeds, `client.Liveness`, `client.Health` and `client.Info` (`ADMIN-13`, 2026-10-10) —
+  all within that same per-bus deadline, no second outstanding call and no second goroutine. The
+  three are each attempted independently of one another and of the roster call: one failing does not
+  withhold the others, since `Health`/`Info` are unauthenticated routes that can succeed when the
+  authenticated roster/liveness calls do not, and vice versa. Status shown per bus: `connecting…`
+  (no success yet), `ok`, `STALE` (45s — three poll intervals — since the last success),
+  `UNREACHABLE: <error>` (the last call failed), `NOT RESPONDING: <outstanding time>` (a call is past
+  its 10s deadline), or `NOT POLLED: <reason>` for a bus with a setup error. Shown alongside: the
+  roster count and a liveness summary (alive/stale/unknown counts and the bus's own threshold), then
+  — only once the bus has answered at least once AND the row is not currently `UNREACHABLE`, `NOT
+  RESPONDING` or `STALE` — a health segment (`· health <status>`, or `· health unavailable:
+  <reason>` on a `client.Health` failure) and a bus-version segment (`· v<version>`, or `· version
+  unavailable: <reason>` on a `client.Info` failure). Health and version are suppressed together as
+  a pair with the rest of those three warning states: once a row drops into one of them, both
+  segments disappear rather than keep showing a previous poll's value, so no stale or fabricated
+  health/version data survives a lost connection — only the unchanged agents-count/liveness segments
+  and the warning text are drawn. Health status, bus version, and both error texts all pass through
+  `client.TerminalSafe` before being drawn, the same treatment as every other bus-supplied string in
+  this view. Also shown: the bus id and this console's fully-qualified agent id on that bus
+  (invariant 2, read from the local identity record, no network call), and the bus URL.
 
   Exit codes are unchanged (`0`/`1`/`2` as defined above); a refused fleet config file is a `2` at
   start-up.
