@@ -10773,3 +10773,98 @@ still blocked and unresolved; nothing in this decision pre-empts `D5` or any oth
 series ruling. `ADMIN-6` is internal-only — `internal/wal` has no exported CLI subcommand or HTTP
 route attached to `StreamAudit`, so this decision governs a package API, not an agent-facing
 surface.
+
+## 2026-10-10 — ADMIN: the console is the TUI, operator actions use the operator principal (D1-D7 status)
+
+This records, for ADMIN-1, the CURRENT status of the seven operator rulings D1-D7 filed with the
+ADMIN epic (2026-08-08, `SPEC/ADMIN/epic.md` "Operator rulings (D1-D7)"), after the 2026-08-16
+reversals, the 2026-10-01 TUI-replaces-console decision, the 2026-10-04 INVMINT-1 operator-principal
+decision, and the operator's 2026-10-10 answers to Q1/Q2/Q3 (posted as a `kind=response` note on this
+task). Nothing below is a new ruling; each line attributes status to a decision already made
+elsewhere and dated. DECISIONS.md is append-only: no earlier entry is edited.
+
+- **D1** — Original: UI transport is plaintext HTTP on loopback plus a per-process capability token,
+  strict Origin/Sec-Fetch-Site checks, and a 0600 unix socket for non-browser access (a browser
+  console surface). Status: OVERRULED, then rendered moot. By the 2026-08-16 operator ruling ("I want
+  the TUI", overrules D1) and the 2026-10-01 "TUI replaces console" decision, which states D1 "has
+  nothing left to govern" because there is no browser surface left for it to transport-rule. Now:
+  nothing implements D1; `ADMIN-3` (`agent-busadm serve`, the loopback HTTP page with the capability
+  token) is itself superseded by TUI-1. No part of the operator-facing surface is loopback-plaintext
+  HTTP.
+- **D2** — Original: the reporter ships as an `agent-busctl report` subcommand, not a third binary.
+  Status: in force, unimplemented. The 2026-10-01 entry reaffirms D2 as transport-agnostic and says it
+  "remain[s] in force, now serving the TUI instead of a browser console." Now: its consumer, `ADMIN-C2`
+  (the node reporter), is DEFERRED by the operator's 2026-10-10 Q2 answer ("defer push telemetry"), so
+  the ruling stands but has nothing built against it yet.
+- **D3** — Original: an advisory lease — bounded, expires, does not survive a restart; a durable
+  standing configuration record was explicitly rejected. Status: in force, unimplemented, for the same
+  reason as D2: reaffirmed 2026-10-01, and its consumers (`ADMIN-C1`'s schema, `ADMIN-C3`'s lease
+  issue/render, `TUI-23`'s render) are all DEFERRED by the 2026-10-10 Q2 answer.
+- **D4** — Original: authorisation is a local allow-list of admin agent ids per node; no new bus
+  authority, no new route, no role tier. Status: in force as written, unimplemented, and its only
+  remaining consumer is parked. Reaffirmed 2026-10-01 alongside D2/D3; its sole consumer is `ADMIN-C2`'s
+  "allow-list check, refuse-with-reason" step, DEFERRED by the same 2026-10-10 Q2 answer as D2/D3. D4
+  is a distinct authorisation model from the operator principal that `INVMINT-1` (2026-10-04)
+  introduced: D4 would gate which ENROLLED AGENTS a node answers a telemetry request from, on the
+  push-telemetry plane; the operator principal gates which NON-AGENT identities may perform an
+  operator action (mint, sessions-clear, agent-remove, audit-read). No ruling has merged or reconciled
+  the two, and none is needed yet — D4 has no shipped code to reconcile, because Q2 parked its only
+  consumer. The Q2 deferral is not a ruling on D4 itself; D4 is simply unbuilt and waiting.
+- **D5** — Original: no remote audit reading; audit access is a co-located filesystem read only, the
+  same capability tier as invite-minting. Status: NARROWED, for the operator principal only. By the
+  operator's 2026-10-10 Q1 answer, posted on this task: "the operator principal may read the audit log
+  remotely through an operator route ... agents never get it." Now: `ADMIN-7` (status `todo`,
+  status_note "Q1=yes: build as an operator-authenticated audit route ...") will add an
+  operator-authenticated remote audit route, consuming `ADMIN-6`'s streaming reader
+  (`internal/wal/auditstream.go`, shipped 2026-10-09, commit `53aaa08`). For every caller that is not
+  the operator principal, D5's original restriction is unchanged: no agent gets a remote audit route.
+- **D6** — Original: no online invite mint; `agent-bus invite mint` needs the bus stopped and takes the
+  exclusive dirlock; the console links to the offline command instead. Status: OVERRULED, and shipped.
+  By the 2026-08-16 operator ruling ("I am changing that ruling to allow online invite mint"), with the
+  authority model supplied later by `INVMINT-1` (2026-10-04: an operator principal, never an agent
+  credential, authorises every operator action). Now: online invite mint exists as
+  `POST /v1/operator/invites/mint` (`INVMINT-3`), authorised by the operator principal; the offline
+  `agent-bus invite mint` command stays valid as the bootstrap path and was not removed. `ADMIN-10`
+  (the TUI mints through the online route) is done.
+- **D7** — Original: reserve `admin-control-schema`. Status: unchanged, done, unconsumed. The
+  reservation was made at epic filing (2026-08-08, namespace `admin-control-schema`, value 1) and
+  reaffirmed 2026-10-01. Now: the reservation still stands; no code reads or writes schema v1, because
+  its only consumers (`ADMIN-C1`, `ADMIN-C2`, `ADMIN-C3`, `TUI-23`) are all DEFERRED by the 2026-10-10
+  Q2 answer.
+
+**Stale cross-reference, flagged again, not edited.** The 2026-10-01 "TUI: terminal interface vs the
+browser console" entry (around line 9843 of this file) still lists "ADMIN-10 (no online invite mint,
+ruled out by D6 — still true, still blocked)". That line was already stale when written — D6 was
+overruled on 2026-08-16, before that entry's own date — and the 2026-10-04 INVMINT-1 entry already
+flagged it stale once. It is flagged a second time here because this entry is the one that finally
+resolves D6's status; the line itself is left exactly as written, per append-only. `ADMIN-10` is done.
+
+**Superseded tasks (recorded per this task's own description).** Two ADMIN tasks are `superseded` in
+the Spec Server, not open work:
+- `ADMIN-5` (roster + flow view from the console's own `/v1/wait`) is superseded by `TUI-4` (done):
+  the TUI monitor (`cmd/agent-bus-tui/monitor.go`) already renders the roster and a metadata-only flow
+  pane from the principal's own long-poll, with the body-negative test
+  (`monitor_test.go:315`, "no message body reaches the monitor").
+- `ADMIN-9` (console enrols by redeeming an invite blob) is superseded by the shipped enrolment path:
+  `INVITE-GATE` landed (commit `3cedcb7`), `agent-busctl enrol --invite-file` redeems an
+  operator-minted invite and pins the bus fingerprint from the blob
+  (`client/enrol.go:249-264`), and the TUI does not enrol itself — it uses the same identity
+  directory as `agent-busctl`.
+
+**Operator-route classification (recorded per this task's own description).** Three routes on the
+operator plane are authorised by the operator principal (`INVMINT-1`), never by an agent credential:
+`GET /v1/operator/status` (`ADMIN-8`, status `todo`, supersedes `CORE-5`), `POST
+/v1/operator/agents/remove` (`ADMIN-11`, status `in_progress`), and `POST
+/v1/operator/agents/sessions/clear` (`AUTH-7`, shipped in commit `8cf16e9`; Spec Server task status
+`in_progress`, not yet flipped to `done`). An agent, by contrast, gets only `/v1/info` and `/healthz`
+(`ADMIN-2`).
+
+**Epic-wide constraints, unchanged, carried forward.** `internal/relay` must still not be imported by
+anything in this plane (`TestHandshakeHandlerIsNotWiredIntoAnyMux`); `/v1/broadcast` still answers 501
+unconditionally, so any telemetry built later is DM-only; and the epic's cost warning, verbatim from
+`SPEC/ADMIN/epic.md`, still applies in full if the `ADMIN-C1`..`ADMIN-C3`/`TUI-23` trio is ever
+un-deferred: "every telemetry sample is two round trips (`/v1/mint` then `/v1/send`), a two-phase
+fsynced durable write, a permanent audit record that can never be deleted, and a sequence number that
+can never be reused. Ten nodes at one sample/second is ~864,000 permanent audit records a day whose
+entire content is 'fine'. This bus is engineered never to lose a message, which makes it a poor
+telemetry sink. Prefer the poll plane for anything the console can simply ask for."

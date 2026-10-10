@@ -9748,3 +9748,66 @@ an `AGENT_PROTOCOL.md` entry in the same task" requirement has nothing new to at
 Files: `cmd/agent-bus-tui/operator_panes.go` (new), `cmd/agent-bus-tui/operator_panes_test.go`
 (new), `cmd/agent-bus-tui/operator_invites.go` (modified), `cmd/agent-bus-tui/operator.go`
 (modified).
+
+## 2026-10-10 — ADMIN-1 (db334b3c-50ca-432f-b3af-e0a2e699366d): record the D1-D7 operator-console rulings' current status in DECISIONS.md (feature-runner)
+
+Docs-only task. Appended one dated DECISIONS.md section, "## 2026-10-10 — ADMIN: the console is
+the TUI, operator actions use the operator principal (D1-D7 status)" (lines 10777-10870), giving
+each of D1-D7 its original one-line ruling, a current-status word, the decision+date that changed
+it, and what it means now, per the task's own stored description and proof_cmd. Sourced from
+`SPEC/ADMIN/epic.md` ("Operator rulings (D1-D7)"), the task's own notes (spec-keeper's re-scope
+reports, the planner's 2026-10-09 report, main's 2026-10-10 Q1/Q2/Q3 `kind=response` ruling), and
+five existing DECISIONS.md entries: 2026-08-16 "Operator rulings: ADMIN D6 and D1 are OVERRULED",
+2026-10-01 "TUI: terminal interface vs the browser console", 2026-10-04 "INVMINT-1", 2026-10-09
+"AUTH-7", 2026-10-09 "ADMIN-6". No new ruling was invented. Current status, per the Spec Server
+(fetched by full UUID since the `SPEC/ADMIN` mirror predates the 2026-10-09 re-scope and reads
+stale): D1 overruled then moot (TUI replaces the browser console); D2/D3 in force, unimplemented,
+consumer deferred (Q2, 2026-10-10); D4 in force as written, unimplemented, its only consumer
+(`ADMIN-C2`'s allow-list check) parked by the same Q2 deferral, and explicitly NOT reconciled with
+the operator principal `INVMINT-1` introduced — the two are different authorisation models and no
+ruling merges them; D5 narrowed for the operator principal only (Q1, 2026-10-10: the operator may
+read the audit log remotely over an operator route; agents still never do); D6 overruled and
+shipped (`INVMINT-3`'s online mint route, authorised by the operator principal); D7 unchanged, the
+reservation stands, unconsumed while the trio is deferred. Also recorded: `ADMIN-5` and `ADMIN-9`
+are `superseded` (by `TUI-4`'s monitor and the shipped `agent-busctl enrol --invite-file` path
+respectively, not left as open work); `ADMIN-8`/`ADMIN-11`/`AUTH-7` are operator routes, `ADMIN-2`
+is the agent-visible exception (`/v1/info`, `/healthz` only); the epic-wide constraints (relay
+import ban, `/v1/broadcast` 501, the telemetry cost warning quoted verbatim from
+`SPEC/ADMIN/epic.md`) carry forward unchanged. Flagged, not edited (append-only): the pre-existing
+2026-10-01 line (around line 9843) describing `ADMIN-10` as "ruled out by D6 — still true, still
+blocked" is stale a second time (the 2026-10-04 INVMINT-1 entry flagged it once already); the line
+itself is untouched.
+
+Invariants read: none of 1-11 are load-bearing for this change — it records task/decision status in
+prose, touches no code, no wire format, no auth path, no crypto, no on-disk record. Confirmed by
+the reviewer (opus) that no invariant is implicated.
+
+Proof discipline: confirmed RED before writing (`bash scripts/proof-check.sh` on the task's stored
+proof_cmd): `verdict=FAIL class=wrapper,file-assertion exit=1` (heading absent). After writing:
+`doc-check: PASS: DECISIONS.md — 7/7 needles inside "## 2026-10-10 — ADMIN: the console is the TUI,
+operator actions use the operator principal (D1-D7 status)" (lines 10777-10854)`,
+`verdict=PASS class=wrapper,file-assertion exit=0`. Confirmed the heading phrase occurs exactly once
+in the file (`grep -cF` → `1`) before relying on it, per the task's own proof note.
+
+Gates: reviewer (opus) ran twice. First pass: CHANGES-REQUESTED — `ADMIN-5`/`ADMIN-9` superseded
+status missing from the required content; `AUTH-7` wrongly called "done" (Spec Server status is
+`in_progress`, though the code is on HEAD at commit `8cf16e9`); the D4 bullet said the operator
+principal gates a "single" non-agent identity, which is wrong (`cmd/agent-bus/operator.go` supports
+`add`/`list`/`revoke`, i.e. several operators); the telemetry cost warning was paraphrased instead
+of quoted verbatim from the epic as the task description asks. All four fixed in place (same
+section, no new section). Second pass (re-verification, opus): PASS — each fix checked against its
+source (the two tasks' actual `kind=response` notes, `operator.go`'s dispatch, and a whitespace-
+collapsed diff of the quoted warning against `SPEC/ADMIN/epic.md:75-79`, which matched exactly
+apart from a `'fine'`/`"fine"` quote-nesting difference). Final proof re-run after the fixes still
+PASS (`verdict=PASS class=wrapper,file-assertion exit=0`, `doc-check` 7/7 needles, section now
+lines 10777-10870). No invariant touched per the reviewer's second pass.
+
+**Security — SKIPPED under the docs-and-tests carve-out.** Paths touched, in full: `DECISIONS.md`
+(one appended, later-amended section). No other file was changed. No GUARD file in scope (no AST
+guard, no `*guard*_test.go`, no test whose removal disables an invariant check).
+No CONTROL-PLANE file in scope — CLAUDE.md's control-plane list is
+`{CLAUDE,AGENTS,INVARIANTS}.md`, `.claude/**`, `docs/*.tsv`, `scripts/{doc,proof}-check.sh`;
+`DECISIONS.md` is not on it and decides nothing about what any gate checks. Not committed by this
+agent — `integrator` commits after gates are confirmed COMPLETED.
+
+Files: `DECISIONS.md` (one appended, reviewer-amended section, lines 10777-10870).
