@@ -1093,3 +1093,74 @@ is set.
 `RemovedAt` set to the EARLIER departure's instant (an earlier operator removal, or the agent's own
 `leave`) — this is not an error, and nothing is written again. The response never carries a token,
 only counts and a timestamp.
+
+## Operator status — `client.(*Operator).Status` (`ADMIN-8`, 2026-10-10)
+
+Package `client` (`client/operatorstatus.go`, same `Operator` type as `RemoveAgent` above). Reads
+the RUNNING bus's in-process counters through the operator's already-pinned mutual-TLS session. It
+writes nothing durable — no WAL record, no durable counter. It opens or reuses an in-memory operator
+session through the shared `authed` helper, as every `Operator` method does. The CLI it backs is `agent-bus
+operator status` (`cmd/agent-bus/operator_status.go`) — see `CONTRACTS-CLI.md`. The route is `GET
+/v1/operator/status` (`internal/httpapi/operatorstatus.go`; see `CONTRACTS-HTTP.md` for the full
+field table).
+
+```go
+func (o *Operator) Status(ctx context.Context) (OperatorStatus, error)
+
+type OperatorStatus struct {
+	BusID            string
+	Version          string
+	UptimeSeconds    float64
+	Messages         *OperatorStatusMessages // nil: this build does not serve messages (Options.Hub nil)
+	Agents           *OperatorStatusAgents   // nil: Options.Auth or Options.RosterSize nil
+	OperatorSessions int
+	Invites          *OperatorStatusInvites  // nil: Options.Invites nil
+}
+
+type OperatorStatusMessages struct {
+	Retained      int
+	RetainedBytes int64
+	OldestSeq     uint64 // 0 when the store holds nothing
+	HeadSeq       uint64 // highest sequence ever appended, 0 for an empty store
+	Dropped       uint64 // evicted by retention since start
+}
+
+type OperatorStatusAgents struct {
+	Enrolled int // roster size
+	Sessions int // agent sessions held, pending and active together
+}
+
+type OperatorStatusInvites struct {
+	Retained       int // ANY state (open, redeemed, revoked) until retention ends — not "usable invites"
+	ReplayDiscards OperatorStatusInviteDiscards
+}
+
+type OperatorStatusInviteDiscards struct {
+	Undecodable, Unattributed, Refused, Withdrawn, Unremembered int
+}
+```
+
+A `*OperatorStatus...` section is `nil` exactly when the bus sent JSON `null` for it — never when
+the underlying count is zero. Every scalar field must be present and non-null (a JSON `null` count is refused, not read as 0); a section pointer is the only place
+"this build does not report this" is distinguished from "the count is zero".
+
+**Strict decode.** The response is decoded through the same `decodeStrict` every other `client`
+call uses: an unknown key, a MISSING key at any level (top level or inside a non-null section), a
+negative count anywhere, a non-finite or negative `uptime_seconds`, or a `bus_id`/`version` outside
+the server id alphabet all fail the call with `client.KindServer` — never a partial `OperatorStatus`
+is returned alongside an error. A `404` is `client.KindVersionSkew`: the bus predates `ADMIN-8` and
+does not serve the route at all.
+
+**401 re-handshakes once, then `KindAuth`; no other retry.** Like every other online operator call,
+a `401` (the cached session no longer authenticates) triggers exactly one fresh handshake and one
+retry of the original request, through the shared `(*Operator).authed` helper every operator method
+uses; a SECOND `401` after that is reported as `client.KindAuth` rather than retried again. Unlike
+`ClearAgentSessions`/`RemoveAgent`, `Status` has no multi-attempt retry policy and no idempotency
+key — there is nothing for a retry to duplicate, since the call writes nothing, so a caller that
+hits a transient failure (network error, `503`) simply calls `Status` again.
+
+**No secret in, no secret out.** `Status` takes no argument but `ctx` — there is no idempotency key
+to generate or send, because the call changes nothing. The response carries no agent id, operator
+id, invite id, token, key, certificate fingerprint, file path, listen address or peer bus; see
+`CONTRACTS-HTTP.md`'s field table for what each field sources and why `TestOperatorStatusLeaksNoConfiguration`
+exists to keep it that way.

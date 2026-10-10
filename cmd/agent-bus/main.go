@@ -2228,6 +2228,9 @@ func run(cfg Config) error {
 		// it logs an ERROR instead. TestOperatorInviteMintMounted pins this
 		// line against the compiled binary.
 		BusCertFingerprint: busMaterial.Fingerprint(),
+		// The roster size GET /v1/operator/status (ADMIN-8) reports as
+		// agents.enrolled. A count only: the route never sees the roster.
+		RosterSize: authRoster.Len,
 		// Makes an invite PRESENTED to /v1/enroll redeemable, atomically with the
 		// enrolment.
 		//

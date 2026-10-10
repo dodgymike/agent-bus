@@ -76,6 +76,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/operator/invites/revoke` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 500 | **NEW (INVMINT-5, 2026-10-04).** Revokes one unredeemed invite, durably. Same mount condition as the list route above. See `### POST /v1/operator/invites/revoke` below. |
 | `POST` | `/v1/operator/agents/sessions/clear` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (AUTH-7, 2026-10-09).** Drops every active session and pending challenge of ONE enrolled agent, at once, so it can re-handshake without a bus restart. ACTION class, same arm as `whoami`/the invite routes. Mounted whenever `Options.Operators` is set (the agent auth service, `Options.Auth`, is always present). NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/sessions/clear` below. |
 | `POST` | `/v1/operator/agents/remove` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (ADMIN-11, 2026-10-10).** Durably removes ONE agent from the roster of the RUNNING bus — AUTH-4's tombstone (the `"agent"` wal kind with `left_at` set), written and fsynced before 200, then a session sweep and a liveness tombstone, in Leave's order. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`. Mounted on the same condition as that route. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/remove` below. |
+| `GET` | `/v1/operator/status` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 401 / 403 / 405 | **NEW (ADMIN-8, 2026-10-10).** In-process counters for the RUNNING bus — messages, agents, operator sessions, invites — as AGGREGATES ONLY: no agent id, operator id, invite id, token, key, certificate fingerprint, file path, listen address or peer bus. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/`agents/remove`. Mounted whenever `Options.Operators` is set. Read-only: no WAL write. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### GET /v1/operator/status` below. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -3243,3 +3244,92 @@ never reissued (invariant 1): the per-name suffix floor (`ids.OpenNameSuffixes`)
 re-enrolment of the same name needs a new invite and gets a strictly higher suffix. Messages
 already addressed to the removed agent are not retroactively redirected or deleted — the log is
 append-only (invariant 6) — they simply have no live recipient to deliver to.
+
+### GET /v1/operator/status (ADMIN-8, added 2026-10-10)
+
+Reports this RUNNING bus's in-process counters to an authenticated OPERATOR —
+`internal/httpapi/operatorstatus.go`'s `handleOperatorStatus`. AGGREGATES ONLY: every field is a
+count, a sequence number, a duration, the build version or the bus id (the same bus id and version
+`/v1/info` already serves anonymously). The body carries no agent id, operator id, invite id,
+token, key, certificate fingerprint, file path, listen address, peer bus or other configuration
+value. `TestOperatorStatusFieldSetIsExhaustive` pins the exact JSON key set (nested sections
+included) so adding a field is a deliberate change the security gate sees;
+`TestOperatorStatusLeaksNoConfiguration` checks the body against the identifying values a populated
+server holds.
+
+**Mount condition.** Registered whenever `httpapi.Options.Operators` is set —
+`mountOperatorStatus` needs no other source: a section whose source is not wired (see the field
+table below) is `null`, not an error and not zeros. **Not in `/v1/discovery` and not on the
+unauthenticated allow-list** (invariant 3).
+
+**Authentication — ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/
+`agents/remove`.** Bearer operator token AND the client certificate it is bound to; both required,
+both must name the SAME operator (invariant 11 unnarrowed). An AGENT bearer token presented here —
+over the agent's own certificate OR over an operator's — fails as "not a live operator session":
+**401**, the fixed `operatorRefusal` body every operator-plane auth refusal shares
+(`{"error":"operator credential refused"}`). A request with no client certificate at all is also
+**401**. A well-formed operator bearer token presented over a DIFFERENT operator's client
+certificate is **403**, the same fixed body. None of these disconnects (invariant 10).
+
+**Method and query, checked AFTER authentication** (so an unauthenticated probe of either shape
+still gets 401/403, never a hint the route exists). `GET` only — `HEAD` too, `requireGET`'s normal
+allowance — any other method is **405**, `Allow: GET, HEAD`. Any query string at all (`?verbose=1`
+included) is **400** with the fixed body `{"error":"this route takes no query parameters"}`, which
+never echoes the query.
+
+**Read-only.** Nothing here writes the durable log or changes any table —
+`TestOperatorStatusCountsReflectTheBus` asserts the bus's WAL write count and the invite store's
+write count are unchanged across two reads of the route. `invite.Store.Len` can drop
+retention-expired records from its in-memory map as a side effect (`sweepLocked`, the same
+behaviour every other invite read already has); that writes nothing to disk.
+
+**Response** — 200, `Cache-Control: no-store`, `OperatorStatusResponse`. Every top-level key is
+always present; a section is JSON `null`, not zeros, when its source is not wired into this build —
+a zero would claim "this bus holds no messages" when the truth is "this build does not serve
+messages":
+
+```json
+{"bus_id":"bus-…","version":"v1.2.3","uptime_seconds":90.125,
+ "messages":{"retained":1,"retained_bytes":11,"oldest_seq":7,"head_seq":7,"dropped":0},
+ "agents":{"enrolled":2,"sessions":2},
+ "operator_sessions":1,
+ "invites":{"retained":1,
+   "replay_discards":{"undecodable":0,"unattributed":0,"refused":0,"withdrawn":0,"unremembered":0}}}
+```
+
+| Field | Source | Null (section) / never-changes (scalar) | Notes |
+| --- | --- | --- | --- |
+| `bus_id` | the server's minted identity — the same value `/v1/info` serves | never null | |
+| `version` | the build version — the same value `/v1/info` serves | never null | |
+| `uptime_seconds` | `time.Now().Sub(startedAt)`, millisecond precision | never null | floored at `0` if the clock ever reads negative |
+| `messages` | `store.Store.Stats` via `Options.Hub` | null when `Options.Hub` is nil (or the hub has no store wired) | `retained` and `retained_bytes` the store holds now; `oldest_seq` is the oldest retained message's sequence (`0` when none); `head_seq` is the highest sequence ever appended (`0` for an empty store); `dropped` is how many messages retention has evicted since start |
+| `agents` | roster size (`Options.RosterSize`) and `auth.Service.SessionCount` (`Options.Auth`) | null when EITHER `Options.Auth` or `Options.RosterSize` is nil | `enrolled` is the roster size; `sessions` is agent sessions held, pending and active together |
+| `operator_sessions` | `OperatorService.SessionCount`, pending and active together | never null — the route is mounted only with an operator service | top-level, not nested |
+| `invites` | `invite.Store.Len` and `invite.Store.Discards` (`Options.Invites`) | null when `Options.Invites` is nil | `retained` is `invite.Store.Len`: records held in ANY state (open, redeemed, revoked) until their retention window passes — it is NOT a count of usable invites; `replay_discards` is `invite.Store.Discards`, what startup replay discarded from the invite table, broken out by cause (`undecodable`, `unattributed`, `refused`, `withdrawn`, `unremembered`) — the counted side of invariant 6's "every discard is logged" requirement |
+
+**What it deliberately does NOT carry.** No agent id, operator id, invite id, token, key,
+certificate fingerprint, file path, listen address, peer bus, label or message body — the same
+disclosure discipline as `whoami`/`invite list`/`agents/sessions/clear`. **Also deliberately
+absent: liveness counts and the WAL index.** Neither is wired into this response; this route is an
+in-process counter snapshot, not a replacement for `agents list`/liveness/the audit log tooling.
+
+**Each section reads its own source under its own lock**, so the body is not one atomic snapshot
+across sections — a status display does not need that, and nothing here writes, so there is no
+torn-write risk to guard against.
+
+**Refusals.**
+
+| Status | Body | When |
+| --- | --- | --- |
+| 401 | `{"error":"operator credential refused"}` | no bearer token; an agent bearer token (over any certificate); a token presented with no client certificate; or any credential that does not authenticate as a live operator session |
+| 403 | `{"error":"operator credential refused"}` | a well-formed operator bearer token presented over a DIFFERENT operator's client certificate than the one it is bound to |
+| 400 | `{"error":"this route takes no query parameters"}` | the request carries any query string |
+| 405 | `{"error":"method not allowed"}`, `Allow: GET, HEAD` | any method but GET/HEAD |
+
+**No WAL record.** A read of this route changes no table, so there is nothing for the append-only
+log to describe. Attribution is the generic operator-arm log line every ACTION route already gets
+(`## Operator session plane` below): an admitted request logs **INFO** `operator request
+authenticated` with `request_id`, `method`, `path` and `operator_id`; a refusal logs at
+INFO/WARN with `request_id`, `method`, `path` and `client_cert_sha256`, never a token. This route
+adds no log line of its own beyond that — a read has no outcome to distinguish (no replay, no
+"already done") the way a write route's log line does.

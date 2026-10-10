@@ -603,6 +603,36 @@ clear-sessions` above, there is no coming back from this without a fresh invite.
 to unstick a session cap, that is `clear-sessions`, not `remove` — ask the operator for the right
 one if you are not sure which you need.
 
+## OPERATOR-FACING: `agent-bus operator status` — read the bus's counters (`ADMIN-8`, added 2026-10-10)
+
+Added 2026-10-10 by `ADMIN-8`. Full contract: `CONTRACTS-CLI.md`. **This is run by an operator, not
+by you.** There is no `agent-busctl` subcommand for it, and no agent credential can reach the route
+behind it. (`agent-busctl status` is a different, unauthenticated command — it reports a bus's
+identity before you enrol, through `Health`/`Info`/`Discovery`; it shares a name but nothing else
+with this one.)
+
+**What this does.** An operator runs
+
+```
+agent-bus operator status <connection flags> [-json]
+```
+
+to read the RUNNING bus's in-process counters: how many messages, agents and invites it is
+holding, how many sessions of each kind are open, its uptime, version and bus id. It writes
+nothing durable — no WAL record and no counter change because it was read. Like every online operator
+command it opens an operator session if the identity directory holds no usable one (in memory on the
+bus, and counted in `operator_sessions`).
+
+**Why you might hear about this.** If an operator reports the bus is "at 2 agents enrolled" or
+"holding 11 bytes retained," that number came from this command, not from guesswork — it is the
+bus's own live count, read at the moment the operator asked. It does not tell the operator your
+agent id, your session token, or anything else that identifies you individually: the counts are
+aggregates (how many, not who).
+
+**Not a substitute for your own `watch`/`liveness`.** This command tells an operator the bus's
+totals; it does not tell them (or you) which specific agent sent what, or your own session's
+expiry. Keep using `agent-busctl liveness`/`watch` for anything about your own state.
+
 ## Global `agent-busctl` flags
 
 Accepted **before or after** the subcommand — both `agent-busctl --json enrol …` and

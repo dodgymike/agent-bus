@@ -11011,3 +11011,31 @@ loose config file and warning (that is right for a key file whose exposure must 
 here the risk is a write by another user, which a later chmod does not undo); one shared identity
 with one agent per bus in a single store (shares the client certificate — the exact concentration
 the epic rules out).
+
+## 2026-10-10 — ADMIN-8: what `GET /v1/operator/status` reports
+
+Task `7f550309-9a25-4e60-a949-8a16f363196b`. Decided by feature-runner within the planner's
+2026-10-09 rewrite of the task (operator principal per INVMINT-1).
+
+1. **Field set: aggregates from sources the server already holds, nothing new counted.** `bus_id`,
+   `version`, `uptime_seconds` (as `/v1/info`); `messages` = `store.Store.Stats` (retained, retained
+   bytes, oldest/head SEQUENCE, dropped); `agents` = roster size + `auth.Service.SessionCount`;
+   `operator_sessions` = `OperatorService.SessionCount`; `invites` = `invite.Store.Len` (retained in
+   any state, NOT usable invites) + `invite.Store.Discards` (startup replay discards, task fa75953c).
+   Session counts are pending and active together, because that is what the existing counters return;
+   the field docs say so rather than calling them "active".
+2. **Left out on purpose:** liveness state counts (would need a per-agent snapshot walk on every
+   call), the WAL index/high-water (not reachable from `httpapi` without widening `DurableLog`), and
+   anything from `internal/relay` (the task forbids that import). Each can be added later as a
+   deliberate key-set change.
+3. **A section whose source is not wired is JSON `null`, and its key is still present.** Zeros would
+   claim "this bus holds no messages" when the truth is "this build does not serve messages". The key
+   set therefore does not depend on configuration, which is what lets
+   `TestOperatorStatusFieldSetIsExhaustive` pin it exactly (nested keys included).
+4. **Roster size enters as `httpapi.Options.RosterSize func() int`**, not a roster. The route needs a
+   number; handing it the roster (`auth.Roster` has `Len` but also `List` and `Get`) would give the
+   HTTP layer every agent id for no reason.
+5. **Any query string is refused 400.** The route takes no parameters; refusing them keeps a later
+   parameter a deliberate change.
+6. **Mounted whenever `Options.Operators` is set**, independent of the other sources, so an operator
+   can always reach it.

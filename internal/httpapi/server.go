@@ -376,6 +376,13 @@ type Options struct {
 	// ONLY when it is non-zero AND Operators AND Invites are set: an invite blob
 	// without the fingerprint would leave the redeeming agent nothing to pin.
 	BusCertFingerprint buscert.Fingerprint
+
+	// RosterSize reports how many agents the enrolment roster holds. It is
+	// read ONLY by GET /v1/operator/status (ADMIN-8) for its agents.enrolled
+	// count, and is a function rather than a roster because that route needs
+	// a number and nothing else. nil leaves the status route's agents section
+	// null; the production composition root passes the durable roster's Len.
+	RosterSize func() int
 }
 
 // Server is the HTTP surface of the bus. It implements http.Handler, so main
@@ -473,6 +480,9 @@ type Server struct {
 	// busCertFingerprint is Options.BusCertFingerprint; read-only after New.
 	busCertFingerprint buscert.Fingerprint
 
+	// rosterSize is Options.RosterSize; read-only after New, may be nil.
+	rosterSize func() int
+
 	// federationExpected records whether this bus has peer records on disk; see
 	// Options.FederationExpected. It is the input GET /v1/readyz uses to tell a
 	// bus that never meant to federate apart from one that meant to and did not
@@ -563,6 +573,7 @@ func New(opts Options) *Server {
 
 		operators:          opts.Operators,
 		busCertFingerprint: opts.BusCertFingerprint,
+		rosterSize:         opts.RosterSize,
 	}
 	if s.identity == nil {
 		s.identity = StaticIdentity(DefaultBusID)
@@ -804,6 +815,7 @@ func New(opts Options) *Server {
 	s.mountOperatorInvites(mux)     // INVMINT-3; operatorinvites.go
 	s.mountOperatorInviteAdmin(mux) // INVMINT-5; operatorinvitesadmin.go
 	s.mountOperatorAgents(mux)      // AUTH-7; operatoragents.go
+	s.mountOperatorStatus(mux)      // ADMIN-8; operatorstatus.go
 
 	// The catch-all (CORE-8). Registered LAST for readability only --
 	// http.ServeMux resolves by longest matching pattern, not by registration

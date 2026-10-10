@@ -249,6 +249,9 @@ func runOperatorCommand(args []string, stdout, stderr io.Writer) int {
 	case "agent":
 		// operator_agent.go (AUTH-7 clear-sessions, ADMIN-11 remove).
 		return runOperatorAgent(args[1:], stdout, stderr)
+	case "status":
+		// operator_status.go (ADMIN-8).
+		return runOperatorStatus(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorUsage)
 		return exitOperatorOK
@@ -290,10 +293,11 @@ USAGE
   agent-bus operator agent remove -id <bus-id>.<name>-<n> -reason <text>
                             [-idempotency-key <key>] <whoami's connection flags> [-json]
                             (see: agent-bus operator agent -h)
+  agent-bus operator status <whoami's connection flags> [-json]
 
 OFFLINE AND ONLINE. keygen, add, list and revoke are OFFLINE: their authority is
 filesystem access to the data directory, and add/list/revoke need the bus
-STOPPED. whoami, invite and agent are ONLINE: their authority is the operator
+STOPPED. whoami, invite, agent and status are ONLINE: their authority is the operator
 credential (the identity directory keygen wrote, registered by add), and they
 need the bus RUNNING. To connect to a running bus as an operator: keygen (operator's machine)
 -> add (bus host, bus stopped, once) -> start the bus -> whoami.

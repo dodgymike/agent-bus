@@ -10103,3 +10103,44 @@ opReservedKeys, cmd/agent-bus-tui/operator_panes.go:70, so a future pane could c
 COMPLETED PASS (2 LOW, no fix needed: reason buffer bounded in runes while the bus limit is bytes,
 refused before send; C1 characters typeable in the reason, neutralised on draw and refused before
 send). No step skipped.
+
+## 2026-10-10 — ADMIN-8: `GET /v1/operator/status`, `client.Operator.Status`, `agent-bus operator status` (feature-runner)
+
+Task `7f550309-9a25-4e60-a949-8a16f363196b`. Added an operator ACTION route (via `mountOperatorRoute`,
+mounted whenever `Options.Operators` is set) that returns aggregates only: bus id, version, uptime,
+message store stats, roster size and agent session count, operator session count, invite retained
+count and replay discard counts. A section whose source is not wired is JSON null and keeps its key.
+New `httpapi.Options.RosterSize func() int`, wired to `authRoster.Len`. Read-only; no WAL write.
+Client `(*client.Operator).Status` decodes strictly (unknown key, missing key, null scalar, negative
+count at every level are refused). CLI `agent-bus operator status [-json]`, exit codes from the
+operator table. Design: DECISIONS.md "2026-10-10 — ADMIN-8". Invariants read in full: 3, 6, 7, 11.
+
+Chain: spec-keeper (in_progress) -> implementer work done by feature-runner itself (server, client,
+CLI code and first tests) -> test-engineer (six mutation classes all RED; added missing-key,
+negative-count, uptime and human-output tests) -> documentation (AGENT_PROTOCOL.md,
+CONTRACTS-HTTP/CLI/AGENT.md) -> reviewer CHANGES-REQUIRED (DECISIONS sentence wrong about
+`Roster.Len`; docs said "no session"; client read a null count as 0; discard mapping untested;
+one test comment) -> security PASS with L1 (omitempty blind spot in the key-set pin) and L2
+(warnings printed without TerminalSafe). All fixed: `refuseNullFields` + test, `inviteDiscardsView`
++ test, `TestOperatorStatusNoOmitempty`, TerminalSafe on warnings; each new test observed RED under
+mutation. Reviewer re-verify PASS; security re-verify PASS.
+
+Security ran (not skipped): product code and a guard file
+(`internal/httpapi/operatorsession_invmint8_test.go`, `TestOperatorAuthPlanesDisjoint` pinned
+operator-route set, `RouteOperatorStatus` added) are in scope. No tier skipped.
+
+Suite: `go test -race -count=1 -timeout 40m` over all 23 packages on 248cfa4 + ADMIN-8 (before the
+review fixes): all ok. After the fixes, `internal/httpapi`, `client`, `cmd/agent-bus` re-run: ok.
+Test-engineer's earlier full run on 212930c saw `TestMissingSeqFloorWithADamagedLogRefusesToStart`
+fail intermittently; it also fails on a clean export of 212930c without ADMIN-8 (2/20, 1/15), so it
+is not caused by this change and needs its own task.
+
+Follow-ups (not in this task): the flaky seq-floor test above; `operatorFail`
+(`cmd/agent-bus/operator.go`) prints warnings and errors without TerminalSafe on every operator
+subcommand (security, low, predates ADMIN-8); the client refuses a version containing `+`, as
+`client.Info` already does.
+
+Files: internal/httpapi/{operatorstatus.go,operatorstatus_test.go,server.go,
+operatorsession_invmint8_test.go}, client/{operatorstatus.go,operatorstatus_test.go},
+cmd/agent-bus/{operator_status.go,operator_status_test.go,operator.go,main.go}, DECISIONS.md,
+AGENT_LOG.md, AGENT_PROTOCOL.md, CONTRACTS-{HTTP,CLI,AGENT}.md.

@@ -648,10 +648,12 @@ func TestOperatorAuthPlanesDisjoint(t *testing.T) {
 		}
 		// RouteOperatorAgentClearSessions (AUTH-7) and RouteOperatorAgentRemove
 		// (ADMIN-11) are mounted whenever an operator service is: they need
-		// only the agent auth service, which every server has. Adding a route
-		// here is a deliberate change to the operator surface and goes through
-		// the security gate.
-		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove}
+		// only the agent auth service, which every server has.
+		// RouteOperatorStatus (ADMIN-8) is mounted whenever an operator service
+		// is: each counter section it cannot fill is null. Adding a route here
+		// is a deliberate change to the operator surface and goes through the
+		// security gate.
+		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove, RouteOperatorStatus}
 		sort.Strings(wantOps)
 		gotOps := r.srv.OperatorRoutes()
 		if strings.Join(gotOps, "\n") != strings.Join(wantOps, "\n") {

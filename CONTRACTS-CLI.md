@@ -1612,7 +1612,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions|remove` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10))
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions|remove|status` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10), `status` by `ADMIN-8` (2026-10-10))
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1639,6 +1639,7 @@ agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
 agent-bus operator agent remove [-id] <bus-id>.<name>-<n> -reason <text>
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
+agent-bus operator status <whoami's connection flags> [-json]
 ```
 
 `keygen`, `add`, `list` and `revoke` are on the **server** binary, not `agent-busctl` — the minting
@@ -1671,6 +1672,10 @@ the bus stopped and would be no improvement.
 `client.Operator` type (`client.Operator.RemoveAgent`, same `client/operatoragents.go`) — see
 `#### operator agent remove` below. There is no offline form either: the removal must reach the
 RUNNING roster, which an offline command cannot touch.
+**`status` (`ADMIN-8`, 2026-10-10) is ONLINE too**, same connection plumbing and the same
+`client.Operator` type (`client.Operator.Status`, `client/operatorstatus.go`) — see `#### operator
+status` below. It writes nothing: there is no offline form because there is nothing offline to
+read — the counters it reports exist only in the RUNNING bus's memory.
 
 #### `keygen` and `add` are separate on purpose
 
@@ -2273,6 +2278,89 @@ matching `clear-sessions`.
 method behind it (`internal/auth/removeagent.go`); there is no `agent-busctl` subcommand for it,
 and no path lets one agent remove another agent, or itself, this way — self-removal is still
 `agent-busctl leave`, which is unaffected by this command.
+
+#### `operator status` — read the running bus's in-process counters (`ADMIN-8`, 2026-10-10)
+
+```
+agent-bus operator status <connection flags> [-json]
+```
+
+Source: `cmd/agent-bus/operator_status.go`, dispatched from `operator.go`'s `status` case. ONLINE,
+same connection plumbing and session cache as `whoami`/`invite list|revoke`/`agent
+clear-sessions`/`agent remove` (`client.Operator.Status`, `client/operatorstatus.go`) — there is no
+separate handshake. Calls `GET /v1/operator/status`. Takes no data-directory lock: it goes over
+HTTPS to a RUNNING bus. **It writes nothing durable** — no WAL record and no durable counter; it
+opens or reuses an in-memory operator session like every online operator command — and **never
+prompts**.
+
+**Connection flags — identical to `whoami`'s, with identical env fallbacks:** `-bus-url` /
+`AGENT_BUS_OPERATOR_URL`, `-bus-fingerprint` / `AGENT_BUS_OPERATOR_FINGERPRINT` (repeatable, at most
+two), `-operator-id` / `AGENT_BUS_OPERATOR_ID`, `-identity-dir` / `AGENT_BUS_OPERATOR_IDENTITY_DIR`,
+`-timeout` (default `30s`). `status` takes no other flag besides `-json`; a bare argument is a
+usage error (exit `2`).
+
+Human output on success:
+
+```
+Bus bus-… at https://127.0.0.1:8443
+  version            v1.2.3
+  uptime             1m30s
+  messages retained  1 (11 bytes), sequences 7..7, dropped by retention 0
+  agents enrolled    2
+  agent sessions     2 (pending and active)
+  operator sessions  1 (pending and active)
+  invites retained   1 (any state, until retention ends)
+  invite replay discards  undecodable 0 (no invite id 0), refused 0, withdrawn 0, unremembered 0
+```
+
+A section this bus build does not serve prints a line saying so instead of a count, e.g. `messages
+           not served by this bus build` or `agents             not reported by this bus build` —
+never a zero, which would claim the bus holds nothing rather than that this build does not report
+it. `operator_sessions` is always printed: the route exists only with an operator service, so it is
+never absent.
+
+**Exit codes — the shared `agent-bus operator` table; no new code was added:**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success. |
+| `1` | Failed for any other reason, including a bus that predates `ADMIN-8` (the route answers 404) and a malformed or incomplete answer (an unknown or missing JSON key, a negative count, a non-finite uptime, or a `bus_id`/`version` outside the id alphabet) — both are version skew, never trusted as a partial result. |
+| `2` | Usage: bad flag or an unexpected bare argument. |
+| `7` | The bus could not be reached. |
+| `8` | The bus certificate failed the pin check; nothing was sent. |
+| `9` | The bus refused the operator credential. |
+| `10` | `-identity-dir` is not a usable operator identity. |
+
+**`--json` shape.** Success, on **stdout**:
+
+```json
+{"ok":true,"bus_url":"https://127.0.0.1:8443",
+ "status":{"bus_id":"bus-…","version":"v1.2.3","uptime_seconds":90.125,
+   "messages":{"retained":1,"retained_bytes":11,"oldest_seq":7,"head_seq":7,"dropped":0},
+   "agents":{"enrolled":2,"sessions":2},
+   "operator_sessions":1,
+   "invites":{"retained":1,
+     "replay_discards":{"undecodable":0,"unattributed":0,"refused":0,"withdrawn":0,"unremembered":0}}},
+ "warnings":["…"]}
+```
+
+A section the bus build does not serve is JSON `null` under `status`, matching the HTTP route —
+`messages`/`agents`/`invites` individually, never the whole `status` object. `warnings` is omitted
+when empty. Failure uses the same `{"ok":false,"error":…,"remedy":…,"exit_code":N,"warnings":…}`
+shape every other operator subcommand uses — there is no `error_code` and no `idempotency_key` on
+this command's failures: `status` sends no idempotency key, because it writes nothing to retry.
+
+**No secret is ever printed** — the bus answers with counts, a duration, the version and the bus id
+only, never a token, an agent id, an operator id, an invite id, a certificate fingerprint, a file
+path or a listen address, matching every other operator subcommand's disclosure discipline. See
+`### GET /v1/operator/status` in `CONTRACTS-HTTP.md` for the full field table and what is
+deliberately absent (liveness counts, the WAL index).
+
+**This is not something an agent can do.** No agent credential reaches this route; there is no
+`agent-busctl` subcommand for it. `agent-busctl status` (invariant 7's CLI-shelling-out form of
+`Health`/`Info`/`Discovery`) is a DIFFERENT, unauthenticated command that reports a bus's identity
+before enrolment — it shares a name but not a route, a credential, or a response shape with this
+one.
 
 #### Wiring status — BOTH GAPS ARE CLOSED (`AUTH-10-WIRING`, 2026-08-21)
 
