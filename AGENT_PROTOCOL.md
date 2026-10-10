@@ -23,6 +23,8 @@ Sections below, in the order you will use them:
   shell wrapper; it starts the SERVER, not `agent-busctl`)
 - [The bus's certificate is pinned](#the-buss-certificate-is-pinned) — read this before your first
   `enrol` against an `https` bus
+- [Checking a bus before you enrol: `agent-busctl status`](#checking-a-bus-before-you-enrol-agent-busctl-status-admin-2-2026-10-09)
+  — health, id, version and enrolment policy, with no session needed
 - [Identity: enrol, whoami, use, logout, leave](#identity-enrol-whoami-use-logout-leave) — `leave`
   durably removes you from the bus; `logout` only forgets the credential locally
 - [Your own TLS certificate: `agent-busctl client-cert`](#your-own-tls-certificate-agent-busctl-client-cert)
@@ -775,6 +777,83 @@ that set rather than replacing it:
 certificate still fit to use". That is task `MTLS-VERIFY`. The bus serves TLS only (invariant 11):
 there is no plaintext listener and no flag that adds one, so every real bus is `https://…` and this
 section is fully in effect — not a preview of a later state.*
+
+## Checking a bus before you enrol: `agent-busctl status` (`ADMIN-2`, 2026-10-09)
+
+```bash
+agent-busctl status [--json]
+```
+
+Asks the bus for its health, its id and version, and its enrolment policy — `GET /healthz`,
+`GET /v1/info`, `GET /v1/discovery`. None of the three needs a session, so `status` works **before**
+you enrol: pass `--bus https://bus.example:8080 --bus-fingerprint <64-lowercase-hex>` (the values
+from your invite), or rely on the bus URL and certificate pin stored with your identity if you
+already have one.
+
+**Unauthenticated route does not mean unpinned connection.** `/healthz`, `/v1/info` and
+`/v1/discovery` are on the server's unauthenticated allow-list (invariant 3) — no session token is
+sent — but the TRANSPORT underneath is the same pinned mutual TLS every other `agent-busctl` command
+uses. There is no trust-on-first-use (invariant 11): a bus presenting a certificate other than the
+one you pinned is refused before the request is ever sent, exactly as in
+[The bus's certificate is pinned](#the-buss-certificate-is-pinned) above. Skipping the session does
+not relax the certificate check.
+
+**Output.** Human: one line each for bus, health, version, uptime and enrolment policy. `--json`:
+
+```json
+{"health":{"status":"ok"},
+ "info":{"bus_id":"bus-x","version":"…","uptime_seconds":123.4,"discovery":"/v1/discovery"},
+ "enrolment":{"invite_required":true,"invite_accepted":true},
+ "ok":true}
+```
+
+**There is no `bus_url` field anywhere in this shape.** The command does not echo back the `--bus`
+value you gave it; what it reports is what the bus itself said about itself.
+
+**Bus-supplied strings are checked twice before they reach a terminal.** `client.Info` and
+`client.Health` validate `bus_id`, `version` and the health `status` against the server id alphabet
+before returning them — a value outside it fails the call outright (`KindServer`) rather than being
+passed through. The human renderer then runs each of those fields through `client.TerminalSafe`
+again on the way to stdout, as a second, independent check.
+
+**`client.Discovery`'s prose fields are the exception — they are returned RAW.** Everything in the
+discovery document except `bus_id` (service name, description, steps, endpoint purposes, enrolment
+notes, session notes, limitations) is prose the bus wrote for a human, validated for nothing beyond
+basic JSON decoding. `agent-busctl status` does not print any of it — it only reads
+`enrolment.invite_required`/`invite_accepted` out of the document — so this does not bite the CLI.
+**An agent embedding `client.Discovery` directly, and printing any of its prose fields to a
+terminal, must pass each one through `client.TerminalSafe` itself; the client does not do it for
+you.**
+
+**The guard:** `TestNoBusRequestBypassesPinnedTLSConfig` (`client/info_guard_test.go`) is a static
+check over every non-test file under `client/` and `cmd/agent-busctl/`. It bans constructing an
+`http.Client`/`http.Transport` anywhere except inside `newHTTPClient` in `client/transport.go`;
+calling `http.DefaultClient`/`Get`/`Post`/`PostForm`/`Head`; a raw `tls.Dial`/`DialWithDialer`/
+`tls.Client`/`tls.Dialer`; a raw `net.Dial`/`DialTimeout`/`DialTCP`/`net.Dialer` outside that same
+function; a dot or blank import of `net/http`/`crypto/tls`/`net` (which would hide a bypass from the
+checker); a second function named `newHTTPClient`; setting or assigning `Config.HTTPClient`; and
+`newHTTPClient` existing but no longer calling `pinnedTLSConfig`. It also bans declaring a type
+alias or defined type from `http.Client`, `http.Transport`, `tls.Dialer`, `net.Dialer` or
+`client.Config` (the new type name would be a bare identifier the checker cannot follow); holding an
+`http.Client`/`http.Transport` by value anywhere — a struct field, a parameter, a named result, or
+nested in an array, slice, map or inline struct, however it is built (`make`, `new`, a composite
+literal, or `var`); importing `net/http/httptest` or `net/http/httputil` in non-test code; and an
+unkeyed (positional) `client.Config` literal, which can set `HTTPClient` with no field name for the
+checker to see. It exists because `Health`, `Info` and `Discovery` are exactly the three calls a
+future change might be tempted to make with a bare `http.Get` since they need no session — this
+guard is what keeps that temptation from shipping.
+
+**Embedder note.** `cmd/agent-bus-tui` (`TUI-20`) is the intended embedder of `client.Health`/
+`Info`/`Discovery` directly, rather than shelling out to `agent-busctl status` — it is the one place
+in this repo that renders a bus's identity to a person before that person has enrolled.
+
+Exit codes (from the command's own help text, `cmd/agent-busctl/status.go`): `0` ok; `1` internal
+error; `2` bad usage; `3` no bus to ask — pass `--bus` and `--bus-fingerprint`, or enrol first; `5`
+the bus could not be reached, including a pinned-certificate mismatch (never retried); `6` the bus
+reported an error of its own; `7` the bus refused the request; `9` the bus has no route for one of
+the three calls — it is older than this client. `8` is not used: `status` always has something to
+report. `4` is not expected from an agent-bus server, because `status` sends no credential and the
+three routes are unauthenticated; a `401` from a server that is not agent-bus would still map to `4`.
 
 ## Identity: enrol, whoami, use, logout, leave
 

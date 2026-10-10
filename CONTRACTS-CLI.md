@@ -2840,6 +2840,65 @@ under `internal/`):
 | `LivenessWait` | `func (c *Client) LivenessWait(ctx context.Context, cursor string, wait time.Duration) (LivenessUpdate, error)` | One poll of `GET /v1/liveness/wait`. `cursor == ""` asks for a full snapshot (`Reset` true). A `409` is annotated to `KindRejected` with wording naming the one-poll-per-identity rule, and is not retried. |
 | `WatchLiveness` | `func (c *Client) WatchLiveness(ctx context.Context, opts LivenessWatchOptions, handle func(LivenessUpdate) error) (LivenessWatchStats, error)` | Loops `LivenessWait`, handing every update that carries something (a reset, a changed entry, or a removed agent) to `handle`; timed-out polls are not handed over. `LivenessWatchOptions{Cursor, PollTimeout, For, OnRetry}`. Transient failures back off and retry indefinitely (reported through `OnRetry`); a refusal, `KindVersionSkew`, or `IsFatalUnavailable` stops the watch and returns the error; ctx cancellation or `For` elapsing stops cleanly (nil error). **Note:** an earlier design sketch (`docs/live/LIVE-1-DECISION.md` §D11) proposed `handle func(LivenessEntry)`; the shipped signature takes a whole `LivenessUpdate` instead, because `Reset` and `Removed` have no representation on a bare `LivenessEntry`. |
 
+### `status`: bus health, id, version and enrolment policy, before you enrol (`ADMIN-2`, 2026-10-09)
+
+```bash
+agent-busctl status [--json]
+```
+
+Reads `GET /healthz`, `GET /v1/info` and `GET /v1/discovery` — all three on the server's
+unauthenticated allow-list (`internal/httpapi/authmw.go`, invariant 3), so `status` works before
+`enrol`: `--bus`/`--bus-fingerprint`, or a stored identity. **Unauthenticated route does not mean
+unpinned connection** — these three calls go over the same pinned mutual-TLS transport as every
+other `agent-busctl` command (invariant 11); there is no trust-on-first-use, and a bus presenting a
+certificate outside the accept-set is refused before any request is sent. See
+`AGENT_PROTOCOL.md`'s "Checking a bus before you enrol" section for the worked example. Help text
+is the authoritative source (`cmd/agent-busctl/status.go`'s `statusCommand`).
+
+**Output.** Human: one line each for `bus`, `health`, `version`, `uptime`, `enrolment`. `--json`:
+`{"health":{"status":"ok"},"info":{"bus_id":"…","version":"…","uptime_seconds":123.4,
+"discovery":"/v1/discovery"},"enrolment":{"invite_required":true,"invite_accepted":true},"ok":true}`.
+**There is no `bus_url` field** — the shape reports what the bus said about itself, not the value
+the caller passed in.
+
+**Client package** (`github.com/dodgymike/agent-bus/client`, invariant 7):
+
+| Method | Signature | Notes |
+| --- | --- | --- |
+| `Health` | `func (c *Client) Health(ctx context.Context) (HealthStatus, error)` | `GET /healthz`. Sends no session token; retryable. `Status` validated against the id alphabet before return. |
+| `Info` | `func (c *Client) Info(ctx context.Context) (BusInfo, error)` | `GET /v1/info`. `BusID` and `Version` validated the same way; `UptimeSeconds` and the `Discovery` path are passed through unchecked. |
+| `Discovery` | `func (c *Client) Discovery(ctx context.Context) (DiscoveryDocument, error)` | `GET /v1/discovery`. Only `BusID` is validated. Every other field (service name, description, steps, endpoint purposes, enrolment/session/client notes, limitations) is prose the bus wrote and is returned RAW — an embedder printing any of it to a terminal must pass it through `client.TerminalSafe` itself. |
+
+`agent-busctl status` prints only `Health.Status`, `Info.BusID`/`Version`/`UptimeSeconds`, and
+`Discovery.Enrolment.InviteRequired`/`InviteAccepted` — never the rest of the discovery document —
+and runs the first three of those through `client.TerminalSafe` a second time in the human
+renderer, on top of the validation `Health`/`Info` already did.
+
+**The guard.** `TestNoBusRequestBypassesPinnedTLSConfig` (`client/info_guard_test.go`) statically
+walks every non-test file under `client/` and `cmd/agent-busctl/` and fails if anything builds an
+`http.Client`/`http.Transport` outside `newHTTPClient` (`client/transport.go`), calls
+`http.DefaultClient`/`Get`/`Post`/`PostForm`/`Head`, dials raw TLS or TCP outside that function, dot-
+or blank-imports `net/http`/`crypto/tls`/`net`, defines a second `newHTTPClient`, or sets
+`Config.HTTPClient` from inside the package or the CLI. It also fails if anything declares a type
+alias or defined type from `http.Client`, `http.Transport`, `tls.Dialer`, `net.Dialer` or
+`client.Config`; holds an `http.Client`/`http.Transport` by value anywhere — a struct field,
+parameter, named result, or nested in an array, slice, map or inline struct, built via `make`,
+`new`, a composite literal, or `var`; imports `net/http/httptest` or `net/http/httputil` in
+non-test code; or writes an unkeyed (positional) `client.Config` literal. It is the negative half
+of invariant 11's pinning guards, added because `Health`/`Info`/`Discovery` are exactly the calls a
+later change might be tempted to make with a bare `http.Get` since they need no session.
+
+**Embedder note.** `cmd/agent-bus-tui` (`TUI-20`) is the intended direct embedder of `Health`/
+`Info`/`Discovery`, rather than `agent-busctl status`.
+
+**Exit codes** (from the command's own help text, `cmd/agent-busctl/status.go`): `0` ok; `1`
+internal error; `2` bad usage; `3` no bus to ask — pass `--bus` and `--bus-fingerprint`; `5` the bus
+could not be reached, including a pinned-certificate mismatch; `6` the bus reported an error of its
+own; `7` the bus refused the request; `9` the bus has no route for one of the three calls — it is
+older than this client. `8` is not used: `status` always has something to report. `4` is not
+expected from an agent-bus server (no credential is sent and the routes are unauthenticated), but a
+`401` from a server that is not agent-bus still maps to `4`.
+
 ### Exit codes — CONTRACT
 
 An agent branches on these, so a value never changes meaning and a retired value is never reused.
@@ -2882,7 +2941,9 @@ that can return it are `enrol` (`POST /v1/enroll`), `agents` (`GET /v1/agents`),
 `broadcast` (`POST /v1/broadcast`), `leave` (`POST /v1/leave`, a fixed non-session call, so a bus too
 old to serve it 404s and that 404 is version skew like every other fixed route — **added `AUTH-4`,
 2026-08-22**) and `conversation` (`conversation create`'s `POST /v1/conversations`, a fixed route
-with no per-resource carve-out — **added `CONV`, 2026-09-08**); each of their `--help` EXIT CODES
+with no per-resource carve-out — **added `CONV`, 2026-09-08**) and `status` (`GET /healthz`,
+`GET /v1/info`, `GET /v1/discovery` — fixed unauthenticated routes — **added `ADMIN-2`,
+2026-10-09**); each of their `--help` EXIT CODES
 tables now carries the row, and `TestEveryVersionSkewCommandDocumentsExitNine`
 (`cmd/agent-busctl/cli_test.go`, `versionSkewCommands`) fails if one drops it. `conversation send`
 and `conversation members set` can also return `9`, but only when the bus answers through its

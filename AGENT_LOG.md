@@ -9811,3 +9811,44 @@ No CONTROL-PLANE file in scope — CLAUDE.md's control-plane list is
 agent — `integrator` commits after gates are confirmed COMPLETED.
 
 Files: `DECISIONS.md` (one appended, reviewer-amended section, lines 10777-10870).
+
+## 2026-10-10 — ADMIN-2: `client.Info`/`Health`/`Discovery` + `agent-busctl status [--json]` (786e0de1-b9c2-439d-a343-96248cb1bb81)
+
+Author: feature-runner (claude-opus-5-5). Invariants read in full: 3, 7, 11.
+
+What shipped (staged, not committed; gated on base `main` 8cf16e9, re-applied on e95b812 — the later commits touch no ADMIN-2 file except shared append-only docs):
+- `client/info.go`: exported `(*Client).Health`, `Info`, `Discovery` over `/healthz`, `/v1/info`,
+  `/v1/discovery`. No bearer token; every call goes through `c.do` → `c.doer` → `transportSecurity`
+  → `newHTTPClient` → `pinnedTLSConfig`, so the connection is pinned mutual TLS even though the routes
+  are unauthenticated. Mirror types decode strictly; `bus_id`, `version` and health `status` are
+  validated with `validateServerField`. Discovery prose fields are returned unvalidated and documented
+  as needing `TerminalSafe` before printing. The allow-list in `internal/httpapi/authmw.go` is unchanged.
+- `cmd/agent-busctl/status.go` + one `statusCommand(),` line in `root.go`: `agent-busctl status
+  [--json]`, JSON `{"health","info","enrolment","ok"}`, human output through `client.TerminalSafe`,
+  exit codes 0/1/2/3/5/6/7/9. `cmd/agent-busctl/cli_test.go` `versionSkewCommands` now lists `status`.
+- `client/info_guard_test.go`: `TestNoBusRequestBypassesPinnedTLSConfig`, an AST guard over non-test
+  files in `client/` and `cmd/agent-busctl/`. After test-engineer review it gained: type alias /
+  defined type of http.Client, http.Transport, tls.Dialer, net.Dialer, client.Config; holding
+  http.Client/Transport by value (field, parameter, named result, array/slice/map/inline struct);
+  `net/http/httptest` and `net/http/httputil` imports; unkeyed `client.Config` literals. RED evidence:
+  the 12 new fixtures failed before the checker change, all 31 pass after; the tree scan stays green
+  over AUTH-7's `client/operatoragents.go`.
+- Docs: AGENT_PROTOCOL.md, CONTRACTS-AGENT.md, CONTRACTS-CLI.md (new ADMIN-2 sections; the
+  CONTRACTS-CLI.md exit-9 paragraph now names `status`).
+
+Evidence:
+- `go test -race ./... -timeout 40m` at working tree @ 8cf16e9 + staged ADMIN-2: 23 packages ok,
+  0 FAIL, exit 0. Only doc prose changed afterwards.
+- Overlay of HEAD 8cf16e9 + only the ADMIN-2 files: `go build ./...` and `go vet` clean, gofmt output
+  empty, `proof-check.sh` on the refined proof_cmd → `verdict=PASS class=test,wrapper exit=0
+  tests_run=45 top_level=3 skipped=0 failed=0 empty_pkgs=0`.
+
+Chain: spec-keeper (claim) → implementer → test-engineer (suite + test review, found 3 guard gaps,
+closed here) → documentation → reviewer (PASS, opus) → security (PASS, opus) → documentation
+(guard description updated; exit-4 wording and stored-identity wording corrected per reviewer).
+No tier skipped. security — ran (not skipped); paths: client/info.go, client/info_guard_test.go
+(guard file), cmd/agent-busctl/status.go, cmd/agent-busctl/root.go.
+
+Follow-up task 6e1c3868-296c-4e4c-886d-aaca31d9337b (ADMIN-2-FU-GUARD-SCOPE, not in this task): extend the guard to `cmd/agent-bus-tui` (not in `guardRoots`) and to
+generics/reflect construction, copy-by-dereference of `*http.Client`, and post-construction
+`.Transport`/`.TLSClientConfig` assignment (security + reviewer, non-blocking).

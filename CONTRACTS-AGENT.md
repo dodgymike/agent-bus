@@ -916,3 +916,124 @@ set.
 
 **Clearing an agent with no sessions succeeds** with zero counts — this is not an error. The
 response never carries a token, only counts and a timestamp.
+
+## Bus status — `client.Info`/`Health`/`Discovery` and `agent-busctl status` (`ADMIN-2`, 2026-10-09)
+
+Package `client` (`client/info.go`), backing `agent-busctl status` (`cmd/agent-busctl/status.go`).
+The three calls read `GET /healthz`, `GET /v1/info` and `GET /v1/discovery` — all three on the
+server's unauthenticated allow-list (`internal/httpapi/authmw.go`, invariant 3) — so they, and
+`agent-busctl status`, work **before enrolment**: `Config.BusURL`/`Config.BusFingerprint` (or the
+flags `--bus`/`--bus-fingerprint`), or a stored identity, are all that is required.
+
+**Unauthenticated route does not mean unpinned connection.** No session token is sent on any of
+the three, but the transport underneath is the SAME pinned mutual-TLS connection every other call
+in this package uses — built once, by `newHTTPClient` in `client/transport.go`. There is no
+trust-on-first-use (invariant 11): a bus presenting a certificate outside the caller's accept-set
+is refused before the request is sent, exactly as for an authenticated call.
+
+### Exported API
+
+```go
+func (c *Client) Health(ctx context.Context) (HealthStatus, error)         // GET /healthz
+func (c *Client) Info(ctx context.Context) (BusInfo, error)                // GET /v1/info
+func (c *Client) Discovery(ctx context.Context) (DiscoveryDocument, error) // GET /v1/discovery
+
+type HealthStatus struct{ Status string }
+type BusInfo struct{ BusID, Version string; UptimeSeconds float64; Discovery string }
+type DiscoveryDocument struct {
+	Service, Description, BusID, PathsAreRelativeTo string
+	Steps       []string
+	Endpoints   []DiscoveryEndpoint
+	Enrolment   DiscoveryEnrolment
+	Session     DiscoverySession
+	Client      DiscoveryClient
+	Limitations []string
+}
+type DiscoveryEnrolment struct {
+	InviteRequired bool
+	InviteAccepted bool
+	InviteNote, YouSupply, YouReceive string
+}
+```
+
+(`DiscoveryEndpoint`, `DiscoverySession` and `DiscoveryClient` are the other three nested shapes;
+see `client/info.go` for their fields.)
+
+### Validation: two different rules for two different kinds of field
+
+`BusID` (on `BusInfo` and `DiscoveryDocument`) and `Version` and the health `Status` are checked
+against the server id/charset alphabet before any of the three methods returns — a value outside it
+fails the whole call with `KindServer` rather than being handed to the caller. That is what makes
+them safe for `agent-busctl status`'s human renderer to print directly.
+
+**Every other field on `DiscoveryDocument` is prose the bus wrote for a human, and is returned
+RAW.** `Service`, `Description`, `Steps`, each `DiscoveryEndpoint.Purpose`, the `Enrolment`/
+`Session`/`Client` notes, and `Limitations` are not checked beyond ordinary JSON decoding. **An
+agent embedding `Discovery` directly, and printing any of those fields to a terminal, must pass each
+one through `client.TerminalSafe` (`client/sanitize.go`) itself — this package does not do it for
+you.** `agent-busctl status` sidesteps the question by never printing them: it reads only
+`Enrolment.InviteRequired`/`InviteAccepted` out of the document.
+
+### `agent-busctl status` — the CLI built on these three calls
+
+```bash
+agent-busctl status [--json]
+```
+
+`--json` shape: `{"health":{"status":"ok"},"info":{"bus_id":"…","version":"…",
+"uptime_seconds":123.4,"discovery":"/v1/discovery"},
+"enrolment":{"invite_required":true,"invite_accepted":true},"ok":true}`. **There is no `bus_url`
+field** — the output reports what the bus said about itself, never the `--bus` value the caller
+passed in. In human output, `Info.BusID`/`Version` and `Health.Status` — already validated by
+`client.Info`/`Health` above — are passed through `client.TerminalSafe` a second time on the way to
+stdout, as an independent check rather than a trust in depth-one validation alone.
+
+Exit codes, from the command's own help text: `0` ok; `1` internal error; `2` bad usage; `3` no bus
+to ask — pass `--bus` and `--bus-fingerprint`; `5` the bus could not be reached, including a
+pinned-certificate mismatch; `6` the bus reported an error of its own; `7` the bus refused the
+request; `9` the bus has no route for one of the three calls — it is older than this client. `8` is
+unused: the command always has something to report. `4` is not expected from an agent-bus server (no
+credential is sent and the routes are unauthenticated), but a `401` from a server that is not
+agent-bus still maps to `4`.
+
+### The guard: `TestNoBusRequestBypassesPinnedTLSConfig`
+
+`client/info_guard_test.go` is the NEGATIVE half of invariant 11's pinning guards (the positive half
+lives in `client/guard_test.go`). It parses every non-test `.go` file under `client/` and
+`cmd/agent-busctl/` and fails the build if any of them:
+
+- constructs an `http.Client` or `http.Transport` anywhere other than inside `newHTTPClient`
+  (`client/transport.go`);
+- calls `http.DefaultClient`, `http.Get`, `Post`, `PostForm` or `Head`;
+- dials a raw `tls.Dial`/`DialWithDialer`/`tls.Client`, builds a `tls.Dialer`, or dials a raw
+  `net.Dial`/`DialTimeout`/`DialTCP`/`net.Dialer` outside `newHTTPClient`;
+- dot- or blank-imports `net/http`, `crypto/tls` or `net` (which would hide a bypass behind an
+  unqualified identifier the checker cannot see);
+- defines a second function named `newHTTPClient`, or `newHTTPClient` no longer calls
+  `pinnedTLSConfig`;
+- sets or assigns `Config.HTTPClient` from inside `client/` or `cmd/agent-busctl/` (that field
+  exists for embedders only);
+- declares a type alias (`type hc = http.Client`) or a defined type (`type hc http.Client`) from
+  `http.Client`, `http.Transport`, `tls.Dialer`, `net.Dialer`, or `client.Config` — the new type's
+  name is a bare identifier at every later construction site, invisible to the selector checks above;
+- holds an `http.Client` or `http.Transport` **by value** — a struct field, a function parameter, a
+  named result, or nested inside an array, slice, map or inline struct, however it gets there
+  (`make`, `new`, a composite literal, or a bare `var`) — because a zero value at any of those
+  positions is a usable client on the default transport with no construction expression to catch;
+- imports `net/http/httptest` or `net/http/httputil` in non-test code (both build their own
+  transport and neither belongs in code that ships);
+- writes an **unkeyed** (positional) `client.Config` literal — `Config{"", "", x}` sets `HTTPClient`
+  with no field name for the `HTTPClient`-key check above to see, so every `client.Config` literal in
+  `client/` or `cmd/agent-busctl/` must name its fields.
+
+It exists because `Health`, `Info` and `Discovery` need no session, which makes a bare `http.Get`
+look like the obvious shortcut for exactly these three calls — this guard is what keeps that
+shortcut from shipping. The same file also runs the checker against fixtures of each bypass shape,
+so the guard is proven to reject something, not merely to pass.
+
+### Embedder note
+
+`cmd/agent-bus-tui` (`TUI-20`) is the intended direct embedder of `Health`/`Info`/`Discovery` — the
+TUI renders a bus's identity to a person before that person has enrolled, which is exactly the case
+these three calls exist for. `agent-busctl status` is the CLI-shelling-out equivalent for everyone
+else.

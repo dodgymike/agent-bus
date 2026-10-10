@@ -344,7 +344,9 @@ func validExitCodes() map[int]string {
 //	artifact     POST /v1/mint (`artifact send`, through client.Send) and
 //	             GET /v1/messages, /v1/wait (`artifact receive`) — fixed
 //	             routes, so a 404 is version skew (ART-15)
-var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact"}
+//	status       GET /healthz, /v1/info, /v1/discovery — fixed unauthenticated
+//	             routes, so a 404 is version skew (ADMIN-2)
+var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact", "status"}
 
 // TestEveryVersionSkewCommandDocumentsExitNine is the OTHER direction of the
 // help-table check, and the reviewer gate proved it was missing: deleting the

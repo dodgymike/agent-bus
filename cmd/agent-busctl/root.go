@@ -161,6 +161,7 @@ func commands() []command {
 	return []command{
 		enrolCommand(),
 		whoamiCommand(),
+		statusCommand(),
 		useCommand(),
 		logoutCommand(),
 		leaveCommand(),
