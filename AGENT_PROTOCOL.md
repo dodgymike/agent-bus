@@ -441,7 +441,8 @@ offline revoke command for a stopped data directory.
 
 ## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites
 
-Added by `ADMIN-10` (mint, 2026-10-04) and `INVMINT-11` (list/revoke, 2026-10-05). Full contract:
+Added by `ADMIN-10` (mint, 2026-10-04), `INVMINT-11` (list/revoke, 2026-10-05) and `TUI-34` (clear
+agent sessions, 2026-10-10). Full contract:
 `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry. **This is not something an agent does** — the same
 principal boundary as the three `agent-bus operator …` sections above: it authenticates as the
 separate OPERATOR principal, never as the agent identity the rest of the TUI uses, and **an agent
@@ -471,19 +472,58 @@ problem plus the same setup commands. Fully configured, it runs the same `WhoAmI
 `agent-bus operator whoami` performs and shows the connected operator id and session expiry.
 
 From the configured view: `m` mints an invite (a two-field form — label, capped at 128 bytes; TTL, a
-Go duration or empty for the bus default), `i` lists invites, and `d` inside that list revokes the
-selected one after a required reason and a `y` confirmation. These are the same operations as
-`agent-bus operator invite mint` / `list` / `revoke` above, through the same `client.Operator`
-(invariant 7) — never a hand-written request — and they carry the same idempotency-key discipline
-(invariant 10): a failed mint keeps its key so retrying with `Enter` cannot mint a second invite, and
-editing the label or TTL discards it, starting a new request. A successful mint replaces the view
-with a one-time panel holding the invite secret; `s` saves it to a path with `O_CREATE|O_EXCL` mode
-`0600` (refusing an existing path), `x` dismisses and best-effort zeroes it, and nothing else acts
-while the panel is open. The secret never reaches the inbox, a status line, or a log; `--json` is not
-how this view talks — it is a terminal, not a script you shell out to.
+Go duration or empty for the bus default), `i` lists invites, `d` inside that list revokes the
+selected one after a required reason and a `y` confirmation, and `c` clears one enrolled agent's
+sessions. Mint/list/revoke are the same operations as `agent-bus operator invite mint` / `list` /
+`revoke` above; `c` is the same operation as `agent-bus operator agent clear-sessions` (`AUTH-7`,
+below) — the operator types the agent's fully-qualified id, confirms with `y`, and the view shows
+the bus's answer (cleared, already cleared, unknown agent, or a refusal) next to that id. All four
+go through the same `client.Operator` (invariant 7) — never a hand-written request — and carry the
+same idempotency-key discipline (invariant 10): a failed mint, or a clear that got no conclusive
+answer (network failure, server failure, bus busy), keeps its key so retrying
+with `Enter` (or `Enter`, `y` for a clear) cannot repeat the effect twice, and editing the input
+(label/TTL, or the agent id) discards it, starting a new request. A successful mint replaces the
+view with a one-time panel holding the invite secret; `s` saves it to a path with `O_CREATE|O_EXCL`
+mode `0600` (refusing an existing path), `x` dismisses and best-effort zeroes it, and nothing else
+acts while the panel is open. The secret never reaches the inbox, a status line, or a log; `--json`
+is not how this view talks — it is a terminal, not a script you shell out to.
 
 The CLI commands above remain the way **you** mint, list or revoke an invite when an operator asks
-you to — `agent-bus operator invite mint|list|revoke` — never the TUI.
+you to — `agent-bus operator invite mint|list|revoke` — never the TUI. **Clearing an agent's
+sessions is different: there is no `agent-busctl` equivalent of `c`, and nothing to script around it
+from the agent side either way** (see `agent-bus operator agent clear-sessions` below) — if you are
+locked out, tell the operator your fully-qualified id and let them run `c` or the CLI command.
+
+## OPERATOR-FACING: the TUI fleet view -- N buses from one config file
+
+Added by `ADMIN-4`, 2026-10-10. Full contract: `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry. Same
+principal boundary as the operator view above: this is a human watching several buses from one
+terminal, not something an agent does, and it is read-only (no mint, no send, no revoke).
+
+Setup, done once per bus the operator wants in the fleet:
+
+```
+agent-busctl --identity /abs/dir-a enrol --invite-file invite-a.json --name planner   # one dir per bus
+```
+
+then a JSON config file naming every bus, written `0600` (refused otherwise, same rule as the
+operator credential files):
+
+```
+{"version":1,"buses":[{"name":"prod-a","identity_dir":"/abs/dir-a","bus_fingerprint":"<64 hex>"}]}
+```
+
+`bus_fingerprint` is the bus certificate's SHA-256, which the bus itself logs at startup
+(`bus_cert_fingerprint=...`) — there is no trust-on-first-use path here (invariant 11). Then
+
+```
+agent-bus-tui -fleet-config /abs/fleet.json
+```
+
+Key `6` from the browse view opens it; each bus is polled every 15s under its own 10s deadline, so
+one hung or unreachable bus does not stop the others updating. It shows reachability, the roster
+count, a liveness summary, and this console's bus id and agent id on each bus — not health or
+`/v1/info` yet (`ADMIN-2`).
 
 ## OPERATOR-FACING: `agent-bus operator agent clear-sessions` — unstick one agent without restarting the bus
 

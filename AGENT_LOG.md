@@ -9885,3 +9885,125 @@ internal/httpapi/{operatoragents.go,operatoragents_remove_test.go,operatorsessio
 client/{operatoragents.go,operatoragents_remove_test.go},
 cmd/agent-bus/{operator.go,operator_agent.go,operator_agent_remove_test.go}, DECISIONS.md,
 AGENT_LOG.md, AGENT_PROTOCOL.md, CONTRACTS-{HTTP,CLI,ONDISK,AGENT}.md.
+
+## 2026-10-10 — ADMIN-4: the TUI fleet view (N buses from a config file, polled concurrently)
+
+**Task:** read-only fleet view in `cmd/agent-bus-tui`, key `6`: N buses named in a JSON config
+file, each polled through its own `client.Client`, one hung or unreachable bus never stalling the
+others. Design: `DECISIONS.md` "2026-10-10 — ADMIN-4".
+
+**Shipped.** `cmd/agent-bus-tui/fleet.go` (config load/validate, per-bus client build, the
+poll/tick/render model); `main.go` wires `-fleet-config`/`AGENT_BUS_TUI_FLEET_CONFIG` and key `6`.
+Config: JSON, version 1, `buses[]` of `name`/`identity_dir`/`bus_fingerprint`/optional `agent_id`;
+unknown fields, trailing data, a bad version, 0 or >32 buses, and a file over 64 KiB refused at
+load; the file must be a regular non-symlink file with no group/other permission bits (refused,
+not tightened). One identity directory per bus, enforced (own-identity, operator-identity and
+cross-bus-store checks); the bus pin must already be in the identity's stored set, no
+trust-on-first-use. A bad file exits 2 at start-up; a per-bus setup problem is that bus's error
+row, never polled, other buses unaffected. Polling: 15s interval, 10s per-call deadline, at most
+one outstanding call per bus; statuses `ok`/`connecting…`/`STALE` (45s)/`UNREACHABLE`/`NOT
+RESPONDING`/`NOT POLLED`; `r` polls every due bus. Per-bus clients never call `ApplyEnv`. Health
+and `/v1/info` deferred to `ADMIN-2` (not yet in `client/`).
+
+**Invariants read:** 2 (fully-qualified agent id, shown per bus), 3 (each fleet member is an
+ordinary invite-enrolled principal, not a new auth path), 7 (no HTTP hand-written; every call goes
+through `client.Client`), 11 (mandatory pin per bus, no TOFU, `BusFingerprint` narrows the client's
+accepted set).
+
+**Proof.** Narrow, RED first (compile failure before the fix, `FAIL`/`exit=2`), then PASS:
+`go test -race -run 'TestTUIFleetHungBusDoesNotStallOthers|TestTUIFleetConfig|TestTUIFleetRealBusAndHungEndpoint' ./cmd/agent-bus-tui`
+— verdict=PASS tests_run=29 top_level=4 skipped=0 failed=0. Full suite at working-tree `@ b2ec31d`:
+`go test -race -count=1 ./... -timeout 40m`, EXIT=0, 23 packages ok. Mutants observed RED: the
+one-call-outstanding-per-bus bound, `TerminalSafe` on load-error paths, the per-bus call deadline,
+the pin-acceptance check, `ApplyEnv` isolation.
+
+**Chain and gates.** spec-keeper (retargeted `proof_cmd` from a stale `./cmd/agent-busadm` path) →
+implementer + test-engineer run inline by feature-runner → reviewer: CHANGES-REQUIRED (a pin
+disagreement was worded as a generic setup error, not named as the pin check) — fixed → security:
+PASS with lows L1 (operator-identity-dir reuse check), L3, L4 (`TerminalSafe` on load-error paths),
+L5 (test coverage) fixed; L2 (owner uid not checked) accepted, same reasoning as the operator
+credential files — → documentation (this entry).
+
+**Documentation step.** `CONTRACTS-CLI.md`: added the fleet-view paragraph to the
+`cmd/agent-bus-tui` entry (flag/env table, config file shape and refusals, per-bus-identity rules,
+polling/status vocabulary, exit code). `AGENT_PROTOCOL.md`: added an OPERATOR-FACING section after
+the key-5 operator-view section, giving the enrol → write-config → `agent-bus-tui -fleet-config`
+sequence. Found while writing it: `fleet.go`'s own setup-error message
+(`openFleetMember`, line 328) and the unconfigured-view hint (`fleetRows`, line 694) both say
+`agent-busctl --identity <dir> enrol --invite <file>` — `--invite` is not a real `agent-busctl`
+flag (confirmed: `grep -n '"identity"\|"invite"' cmd/agent-busctl/*.go` — the flags are `-identity`
+(global) and `-invite-file` on `enrol`). The docs added here use the real spelling
+(`--invite-file <file> --name <name>`); the two in-product strings are a pre-existing defect in
+`fleet.go` from this same task, outside documentation's edit boundary (CLI copy, Go code).
+Feature-runner fixed both strings (and the same spelling in the DECISIONS ADMIN-4 item 4) to
+`--invite-file <file> --name <name>` before hand-off; no follow-up needed.
+
+**Re-verify outcome (feature-runner, 2026-10-10):** reviewer re-verify PASS (pin-disagreement setup
+error fixed; composer "6" regression test added). Security re-verify PASS (L1, L3, L4, L5 fixed; L2
+accepted); its remaining low test gap (no run()-level test that the agent and operator directories
+are passed to `loadFleetConfig`) was closed with a test-only addition to
+`TestTUIRunRefusesBadFleetConfig`, observed RED with the operator argument dropped. After the last
+code change (help-string spelling): `go test -race -count=1 ./cmd/agent-bus-tui` ok; proof-check
+verdict=PASS tests_run=29. Full suite was last run after the gate fixes, before the test-only
+addition and the help-string fix: EXIT=0, 23 packages ok.
+
+Skipped tiers: none. The implementer and test-engineer steps were done by feature-runner directly
+(not separate spawns) for `cmd/agent-bus-tui/fleet.go`, `cmd/agent-bus-tui/fleet_test.go`,
+`cmd/agent-bus-tui/fleet_e2e_test.go`, `cmd/agent-bus-tui/main.go`.
+
+Follow-ups: the tab legends in `participant.go`, `monitor.go` and `operator.go` do not list
+"6 fleet", and the operator view does not switch to it (outside this boundary; `monitor.go` is
+TUI-20's). Health and `/v1/info` per bus wait for ADMIN-2 (`fleetPoll` is the hook).
+
+Files: `cmd/agent-bus-tui/fleet.go`, `cmd/agent-bus-tui/fleet_test.go`,
+`cmd/agent-bus-tui/fleet_e2e_test.go`, `cmd/agent-bus-tui/main.go`, `DECISIONS.md`,
+`CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `AGENT_LOG.md` (this entry).
+
+## 2026-10-10 — TUI-34 (documentation, sonnet): docs for the operator view's clear-sessions pane
+
+Documented `cmd/agent-bus-tui/operator_agents.go` — the operator view's `c` pane that clears one
+agent's sessions through `client.(*Operator).ClearAgentSessions` (`AUTH-7`). Code was already
+staged; this pass is documentation only.
+
+Files: `cmd/agent-bus-tui/operator_agents.go`, `operator_agents_test.go`,
+`operator_agents_e2e_test.go` (code, not touched by this agent — pre-existing on HEAD `e95b812`),
+plus `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `AGENT_LOG.md` (this entry).
+
+Chain: spec-keeper ran. implementer: feature-runner. test-engineer added 2 subtests. Full suite
+`go test -race ./... -timeout 40m` at `e95b812`: exit 0, 23 packages ok. reviewer (opus): PASS —
+ruled the no-roster/typed-id deviation from a normal picker UI acceptable (no roster exists to pick
+from; filed as a follow-up, not this task) and raised three minor findings, fixed afterwards: the
+outcome line could be cut on a short terminal before the explanation, a long agent id was not
+wrapped, and "characters" in a bound description was corrected to "bytes". security (opus): PASS,
+after fixing one finding (L1: the e2e test printed the session token on a failing assertion —
+fixed to redact it). documentation: this entry.
+
+Invariants read in full for this doc pass: 1 (ids — the bus stays authoritative over the TUI's
+pre-filter), 2 (fully-qualified ids — `agentIDProblem`'s shape check), 7 (CLI-is-the-client — the
+pane calls `client.(*Operator).ClearAgentSessions`, builds no request itself), 10 (idempotency —
+the held/replaced/dropped key and the three outcome cases: replay, different-payload-shaped
+refusal via `idempotency_key_reused`, and the no-disconnect rule — nothing here disconnects
+anything).
+
+Findings from this pass: `cmd/agent-bus-tui/main.go`'s `usage` string (the `--help` text for key
+`5`) still names only mint/list/revoke and was not updated for `c` (TUI-34) — flagged in
+`CONTRACTS-CLI.md` rather than silently left to look current; out of scope to fix here (not one of
+the three files this task may edit). Also: `SPEC/ADMIN/ADMIN-12--f7078389/task.md`'s stored
+`proof_cmd` pins the `AGENT_PROTOCOL.md` heading text verbatim
+(`"## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites"`). The documentation
+pass had renamed that heading to add ", and clear an agent's sessions"; feature-runner reverted the
+rename so ADMIN-12's stored proof still matches. The heading is unchanged; the `c` key is described
+in the section body.
+
+Proof verdict: `proof-check: verdict=PASS class=test exit=0 tests_run=18 top_level=2 skipped=0
+failed=0 empty_pkgs=0`.
+
+`bash scripts/doc-check.sh section AGENT_PROTOCOL.md` against the heading (run before the rename was reverted; re-run after): PASS, 2/2
+needles inside lines 440-493. `bash scripts/doc-check.sh section CONTRACTS-CLI.md "# Contracts:
+server / CLI flags + env vars" ...`: PASS, but note the section this scopes to is lines 1-3858 —
+the WHOLE file, since `CONTRACTS-CLI.md` has only the one level-1 heading and the `cmd/agent-bus-tui`
+content sits in a bullet list, not under its own heading; `doc-check.sh section` cannot scope more
+tightly than that here, so this particular PASS is no stronger than a whole-file grep.
+`bash scripts/doc-check.sh budget`: PASS, 3 files within ceiling, 5 preserved phrases present.
+
+No step was skipped.

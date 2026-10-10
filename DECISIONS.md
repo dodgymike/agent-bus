@@ -10937,3 +10937,77 @@ through `mountOperatorRoute`, never the allow-list), `auth.Service.RemoveAgent`
    (Apply deletes it under the same lock exactly when the tombstone commits), and the route's 500
    ERROR line carries `tombstone_durable=<bool>` so an operator can tell the two apart.
    `TestOperatorRemoveAgentDivergedLog` covers both cases.
+
+## 2026-10-10 — ADMIN-4: the TUI fleet view (N buses from a config file, polled concurrently)
+
+Operator ruling 2026-10-10 (Q3): build it now, in the TUI (`cmd/agent-bus-tui`), which is the console
+(TUI-1). Code: `cmd/agent-bus-tui/fleet.go`; key `6`; read-only.
+
+1. **Config file: JSON, named explicitly, no default path.** `-fleet-config <file>` or
+   `AGENT_BUS_TUI_FLEET_CONFIG` (the flag wins). Shape:
+   `{"version":1,"buses":[{"name":"…","identity_dir":"/abs/…","bus_fingerprint":"<64 hex>","agent_id":"<optional>"}]}`.
+   Unknown fields, trailing data, a version other than 1, zero buses, more than 32 buses, a file over
+   64 KiB, a name outside `[A-Za-z0-9._-]{1,64}` or used twice, and a relative `identity_dir` are all
+   refused. JSON because it is stdlib (invariant 8) and every other client file is JSON. No default
+   path, because loading a file the operator did not name would change what the TUI connects to
+   without being asked.
+2. **The file must be a regular file with no group/other permission bits (0600 or stricter); it is
+   refused, not tightened.** It is not secret, but it names which certificate each bus must present,
+   so a file another user can write could redirect the console. Symlinks are refused (Lstat), and the
+   opened file must be the file checked (SameFile after Open). Same rule as the operator credential
+   files (`client/operator.go`). Owner uid is NOT checked (security L2, accepted): it matters only
+   when the TUI runs as root, and a tampered file can only choose which existing local identity
+   directories are opened; each still talks only to its own recorded bus under its pin. Every load
+   error is passed through `client.TerminalSafe` before it reaches stderr, since it carries
+   config-supplied paths.
+3. **A bad file stops start-up with exit 2.** The operator asked for a fleet; starting with an empty
+   one would read as "every bus is gone". Problems that belong to ONE bus (identity directory
+   missing, no identity in it, pin disagreement) do not stop start-up: that bus gets an error row and
+   is never polled, and the others run.
+4. **One identity directory per bus, enforced.** The client TLS certificate is per directory
+   (`client-tls/`), so a shared directory would present one certificate to every bus: one key whose
+   theft is fleet-wide, and one certificate each bus operator could use to recognise the console on
+   the others (the epic's privilege-concentration mitigation). Refused: two entries naming the same
+   directory (after `filepath.Clean`, and by `os.SameFile` when the directories exist, so a symlink or
+   a second spelling is caught); an entry naming the TUI's own agent identity directory or its
+   operator identity directory (`-operator-identity-dir` / `AGENT_BUS_OPERATOR_IDENTITY_DIR`), whose
+   certificate the TUI already presents to a bus; and, when the
+   fleet opens, a directory whose store holds identities for more than one bus URL. Each directory is
+   an ordinary agent credential store written by `agent-busctl --identity <dir> enrol --invite-file …`; the
+   console is an enrolled principal on each bus, via an invite (invariant 3). The fleet never creates
+   a directory (it checks existence before `client.New`, which would `MkdirAll`).
+5. **One pin per bus, required, no TOFU.** `bus_fingerprint` is mandatory and parsed at load. It is
+   checked when the fleet opens against the identity's stored pin set: if the set does not contain
+   it (including an identity with no stored pin, e.g. a plaintext-loopback enrolment), the bus gets a
+   setup-error row naming `bus_fingerprint` in the config file, is never polled, and no `pin add`
+   command is offered. It is also passed as `client.Config.BusFingerprint`, so the client narrows to
+   it on every request. The bus URL comes from the identity record, not from the
+   config file. Consequence: after a certificate rotation the operator updates `bus_fingerprint` in
+   the file once the new pin is in the store (`agent-busctl pin add`). Invariant 11.
+6. **Per-bus clients are built from the config entry alone — never `ApplyEnv`.** `AGENT_BUS_URL` or
+   `AGENT_BUS_BUS_FINGERPRINT` in the environment would otherwise point every member at one bus.
+7. **Concurrency: one tea.Cmd per bus per poll, each under its own `context.WithTimeout` (10 s),
+   at most ONE call outstanding per bus.** A call that ignores its deadline blocks only its own
+   goroutine; that bus's row shows `NOT RESPONDING` with the outstanding time, and no further call is
+   started for it, so goroutines are bounded by the bus count (≤ 32). A failed call shows
+   `UNREACHABLE: <error>` — never an absence. Poll every 15 s while the view is open; `STALE` after
+   45 s without success; `r` polls every bus that has no call outstanding. A poll is
+   `client.Agents` then `client.Liveness` under the one deadline; if the roster call fails the
+   liveness call is skipped. Only counts leave the poll goroutine, so memory per bus does not grow
+   with roster size. The fan-out lives in the TUI; it does not import `internal/relay`.
+8. **Shown per bus:** name, reachability, roster count, liveness summary (alive/stale/unknown and
+   the bus threshold), bus id and this console's fully-qualified agent id on that bus (invariant 2,
+   from the local identity record), bus URL, and any credential-store warnings. Every string —
+   including config-supplied names and paths — goes through `client.TerminalSafe` before it is drawn.
+   **Health / `/v1/info` are not shown yet:** `client/` has no `Info`/`Health` accessor until ADMIN-2
+   lands. The hook is `fleetPoll` (add the call, carry the result on `fleetPollMsg`, render it in
+   `fleetRow`); the view draws an explicit "unavailable (ADMIN-2)" row meanwhile.
+9. **The single-bus monitor (key 4) is unchanged.** Without a config file the fleet view only
+   explains how to configure it.
+
+Alternatives rejected: a `bus_url` field in the config (a second source for the address that could
+disagree with the identity's, and would silently fall back to the config pin alone); tightening a
+loose config file and warning (that is right for a key file whose exposure must be reported, but
+here the risk is a write by another user, which a later chmod does not undo); one shared identity
+with one agent per bus in a single store (shares the client certificate — the exact concentration
+the epic rules out).

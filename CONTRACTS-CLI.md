@@ -149,11 +149,12 @@ Three binaries live here:
   separate OPERATOR principal (`AUTH-10`), never as the agent identity the rest of the TUI uses:
   invariant 11's pinned mutual TLS and the mTLS/session-token cross-check apply to it exactly as
   they do to `agent-bus operator whoami`, through the same `client.Operator` (never a hand-written
-  request, invariant 7). From the configured operator view, `m` mints an invite, `i` lists invites
-  and `d` (inside the list) revokes the selected one — see "Minting an invite is wired" and
-  "Listing and revoking invites" below. The `--help` text for key `5` (`cmd/agent-bus-tui/main.go`)
-  names all three: "mint (m), list (i) and revoke (d in the list, with a required reason and a y
-  confirmation)".
+  request, invariant 7). From the configured operator view, `m` mints an invite, `i` lists invites,
+  `d` (inside the list) revokes the selected one, and `c` clears one agent's sessions — see "Minting
+  an invite is wired", "Listing and revoking invites" and "Clearing one agent's sessions" below. The
+  `--help` text for key `5` (`cmd/agent-bus-tui/main.go`) still names only the first three: "mint
+  (m), list (i) and revoke (d in the list, with a required reason and a y confirmation)" — it has
+  not been updated for `c` (`TUI-34`).
 
   **`TUI-31` (2026-10-09):** the participant view's tab line and the monitor view's header legend
   now also show `5 operator`, the same discoverability fix `TUI-26` made for `4 monitor` — key `5`
@@ -302,6 +303,126 @@ Three binaries live here:
   the open one, a second revoke of it reports "already revoked" with the original reason, revoking
   the redeemed one is refused and changes nothing, and enrolling with the revoked invite afterwards
   fails with `refused invite <id>`).
+
+  **`ADMIN-4` (2026-10-10) added the fleet view, key `6`** (`cmd/agent-bus-tui/fleet.go`) — from the
+  browse view only (`1`-`5` keep their own meaning in a composer or form, and the operator view's
+  own keys take priority while it is open); read-only. It polls N buses listed in a config file
+  concurrently, each through an ordinary `client.Client` (invariant 7: no second client package, no
+  hand-built request).
+
+  There is no default config path — the view is configured only when the operator names a file, and
+  the flag wins over the variable:
+
+  | Flag | Env |
+  | --- | --- |
+  | `-fleet-config <file>` | `AGENT_BUS_TUI_FLEET_CONFIG` |
+
+  Same convention as the other flags here: one or two leading dashes, `-flag value` or
+  `-flag=value`; a flag given without its value is a usage error, exit `2`.
+
+  The file is JSON, version 1, at most 64 KiB:
+  `{"version":1,"buses":[{"name":"prod-a","identity_dir":"/abs/dir-a","bus_fingerprint":"<64 hex>","agent_id":"<optional>"}, ...]}`.
+  `name` is 1-64 characters of `[A-Za-z0-9._-]`, unique within the file. `identity_dir` is an
+  absolute path to an ordinary agent credential store — written by
+  `agent-busctl --identity <dir> enrol --invite-file <invite file> --name <name>` — enrolled on
+  that bus and no other. `bus_fingerprint` is the bus certificate's SHA-256, 64 lowercase hex,
+  required (no trust-on-first-use, invariant 11). `agent_id` is optional and selects one identity
+  in the store; empty means the store's current identity. Unknown fields, trailing data after the
+  JSON object, a `version` other than 1, zero `buses` entries, and more than 32 entries are all
+  refused.
+
+  The file itself must be a regular file (not a symlink) with no group or other permission bits —
+  refused, not tightened, the same rule as the operator credential files (`client/operator.go`):
+  the file names which certificate each bus must present, so a file another local user can write
+  could redirect the console. A refused file stops start-up at exit `2` — the same class as a bad
+  `-fleet-config`/`-operator-*` value — because the operator asked for a fleet and starting with an
+  empty one would read as "every bus is gone".
+
+  Each bus needs its own identity directory. Refused when the file loads: two entries naming the
+  same directory (by any spelling or symlink); an entry naming the TUI's own agent identity
+  directory, or its `-operator-identity-dir`/`AGENT_BUS_OPERATOR_IDENTITY_DIR` when the operator
+  view is also configured — each already holds a client certificate this TUI process presents to a
+  bus. Checked when the fleet OPENS, not at file-parse time, and reported as that one bus's error
+  row rather than refusing the whole file: the identity directory does not exist; the store in it
+  holds identities for more than one bus URL (one directory would then present one certificate to
+  more than one bus); or the config's `bus_fingerprint` is not a certificate the identity's stored
+  pin set already accepts (no `pin add` is offered — the remedy is confirming out of band which
+  certificate the bus serves and correcting the config file). A bus with an error row is NEVER
+  polled; the other buses are unaffected. Each per-bus client is built from its config entry
+  alone — never `client.Config.ApplyEnv` — so `AGENT_BUS_URL` or `AGENT_BUS_BUS_FINGERPRINT` in the
+  process environment cannot redirect every fleet member at once.
+
+  Polling: each bus with a client and no outstanding call is polled every 15s (`r` polls every such
+  bus immediately), under its own 10s deadline, and at most ONE call is ever outstanding per bus — a
+  call that ignores its deadline blocks only its own goroutine, so goroutines are bounded by the bus
+  count (≤ 32) and every other bus keeps updating. One poll is `client.Agents` then
+  `client.Liveness` under the one deadline; a roster failure skips the liveness call. Status shown
+  per bus: `connecting…` (no success yet), `ok`, `STALE` (45s — three poll intervals — since the
+  last success), `UNREACHABLE: <error>` (the last call failed), `NOT RESPONDING: <outstanding
+  time>` (a call is past its 10s deadline), or `NOT POLLED: <reason>` for a bus with a setup error.
+  Shown alongside: the roster count, a liveness summary (alive/stale/unknown counts and the bus's
+  own threshold), the bus id and this console's fully-qualified agent id on that bus (invariant 2,
+  read from the local identity record, no network call), and the bus URL. Health and `/v1/info` are
+  not shown yet — `client/` has no accessor for either until `ADMIN-2` lands; the view draws an
+  explicit "unavailable (ADMIN-2)" line meanwhile.
+
+  Exit codes are unchanged (`0`/`1`/`2` as defined above); a refused fleet config file is a `2` at
+  start-up.
+
+  **Clearing one agent's sessions (`TUI-34`, 2026-10-10).** `c` on the configured operator view's
+  home screen opens the clear-sessions pane (`cmd/agent-bus-tui/operator_agents.go`), offered
+  whenever the view has an operator connection (unlike the mint form or the invite list, it needs no
+  separate `available` check). It is a thin shell over `client.(*Operator).ClearAgentSessions`
+  (`AUTH-7`; invariant 7: no request is built here).
+
+  The operator TYPES the fully-qualified agent id, `<bus-id>.<name>-<n>` — there is no picker: the
+  operator view has no roster of its own, `client.Operator` has no list-agents call, and the
+  participant roster belongs to the agent identity's own view, possibly of a different bus. A picker
+  is a filed follow-up, not this task. `agentIDProblem` checks the typed id's shape before any round
+  trip (invariant 2): no whitespace, exactly one `.`, a bus id of 1-64 bytes of
+  `[A-Za-z0-9_-]`, a decimal suffix after the last `-` with no leading zero and never `0`, and the
+  whole id at most 150 bytes (the longest id the bus can mint: a 64-byte bus id, `.`, a 64-byte name,
+  `-`, 20 digits). This check is a pre-filter only — the bus remains authoritative on every id
+  (invariant 1) and may still refuse an id this check accepts.
+
+  `Enter` on a passing id shows a confirmation naming the agent and the bus; only `y` sends it, and
+  `n` or `Esc` go back to the id prompt with the typed id kept. `y` typed in the prompt itself is
+  ordinary text, not a shortcut; `Esc` in the prompt leaves the pane entirely. `q` and the digit keys
+  are also ordinary text inside the prompt (an agent id can contain digits); `Ctrl-C` still quits the
+  whole program everywhere. While a clear is in flight the typed id is frozen and only one clear runs
+  at a time.
+
+  Each clear carries an idempotency key the TUI itself generates (invariant 10). The key is HELD
+  across an inconclusive outcome — a network failure, a server failure, or a `503` the bus is still
+  returning after the client's own retries — so pressing `Enter`, `y` again retries the exact SAME
+  request rather than risking a second clear. The key is REPLACED the moment the typed id changes,
+  and DROPPED after any conclusive answer, so a later clear of the same or a different agent is a new
+  request.
+
+  Outcomes, shown next to the agent id, each worded so the operator does not need to know the
+  taxonomy: CLEARED, with the active-session count, the pending-challenge count and the time;
+  the agent held no sessions (both counts `0` is a success, not an error); ALREADY cleared by an
+  earlier attempt of this request whose answer was lost (`Replayed`) — the ORIGINAL counts are shown
+  and nothing more was dropped; unknown agent (`agent_unknown`, 404) — nothing changed; the
+  idempotency key was reused for a different agent (`idempotency_key_reused`, 409) — nothing was
+  cleared, and the next attempt uses a new key; no conclusive answer (network or server failure) —
+  the bus may or may not have cleared it, and retrying with `Enter`, `y` is safe; any other refusal —
+  the bus's own message and remedy. Every piece of bus-sourced text in this pane goes through
+  `client.TerminalSafe`.
+
+  The agent stays enrolled throughout: its id, keys and roster entry are untouched. Its NEXT request
+  with the old session token is refused `401` and it handshakes again on its own, the same as an
+  expired session; a request it had already started before the clear ran completes normally.
+
+  No new flag, env var, HTTP route or on-disk file: this is the TUI half of the route and counts
+  `AUTH-7` already defines, documented below under `operator agent clear-sessions`.
+
+  Proof: `TestTUIOperatorClearSessions` (model-level, against fakes: the prompt, the id check, the
+  confirmation, the idempotency-key hold/replace/drop, and every outcome told apart) and
+  `TestTUIOperatorClearSessionsEndToEnd` (against a REAL running bus: an agent with a persisted
+  session has it cleared from the TUI model, which reports one active session dropped; a fresh
+  client for that agent then has to handshake again because the old persisted token is refused; and
+  an unknown agent id is refused with its reason).
 
 ---
 
