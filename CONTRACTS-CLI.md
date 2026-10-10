@@ -388,6 +388,12 @@ Three binaries live here:
   Exit codes are unchanged (`0`/`1`/`2` as defined above); a refused fleet config file is a `2` at
   start-up.
 
+  **`TUI-33` (2026-10-10) binds key `6` on the operator view's own home screen to this same fleet
+  view**, previously inert there — the key reached `updateOperator`'s home-screen switch and matched
+  nothing. Reached only from the home screen: a form, the secret panel and every registered pane
+  (including the remove pane below) take the key first, so inside any of them `6` stays ordinary
+  text, the same rule the ADMIN-4 paragraph above states for the browse view.
+
   **Clearing one agent's sessions (`TUI-34`, 2026-10-10).** `c` on the configured operator view's
   home screen opens the clear-sessions pane (`cmd/agent-bus-tui/operator_agents.go`), offered
   whenever the view has an operator connection (unlike the mint form or the invite list, it needs no
@@ -442,6 +448,53 @@ Three binaries live here:
   session has it cleared from the TUI model, which reports one active session dropped; a fresh
   client for that agent then has to handshake again because the old persisted token is refused; and
   an unknown agent id is refused with its reason).
+
+  **Removing an agent (`ADMIN-11`/`TUI-33`, 2026-10-10).** `x` on the configured operator view's
+  home screen opens the remove pane (`cmd/agent-bus-tui/operator_agents.go`), offered on the same
+  condition as `c` above (an operator connection; no separate `available` check). It is a thin shell
+  over `client.(*Operator).RemoveAgent` (invariant 7: no request is built here), and reuses `c`'s
+  typed-id field and `agentIDProblem` pre-check (invariant 2) rather than a second implementation of
+  either.
+
+  The prompt has two fields, `Tab` cycling between them: the fully-qualified agent id and a REQUIRED
+  reason — `client.MaxRemoveReasonLen` (128) bytes of UTF-8, not blank after trimming, no C0, DEL or
+  C1 control character — both checked before any round trip; either check failing sends nothing.
+  `Enter` on a passing id and reason moves to a confirmation screen that names the agent, the bus and
+  the reason, states the removal cannot be undone — the agent's sessions are dropped at once, it can
+  no longer sign in, and its id is never reused (invariant 1): re-enrolling the same name needs a new
+  invite and gets a new id — and requires the operator to TYPE THE AGENT ID AGAIN. Only a retype that
+  matches the id to remove sends the request; unlike the clear-sessions confirmation above, `y` typed
+  alone does nothing on this screen. `Esc` on the confirmation returns to the prompt and clears the
+  retype; `Esc` on the prompt leaves the pane. While a removal is in flight the prompt is frozen and
+  only one removal runs at a time; `Esc` closes the pane without sending a second request, and the
+  answer, once it lands, is applied in the background and shown when the pane is reopened.
+
+  The idempotency key is issued for the id AND the reason together (invariant 10: the bus refuses a
+  key reused with a different id or reason). It is HELD across an inconclusive outcome — a network
+  failure, a server failure, or a `503` the bus is still returning after the client's own retries —
+  so confirming again retries the exact SAME request, and REPLACED the moment either field is edited,
+  or DROPPED after any conclusive answer, so a later removal takes a new key.
+
+  Outcomes, shown next to the agent id: REMOVED, with the dropped-session count, the time, and a
+  reminder the id is never reused; the agent had already left the roster (`AlreadyRemoved` — an
+  earlier removal or its own leave) — nothing written; ALREADY removed by an earlier attempt of this
+  request whose answer was lost (`Replayed`) — the ORIGINAL counts are shown, nothing more changed;
+  unknown agent (`client.ErrorCodeAgentUnknown`, 404) — nothing changed; the idempotency key was
+  reused for a different id or reason (`client.ErrRemoveAgentKeyReused`, 409) — nothing removed, the
+  next attempt takes a new key; no conclusive answer — the bus may or may not have removed it,
+  retrying by confirming again is safe; any other refusal — the bus's own message and remedy. Every
+  piece of bus-sourced text in this pane goes through `client.TerminalSafe`.
+
+  No new flag, env var, HTTP route or on-disk file: this is the TUI half of the route `ADMIN-11`
+  already defines, documented below under `operator agent remove`.
+
+  Proof: `TestTUIOperatorRemoveAgentRequiresTypedID` and `TestTUIOperatorRemoveAgentSurfacesRefusal`
+  (model-level, against fakes: the prompt, both field checks, the retype confirmation, the
+  idempotency-key hold/replace/drop, and every outcome told apart) and
+  `TestTUIOperatorRemoveAgentEndToEnd` (against a REAL running bus: an agent enrolled from a
+  TUI-minted invite is removed from the TUI model, is then refused on its live session and a fresh
+  client, a second removal reports it already left the roster, an unknown id is refused with its
+  reason, and re-enrolling the same name afterwards gets a DIFFERENT id).
 
 ---
 

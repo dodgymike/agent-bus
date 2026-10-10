@@ -593,6 +593,11 @@ func (m *model) updateOperator(msg tea.Msg) (tea.Cmd, bool) {
 		case "4":
 			ov.active = false
 			return m.mon.open(), true
+		case "6":
+			// Reached only on the home screen: a form, the secret panel and
+			// every pane took the key above, so in an input "6" stays text.
+			ov.active = false
+			return m.fleet.open(), true
 		case "tab":
 			ov.active = false
 			m.p.view = viewInbox
@@ -831,7 +836,7 @@ func (ov *operatorView) secretRows(width int) ([]string, string) {
 
 // render draws the view within the terminal height.
 func (ov *operatorView) render(p *participant, agentDir string, reserved int) string {
-	header := []string{fitWidth("  1 inbox    2 agents    3 conversations    4 monitor   [5 operator]", p.width), ""}
+	header := []string{fitWidth("  1 inbox    2 agents    3 conversations    4 monitor   [5 operator]  6 fleet", p.width), ""}
 	height := p.height
 	if height <= 0 {
 		height = defaultHeight

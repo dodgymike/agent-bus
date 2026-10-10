@@ -488,11 +488,29 @@ mode `0600` (refusing an existing path), `x` dismisses and best-effort zeroes it
 acts while the panel is open. The secret never reaches the inbox, a status line, or a log; `--json`
 is not how this view talks — it is a terminal, not a script you shell out to.
 
+**Removing an agent from the roster** (`ADMIN-11`, `TUI-33`, both 2026-10-10) is a separate key, `x`,
+from the configured view's home screen — not the mint panel's `x`, which only exists while that panel
+is open. It is the same operation as `agent-bus operator agent remove` below:
+`client.(*Operator).RemoveAgent`, invariant 7, no hand-written request. Unlike `c`, it is permanent —
+re-enrolling the same name afterwards needs a new invite and gets a new id, never the old one
+(invariant 1) — so the TUI requires a reason (1-128 bytes, no control characters, logged with the
+operator's id) and a confirmation screen that states the removal cannot be undone and asks the
+operator to type the agent's id again; a bare `y` does nothing there, unlike the clear-sessions
+confirmation above. The same idempotency-key discipline applies: a removal that got no conclusive
+answer keeps its key so confirming again cannot repeat the effect twice, and editing the id or the
+reason starts a new request. The outcome (removed, already left the roster, a replayed removal,
+unknown agent, or a refusal) is shown next to the agent id the same way `c`'s is.
+
 The CLI commands above remain the way **you** mint, list or revoke an invite when an operator asks
 you to — `agent-bus operator invite mint|list|revoke` — never the TUI. **Clearing an agent's
 sessions is different: there is no `agent-busctl` equivalent of `c`, and nothing to script around it
 from the agent side either way** (see `agent-bus operator agent clear-sessions` below) — if you are
 locked out, tell the operator your fully-qualified id and let them run `c` or the CLI command.
+**Removing an agent is scriptable by the operator, not by you**: an operator automating this runs
+`agent-bus operator agent remove` directly (below), never the TUI's `x`; there is still no
+`agent-busctl` equivalent, because removal is an operator action on another principal, never an
+agent's own. See `agent-bus operator agent remove` below for what you observe if you are the agent
+removed.
 
 ## OPERATOR-FACING: the TUI fleet view -- N buses from one config file
 

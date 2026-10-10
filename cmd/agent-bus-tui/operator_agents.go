@@ -3,9 +3,10 @@ package main
 // Operator actions on ONE ENROLLED AGENT, in the operator view (TUI-34). c
 // opens the clear-sessions pane: the operator TYPES the agent's fully
 // qualified id, the TUI checks its shape, asks for an explicit y, and calls
-// client.(*Operator).ClearAgentSessions (AUTH-7). Removing an agent (ADMIN-11,
-// TUI-33) is expected to register a second pane in this file and reuse the id
-// prompt, the id check and the confirmation (opAgentFlow, agentIDProblem).
+// client.(*Operator).ClearAgentSessions (AUTH-7). x opens the remove pane
+// (ADMIN-11, TUI-33), which reuses the id prompt and check (opAgentFlow,
+// agentIDProblem), adds a required reason, and confirms by the id typed a
+// second time, because a removal is permanent; see opRemoveFlow.
 //
 // Nothing here builds a request (invariant 7): the client package does. The
 // id is typed rather than picked from a list because the operator view has no
@@ -33,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -220,6 +222,10 @@ func agentIDProblem(s string) string {
 type opAgentState struct {
 	clear opClearSessionsFunc
 	opAgentFlow
+
+	// remove and rm are the remove pane's action and flow (TUI-33).
+	remove opRemoveAgentFunc
+	rm     opRemoveFlow
 }
 
 // opAgentPaneSlot names this file's state in operatorView.panes.
@@ -367,5 +373,309 @@ func (st *opAgentState) clearRows(ov *operatorView, width int) ([]string, string
 	lines = append(lines, "")
 	lines = append(lines, wrapWidth("Drops the agent's live sessions and pending challenges. The agent stays enrolled and keeps its key: "+
 		"its next request is refused (401) and it signs in again; a request it already started completes.", width)...)
+	return lines, keys
+}
+
+// Removing an agent (ADMIN-11, TUI-33). x opens the remove pane. It reuses
+// the clear pane's flow (opAgentFlow: the typed id, agentIDProblem, the held
+// idempotency key) and adds a REQUIRED reason and a stronger confirmation:
+// removal is permanent and the id is never reissued (invariant 1), so the
+// operator types the whole id a SECOND time on a screen that says so. A y
+// alone does nothing there.
+//
+// The idempotency key is issued for the id AND the reason: the bus refuses a
+// key reused with a different reason (invariant 10), so editing either field
+// sends a new key, while an unchanged retry after an inconclusive answer
+// carries the held one and learns the original result.
+
+// opRemoveAgentKey opens the remove pane from the operator view's home
+// screen.
+const opRemoveAgentKey = "x"
+
+// opRemoveAgentFunc removes one agent from the running bus.
+type opRemoveAgentFunc func(ctx context.Context, agentID, reason, idempotencyKey string) (client.OperatorAgentRemoved, error)
+
+func init() {
+	registerOperatorPane(operatorPane{
+		key:    opRemoveAgentKey,
+		legend: opRemoveAgentKey + " remove an agent",
+		// available is nil: offered whenever the view has an operator
+		// connection, which is exactly when attach has wired it.
+		attach: func(ov *operatorView, op *client.Operator) {
+			ov.agentActions().remove = op.RemoveAgent
+		},
+		open: func(ov *operatorView) tea.Cmd {
+			ov.agentActions().rm.open()
+			ov.notice = ""
+			return nil
+		},
+		onScreen: func(ov *operatorView) bool {
+			st := ov.findAgentActions()
+			return ov.mode == opBrowse && st != nil && st.rm.onScreen()
+		},
+		handleKey: func(ov *operatorView, k tea.KeyMsg) (tea.Cmd, bool) {
+			return ov.agentActions().keyRemove(ov, k), true
+		},
+		handleMsg: func(ov *operatorView, msg tea.Msg) (tea.Cmd, bool) {
+			if m, ok := msg.(opRemoveAgentMsg); ok {
+				ov.agentActions().removeDone(m)
+				return nil, true
+			}
+			return nil, false
+		},
+		rows: func(ov *operatorView, width, budget int) ([]string, string) {
+			return ov.agentActions().removeRows(ov, width)
+		},
+	})
+}
+
+// opRemoveFlow is opAgentFlow plus the reason and the retyped id.
+type opRemoveFlow struct {
+	opAgentFlow
+	reason    []rune
+	reasonErr string
+	// field is the focused input on the prompt: 0 the id, 1 the reason.
+	field int
+	// retype is the id typed again on the confirmation screen.
+	retype     []rune
+	confirmErr string
+}
+
+func (f *opRemoveFlow) open() {
+	f.openPrompt()
+	f.reasonErr, f.retype, f.confirmErr = "", nil, ""
+}
+
+// typedReason is the reason as typed; it is sent unmodified.
+func (f *opRemoveFlow) typedReason() string { return string(f.reason) }
+
+// removeKeyFor is what the held idempotency key is issued for: the id and
+// the reason together, NUL-separated (neither can contain a NUL).
+func removeKeyFor(id, reason string) string { return id + "\x00" + reason }
+
+// removeReasonProblem pre-checks a removal reason with the bus's rule
+// (client.MaxRemoveReasonLen bytes of UTF-8, no C0, DEL or C1 control
+// character) and additionally refuses a blank one. "" when it passes.
+func removeReasonProblem(s string) string {
+	switch {
+	case strings.TrimSpace(s) == "":
+		return "type a reason: it is required, and the bus logs it with your operator id"
+	case len(s) > client.MaxRemoveReasonLen:
+		return fmt.Sprintf("the reason is %d bytes; the bus accepts at most %d", len(s), client.MaxRemoveReasonLen)
+	case !utf8.ValidString(s):
+		return "the reason is not valid UTF-8"
+	}
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f || (c >= 0x80 && c < 0xa0) {
+			return "the reason contains a control character; the bus refuses it"
+		}
+	}
+	return ""
+}
+
+type opRemoveAgentMsg struct {
+	id, reason, key string
+	res             client.OperatorAgentRemoved
+	err             error
+}
+
+// keyRemove handles the prompt (id and reason) and the retype confirmation.
+func (st *opAgentState) keyRemove(ov *operatorView, k tea.KeyMsg) tea.Cmd {
+	f := &st.rm
+	if f.screen == opAgentConfirm {
+		switch k.String() {
+		case "esc":
+			f.screen, f.retype, f.confirmErr = opAgentInput, nil, ""
+			return nil
+		case "enter":
+			if string(f.retype) != f.typedID() {
+				f.confirmErr = "the id typed again does not match the id to remove; nothing was sent"
+				return nil
+			}
+			f.screen, f.retype, f.confirmErr = opAgentInput, nil, ""
+			return st.sendRemove(ov)
+		}
+		f.retype = editRunes(f.retype, k, opMaxAgentIDInput)
+		f.confirmErr = ""
+		return nil
+	}
+	switch k.String() {
+	case "esc":
+		f.screen, f.idErr, f.reasonErr = opAgentOff, "", ""
+		return nil
+	case "tab", "shift+tab", "up", "down":
+		f.field = 1 - f.field
+		return nil
+	case "enter":
+		if f.sending {
+			return nil
+		}
+		f.idErr = agentIDProblem(f.typedID())
+		f.reasonErr = removeReasonProblem(f.typedReason())
+		switch {
+		case f.idErr != "":
+			f.field = 0
+		case f.reasonErr != "":
+			f.field = 1
+		default:
+			f.screen, f.retype, f.confirmErr = opAgentConfirm, nil, ""
+		}
+		return nil
+	}
+	if f.sending {
+		return nil // the inputs are frozen while their request is outstanding
+	}
+	if f.field == 0 {
+		f.id = editRunes(f.id, k, opMaxAgentIDInput)
+		f.idErr = ""
+	} else {
+		f.reason = editRunes(f.reason, k, client.MaxRemoveReasonLen)
+		f.reasonErr = ""
+	}
+	return nil
+}
+
+func (st *opAgentState) sendRemove(ov *operatorView) tea.Cmd {
+	f := &st.rm
+	if f.sending {
+		return nil
+	}
+	if st.remove == nil {
+		f.outcome = "removing an agent is not available on this view. Nothing was sent."
+		return nil
+	}
+	id, reason := f.typedID(), f.typedReason()
+	// Checked at Enter; re-checked at send.
+	if p := agentIDProblem(id); p != "" {
+		f.idErr, f.field = p, 0
+		return nil
+	}
+	if p := removeReasonProblem(reason); p != "" {
+		f.reasonErr, f.field = p, 1
+		return nil
+	}
+	key, err := f.requestKey(removeKeyFor(id, reason))
+	if err != nil {
+		f.outcome = "could not generate an idempotency key: " + opSafe(err.Error()) + ". Nothing was sent."
+		return nil
+	}
+	f.sending = true
+	f.outcome = "removing " + opSafe(id) + "…"
+	remove, parent := st.remove, ov.ctx
+	return func() tea.Msg {
+		if parent == nil {
+			parent = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(parent, opCallTimeout)
+		defer cancel()
+		res, err := remove(ctx, id, reason, key)
+		return opRemoveAgentMsg{id: id, reason: reason, key: key, res: res, err: err}
+	}
+}
+
+// removeDone renders the bus's answer next to the agent it is about. The key
+// is held only when the answer was inconclusive.
+func (st *opAgentState) removeDone(msg opRemoveAgentMsg) {
+	f := &st.rm
+	f.sending = false
+	id := opSafe(msg.id)
+	keep := false
+	var ce *client.Error
+	rejected := func(code string) bool {
+		return errors.As(msg.err, &ce) && ce.Kind == client.KindRejected && ce.Code == code
+	}
+	at := func(r client.OperatorAgentRemoved) string {
+		return r.RemovedAt.UTC().Format("2006-01-02 15:04:05Z")
+	}
+	switch {
+	case msg.err == nil && msg.res.Replayed:
+		f.outcome = "agent " + id + ": ALREADY removed by an earlier attempt of this request whose answer was lost (removed at " +
+			at(msg.res) + fmt.Sprintf(", %d session(s) dropped). Nothing more was changed.", msg.res.SessionsDropped)
+	case msg.err == nil && msg.res.AlreadyRemoved:
+		f.outcome = "agent " + id + " had already left the roster at " + at(msg.res) +
+			" (an earlier removal or its own leave). The bus wrote nothing. Its id stays retired."
+	case msg.err == nil:
+		f.outcome = "agent " + id + ": REMOVED at " + at(msg.res) + fmt.Sprintf(", %d session(s) dropped.", msg.res.SessionsDropped) +
+			" It can no longer sign in. Its id is never reused: re-enrolling needs a new invite and gets a new id."
+	case rejected(client.ErrorCodeAgentUnknown):
+		f.outcome = "agent " + id + ": the bus has never had an agent with this id (check it against `agent-busctl agents` run by an agent on that bus). " +
+			"Nothing was changed."
+	case errors.Is(msg.err, client.ErrRemoveAgentKeyReused), rejected(client.ErrorCodeIdempotencyKeyReused):
+		f.outcome = "agent " + id + ": the bus refused the removal because this request's idempotency key was already used for a removal " +
+			"with a different agent id or reason; nothing was removed. Confirming again sends it with a new key."
+	case client.KindOf(msg.err) == client.KindNetwork, client.KindOf(msg.err) == client.KindServer:
+		keep = true
+		e, r := opErrorText(msg.err)
+		f.outcome = "agent " + id + ": the removal got no conclusive answer: " + e
+		if r != "" {
+			f.outcome += " -- " + r
+		}
+		f.outcome += ". The bus may or may not have removed it. Retry by confirming again with the same id and reason: retrying is safe -- " +
+			"it carries the same idempotency key, so a removal that already happened is reported, not repeated."
+	default:
+		e, r := opErrorText(msg.err)
+		f.outcome = "agent " + id + ": the removal was refused: " + e
+		if r != "" {
+			f.outcome += " -- " + r
+		}
+		f.outcome += ". Nothing was removed."
+	}
+	if !keep && f.key == msg.key {
+		f.spendKey()
+	}
+}
+
+// removeRows draws the pane: the last outcome first (the view cuts lines from
+// the bottom on a short terminal), then the prompt or the confirmation, then
+// what the action does.
+func (st *opAgentState) removeRows(ov *operatorView, width int) ([]string, string) {
+	f := &st.rm
+	bus := client.TerminalSafe(ov.conn.BusURL(), false)
+	lines := []string{"remove one agent from " + bus + " -- PERMANENT"}
+	if f.outcome != "" {
+		lines = append(lines, wrapWidth(f.outcome, width)...)
+	}
+	lines = append(lines, "")
+	id := client.TerminalSafe(f.typedID(), false)
+	reason := client.TerminalSafe(f.typedReason(), false)
+	keys := "Tab next field · Enter continue · Esc back"
+	switch {
+	case f.screen == opAgentConfirm:
+		lines = append(lines, wrapWidth("REMOVE "+id+" from "+bus+"? This cannot be undone: the agent's sessions are dropped at once, "+
+			"it can no longer sign in, and its id is never reused -- re-enrolling needs a new invite and gets a new id.", width)...)
+		lines = append(lines, wrapWidth("reason: "+reason, width)...)
+		lines = append(lines, wrapWidth("type the agent id again to confirm: "+client.TerminalSafe(string(f.retype), false)+"▌", width)...)
+		if f.confirmErr != "" {
+			lines = append(lines, wrapWidth("  "+f.confirmErr, width)...)
+		}
+		keys = "Enter remove · Esc back"
+	default:
+		mark := func(i int) string {
+			if f.field == i {
+				return "> "
+			}
+			return "  "
+		}
+		cursor := func(i int) string {
+			if f.field == i {
+				return "▌"
+			}
+			return ""
+		}
+		lines = append(lines, wrapWidth(mark(0)+"agent id (<bus-id>.<name>-<n>): "+id+cursor(0), width)...)
+		if f.idErr != "" {
+			lines = append(lines, wrapWidth("    "+f.idErr, width)...)
+		}
+		lines = append(lines, wrapWidth(mark(1)+fmt.Sprintf("reason (required, 1-%d bytes): ", client.MaxRemoveReasonLen)+reason+cursor(1), width)...)
+		if f.reasonErr != "" {
+			lines = append(lines, wrapWidth("    "+f.reasonErr, width)...)
+		}
+		if f.sending {
+			keys = "removing… · Esc back"
+		}
+	}
+	lines = append(lines, "")
+	lines = append(lines, wrapWidth("Removes the agent from the bus's roster for good: its sessions are dropped, it cannot authenticate or "+
+		"handshake again, and its id is never reissued. The bus logs the reason with your operator id; it is not stored on disk.", width)...)
 	return lines, keys
 }

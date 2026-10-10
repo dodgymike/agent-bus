@@ -10045,3 +10045,61 @@ tier skipped; security ran (code change).
 Follow-up still open: `6e1c3868` (ADMIN-2-FU-GUARD-SCOPE: info guard does not scan
 `cmd/agent-bus-tui`). Operator action: rebuild `agent-bus-tui`; no bus restart, no on-disk or wire
 change.
+
+## 2026-10-10 — TUI-33: operator view gains a remove-agent pane (ADMIN-11); key 6 opens the fleet view from the operator home screen (9418cd01-8a5d-4cb6-94e4-8fd7a412fd81)
+
+Author: documentation (claude-sonnet-5). Invariants read in full: 1 (ids never reused), 7 (CLI is
+THE client), 10 (idempotency, three cases, no disconnect), 11 (TLS/mTLS, session cross-check — read
+for context on the operator principal boundary, not touched by this change).
+
+What shipped (code, not this pass): the operator view (key `5`) gains a remove-agent pane on key
+`x` calling `client.(*Operator).RemoveAgent` (ADMIN-11) — typed fully qualified id, a REQUIRED
+reason (1-128 bytes, `client.MaxRemoveReasonLen`, not blank, no control characters), a confirmation
+screen stating the removal is permanent and the id is never reused, requiring the id typed again
+then `Enter` (`y` alone does nothing). The idempotency key is held across an inconclusive answer,
+replaced when the id or reason is edited, dropped after any conclusive answer. Key `6` (fleet view)
+is now listed in the participant, monitor and operator legends, and on the operator home screen it
+opens the fleet view (previously inert there). `--help` names `c` and `x` and says removal is
+permanent. Files: `cmd/agent-bus-tui/main.go`, `monitor.go`, `operator.go`, `operator_agents.go`,
+`participant.go`; tests `cmd/agent-bus-tui/operator_agents_remove_test.go`,
+`operator_agents_remove_e2e_test.go`, `legend_fleet_help_test.go` (new).
+
+This pass (documentation only): `CONTRACTS-CLI.md` — added the `x`/remove-pane paragraphs next to
+`TUI-34`'s `c` paragraph (prompt fields, the retype confirmation, the idempotency-key discipline,
+outcomes, proof), and a note on the ADMIN-4 fleet paragraph that key `6` now also opens the fleet
+view from the operator view's own home screen. `AGENT_PROTOCOL.md` — extended the TUI operator
+section with two new paragraphs on removal (what `x` does, and that automation uses `agent-bus
+operator agent remove` directly, never the TUI); the section heading
+(`## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites`) is unchanged
+byte-for-byte because `ADMIN-12`'s stored `proof_cmd` pins it verbatim. No existing line in either
+file was rewritten, only new paragraphs added.
+
+Proof (code, quoted from the brief, not re-run by documentation):
+`bash scripts/proof-check.sh 'go test -race -count=1 -run "TestTUIOperatorRemoveAgent" ./cmd/agent-bus-tui'`
+→ `verdict=PASS class=test exit=0 tests_run=21 top_level=3 skipped=0 failed=0`. Mutation checks:
+removing the retype check made `TestTUIOperatorRemoveAgentRequiresTypedID` go RED; dropping the held
+idempotency key on an inconclusive answer made `TestTUIOperatorRemoveAgentSurfacesRefusal` go RED.
+Legend/help tests (`TestTUITabLegendsListFleetKey`, `TestTUIHelpNamesEveryOperatorPaneKey`) confirmed
+RED before the fix.
+
+Documentation's own proofs: `bash scripts/doc-check.sh section AGENT_PROTOCOL.md "## OPERATOR-FACING:
+the TUI operator view -- mint, list and revoke invites" "Removing an agent from the roster"
+"Removing an agent is scriptable by the operator"` — both needles absent from `git show
+HEAD:AGENT_PROTOCOL.md` (confirmed RED before), `proof-check.sh` verdict PASS after (2/2 needles,
+lines 442-514). `bash scripts/doc-check.sh section CONTRACTS-CLI.md "# Contracts: server / CLI flags
++ env vars" "binds key \`6\` on the operator view's own home screen" "Removing an agent
+(\`ADMIN-11\`/\`TUI-33\`, 2026-10-10)"` — both needles absent from HEAD (confirmed RED before), PASS
+after (2/2 needles; the whole file is one section, since `CONTRACTS-CLI.md` has only the one level-1
+heading — same scoping `ADMIN-12` recorded for this file). `bash scripts/doc-check.sh budget` — PASS,
+3 files within ceiling (both target files are explicitly uncapped).
+
+Chain (feature-runner): spec-keeper (task in_progress) -> implementer (feature-runner) ->
+test-engineer (3 subtests added to operator_agents_remove_test.go) -> reviewer -> security ->
+documentation. Full suite `go test -race ./... -timeout 40m` on working-tree @ 1f6d13d with the staged
+change: 23 packages ok, EXIT=0. Gates: reviewer COMPLETED PASS (ruled the retype-the-id confirmation
+and the operator home-screen `case "6"` acceptable; 2 non-blocking nits: a replayed answer whose
+original was already-removed is worded as if the earlier attempt removed it; "6" is not in
+opReservedKeys, cmd/agent-bus-tui/operator_panes.go:70, so a future pane could claim it). Security
+COMPLETED PASS (2 LOW, no fix needed: reason buffer bounded in runes while the bus limit is bytes,
+refused before send; C1 characters typeable in the reason, neutralised on draw and refused before
+send). No step skipped.

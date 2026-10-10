@@ -783,6 +783,7 @@ func (p *participant) render(reserved int) string {
 	}
 	tabs += " 4 monitor "  // TUI-26: discoverability — monitor is a key, not a view/tab, so it is not in viewNames
 	tabs += " 5 operator " // TUI-31: discoverability — same reasoning for the operator view (key 5, operator.go)
+	tabs += " 6 fleet "    // TUI-33: and for the fleet view (key 6, fleet.go, ADMIN-4)
 	header := []string{first, tabs, ""}
 
 	footer := []string{""}

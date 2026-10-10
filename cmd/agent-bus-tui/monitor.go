@@ -858,7 +858,7 @@ func clip(rows []monitorRow, n int, what string) []monitorRow {
 // render draws the monitor in at most height-reserved lines.
 func (mon *monitor) render(p *participant, reserved int) string {
 	header := []string{
-		fitWidth("  1 inbox    2 agents    3 conversations   [4 monitor]  5 operator  (read-only)", p.width),
+		fitWidth("  1 inbox    2 agents    3 conversations   [4 monitor]  5 operator  6 fleet  (read-only)", p.width),
 		"",
 	}
 	footer := []string{"", dimStyle.Render(fitWidth("1-3/Tab back · r refresh roster · q quit", p.width))}
