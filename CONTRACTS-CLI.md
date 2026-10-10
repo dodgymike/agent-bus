@@ -547,6 +547,59 @@ Three binaries live here:
   shows the bus's own id, at least one operator session, and a wired invite section; after a mint
   from this same TUI, `r` shows invites retained one higher).
 
+  **Audit trail (`TUI-35`, 2026-10-10).** `a` on the configured operator view's home screen opens
+  the audit pane (`cmd/agent-bus-tui/operator_audit.go`), registered through the `TUI-32` pane
+  registry and offered whenever the view has an operator connection. It is a thin shell over
+  `client.(*Operator).Audit` (invariant 7: no request is built here) — `GET /v1/operator/audit`
+  (`ADMIN-7`), the same operator route `agent-bus operator audit` (above) reads. Metadata only
+  (invariant 6): message id, sequence, sender, recipients or "broadcast", traversed bus path,
+  sent-at time, size, the entry's trail index and WAL prepare index, and `content_sha256` — shown
+  labelled "signed hash" because it is `signing.CanonicalDigest` over the signed canonical message
+  bytes, not a hash of the body alone. An entry means the bus wrote an audit record, not that the
+  message was accepted. The trail holds no body and the client decodes no body field, so the pane
+  cannot show one.
+
+  On open the pane reads from the start of the trail, page by page (`AuditDefaultLimit`, 100
+  entries), following each page's `next_cursor` until a page is not full; that last page is the
+  newest and what the pane shows. It keeps the cursor each page started at so paging back re-reads
+  that page: `PgUp`/`b` and `PgDn`/`f` move one page, `Home`/`g` jumps to the first page and
+  `End`/`G` to the newest; `↑`/`↓` or `j`/`k` select an entry on the page, shown in full below the
+  list; `r` re-reads the current page; `Esc` leaves the pane (`q` still quits). At most 10,000 page
+  cursors are kept; past that the oldest are dropped and the pane says how many pages it can no
+  longer reach, naming `agent-bus operator audit` as the way to read them.
+
+  While the newest page is shown and the pane is on screen, it is re-read every 5s so new entries
+  appear, moving on to the next page once the newest one fills. Each read runs under its own 4s
+  timeout; at most one call is ever in flight, and none run while the pane is hidden or after
+  `Esc`. A full page that does not advance (no entries, or the same cursor as before) is NOT
+  followed back-to-back — the next scheduled tick reads it again — and is shown as a highlighted
+  warning rather than retried in a loop; a page that fills the page size exactly and is followed by
+  nothing stays on screen as the shown page rather than being replaced by an empty one.
+
+  Every stream signal the route reports is shown, never hidden: the stop reason of the page on
+  screen (`end`, `bound`, `torn-tail`, `damaged`); a torn tail with its offset and reason, and,
+  highlighted, the bus's `tail.alarm` once it has persisted (with the persisted duration and first-
+  seen time); a damaged record, highlighted, with its offset and reason — the pane never skips it
+  (`SkipCursor`), naming `agent-bus operator audit -after <skip_cursor>` as the command that does;
+  gaps, highlighted as LOSS, both for the page on screen and totalled over every page read since
+  the pane last restarted; and a replaced or truncated trail (`409 audit_stream_replaced`), which
+  drops every page cursor, restarts from the start of the new trail and says so, highlighted as
+  TRAIL REPLACED, with the time and how many times it has happened. A failed read keeps the last
+  page on screen, labelled "LAST GOOD PAGE", with the error and its remedy. Every string the bus
+  supplies goes through `client.TerminalSafe`.
+
+  No new route, flag, env var or on-disk change: this is the TUI half of the route `ADMIN-7` already
+  defines, documented above under `operator audit`.
+
+  Proof: `TestTUIOperatorAuditPane` (model-level, against fakes: opening to the newest page and
+  showing each entry's metadata, paging back and forward with the cursors it read, following new
+  entries and moving onto the next page, a trail of exactly whole pages keeping its last full page
+  rather than showing an empty one, a full page that does not move forward not being followed, torn
+  tail and alarm, a damaged record never skipped, gaps shown as losses per page and in total, marks
+  dropped past the cap, a replaced trail restarting from its start, a failed read keeping the last
+  page labelled, and every bus string being terminal-safe) and
+  `TestTUIOperatorAuditPaneEndToEnd` (against a REAL running bus).
+
 ---
 
 ## CLI flags (`cmd/agent-bus`)

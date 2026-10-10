@@ -157,7 +157,10 @@ the OPERATOR, not as your agent identity; clear one agent's sessions (c, typed
 fully qualified id and a y confirmation); and remove an agent (x, typed id, a
 required reason, and the id typed again to confirm). A removal is permanent:
 the agent can no longer sign in and its id is never reused; re-enrolling needs
-a new invite and gets a new id. It needs a separate operator identity
+a new invite and gets a new id. It also shows the bus's counters (s, bus
+status) and its message audit trail (a, metadata only: ids, sender,
+recipients, size, never a body; pages back, follows new entries, and shows
+torn tails, damage, gaps and a replaced trail). It needs a separate operator identity
 directory and these flags, or the AGENT_BUS_OPERATOR_* variables that
 agent-bus operator whoami reads; without them it shows the setup commands:
   -operator-identity-dir <dir>       AGENT_BUS_OPERATOR_IDENTITY_DIR

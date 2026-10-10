@@ -72,22 +72,41 @@ func TestTUITabLegendsListFleetKey(t *testing.T) {
 }
 
 // TestTUIHelpNamesEveryOperatorPaneKey: --help names the key of every pane
-// registered on the operator view (key 5), written "(<key>" as the existing
-// "mint (m)" entry is, so a pane added without a help entry turns this red.
+// registered on the operator view (key 5), written "(<key>" followed by ")",
+// "," or a space, as the existing "mint (m)" and "(c, typed" entries are, so
+// a pane added without a help entry turns this red. The delimiter matters: a
+// bare "(<key>" prefix is matched by unrelated text, as "(see
+// CONTRACTS-CLI.md)" once matched key s (TUI-35).
 func TestTUIHelpNamesEveryOperatorPaneKey(t *testing.T) {
 	if len(operatorPanes) == 0 {
 		t.Fatal("no operator panes are registered; this test would check nothing")
 	}
 	for _, k := range append([]string{"m"}, paneKeys()...) {
-		if !strings.Contains(usage, "("+k) {
-			t.Errorf("--help does not name operator key %q as \"(%s\"", k, k)
+		if !helpNamesKey(usage, k) {
+			t.Errorf("--help does not name operator key %q as \"(%s)\", \"(%s,\" or \"(%s \"", k, k, k, k)
 		}
+	}
+	// The check itself: incidental text that begins with the key is not a
+	// help entry.
+	if helpNamesKey("(see CONTRACTS-CLI.md)", "s") || !helpNamesKey("bus status (s)", "s") || !helpNamesKey("(c, typed", "c") {
+		t.Error("helpNamesKey does not tell a help entry from incidental text")
 	}
 	for _, want := range []string{"6 opens the read-only fleet view", "never reused"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("--help lacks %q", want)
 		}
 	}
+}
+
+// helpNamesKey reports whether text names key k as a help entry: "(k" then
+// ")", "," or a space.
+func helpNamesKey(text, k string) bool {
+	for _, d := range []string{")", ",", " "} {
+		if strings.Contains(text, "("+k+d) {
+			return true
+		}
+	}
+	return false
 }
 
 func paneKeys() []string {

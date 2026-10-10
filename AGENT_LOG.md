@@ -10462,3 +10462,51 @@ pathspec-scoped commit. Not live, not shipped.
 Files touched by this entry: `CONTRACTS-CLI.md`, `AGENT_LOG.md` (this entry). No Spec Server
 mutation made by this agent — task notes/follow-ups for these three tasks are being handled by
 another agent in parallel.
+
+## 2026-10-10 — TUI-35: the TUI operator view's audit pane
+
+Key `a` on the operator view (key `5`) home screen opens the running bus's message audit trail
+through `client.(*Operator).Audit` (`GET /v1/operator/audit`, `ADMIN-7`; operator route) —
+metadata only, never a body, the same contract `agent-bus operator audit` reads.
+
+Files: `cmd/agent-bus-tui/operator_audit.go` (new), `cmd/agent-bus-tui/operator_audit_test.go`
+(new), `cmd/agent-bus-tui/operator_audit_e2e_test.go` (new), `cmd/agent-bus-tui/main.go` (usage
+string gained keys `s` and `a`), `cmd/agent-bus-tui/legend_fleet_help_test.go` (tightened
+`TestTUIHelpNamesEveryOperatorPaneKey` to require `"(<key>"` followed by `")"`, `","` or a space —
+it had been passing for key `s` on an incidental match, `"(see CONTRACTS-CLI.md)"`); docs
+`CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `AGENT_LOG.md` (this entry).
+
+Chain: spec-keeper -> implementer (feature-runner) -> test-engineer PASS (plus 3 subtests) ->
+reviewer PASS with two findings fixed before pass (an empty newest page shown instead of the full
+one on a trail that is an exact multiple of the page size; the end-to-end test's "follows new
+entries" assertion made tick-driven rather than timing-dependent) -> security PASS with one LOW
+fixed (a full page that does not advance was being followed back-to-back; now shown as a
+highlighted warning and not re-read until the next scheduled tick) -> documentation (this entry).
+Re-verification of the post-finding fixes: reviewer PASS and security PASS (both posted on task
+`2fbf861b-056a-44d6-9dbc-bd1ee5e7570e`). Security noted residual LOW loops a hostile, operator-
+configured bus can still drive while the pane is visible (alternating or ever-new cursors on full
+pages; 409 replaced -> immediate restart read), each bounded by one call in flight, a 4 s timeout,
+1 MiB responses and the 10000-cursor cap; accepted, follow-up filed for the 409 restart.
+Full suite: `go test -race -count=1 -timeout 40m ./...` on working-tree @ 322f7b2 with this change
+staged -> EXIT=0, 23 packages ok. After it, one comment-only edit in `operator_audit.go`; then in a
+clean overlay of HEAD 322f7b2 plus this change: `go build ./...` ok, `go test -race -count=1
+./cmd/agent-bus-tui` ok, proof-check verdict=PASS tests_run=23 failed=0.
+
+RED evidence: `go build ./cmd/agent-bus-tui` failed without the pane registered (missing
+`opAuditKey`/`operator_audit.go`); `proof-check.sh` on the stored proof reported VACUOUS before
+`operator_audit_test.go` existed (a `-run` matching no test); `TestTUIHelpNamesEveryOperatorPaneKey`
+was RED for keys `a` and `s` before `main.go`'s usage string was edited to name them.
+
+Invariants read in full: 6 (the log and this route are metadata-and-routing only — the pane
+decodes no body field and cannot show one; a damaged record or gap is surfaced loudly, never
+silently skipped or dropped) and 7 (CLI-is-the-client — the pane is a thin shell over
+`client.(*Operator).Audit`, no hand-written HTTP; the capability already had its CLI subcommand
+and `AGENT_PROTOCOL.md` entry from `ADMIN-7`, so this task is the TUI half, not a new route).
+
+No tier skipped.
+
+Proof: `go test -race -count=1 -run 'TestTUIOperatorAuditPane' ./cmd/agent-bus-tui`.
+
+Status: CODE-COMPLETE with reviewer and security gates PASS, both re-verified after the fixes; not
+yet committed, awaiting the integrator's pathspec-scoped
+commit. Not live, not shipped.

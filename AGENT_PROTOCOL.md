@@ -442,7 +442,8 @@ offline revoke command for a stopped data directory.
 ## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites
 
 Added by `ADMIN-10` (mint, 2026-10-04), `INVMINT-11` (list/revoke, 2026-10-05), `TUI-34` (clear
-agent sessions, 2026-10-10) and `TUI-22` (bus status, 2026-10-10). Full contract:
+agent sessions, 2026-10-10), `TUI-22` (bus status, 2026-10-10) and `TUI-35` (audit trail,
+2026-10-10). Full contract:
 `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry. **This is not something an agent does** — the same
 principal boundary as the three `agent-bus operator …` sections above: it authenticates as the
 separate OPERATOR principal, never as the agent identity the rest of the TUI uses, and **an agent
@@ -525,6 +526,22 @@ screen; it writes nothing and takes no reason or confirmation. Full contract: `C
 equivalent of `s` or of `GET /v1/operator/status` — that route is OPERATOR-only (invariant 3). An
 agent asked for the bus's status has no TUI equivalent to reach for; the operator runs
 `agent-bus operator status` (below) or opens `s` in this TUI view, and tells you what it reports.
+
+**Audit trail** (`TUI-35`, 2026-10-10) is a further key, `a`, on the configured view's home screen.
+It shows the bus's message audit trail the same way `agent-bus operator audit` does (`ADMIN-7`,
+below), over `client.(*Operator).Audit`: metadata only — message id, sequence, sender, recipients
+or "broadcast", traversed bus path, time, size and a signed hash of the message — never a body. An
+entry means the bus wrote an audit record, not that the message was accepted. It opens at the
+newest page and pages back with `PgUp`/`b`, `PgDn`/`f`, `Home`/`g`, `End`/`G`; `↑`/`↓` or `j`/`k`
+selects an entry shown in full; `r` re-reads; `Esc` leaves the pane. While the newest page is shown
+it follows new entries every 5s. A torn tail, a damaged record, missing records (gaps, shown as
+losses) and a replaced trail are all shown rather than hidden; a damaged record is never silently
+skipped. Full contract: `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry, "Audit trail".
+
+**Reading the audit trail from the TUI is not something you script either**: there is no
+`agent-busctl` equivalent of `a` — the operator runs `agent-bus operator audit` (below) or opens `a`
+in this TUI view. If you need the audit trail's metadata for a message, ask the operator to look it
+up; you are never the one reading it.
 
 ## OPERATOR-FACING: the TUI fleet view -- N buses from one config file
 
