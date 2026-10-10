@@ -204,6 +204,11 @@ type Service struct {
 	// to scan (invariant 8).
 	sessions map[string]*Session
 
+	// clearKeys remembers operator session-clear idempotency keys (AUTH-7),
+	// keyed by operator id + NUL + key. Guarded by sessMu, because the clear it
+	// guards is a sessions mutation. Memory only; see clearsessions.go.
+	clearKeys map[string]clearKey
+
 	// agentRemoved is the hook SetAgentRemovedHook registers, called after an
 	// agent's durable removal from the roster (LIVE-6-FU-REVOKE-TOMBSTONE). An
 	// atomic pointer so it can be set after construction without a lock on the

@@ -1,0 +1,196 @@
+package main
+
+// `agent-bus operator agent <verb>` (AUTH-7): operator actions on ONE enrolled
+// agent of a RUNNING bus, with the operator credential. Built on the online
+// plumbing in operator_online.go (operatorConnFlags,
+// classifyOperatorOnlineError) and dispatched from runOperatorCommand in
+// operator.go. AUTH-7 adds `clear-sessions`; removing an agent (ADMIN-11) is
+// expected to add its verb to runOperatorAgent.
+//
+// Every request goes through client.Operator (invariant 7). This file parses
+// flags, prints, and maps errors to exit codes. It prints no token: the bus
+// returns counts only.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/dodgymike/agent-bus/client"
+)
+
+const operatorAgentUsage = `agent-bus operator agent — act on ONE enrolled agent of the RUNNING bus, as an operator
+
+USAGE
+  agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
+        [-idempotency-key <key>] <connection flags> [-json]
+
+  <connection flags> are whoami's: -bus-url, -bus-fingerprint (repeatable),
+  -operator-id, -identity-dir, -timeout, each with its AGENT_BUS_OPERATOR_*
+  environment fallback (see: agent-bus operator -h).
+
+clear-sessions drops every active session and pending challenge of the agent,
+       at once, without restarting the bus. Use it when an agent is refused at
+       its per-agent session cap ("holds 32 active sessions"). The agent stays
+       ENROLLED: its next request with an old token is refused 401, and it
+       handshakes again with its own key. Nothing else on the bus is affected.
+       -id is the FULLY-QUALIFIED agent id (invariant 2); a bare name is
+       refused. Clearing an agent that holds no sessions succeeds and reports
+       0. The clear is sent under an idempotency key (generated unless given,
+       and printed back); repeating the command with the SAME key returns the
+       original counts with replayed=true and clears nothing again. The bus
+       logs the operator id, the agent id and the counts; it never logs a
+       token. A request the agent had already started (a parked wait) runs to
+       completion.
+
+EXIT CODES
+  0  success (including 0 sessions cleared, and a replayed clear)
+  1  failed (including the bus refusing at capacity: retry later)
+  2  usage: bad flag, missing or unqualified -id, malformed idempotency key
+  7-10  as for "agent-bus operator whoami"
+  18 the bus has no enrolled agent with that id; nothing changed
+  19 the idempotency key was already used for a different agent; nothing changed
+  With -json, a refusal also carries the bus's error_code: agent_unknown or
+  idempotency_key_reused, and every result and failure carries idempotency_key.
+`
+
+// runOperatorAgent dispatches `agent-bus operator agent <verb>`.
+func runOperatorAgent(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, operatorAgentUsage)
+		return exitOperatorUsage
+	}
+	switch args[0] {
+	case "clear-sessions":
+		return runOperatorAgentClearSessions(args[1:], stdout, stderr)
+	case "-h", "--help", "help":
+		fmt.Fprint(stdout, operatorAgentUsage)
+		return exitOperatorOK
+	default:
+		fmt.Fprintf(stderr, "agent-bus operator agent: unknown subcommand %q\n\n", client.TerminalSafe(args[0], false))
+		fmt.Fprint(stderr, operatorAgentUsage)
+		return exitOperatorUsage
+	}
+}
+
+// operatorClearSessionsResult is `operator agent clear-sessions -json`'s
+// success shape. It carries counts, never a token.
+type operatorClearSessionsResult struct {
+	OK                       bool     `json:"ok"`
+	BusURL                   string   `json:"bus_url"`
+	AgentID                  string   `json:"agent_id"`
+	ActiveSessionsCleared    int      `json:"active_sessions_cleared"`
+	PendingChallengesCleared int      `json:"pending_challenges_cleared"`
+	ClearedAt                string   `json:"cleared_at"`
+	Replayed                 bool     `json:"replayed"`
+	IdempotencyKey           string   `json:"idempotency_key"`
+	Warnings                 []string `json:"warnings,omitempty"`
+}
+
+// operatorAgentFailJSON is operatorError plus the bus's stable reason code and
+// the idempotency key the clear was sent under.
+type operatorAgentFailJSON struct {
+	operatorError
+	ErrorCode      string `json:"error_code,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// operatorAgentFail reports a client failure, mapping the per-agent reason
+// codes onto exits 18 and 19.
+func operatorAgentFail(stdout, stderr io.Writer, asJSON bool, sub string, err error, warnings []string) int {
+	e := classifyOperatorOnlineError(err)
+	e.warnings = warnings
+	code := ""
+	var ce *client.Error
+	if errors.As(err, &ce) && client.KindOf(err) == client.KindRejected {
+		switch ce.Code {
+		case client.ErrorCodeAgentUnknown:
+			code, e.code = ce.Code, exitOperatorAgentUnknown
+		case client.ErrorCodeIdempotencyKeyReused:
+			code, e.code = ce.Code, exitOperatorAgentKeyReused
+		}
+	}
+	key := client.IdempotencyKeyOf(err)
+	if !asJSON || (code == "" && key == "") {
+		if !asJSON && key != "" && e.code != exitOperatorUsage {
+			e.remedy += " (idempotency key: " + key + ")"
+		}
+		return operatorFail(stdout, stderr, asJSON, sub, e)
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	if encErr := enc.Encode(operatorAgentFailJSON{
+		operatorError:  operatorError{OK: false, Error: e.Error(), Remedy: e.remedy, ExitCode: e.code, Warnings: e.warnings},
+		ErrorCode:      code,
+		IdempotencyKey: key,
+	}); encErr != nil {
+		fmt.Fprintf(stderr, "agent-bus operator %s: %s\n", sub, e.Error())
+	}
+	return e.code
+}
+
+// runOperatorAgentClearSessions is `agent-bus operator agent clear-sessions`.
+func runOperatorAgentClearSessions(args []string, stdout, stderr io.Writer) int {
+	const sub = "agent clear-sessions"
+	var (
+		conn    operatorConnFlags
+		asJSON  bool
+		agentID string
+		key     string
+	)
+	fs := flag.NewFlagSet("agent-bus operator agent clear-sessions", flag.ContinueOnError)
+	conn.register(fs)
+	fs.BoolVar(&asJSON, "json", false, "emit the result as one JSON object on stdout")
+	fs.StringVar(&agentID, "id", "", "REQUIRED: the fully-qualified agent id, <bus-id>.<name>-<n>")
+	fs.StringVar(&key, "idempotency-key", "", "the key to send the clear under (1-128 bytes of [A-Za-z0-9._-]); generated when omitted")
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, operatorAgentUsage)
+			return exitOperatorOK
+		}
+		fmt.Fprint(stderr, operatorAgentUsage)
+		return exitOperatorUsage
+	}
+	if fs.NArg() > 0 {
+		return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("unexpected argument", "pass the agent id as -id"))
+	}
+	if agentID == "" {
+		return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("-id is required", "pass the fully-qualified agent id, <bus-id>.<name>-<n>"))
+	}
+	op, cmdErr := conn.connect()
+	if cmdErr != nil {
+		return operatorFail(stdout, stderr, asJSON, sub, cmdErr)
+	}
+	res, err := op.ClearAgentSessions(context.Background(), agentID, key)
+	warnings := op.Warnings()
+	if err != nil {
+		return operatorAgentFail(stdout, stderr, asJSON, sub, err, warnings)
+	}
+	at := res.ClearedAt.UTC().Format(time.RFC3339Nano)
+	if asJSON {
+		return writeOperatorJSON(stdout, stderr, sub, operatorClearSessionsResult{
+			OK: true, BusURL: op.BusURL(), AgentID: res.AgentID,
+			ActiveSessionsCleared: res.ActiveSessionsCleared, PendingChallengesCleared: res.PendingChallengesCleared,
+			ClearedAt: at, Replayed: res.Replayed, IdempotencyKey: res.IdempotencyKey, Warnings: warnings,
+		})
+	}
+	safe := func(s string) string { return client.TerminalSafe(s, false) }
+	if res.Replayed {
+		fmt.Fprintf(stdout, "Sessions of %s were already cleared at %s under idempotency key %s (%d active, %d pending); nothing more was cleared.\n",
+			safe(res.AgentID), at, safe(res.IdempotencyKey), res.ActiveSessionsCleared, res.PendingChallengesCleared)
+	} else {
+		fmt.Fprintf(stdout, "Cleared %d active session(s) and %d pending challenge(s) of %s at %s. The agent stays enrolled and must handshake again.\n",
+			res.ActiveSessionsCleared, res.PendingChallengesCleared, safe(res.AgentID), at)
+		fmt.Fprintf(stdout, "idempotency key: %s\n", safe(res.IdempotencyKey))
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(stdout, "WARNING: %s\n", safe(w))
+	}
+	return exitOperatorOK
+}

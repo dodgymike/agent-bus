@@ -209,6 +209,17 @@ const (
 	// exitOperatorInviteBusy: a redemption or revocation of the invite was in
 	// progress. Nothing changed by this call; retry.
 	exitOperatorInviteBusy = 17
+
+	// Codes 18-19 belong to `operator agent clear-sessions` (operator_agent.go,
+	// AUTH-7). APPENDED. Each mirrors the bus's stable ErrorResponse.Code,
+	// which the -json failure also carries as error_code.
+
+	// exitOperatorAgentUnknown: the bus has no enrolled agent with that id.
+	// Nothing changed.
+	exitOperatorAgentUnknown = 18
+	// exitOperatorAgentKeyReused: the idempotency key was already used by this
+	// operator for a different agent. Nothing changed.
+	exitOperatorAgentKeyReused = 19
 )
 
 // runOperatorCommand dispatches `agent-bus operator <subcommand>`.
@@ -233,6 +244,9 @@ func runOperatorCommand(args []string, stdout, stderr io.Writer) int {
 		return runOperatorWhoami(args[1:], stdout, stderr)
 	case "invite":
 		return runOperatorInvite(args[1:], stdout, stderr)
+	case "agent":
+		// operator_agent.go (AUTH-7).
+		return runOperatorAgent(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorUsage)
 		return exitOperatorOK
@@ -269,10 +283,13 @@ USAGE
   agent-bus operator invite list   <whoami's connection flags> [-json]
   agent-bus operator invite revoke -id <invite-id> -reason <text>
                             <whoami's connection flags> [-json]
+  agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
+                            [-idempotency-key <key>] <whoami's connection flags> [-json]
+                            (see: agent-bus operator agent -h)
 
 OFFLINE AND ONLINE. keygen, add, list and revoke are OFFLINE: their authority is
 filesystem access to the data directory, and add/list/revoke need the bus
-STOPPED. whoami and invite mint are ONLINE: their authority is the operator
+STOPPED. whoami, invite and agent are ONLINE: their authority is the operator
 credential (the identity directory keygen wrote, registered by add), and they
 need the bus RUNNING. To connect to a running bus as an operator: keygen (operator's machine)
 -> add (bus host, bus stopped, once) -> start the bus -> whoami.

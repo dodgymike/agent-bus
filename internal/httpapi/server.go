@@ -803,6 +803,7 @@ func New(opts Options) *Server {
 	s.mountOperatorSurface(mux)
 	s.mountOperatorInvites(mux)     // INVMINT-3; operatorinvites.go
 	s.mountOperatorInviteAdmin(mux) // INVMINT-5; operatorinvitesadmin.go
+	s.mountOperatorAgents(mux)      // AUTH-7; operatoragents.go
 
 	// The catch-all (CORE-8). Registered LAST for readability only --
 	// http.ServeMux resolves by longest matching pattern, not by registration
