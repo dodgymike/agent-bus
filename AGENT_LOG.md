@@ -9545,3 +9545,206 @@ commits this diff — spec-keeper was asked only to claim ownership, not complet
 
 security — ran (not skipped); paths: cmd/agent-bus-tui/participant.go, cmd/agent-bus-tui/monitor.go
 (product code, mandatory per the roster rule).
+
+## 2026-10-09 — TUI-29 + TUI-30 (feature-runner)
+
+**TUI-29.** `client.TerminalSafe` (`client/sanitize.go`) now treats a combining mark (Unicode `Mn`
+or `Me`) as disqualified from being a base for a following variation selector: a selector directly
+after a character passed through unchanged still passes, UNLESS that character is a combining
+mark, in which case the selector becomes a space. New exported `client.IsCombiningMark(r rune)
+bool`. `cmd/agent-busctl/watch.go`'s `plainText` (the NDJSON `text`-field test) applies the same
+rule by disqualifying rather than rewriting: `agent-busctl watch --json` now omits `text` for a
+body where a variation selector follows a combining mark, falling back to `body`-only; a keycap
+sequence (digit + `U+FE0F` + `U+20E3`) is unaffected because the selector there follows the digit,
+not a mark. Files: `client/sanitize.go`, `client/sanitize_vs_test.go`, `cmd/agent-busctl/watch.go`,
+new `cmd/agent-busctl/watch_vsmark_tui29_test.go`.
+
+**TUI-30.** `agent-busctl artifact receive --json` now runs every `artifacts[].error` and the
+top-level `error` through `receiveErrorText` (`cmd/agent-busctl/artifact_receive.go`):
+`strings.TrimSpace(client.TerminalSafe(s, false))`. Previously these fields carried `err.Error()`
+verbatim, so git's stderr (multi-line, from `gitadapter`'s `read-tree`/`rev-parse`/`config`
+failures) could reach the JSON output with embedded newlines, tabs and control characters. Now
+each is one line, matching the text the human form of `receive` prints. Files:
+`cmd/agent-busctl/artifact_receive.go`, new `cmd/agent-busctl/artifact_receive_stderr_tui30_test.go`.
+
+Invariants read: 7 (CLI surface — both changes are in `cmd/agent-busctl`, and the CLI is the only
+agent-facing surface for them), 9 (crypto). Documentation's own re-check of invariant 9 did not
+find a load-bearing connection to a terminal-sanitisation change — flagged as a note in the
+documentation agent's `kind=report`, not corrected here, since this line records what the
+implementing agent reported reading.
+
+RED-before, confirmed by the documentation agent in a clean overlay of HEAD (`git archive HEAD`,
+production files at their pre-fix HEAD content, only the three new/changed test files added):
+`TestTerminalSafeRejectsVariationSelectorAfterCombiningMark` fails to build (`undefined:
+IsCombiningMark`); `TestPlainTextRejectsVariationSelectorAfterCombiningMark` builds and runs, with
+4 failing subtests (`ok = true, want false`); `TestArtifactReceiveJSONSanitisesMultilineGitStderr`
+fails on both the control-character assertion and the `TerminalSafe(…, false)`-form assertion,
+with the forged "artifact delivered OK" line still reaching the field (so the test cannot pass
+because the error was dropped or replaced).
+
+PASS, confirmed by the documentation agent via `bash scripts/proof-check.sh` in a clean overlay of
+HEAD with the full set of changed/added files copied in (`go build ./...` clean in that overlay
+first):
+- `go test -race -count=1 -run "TestTerminalSafeRejectsVariationSelectorAfterCombiningMark|TestPlainTextRejectsVariationSelectorAfterCombiningMark" ./client ./cmd/agent-busctl` — `proof-check: verdict=PASS class=test exit=0 tests_run=2 top_level=2 skipped=0 failed=0 empty_pkgs=0`.
+- `go test -race -count=1 -run "TestArtifactReceiveJSONSanitisesMultilineGitStderr" ./cmd/agent-busctl` — `proof-check: verdict=PASS class=test exit=0 tests_run=1 top_level=1 skipped=0 failed=0 empty_pkgs=0`.
+
+Working-tree checks at HEAD `11d95bb` (23 packages per `go list ./... | wc -l`): `go vet ./...`
+clean, `go build ./...` clean. A working-tree `go test -race -count=1 -timeout 40m ./...` was
+started by the documentation agent but killed (exit 144) after finding at least two OTHER
+concurrent `go test -race ./...` runs already in progress against this same worktree from other
+sessions — contention, not a result, so no number from that attempt is recorded here. The "23
+packages ok exit 0" full-suite result for this change is feature-runner's own prior report, not
+independently re-run end-to-end by documentation; the narrow proofs above and the build/vet checks
+are documentation's own direct verification.
+
+Gates: reviewer PASS, security PASS — no skipped tiers; implementer and test-engineer work done
+inline by feature-runner, per the roster. Security follow-up filed: an unassigned codepoint
+(including a combining mark newer than the Go toolchain's Unicode tables) still counts as a
+variation-selector base, because `IsCombiningMark` can only classify what `unicode.Mn`/`unicode.Me`
+already enumerate.
+
+Docs: `CONTRACTS-CLI.md` (artifact receive `--json` error-field neutralisation note; new "character
+passed through unchanged" combining-mark paragraph in the Variation selectors section; added
+`IsCombiningMark` to the exported-function table row and signature block), `AGENT_PROTOCOL.md`
+(the "When `text` is omitted" variation-selector rule gains the combining-mark exception; new
+bullet under "What is NOT checked" for `artifacts[].error`/`error` neutralisation) — by the
+documentation agent (TUI-29 fb18e182-d69d-4d4c-a2da-e286c7b9c0da, TUI-30
+9a2d72bd-9945-43f7-be76-f7d72f540f09).
+
+feature-runner's own evidence for the same change, recorded first-hand: full suite
+`TMPDIR=<fresh scratch dir> go test -race -count=1 -timeout 40m ./...`, working-tree @ 11d95bb,
+run by feature-runner after the code was final: EXIT=0, 23 packages ok, no FAIL line. It finished
+before the documentation agent started. RED was also observed behaviourally for the client test:
+with a one-line `IsCombiningMark` shim added to an overlay of HEAD, so the test compiles against
+the pre-fix `TerminalSafe`, `TestTerminalSafeRejectsVariationSelectorAfterCombiningMark` failed 5
+cases (for example `TerminalSafe("é️")` kept the selector). Invariant 9 was read
+because the task brief asked for it; the change touches no crypto. Follow-up filed:
+TUI-29-FU-UNASSIGNED-BASE (06a52423-6257-440c-89d2-20a8233aa023).
+
+## 2026-10-09 — AUTH-7 (4ba67a7b-2253-4dfe-a99e-1b32e3b76bcc): operator clears one agent's sessions on the running bus (feature-runner)
+
+Built the online form: `POST /v1/operator/agents/sessions/clear` (operator ACTION route via
+`mountOperatorRoute`), `auth.Service.ClearAgentSessions`, `client.Operator.ClearAgentSessions`,
+`agent-bus operator agent clear-sessions -id <fq-id> [-idempotency-key k] [-json]` (exits 18
+`agent_unknown`, 19 `idempotency_key_reused`). No WAL record, no liveness tombstone, roster
+untouched; in-memory per-operator idempotency keys (1h, cap 1024, fail closed). DECISIONS.md
+"2026-10-09 — AUTH-7". Invariants read in full: 1, 2, 3, 6, 7, 10, 11.
+
+Chain: spec-keeper (claimed, in_progress) -> implementer + test-engineer tiers performed by the
+feature-runner itself (no separate sub-agent; files listed below) -> reviewer PASS (3 low findings;
+#1 fixed in DECISIONS.md item 6, #2/#3 filed as follow-up notes) -> security PASS (guard edit to
+`internal/httpapi/operatorsession_invmint8_test.go` route-set pin confirmed as maintenance) ->
+documentation (AGENT_PROTOCOL.md, CONTRACTS-HTTP/CLI/AGENT.md).
+
+Proof: `bash scripts/proof-check.sh 'go test -race -run "TestOperatorClearSessions" ./internal/auth ./internal/httpapi ./client ./cmd/agent-bus'`
+in a HEAD overlay + owned files: verdict=PASS tests_run=23 top_level=15 failed=0; on clean HEAD: VACUOUS (empty_pkgs=4).
+Full suite `go test -race -count=1 ./... -timeout 40m`: all ok except tests/e2e
+TestArtifactInlineSingleAndThreeBusAcceptance and TestConversationApplicationNotFoundIsRefusedNotVersionSkew
+(bus-serve.sh /healthz not answered within 5s, load avg ~12); both PASS in isolation, and `./tests/e2e` alone ok (116.5s).
+
+## 2026-10-09 — ADMIN-6: `wal.StreamAudit`, a live tail-tolerant audit reader
+
+Task f92aa33f-a95f-4634-8b67-bfd4d0574025. `internal/wal/auditstream.go`: a bounded, tail-tolerant
+streaming reader for `bus.audit` that is safe to run while the bus keeps appending to it — no
+dirlock, opens the trail `O_RDONLY|O_NONBLOCK|O_NOFOLLOW`, reads `wal-mac.key` via `loadMACKey`
+(never mints one), and reports a half-written tail as `AuditStopTornTail` rather than as damage or
+an accepted record. Internal-only: no CLI subcommand and no HTTP route — ADMIN-6 does not add an
+agent-facing capability, so invariant 7 does not apply.
+
+Chain: spec-keeper claimed the task and set `proof_cmd`; a VACUOUS RED was observed on the proof
+before any code existed (`[no tests to run]`), confirming the proof command itself was wired to a
+real test name before writing code. **Deviation from the mandated chain: the implementer tier was
+performed INLINE by feature-runner, not dispatched as a separate implementer agent run** — recorded
+here because the roster calls for spec-keeper -> implementer -> test-engineer -> reviewer ->
+security, and this task collapsed the first two actors into one. test-engineer then added 2 test
+files (`auditstream_test.go`, `auditstream_live_test.go`) covering 14 top-level `Test` functions and
+6 mutation probes. reviewer: CHANGES-REQUIRED on the first pass, fixed, re-verified PASS.
+reliability-reviewer: CHANGES-REQUIRED (3 findings), fixed, re-verified PASS. security: PASS with 2
+LOW (a FIFO planted at the path could hang the open before the regular-file check; a symlink at the
+path would be followed) — both fixed (`O_NONBLOCK`, `O_NOFOLLOW`) and re-verified PASS. documentation
+(this entry).
+Invariants read: 1 (index never rewinds; `Gaps` counts a hole rather than hiding it), 4/5/6
+(durability/recovery boundary — the narrowing in 4, and 6's "every discard logged loudly", are both
+why a torn tail is reported with its offset and reason rather than silently skipped or silently
+accepted), 7 (CLI-surface — confirmed not applicable: no agent-facing capability was added).
+Files: `internal/wal/auditstream.go`, `internal/wal/auditstream_test.go`,
+`internal/wal/auditstream_live_test.go`, `CONTRACTS-ONDISK.md`, `DECISIONS.md`, `AGENT_LOG.md`.
+Proof: `bash scripts/proof-check.sh 'go test -race -count=1 -run "^TestStreamAudit" ./internal/wal'`
+-> PASS, 444 tests ran (14 top-level). Full suite `go test -race ./... -timeout 40m` on the working
+tree at `11d95bb` plus the staged files: exit 0, 23 packages ok.
+Follow-ups (not filed as separate tasks by this note; named for ADMIN-7 and left for
+spec-keeper/orchestrator to file): ADMIN-7 must implement the stalled-torn-tail alarm (the "same
+`Tail.Offset` for more than a few seconds" rule is documented here as the caller's job, not
+enforced by `StreamAudit`), `SameFileAs` across a restart plus `MessageID` de-duplication, and
+surfacing `Gaps` to an operator. Optional hardening (pre-existing, security INFO, not fixed here):
+`loadMACKey` itself does not open with `O_NOFOLLOW|O_NONBLOCK` or check `IsRegular`.
+No CLI, no route: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md` and `CONTRACTS-HTTP.md` are unchanged by
+this task and were not touched.
+Gates: reviewer COMPLETED, reliability-reviewer COMPLETED, security COMPLETED, documentation
+COMPLETED (this entry). Not committed by documentation — boundary is docs only; the three files
+above are `git add`ed for the integrator.
+
+
+---
+
+## 2026-10-09 — Wave: TUI-32
+
+**Task:** introduce an operator-view pane registry in the TUI so a new operator pane can register
+itself instead of adding a branch to `operator.go`'s key switch.
+
+**Approach.** New `cmd/agent-bus-tui/operator_panes.go` declares `operatorPane` (key, legend,
+`available`, `attach`, `open`, `onScreen`, `handleKey`, `handleMsg`, `rows`) and
+`registerOperatorPane`, called from each pane file's `init()`. Reserved keys (`m`, `r`, `1`-`5`,
+`tab`, `shift+tab`, `q`, `esc`, `ctrl+c`) are rejected at registration; a key collision between two
+panes panics at start-up, not at run-time. A generic per-pane state slot, `paneState`, lets a new
+pane keep its own state without adding a field to `operatorView` for every pane.
+`cmd/agent-bus-tui/operator_invites.go` now registers the `i` (invites) pane through this mechanism
+instead of being special-cased in `operator.go`. `cmd/agent-bus-tui/operator.go` routes key
+presses, messages, the legend line and rendering through the registry for any pane that has one.
+
+**Decision: mint stays out of the registry, in `operator.go`.** The mint flow is a form rendered on
+the home screen (not a separate full-screen pane like invites) and its secret-bearing result panel
+replaces the entire model and is zeroed from `main.go` on quit (see the 2026-10-05 `INVMINT-11`
+entry above for the zeroing mechanics, unchanged here). The registry's `open`/`onScreen` shape
+assumes a pane that takes over the whole screen on its own key and nothing else touches its state
+on quit; forcing mint into that shape would have meant teaching the registry about the quit-time
+zeroing path for a single caller. Left as the one hand-written case in `operator.go`.
+
+**Decision: invites' existing state fields stay on `operatorView` rather than moving into a
+`paneState` slot.** `operator_invites_test.go` (pre-existing, from `INVMINT-11`) names those fields
+directly. Moving them into `paneState` would have required rewriting that test file for a change
+that is supposed to be behaviour-preserving; the fields stay where they are and only the invites
+pane's registration (key, legend, routing) goes through the new mechanism.
+
+**No key, help text, or legend changed.** The operator-view legend is byte-identical before and
+after: `m mint invite · i invites · r reconnect · 1-4/Tab back · q quit`. Checked by grep for
+`inviteMode` and the `operator.go` key-switch before writing this entry:
+`grep -n -i "inviteMode\|operator.go\|operator_panes\|operator_invites" CONTRACTS-CLI.md` and the
+same against `AGENT_PROTOCOL.md` — `AGENT_PROTOCOL.md` has no match (exit 1); `CONTRACTS-CLI.md`'s
+three matches are pre-existing prose about the `i` keypress (`INVMINT-11`, unchanged behaviour) and
+about `cmd/agent-bus/operator.go` (the separate CLI dispatcher in `cmd/agent-bus/`, not the TUI's
+`cmd/agent-bus-tui/operator.go` — a different file, unaffected). No statement in either doc became
+false, so neither was changed.
+
+**Tests.** New `TestTUIOperatorPaneRegistry` and `TestTUIOperatorPaneRegistryLegend` in
+`cmd/agent-bus-tui/operator_panes_test.go`, covering registration, the reserved-key panic, and that
+the legend line composes correctly from registered panes plus the hand-written mint/reconnect/back
+entries. Proof-check verdict for the narrow run:
+`verdict=PASS class=test exit=0 tests_run=56 top_level=7 skipped=0 failed=0` for
+`go test -race -count=1 -run "TestTUIOperatorPaneRegistry|TestTUIOperatorInvitesListRevoke|TestTUIOperatorMint" ./cmd/agent-bus-tui`.
+Full suite at working-tree `@ 4905e7e`: `go test -race -count=1 ./... -timeout 40m`, EXIT=0, 23
+packages ok.
+
+**Chain and gates.** spec-keeper → implementer → test-engineer → reviewer → security →
+documentation. Reviewer: PASS (opus). Security: PASS (opus), one LOW comment-only finding —
+`operator_panes.go` said `holdsBytes` does not walk maps, but it does — fixed by correcting the
+comment; a comment-only fix, not re-verified by a second security pass.
+
+**Documentation step (this entry).** No `CONTRACTS-*.md` or `AGENT_PROTOCOL.md` change: no route,
+flag, key, or help text moved. Invariant read: 7 (CLI-surface/capability-delivery) — this change is
+an internal TUI refactor with no new capability, so invariant 7's "ships with a CLI subcommand and
+an `AGENT_PROTOCOL.md` entry in the same task" requirement has nothing new to attach to.
+
+Files: `cmd/agent-bus-tui/operator_panes.go` (new), `cmd/agent-bus-tui/operator_panes_test.go`
+(new), `cmd/agent-bus-tui/operator_invites.go` (modified), `cmd/agent-bus-tui/operator.go`
+(modified).

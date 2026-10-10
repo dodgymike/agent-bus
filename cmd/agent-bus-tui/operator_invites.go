@@ -35,6 +35,33 @@ type opListFunc func(ctx context.Context) ([]client.OperatorInvite, error)
 // opRevokeFunc revokes one invite with a reason.
 type opRevokeFunc func(ctx context.Context, inviteID, reason string) (client.OperatorInviteRevocation, error)
 
+// The invites pane (TUI-32 registry, operator_panes.go): i opens it from the
+// operator view's home screen when the list action is wired.
+func init() {
+	registerOperatorPane(operatorPane{
+		key:       "i",
+		legend:    "i invites",
+		available: func(ov *operatorView) bool { return ov.list != nil },
+		attach: func(ov *operatorView, op *client.Operator) {
+			ov.list = listVia(op)
+			ov.revoke = revokeVia(op)
+		},
+		open:      (*operatorView).openInvites,
+		onScreen:  (*operatorView).inviteMode,
+		handleKey: (*operatorView).keyInvites,
+		handleMsg: func(ov *operatorView, msg tea.Msg) (tea.Cmd, bool) {
+			switch msg := msg.(type) {
+			case opInvitesMsg:
+				return ov.invitesDone(msg), true
+			case opRevokeMsg:
+				return ov.revokeDone(msg), true
+			}
+			return nil, false
+		},
+		rows: (*operatorView).inviteRows,
+	})
+}
+
 func listVia(op *client.Operator) opListFunc {
 	if op == nil {
 		return nil
@@ -487,7 +514,8 @@ func (ov *operatorView) inviteRows(width, budget int) ([]string, string) {
 }
 
 // inviteMode reports whether the invite list or its revoke flow is on screen.
-// It needs a connection: the list is only ever opened from a configured view.
+// The view draws it only with a connection (operatorView.render); the list is
+// only ever opened from a configured view.
 func (ov *operatorView) inviteMode() bool {
-	return ov.conn != nil && (ov.mode == opInvites || ov.mode == opRevokeReason || ov.mode == opRevokeConfirm)
+	return ov.mode == opInvites || ov.mode == opRevokeReason || ov.mode == opRevokeConfirm
 }

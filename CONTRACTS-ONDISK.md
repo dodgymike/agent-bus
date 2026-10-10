@@ -3472,3 +3472,144 @@ stays non-terminal until the 24h retention sweep and then reads `unknown`.
 can be a false negative.** Decision and rejected alternatives: `DECISIONS.md` (2026-09-26, ACK-10).
 
 Evidence: `TestAckVersionCompatibility` (`internal/relay/ackversion_ack10_test.go`).
+
+---
+
+## Reading `bus.audit` while the bus runs: `wal.StreamAudit` (`ADMIN-6`, 2026-10-09)
+
+`wal.StreamAudit` is a bounded, tail-tolerant reader for the message audit trail, added by
+`ADMIN-6` in `internal/wal/auditstream.go`. It is a package-internal reader, not a CLI subcommand
+and not an HTTP route: this task adds **no route and no `agent-bus`/`agent-busctl` command**. The
+only reader of `bus.audit` with a CLI surface remains `agent-bus log` (above), which stops the bus
+and takes the exclusive `dirlock`. `StreamAudit` exists for a caller that must read the trail
+WHILE the bus keeps running — it is consumed internally; invariant 7 ("the CLI is the client") does
+not apply to it because there is no agent-facing capability here to ship a subcommand for.
+
+```go
+func StreamAudit(dataDir string, opts AuditStreamOptions, fn func(AuditStreamEntry) error) (AuditStreamResult, error)
+```
+
+### Options (`AuditStreamOptions`)
+
+| field | meaning |
+| --- | --- |
+| `Offset` | Where to start: `0` for the first record, or a `NextOffset` a previous call returned (or a `Tail.FrameEnd`, to skip an intact frame on purpose). Any other value lands mid-frame and reads as damage. |
+| `AfterIndex` | The `LastIndex` a previous call returned, `0` at the start. A record whose index does not strictly follow it is reported as damage, so the increasing-index check holds across calls as well as within one. |
+| `MaxRecords` | Records this call may deliver: `1..10000` (`MaxAuditStreamRecords`). Out of range is refused before any I/O. |
+| `MaxBytes` | Frame bytes this call may consume: `1..64 MiB` (`MaxAuditStreamBytes`). Out of range is refused before any I/O. The budget is checked before each frame after the first, so a call always makes progress when a whole frame is available, and may over-run `MaxBytes` by at most one frame. |
+| `SameFileAs` | The `File` a previous call returned, or `nil`. When set, a trail that is not the same file (`os.SameFile`) is refused with `ErrAuditStreamReplaced` before any record is read. |
+
+### Result (`AuditStreamResult`)
+
+| field | meaning |
+| --- | --- |
+| `Stop` | Why the call stopped: `AuditStopEnd`, `AuditStopBound`, `AuditStopTornTail` or `AuditStopDamaged` (string forms `"end"`, `"bound"`, `"torn-tail"`, `"damaged"`). The zero value is not a valid stop. |
+| `NextOffset` | Just past the last record delivered (or the starting offset when none was): the `Offset` for the next call. |
+| `LastIndex` | The index of the last record delivered, or the caller's `AfterIndex` when none was: the `AfterIndex` for the next call. |
+| `Records` | How many records this call delivered. |
+| `SnapshotSize` | The file size observed at open, taken once by `fstat` before anything is read. Nothing past it is read. |
+| `File` | The trail's identity from `fstat` (`os.FileInfo`). Pass it as the next call's `SameFileAs` to detect a replaced trail. `nil` when the open or the `fstat` failed. |
+| `Gaps` | Holes in the index sequence among the records this call delivered, including one between `AfterIndex` (when non-zero) and the first record delivered. A hole is a record recovery discarded — a loss, not damage (invariant 1: the sequence advances past a discarded record, it never rewinds or renumbers). |
+| `Tail` | A `*CorruptError` describing where and why the read stopped, set for `AuditStopTornTail` and `AuditStopDamaged`; `nil` otherwise. A torn tail matches `io.ErrUnexpectedEOF` via `Unwrap`. |
+
+### Errors
+
+| error | meaning |
+| --- | --- |
+| `ErrAuditStreamOptions` | `AuditStreamOptions` (or the callback) is invalid — refused before any I/O. |
+| `ErrAuditStreamOffset` | `Offset` is past the end of the trail: the file is shorter than the one the offset came from, so it is not the same trail. |
+| `ErrAuditStreamReplaced` | `bus.audit` is not the file named by `SameFileAs` — rewritten, quarantined or replaced since the previous call. The documented remedy is to restart from offset `0` and de-duplicate delivered entries on `Audit.MessageID`. |
+| `ErrMACKeyMissing` | `wal-mac.key` is absent. Nothing is read. |
+| `ErrCorrupt` (`errors.Is` match on a returned `*CorruptError`) | returned, not just set on `Tail`, when the FILE HEADER itself fails to parse or verify — a wrong key, or a file that is not a format-version-2 audit trail. A header short of the full 12-byte magic+version prefix is instead reported as `AuditStopTornTail` (the trail may be mid-creation), but a header whose first 12 bytes mismatch the expected magic/version is a returned error, not a stop. |
+
+A torn tail and mid-trail damage are **not** returned errors: they are `AuditStopTornTail` /
+`AuditStopDamaged` on the result, with every record before them already delivered. When `fn`
+itself returns an error, that error is returned unchanged and the record passed to `fn` is **not**
+counted — `NextOffset` and `LastIndex` stay before it.
+
+### No dirlock, and what that trades away
+
+`StreamAudit` takes **no lock** — `bus.lock` is exclusive and held by the running bus for its
+whole life, so a reader that took it could only run against a stopped bus, which is what
+`agent-bus log` already does. `StreamAudit` instead opens `bus.audit`
+`O_RDONLY|O_NONBLOCK|O_NOFOLLOW` (the nonblock flag stops a FIFO planted at the path from hanging
+the open before the regular-file check refuses it; `O_NOFOLLOW` refuses a symlink at the path
+rather than following it) and reads `wal-mac.key` with `loadMACKey`, never `macKeyFor` — a reader
+must never MINT a key. A missing key is `ErrMACKeyMissing` and nothing is read.
+
+**The `agent-bus log` / `peer list` objection — a read racing an append can see a half-written tail
+record, and would then either report a not-yet-durable record as accepted, or report a healthy bus
+as damaged — is answered, not sidestepped:**
+
+1. **A half-written tail is reported as a torn tail, never as damage.** The file size is taken
+   once, by `fstat`, before anything is read, and nothing past it is read. On a local Linux
+   filesystem the page cache makes written bytes visible before the file size covers them, so every
+   byte below the observed size is a byte some write already put there: a concurrent reader sees a
+   PREFIX of the file. Under that property a frame cut by the snapshot boundary is an append in
+   flight (or a tail torn by a crash — this reader cannot tell the two apart and does not try), and
+   is reported as `AuditStopTornTail` at that frame's offset; `NextOffset` stays at the start of the
+   incomplete frame, so the next call re-reads it whole. A frame that is complete within the
+   snapshot but fails its MAC is not a partial write under that property, and is
+   `AuditStopDamaged`. Where the prefix property does not hold (a network filesystem, `O_DIRECT`),
+   an in-flight append could be misreported as `AuditStopDamaged` — a false alarm, which is the loud
+   direction, never a silent one.
+
+2. **The converse is not true: a torn tail MAY be damage.** A complete frame whose length field is
+   damaged upward (to at most the payload size ceiling, but past the end of the file) reads exactly
+   like an append in flight, because the length cannot be authenticated until the payload it names
+   has been read. It is still reported — as `AuditStopTornTail`, nothing behind it delivered — but
+   under the wrong cause. **The stall rule is the caller's distinguishing test:** a healthy append
+   is one `WriteAt` of at most about 1 MiB and completes in well under a second, so a caller that
+   observes `AuditStopTornTail` at the SAME `Tail.Offset` across polls for more than a few seconds
+   must treat it as damage or a poisoned writer, not as "in flight". The bus's next start repairs
+   it and logs the discard. A trail that SHRINKS during one call (the bus's own startup repair
+   truncating a torn tail) ends the read before `SnapshotSize` and is also reported as
+   `AuditStopTornTail`, never as `AuditStopEnd`.
+
+3. **A record may be delivered before it is durable, and that is stated rather than prevented.**
+   The audit append is fsynced before the WAL commit it accompanies, but a concurrent reader sees it
+   through the page cache and so can see it before that fsync returns — and can see a record for a
+   message whose commit never happens (the audit trail is a documented superset of committed
+   history; the same contract `agent-bus log` already reads under). An `AuditStreamEntry` therefore
+   means "the bus wrote this audit record", never "the bus acknowledged this message" —
+   `AuditStreamEntry.PrepareIndex` is what pairs it with the WAL transaction that may have committed
+   it. **One further consequence an in-process-only reader does not have:** a record delivered
+   before its own fsync completed can VANISH in an OS crash or power loss (a bare process kill does
+   not lose it — the page cache survives that). The audit trail keeps no index floor across a
+   repair, so the restarted bus may write a DIFFERENT record at the same index and offset.
+   `AuditStreamResult.File` and `AuditStreamOptions.SameFileAs` are what detect the rewrite or
+   quarantine that follows such a repair; a caller resuming across a bus restart must pass it.
+
+### Entries are audited, not acknowledged
+
+`AuditStreamEntry` carries `Index`, `Offset`, the decoded `AuditRecord`, and `PrepareIndex`. It
+carries no message body — the trail holds none (invariant 6). Reiterating the point above because
+it is easy to lose when reading a stream of entries that look accepted: an entry having been
+delivered by `StreamAudit` is evidence the bus WROTE the audit record, not evidence the message was
+ever committed or survives a crash. Callers that need "committed" must still cross-reference
+`PrepareIndex` against the WAL.
+
+### What is not detected, and the prefix-visibility limit
+
+A trail replaced between two calls (rewritten or quarantined at restart, restored from backup) is a
+new inode and is refused with `ErrAuditStreamReplaced` **only when the caller passes the previous
+call's `File` as `SameFileAs`.** Without it, a replacement is caught only when the new file is
+shorter than the offset (`ErrAuditStreamOffset`) or the frame at the old offset fails to verify or
+carries an index at or below `AfterIndex` (`AuditStopDamaged`) — otherwise it is silently read as a
+continuation. An in-place truncation that is later appended to again (the bus's own startup tail
+repair) keeps the inode and is **not** detected by identity at all; only the shrink-during-read
+check in point 1 above catches that case, and only while a single call spans the shrink.
+
+The whole no-lock argument rests on the local-filesystem prefix-visibility property stated in point
+1; it is a property of the filesystem, not something this reader can verify about its environment,
+and the package comment says so explicitly rather than asserting it unconditionally.
+
+### No on-disk format change
+
+`ADMIN-6` adds no new record type, no new file, no new wire or on-disk format version, and no
+reservation. It reads the existing format-version-2 audit trail (`wal.KindAudit`) with the existing
+framing (`readFrame`) and the existing `DecodeAudit`. The ceilings `MaxAuditStreamRecords` (10000)
+and `MaxAuditStreamBytes` (64 MiB, `64 << 20`) are package constants, not reserved numbers — they
+bound one call's work, not an on-disk or wire artefact.
+
+Evidence: `internal/wal/auditstream_test.go`, `internal/wal/auditstream_live_test.go`.

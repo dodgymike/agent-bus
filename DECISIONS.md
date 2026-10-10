@@ -10682,3 +10682,94 @@ Where the label is still shown: the offline command's human output (rendered wit
 Effect on callers: offline `-json` output without `-label` is byte-identical to before. With
 `-label`, the `label` key is gone. No on-disk or wire format changes; the label is still recorded
 on the invite.
+
+## 2026-10-09 — AUTH-7: an operator clears ONE agent's sessions on the running bus
+
+Context: on 2026-08-15 agent `elastic-agent-1` reached its per-agent cap of 32 active sessions
+and every new handshake was refused (`/v1/session/complete` 503). The only remedies were waiting
+up to `SessionLifetime` (1h) or restarting the bus, which dropped every agent's sessions. The bus
+was restarted four times that evening.
+
+Decision: ship the ONLINE form only. `POST /v1/operator/agents/sessions/clear`
+`{agent_id, idempotency_key}`, an operator ACTION route mounted through `mountOperatorRoute`
+(never the allow-list), authorised by the operator principal per INVMINT-1 (2026-10-04). Client
+method `client.Operator.ClearAgentSessions`; CLI `agent-bus operator agent clear-sessions -id
+<bus-id>.<name>-<n> [-idempotency-key k] [-json]`, exits 18 (`agent_unknown`) and 19
+(`idempotency_key_reused`) appended after invite revoke's 17. The offline form the task offered
+as a fallback is not built: it needs the bus stopped, which is the restart it was meant to replace.
+
+1. **Operator-triggered, never automatic.** Automatic eviction on a full per-agent bucket stays
+   refused (`internal/auth/service.go`, `DefaultMaxActiveSessionsPerAgent` and the CompleteSession
+   cap check): a thief holding the agent's key could then destroy the holder's sessions on demand.
+   Here an operator principal decides. No agent credential reaches the route
+   (`TestOperatorClearSessionsRefusesAgentCredential`); no path lets agent A clear agent B.
+2. **Scope: sessions only.** Every pending challenge and active session of the target is dropped
+   from the in-memory table. The roster is not touched; the agent keeps its id and keys and
+   re-handshakes. Other agents are not affected.
+3. **No WAL record.** Sessions are memory-only (invariant 3) and do not survive a restart, so a
+   durable record would describe state that no longer exists after the restart that would replay
+   it. A new record type would also need a reserved record-type number. Attribution is the WARN
+   log line `operator CLEARED an agent's sessions` with `operator_id`, `agent_id`,
+   `active_sessions_cleared`, `pending_challenges_cleared`, `replayed` — never a token. This is the
+   same attribution model as the online invite revoke (INVMINT-5), whose revoker is in the log line
+   only.
+4. **No liveness tombstone.** `hub.Liveness.Remove` is terminal and is for an agent removed from
+   the roster (LIVE-6-FU-REVOKE-TOMBSTONE). A cleared agent is still enrolled, so
+   `notifyAgentRemoved` is not called. Its liveness follows its requests as before. ADMIN-11
+   (operator removes an agent) does remove from the roster and must call the hook.
+5. **In-flight requests are not cut.** A request that authenticated before the clear (a parked
+   long-poll) runs to completion. The next request with a cleared token is 401.
+6. **Idempotency (invariant 10), memory-only.** The key is scoped per operator. Same key + same
+   agent returns the ORIGINAL counts with `replayed: true` and drops nothing again; re-applying
+   would drop the sessions the agent re-established after the first clear. Same key + different
+   agent is 409 `idempotency_key_reused`, logged, not a disconnect. Unknown agent is 404
+   `agent_unknown`; a malformed, unqualified or padded id is 400 (invariant 2). An agent with no
+   sessions is 200 with zero counts. The key table is in memory, like the sessions it guards:
+   keys are kept for `SessionLifetime` (far beyond the CLI's 30s default `-timeout`), bounded at
+   `auth.MaxClearKeyEntries` (1024), and the table FAILS CLOSED (503 + Retry-After) rather than
+   evicting a live key, like every other bound in `internal/auth`. **This narrows invariant 10's
+   "durable across restart" for this one operation:** a retry that straddles a restart is applied
+   again — it drops the sessions the agent established AFTER the restart and answers
+   `replayed: false`. The cost is one extra re-handshake for that agent; the CLI only resends within
+   its `-timeout` (30s default), and the restart had already dropped every session the original
+   clear touched. Making the key durable would need a WAL record for state that is itself not
+   durable, and a reserved record-type number; not done.
+
+## 2026-10-09 — ADMIN-6: `wal.StreamAudit` takes no dirlock; it answers `peer list`'s half-written-tail objection with an fstat snapshot plus a torn-tail result, not a lock
+
+Decision: the new live audit reader (`internal/wal/auditstream.go`) does not take the data
+directory's exclusive `dirlock`. It takes a single `fstat` snapshot of `bus.audit` before reading
+anything, reads no byte past that snapshot size, and reports a frame cut by the snapshot boundary
+as `AuditStopTornTail` rather than as damage or as a silently-accepted record. This is the same
+objection `agent-bus log` and `agent-bus peer list` both answer by taking the lock ("a read racing
+an append can see a half-written tail record, and would then either report a not-yet-durable
+record as accepted, or report a healthy bus as damaged") — answered here without excluding the
+running bus from its own data directory. See `CONTRACTS-ONDISK.md` ("Reading `bus.audit` while the
+bus runs") for the full argument, including where the snapshot-prefix property the answer depends
+on does and does not hold, and the one case the answer cannot fully resolve: a complete frame whose
+length field is damaged upward reads exactly like an append in flight, so a torn tail may be
+damage, and the caller's only distinguishing test is whether the same `Tail.Offset` keeps recurring
+across polls for more than a few seconds (the stall rule).
+
+Alternatives considered and rejected:
+
+- **Stop the bus and take the lock, as `agent-bus log` does.** Rejected for THIS reader's purpose:
+  it exists for a caller that must read the trail while the bus keeps serving. Making it stop-the-
+  bus would just be `agent-bus log` again under a new name, not a new capability.
+- **A derived audit-payload ceiling, to classify an inflated length field as damage outright
+  instead of reporting it as a torn tail.** Rejected as fragile: any ceiling narrower than
+  `MaxPayloadSize` is a guess about what a legitimate audit payload can be, and a future change to
+  what the audit record carries could make a real, undamaged payload exceed a ceiling picked today.
+  The chosen answer instead leaves the ambiguous case correctly ambiguous (reported as
+  `AuditStopTornTail`, nothing past it delivered) and pushes the disambiguation to the caller's own
+  stall rule, which does not depend on guessing a payload shape.
+- **Resync past the damage and keep reading.** Rejected: skipping a frame is the CALLER's explicit
+  decision, made by resuming at `Tail.FrameEnd` on the next call — and only meaningful when
+  `Tail.FrameIntact`, because a frame that failed its MAC has a length nobody vouched for. The
+  reader itself never decides to skip.
+
+Scope note: `ADMIN-1` (the task that would rule on the `D`-series open questions for this plane) is
+still blocked and unresolved; nothing in this decision pre-empts `D5` or any other pending `D`-
+series ruling. `ADMIN-6` is internal-only — `internal/wal` has no exported CLI subcommand or HTTP
+route attached to `StreamAudit`, so this decision governs a package API, not an agent-facing
+surface.

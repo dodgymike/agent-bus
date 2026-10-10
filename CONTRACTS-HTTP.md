@@ -74,6 +74,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/operator/invites/mint` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 201 / 200 / 400 / 405 / 409 / 413 / 415 / 429 / 503 / 500 | **NEW (INVMINT-3, 2026-10-04).** Mints an invite on the RUNNING bus. NOT `/v1/mint` (that path is message-id minting, `RouteMint`, authenticated as an AGENT — unrelated). Mounted only when `Options.Operators`, `Options.Invites` AND `Options.BusCertFingerprint` are all set — `cmd/agent-bus/main.go` passes `busMaterial.Fingerprint()` for `BusCertFingerprint` (`INVMINT-3-FU-WIRE-FP`), so this route is mounted in the shipped binary; see `### POST /v1/operator/invites/mint` below. |
 | `GET` | `/v1/operator/invites` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 405 | **NEW (INVMINT-5, 2026-10-04).** Lists retained invites, paged. Mounted only when `Options.Operators` AND `Options.Invites` are both set — unlike the mint route, no `Options.BusCertFingerprint` is required, because nothing this route returns is a pinning value. See `### GET /v1/operator/invites` below. |
 | `POST` | `/v1/operator/invites/revoke` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 500 | **NEW (INVMINT-5, 2026-10-04).** Revokes one unredeemed invite, durably. Same mount condition as the list route above. See `### POST /v1/operator/invites/revoke` below. |
+| `POST` | `/v1/operator/agents/sessions/clear` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (AUTH-7, 2026-10-09).** Drops every active session and pending challenge of ONE enrolled agent, at once, so it can re-handshake without a bus restart. ACTION class, same arm as `whoami`/the invite routes. Mounted whenever `Options.Operators` is set (the agent auth service, `Options.Auth`, is always present). NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/sessions/clear` below. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -325,9 +326,10 @@ verifier that turns it on; it is not itself that verifier.
 
 **`ErrorResponse.Code`** (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) is a STABLE,
 machine-readable reason, set only where the status alone cannot say WHICH refusal this is (today: the
-two conversation-send 409s below, and the three operator-invite-revoke refusals, `INVMINT-5`,
-2026-10-04). Absent on every other error response. The values are a contract — **never renamed, never
-reused** — and today there are exactly five:
+two conversation-send 409s below, the three operator-invite-revoke refusals (`INVMINT-5`,
+2026-10-04), and the two operator-agent-session-clear refusals (`AUTH-7`, 2026-10-09)). Absent on
+every other error response. The values are a contract — **never renamed, never reused** — and today
+there are exactly seven:
 
 | `code` | status | meaning |
 | --- | --- | --- |
@@ -336,13 +338,16 @@ reused** — and today there are exactly five:
 | `invite_unknown` | 404 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` named an invite id this bus does not retain (never minted here, or past its retention window). Nothing written. |
 | `invite_already_redeemed` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` named an already-redeemed invite; revoking it would not reach the agent it enrolled (`DECISIONS.md` E5), so it is refused. Nothing written. |
 | `invite_busy` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` found a redemption or another revocation of the same invite already in flight. `Retry-After: 1`. Nothing written. |
+| `agent_unknown` | 404 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear` named an agent id that is well formed but not enrolled on this bus. Nothing written (sessions are memory-only; nothing would have been written anyway). |
+| `idempotency_key_reused` | 409 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear`'s idempotency key was already used by this operator for a DIFFERENT agent. Nothing cleared. |
 
 `client.Error.Code` / `client.ErrorPayload.Code` mirror these values as
 `client.ErrorCodeConversationNoDeliverableMembers` / `client.ErrorCodeConversationMembershipChanged`
-(`client/errorcode.go`) and, for the three invite-revoke codes, `client.ErrorCodeInviteUnknown` /
-`client.ErrorCodeInviteAlreadyRedeemed` / `client.ErrorCodeInviteBusy`
-(`client/operatorinviteadmin.go`) — pinned as literals there because the client package must not
-import `internal/` (invariant 7).
+(`client/errorcode.go`); for the three invite-revoke codes, as `client.ErrorCodeInviteUnknown` /
+`client.ErrorCodeInviteAlreadyRedeemed` / `client.ErrorCodeInviteBusy` (`client/operatorinviteadmin.go`);
+and for the two agent-session-clear codes, as `client.ErrorCodeAgentUnknown` /
+`client.ErrorCodeIdempotencyKeyReused` (`client/operatoragents.go`) — all pinned as literals in
+`client/` because the client package must not import `internal/` (invariant 7).
 
 **These five revoke-route outcomes are NOT an enumeration oracle, unlike enrolment's collapsed
 refusal.** `POST /v1/enroll` folds every invite refusal — unknown, spent, revoked, expired — into one
@@ -3048,3 +3053,87 @@ Every request that passes body, id and reason validation logs at Info/Warn/Error
 `request_id`, `operator_id` and `invite_id` (a `400` for a malformed body, id or reason is answered
 before that line and is not logged with `operator_id`); the `reason` text itself is NOT in this log line (it is durable on the record instead —
 see `CONTRACTS-ONDISK.md`'s invite-record entry). A successful revocation also logs `already_revoked`.
+
+### POST /v1/operator/agents/sessions/clear (AUTH-7, added 2026-10-09)
+
+Drops every pending challenge and active session of ONE enrolled agent, at once, so it can
+re-handshake without a bus restart — `internal/httpapi/operatoragents.go`,
+`auth.Service.ClearAgentSessions`. Added after an agent hit its per-agent session cap on
+2026-08-15 and the only remedy was restarting the bus, which dropped every agent's sessions
+(`DECISIONS.md`, 2026-10-09 "AUTH-7"). There is no offline form: an offline command needs the bus
+stopped, which is the restart this route exists to replace.
+
+**Mount condition.** Registered whenever `httpapi.Options.Operators` is set — the agent auth
+service (`Options.Auth`) backing the actual clear is always present, so this route is mounted
+whenever any other operator route is. **Not in `/v1/discovery` and not on the unauthenticated
+allow-list** (invariant 3): an anonymous caller cannot discover or reach it.
+
+**Authentication — ACTION class, same arm as `whoami` and the invite routes.** Bearer operator
+token AND the client certificate it is bound to; both required, both must name the SAME operator
+(invariant 11 unnarrowed). An AGENT bearer token presented here fails as "not a live operator
+session" — **401**, the fixed `operatorRefusal` body every operator-plane auth refusal shares. A
+client certificate that does not match the token's binding is **403**, same fixed body. No agent
+credential, and no path from agent A, ever reaches this handler — there is no way for one agent to
+clear another agent's sessions. None of these disconnects (invariant 10).
+
+**Request body** — `OperatorClearSessionsRequest`, exactly two fields, unknown fields refused 400:
+
+| Field | Type | Required | Validation |
+| --- | --- | --- | --- |
+| `agent_id` | string | yes | the fully-qualified form `<bus-id>.<name>-<n>` (invariant 2), no surrounding whitespace; else 400 `"agent_id must be a fully-qualified agent id, <bus-id>.<name>-<n>, with no surrounding whitespace"`. The id is NOT logged when malformed — it is untrusted input that failed validation. |
+| `idempotency_key` | string | **yes** | 1-128 bytes of `[A-Za-z0-9._-]`; else 400 `"idempotency_key is required: 1-128 bytes of [A-Za-z0-9_.-]"` |
+
+Content-Type must be `application/json` (else 415); body capped at
+`MaxOperatorAgentRequestBytes` = 4 KiB (else 413); malformed JSON, an unrecognised field, or
+trailing content is 400; any method but `POST` is 405 (`Allow: POST`).
+
+**Response** — 200, `Cache-Control: no-store`, `OperatorClearSessionsResponse`:
+
+```json
+{"agent_id":"bus-….agent-1","active_sessions_cleared":2,"pending_challenges_cleared":0,
+ "cleared_at":"<RFC3339Nano UTC>","replayed":false}
+```
+
+`active_sessions_cleared` counts dropped live credentials; `pending_challenges_cleared` counts
+dropped unsigned challenges. Both `0` is a success — the agent held none. `cleared_at` is when the
+ORIGINAL clear ran, always, including on a replay. The body carries counts only, never a token.
+
+**Idempotency and retry (invariant 10), per operator, in memory.** The key is scoped to the
+authenticated operator — a key one operator used does not collide with the same key used by a
+different operator. Same key + same target agent is a legitimate retry: **200**,
+`replayed:true`, the ORIGINAL counts and `cleared_at`, and nothing is dropped again — re-applying
+would drop the sessions the agent re-established since the first clear. Same key + a DIFFERENT
+target agent is **409** `idempotency_key_reused`, logged at WARN, connection KEPT, nothing cleared.
+The agent-enrolment check runs AFTER the key lookup, so a retry of a clear whose agent has since
+left the bus still returns the original result rather than `agent_unknown`.
+
+**Refusals.**
+
+| Status | `Code` | Body | When |
+| --- | --- | --- | --- |
+| 400 | *(none)* | `{"error":"idempotency_key is required: 1-128 bytes of [A-Za-z0-9_.-]"}` | missing or malformed idempotency key |
+| 400 | *(none)* | `{"error":"agent_id must be a fully-qualified agent id, <bus-id>.<name>-<n>, with no surrounding whitespace"}` | `agent_id` unqualified, padded, or otherwise not server-shaped (invariant 2) |
+| 404 | `agent_unknown` | `{"error":"no agent with that id is enrolled on this bus"}` | the id is well formed but no agent with it is currently enrolled |
+| 409 | `idempotency_key_reused` | `{"error":"idempotency_key was already used by this operator for a different agent; nothing was cleared"}` | this operator's key was already used for a different target agent |
+| 503 | *(none)* | `{"error":"too many recent session clears are remembered; retry later"}`, `Retry-After: 5` | the remembered-key table (`auth.MaxClearKeyEntries` = 1024) is full of unexpired keys; nothing cleared |
+| 500 | *(none)* | `{"error":"internal error"}` | an unexpected failure |
+
+**No WAL record.** Sessions are memory-only (invariant 3) and do not survive a restart, so a
+durable record here would describe state a replay could never observe. Attribution is the log
+line only: a successful clear logs **WARN** `operator CLEARED an agent's sessions` with
+`request_id`, `operator_id`, `agent_id`, `active_sessions_cleared`, `pending_challenges_cleared`,
+`replayed:false`; a replay logs at **INFO** `operator session clear: idempotent retry, nothing
+cleared again` with the same fields and `replayed:true`. Every other refusal that reaches
+`auth.Service.ClearAgentSessions` (the two 400s past JSON decoding, 404, 409, 503, 500) logs at
+Info/Warn/Error with `request_id` and `operator_id`, and with `agent_id` too once the id has
+passed `ids.ParseAgentID` — a malformed `agent_id` itself is logged only as its byte length
+(`agent_id_bytes`), never the raw untrusted value. **Only** a `400`/`413`/`415` from the shared
+JSON decoder (malformed body, unknown field, wrong `Content-Type`, oversized body) and a `405`
+are answered before `operator_id` is read and log at Debug with no operator or agent id at all.
+No line logs a token.
+
+**Scope: sessions only.** The roster is not touched — the agent keeps its id and its keys and is
+still enrolled; `hub.Liveness.Remove` (the terminal roster-removal tombstone) is NOT called. A
+request that already authenticated before the clear ran — a parked long-poll, say — runs to
+completion; the NEXT request presenting a cleared token is refused 401. Other agents are
+unaffected.

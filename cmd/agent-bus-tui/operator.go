@@ -160,7 +160,8 @@ const (
 	opSecret
 	opSavePath
 	// INVMINT-11: the invite list, the revoke reason prompt, and the y/n
-	// confirmation (operator_invites.go).
+	// confirmation (operator_invites.go). A pane registered later keeps its
+	// own screens in its paneState rather than adding a mode here.
 	opInvites
 	opRevokeReason
 	opRevokeConfirm
@@ -192,8 +193,13 @@ type operatorView struct {
 	list         opListFunc
 	revoke       opRevokeFunc
 
-	// The invite list and revoke flow (INVMINT-11).
+	// The invite list and revoke flow (INVMINT-11), the invites pane's
+	// state (operator_invites.go).
 	inv opInviteState
+
+	// State of the panes that keep it in the generic slot (paneState,
+	// operator_panes.go). A new pane adds no field here.
+	panes []opPaneSlot
 
 	// Connection status (WhoAmI).
 	whoInFlight bool
@@ -275,8 +281,7 @@ func newOperatorView(ctx context.Context, s operatorSettings, agentDir string) o
 	}
 	ov.conn = op
 	ov.mint = mintVia(op)
-	ov.list = listVia(op)
-	ov.revoke = revokeVia(op)
+	ov.attachPanes(op)
 	return ov
 }
 
@@ -548,10 +553,6 @@ func (m *model) updateOperator(msg tea.Msg) (tea.Cmd, bool) {
 	case opMintMsg:
 		ov.mintDone(msg)
 		return nil, true
-	case opInvitesMsg:
-		return ov.invitesDone(msg), true
-	case opRevokeMsg:
-		return ov.revokeDone(msg), true
 	case tea.KeyMsg:
 		if !ov.active {
 			// Only from browse mode: in a composer "5" is text.
@@ -568,15 +569,17 @@ func (m *model) updateOperator(msg tea.Msg) (tea.Cmd, bool) {
 			return ov.keySavePath(msg), true
 		case opForm:
 			return ov.keyForm(msg), true
-		case opInvites, opRevokeReason, opRevokeConfirm:
-			return ov.keyInvites(msg)
 		}
-		switch msg.String() {
-		case "i":
-			if ov.list != nil {
-				return ov.openInvites(), true
+		if p, ok := ov.paneOnScreen(); ok {
+			return p.handleKey(ov, msg)
+		}
+		if p, ok := paneForKey(msg.String()); ok {
+			if p.isAvailable(ov) {
+				return p.open(ov), true
 			}
 			return nil, true
+		}
+		switch msg.String() {
 		case "m":
 			if ov.mint != nil && !ov.minting {
 				ov.mode, ov.formErr, ov.notice = opForm, "", ""
@@ -603,8 +606,10 @@ func (m *model) updateOperator(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		// The participant view is not on screen; it must not act on keys.
 		return nil, true
+	default:
+		// A registered pane's result (operator_panes.go).
+		return ov.paneMsg(msg)
 	}
-	return nil, false
 }
 
 func editRunes(buf []rune, k tea.KeyMsg, max int) []rune {
@@ -789,14 +794,7 @@ func (ov *operatorView) rows(agentDir string, width int) (lines []string, keys s
 		}
 		return lines, "Tab switch field · Enter mint · Esc cancel"
 	}
-	keys = "r reconnect · 1-4/Tab back · q quit"
-	if ov.list != nil {
-		keys = "i invites · " + keys
-	}
-	if ov.mint != nil {
-		keys = "m mint invite · " + keys
-	}
-	return lines, keys
+	return lines, ov.homeLegend(operatorPanes)
 }
 
 // secretRows is the one-time panel. The blob is wrapped, never truncated, so
@@ -841,8 +839,8 @@ func (ov *operatorView) render(p *participant, agentDir string, reserved int) st
 	budget := height - reserved - len(header) - 2 // the footer's two lines
 	var lines []string
 	var keys string
-	if ov.inviteMode() {
-		lines, keys = ov.inviteRows(p.width, budget)
+	if pane, ok := ov.paneOnScreen(); ok && ov.conn != nil {
+		lines, keys = pane.rows(ov, p.width, budget)
 	} else {
 		lines, keys = ov.rows(agentDir, p.width)
 	}

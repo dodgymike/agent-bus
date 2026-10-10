@@ -860,3 +860,59 @@ warning it produces on a mismatch, is done only by the CLI built on this method
 refusal, because a certificate rotation can legitimately report a new fingerprint mid-rollover
 (invariant 11), only a non-fatal warning added to the CLI's `warnings` output. **An embedder calling
 `MintInvite` directly gets no such check and must make the comparison itself** if it wants one.
+
+**Note: `client.Operator.ListInvites` and `client.Operator.RevokeInvite`
+(`client/operatorinviteadmin.go`, `INVMINT-5`) are not documented in this file** — only `MintInvite`
+is. Not addressed by this task; see `CONTRACTS-CLI.md`'s `#### operator invite list|revoke` and
+`CONTRACTS-HTTP.md`'s `### POST /v1/operator/invites/revoke` for their contract instead.
+
+## Operator per-agent session clear — `client.(*Operator).ClearAgentSessions` (`AUTH-7`, 2026-10-09)
+
+Package `client` (`client/operatoragents.go`), on the same `Operator` type as `MintInvite` above.
+Drops every pending and active session of ONE enrolled agent on a RUNNING bus, through the
+operator's already-pinned mutual-TLS session, so the agent can re-handshake without a bus restart.
+The CLI it backs is `agent-bus operator agent clear-sessions`
+(`cmd/agent-bus/operator_agent.go`) — see `CONTRACTS-CLI.md`. The route is `POST
+/v1/operator/agents/sessions/clear` (`internal/httpapi/operatoragents.go`; see
+`CONTRACTS-HTTP.md`).
+
+```go
+func (o *Operator) ClearAgentSessions(ctx context.Context, agentID, idempotencyKey string) (OperatorSessionsCleared, error)
+
+type OperatorSessionsCleared struct {
+	AgentID                  string
+	ActiveSessionsCleared    int
+	PendingChallengesCleared int
+	ClearedAt                time.Time
+	Replayed                 bool   // true: this call was a retry under an already-used key
+	IdempotencyKey           string // the key the clear was sent under, generated or given
+	Attempts                 int
+}
+
+const ErrorCodeAgentUnknown         = "agent_unknown"          // 404, KindRejected; CLI exit 18
+const ErrorCodeIdempotencyKeyReused = "idempotency_key_reused" // 409, KindRejected; CLI exit 19
+
+var ErrClearSessionsKeyReused error // wrapped: the key was already used for a session clear of a different agent
+```
+
+`agentID` must be the fully-qualified `<bus-id>.<name>-<n>` form (invariant 2); an unqualified or
+whitespace-padded id is a usage error, refused before any request is sent. `idempotencyKey` may be
+empty, in which case one is generated (`crypto/rand`, `"opclear-<32 hex>"`); it is returned on the
+result and on every `*Error` once a key exists, so a caller can always repeat the call with the
+same key to learn whether an earlier attempt cleared anyway — the same discipline `MintInvite`
+follows.
+
+**Retry policy.** At most `maxClearSessionsAttempts` = 3 requests, all under the SAME idempotency
+key, retried on a network failure (excluding the caller's own `context.Canceled`/
+`context.DeadlineExceeded`) or a `503` carrying `Retry-After` (the remembered-key table full);
+never retried on a `409` (key reused for a different agent) or any other refusal, which the bus is
+refusing on its merits.
+
+**Errors.** A `404` carrying `ErrorCodeAgentUnknown` is `KindRejected` — the bus has no such agent,
+nothing changed. A `409` carrying `ErrorCodeIdempotencyKeyReused` is `KindRejected` and wraps
+`ErrClearSessionsKeyReused` — nothing changed. A `404` WITHOUT that code is `KindVersionSkew` — the
+bus predates `AUTH-7` and does not serve the route at all. Every error's `*Error.IdempotencyKey` is
+set.
+
+**Clearing an agent with no sessions succeeds** with zero counts — this is not an error. The
+response never carries a token, only counts and a timestamp.

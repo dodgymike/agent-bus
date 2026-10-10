@@ -1419,7 +1419,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5`, all 2026-10-04)
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09))
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1442,6 +1442,8 @@ agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
 agent-bus operator invite list   <whoami's connection flags> [-json]
 agent-bus operator invite revoke <whoami's connection flags> -id <invite-id> -reason <text> [-json]
+agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
+                          [-idempotency-key <key>] <whoami's connection flags> [-json]
 ```
 
 `keygen`, `add`, `list` and `revoke` are on the **server** binary, not `agent-busctl` — the minting
@@ -1466,6 +1468,10 @@ connection plumbing (`client.Operator.ListInvites` / `client.Operator.RevokeInvi
 `client/operatorinviteadmin.go`) — see `#### operator invite list|revoke` below. **There is still no
 offline `agent-bus invite revoke`**: revoking an invite minted offline requires starting the bus and
 using `agent-bus operator invite revoke`; see `DECISIONS.md` 2026-10-04 "INVMINT-5".
+**`agent clear-sessions` (`AUTH-7`, 2026-10-09) is ONLINE too**, same connection plumbing
+(`client.Operator.ClearAgentSessions`, `client/operatoragents.go`) — see `#### operator agent
+clear-sessions` below. There is no offline form: it exists to replace a bus restart, which needs
+the bus stopped and would be no improvement.
 
 #### `keygen` and `add` are separate on purpose
 
@@ -1880,6 +1886,94 @@ a reason code.
 
 **No secret is ever printed by either command** — the bus holds only a digest and never sends one on
 this surface, matching `whoami` and the mint route.
+
+#### `operator agent clear-sessions` — unstick ONE agent on a RUNNING bus, as an operator (`AUTH-7`, 2026-10-09)
+
+```
+agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
+                          [-idempotency-key <key>] <connection flags> [-json]
+```
+
+Source: `cmd/agent-bus/operator_agent.go`, dispatched from `operator.go`'s `agent` case. ONLINE,
+like `whoami` and `invite list|revoke`, and shares their connection plumbing and session cache
+(`client.Operator.ClearAgentSessions`, `client/operatoragents.go`) — there is no separate
+handshake. Calls `POST /v1/operator/agents/sessions/clear`. Takes no data-directory lock: it goes
+over HTTPS to a RUNNING bus. **There is no offline form** — an offline command needs the bus
+stopped, which is exactly the restart this command replaces (`DECISIONS.md`, 2026-10-09 "AUTH-7").
+
+Added after an agent reached its per-agent session cap of 32 on 2026-08-15 and the only remedy was
+restarting the bus, which dropped every agent's sessions. This command drops ONE agent's sessions
+instead; the agent stays enrolled and re-handshakes with its own key, and nobody else on the bus is
+affected.
+
+**Connection flags — identical to `whoami`'s, with identical env fallbacks:** `-bus-url` /
+`AGENT_BUS_OPERATOR_URL`, `-bus-fingerprint` / `AGENT_BUS_OPERATOR_FINGERPRINT` (repeatable, at most
+two), `-operator-id` / `AGENT_BUS_OPERATOR_ID`, `-identity-dir` / `AGENT_BUS_OPERATOR_IDENTITY_DIR`,
+`-timeout` (default `30s`).
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `-id` | *(none — REQUIRED)* | The target agent's FULLY-QUALIFIED id, `<bus-id>.<name>-<n>` (invariant 2). A bare name, or an id with surrounding whitespace, is exit `2`. |
+| `-idempotency-key` | *(generated)* | The key to send the clear under — 1-128 bytes of `[A-Za-z0-9._-]`; generated with `crypto/rand` when omitted, and printed back either way. Repeating the command with the SAME key returns the original counts with `replayed:true` and clears nothing again. |
+| `-json` | off | Emit one JSON object on **stdout**, success or failure — the same discipline as every other operator subcommand. |
+
+Clearing an agent that holds no sessions succeeds and reports `0` for both counts. The bus logs the
+operator id, the agent id and the counts; it never logs a token. A request the agent had already
+started (a parked `watch`, say) runs to completion — the clear only affects the NEXT request. Human
+output on success:
+
+```
+Cleared 2 active session(s) and 0 pending challenge(s) of bus-….agent-1 at 2026-10-09T12:00:00Z. The agent stays enrolled and must handshake again.
+idempotency key: opclear-<32 hex>
+```
+
+and on a replay:
+
+```
+Sessions of bus-….agent-1 were already cleared at 2026-10-09T12:00:00Z under idempotency key opclear-<32 hex> (2 active, 0 pending); nothing more was cleared.
+```
+
+An unknown agent id is exit `18`, `error_code: "agent_unknown"`, and nothing changes. An
+idempotency key already used for a DIFFERENT agent is exit `19`, `error_code:
+"idempotency_key_reused"`, and nothing changes — use a new key, or re-send the ORIGINAL agent id
+under the ORIGINAL key to learn what that clear did.
+
+**Exit codes — `18`-`19` are APPENDED after `invite revoke`'s `17` and are used only by `agent
+clear-sessions`:**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success — including `0` sessions cleared, and a replayed clear. |
+| `1` | Failed for any other reason, including the bus refusing at capacity (`503`, the remembered-key table full): retry later. |
+| `2` | Usage: bad flag, missing or unqualified `-id`, or a malformed idempotency key. Nothing is written. |
+| `7` | The bus could not be reached. |
+| `8` | The bus certificate failed the pin check; nothing was sent. |
+| `9` | The bus refused the operator credential. |
+| `10` | `-identity-dir` is not a usable operator identity. |
+| `18` | The bus has no enrolled agent with that id. Nothing changed. `-json` `error_code`: `agent_unknown`. |
+| `19` | The idempotency key was already used for a different agent. Nothing changed. `error_code`: `idempotency_key_reused`. |
+
+**`--json` shapes.** Success, on **stdout**:
+
+```json
+{"ok":true,"bus_url":"https://…","agent_id":"bus-….agent-1","active_sessions_cleared":2,
+ "pending_challenges_cleared":0,"cleared_at":"<RFC3339Nano>","replayed":false,
+ "idempotency_key":"opclear-…","warnings":["…"]}
+```
+
+`warnings` is omitted when empty. Failure uses the same `{"ok":false,"error":…,"remedy":…,
+"exit_code":N}` shape every other operator subcommand uses, **plus `"error_code"`** for the two
+stable reasons above (omitted for a connection-level failure, exit `7`-`10`, or a bare usage
+error) and **`"idempotency_key"`** — the key the clear was sent under, so a caller can repeat the
+exact same request to learn what happened, present on every failure once a key exists (generated
+or given), including a network failure where the request may never have reached the bus.
+
+**No secret is ever printed** — the bus answers with session counts only, never a token, matching
+`whoami` and `invite list|revoke`.
+
+**This is not something an agent can do.** No agent credential reaches this route or the service
+method behind it (`internal/auth/clearsessions.go`); there is no `agent-busctl` subcommand for it,
+and no path lets one agent clear another agent's sessions.
 
 #### Wiring status — BOTH GAPS ARE CLOSED (`AUTH-10-WIRING`, 2026-08-21)
 
@@ -2677,7 +2771,15 @@ true)` — the same text the human form of `receive` prints — so a control cha
 newline, a tab, a bidi/invisible codepoint, and a stray variation selector all become a space;
 `client/artifact/gitadapter` had already mapped control bytes other than LF/TAB and every
 non-ASCII byte to `'?'` before this, so this does not rely on that staying so. It is still
-sender-influenced diagnostic text — do not act on its content, only display or log it. `"ok": true`
+sender-influenced diagnostic text — do not act on its content, only display or log it.
+**(2026-10-09, `TUI-30`)** `artifacts[].error` and the top-level `error` go through
+`receiveErrorText` before they reach `--json`: `strings.TrimSpace(client.TerminalSafe(s, false))`.
+Both fields can carry git's stderr on a failed check (`gitadapter`'s `read-tree`, `rev-parse` and
+`config` failures), a message from the bus, or a filesystem path, and git's stderr is often several
+lines; the result is always one line, with no control character, tab, newline, bidi/invisible
+codepoint or stray variation selector — the same text the human form of `receive` prints. This is
+the `keepNewlines=false` form, unlike `untrusted_output` above (`true`): an error is one line, a
+`git` check's diagnostic output is not. `"ok": true`
 means the command produced this object, not that every artifact was delivered — branch on
 `exit_code` and each artifact's `outcome`.
 
@@ -3518,7 +3620,7 @@ Exported surface as of 2026-08-02:
 | `KeyRing`, `DirKeyRing` (`NewDirKeyRing`, `MessagingKey`, `Trust`, `List`), `TrustedKey`, `TrustedKeysDirName`, `ErrNoTrustedKey`, `Config.KeyRing` | (2026-08-07) The local trust store. A `nil` `Config.KeyRing` means a `DirKeyRing` under `<identity-dir>/trusted-keys`; it is **not** a way to turn verification off — a `KeyRing` holding nothing means "this agent trusts nobody" and every message is unverifiable. Fail closed. |
 | `RejectionReason` (+ `RejectedNoTrustedKey`, `RejectedMalformedKey`, `RejectedNoSignature`, `RejectedSignatureEncoded`, `RejectedSignatureLength`, `RejectedNotCanonical`, `RejectedSignatureInvalid`), `RejectedMessage`, `Batch.Rejected` | (2026-08-07) The verification-failure vocabulary. **Declared, json-tagged and stable — but NOT YET PRODUCED**: `Client.Read` does not verify, so `Batch.Rejected` is always empty today. The settled policy these encode, for when the wiring lands: on failure the **cursor ADVANCES**, the **body is DISCARDED** and never handed to the caller, and the event is **recorded loudly** (message id, sender, which check failed). Fail-closed applies to the BODY, not the CURSOR — blocking the cursor would hand anyone who can inject one bad message a permanent DoS against that agent. |
 | `MaxBodyBytes`, `MaxBatchLimit`, `DefaultBatchLimit`, `MaxPollTimeout`, `DefaultPollTimeout` | Protocol limits, pinned literals mirroring the server's own (see `client/messages.go`) |
-| `TerminalSafe(s string, keepNewlines bool) string`, `IsBidiOrInvisible(r rune) bool`, `IsVariationSelector(r rune) bool` | (2026-08-08, `CLI-3-FU-SAFETEXT`; `IsVariationSelector` added 2026-10-02, `TUI-16-FU-VSANDDOCS`) The terminal-output neutralisers, **newly exported** — see below |
+| `TerminalSafe(s string, keepNewlines bool) string`, `IsBidiOrInvisible(r rune) bool`, `IsVariationSelector(r rune) bool`, `IsCombiningMark(r rune) bool` | (2026-08-08, `CLI-3-FU-SAFETEXT`; `IsVariationSelector` added 2026-10-02, `TUI-16-FU-VSANDDOCS`; `IsCombiningMark` added 2026-10-09, `TUI-29`) The terminal-output neutralisers, **newly exported** — see below |
 
 `Identity` is the redacted public half and `Credential` is `Identity` plus the secret seed; the split
 is structural, so no rendering path can marshal a private key by forgetting a redaction step.
@@ -3531,6 +3633,7 @@ is structural, so no rendering path can marshal a private key by forgetting a re
 func TerminalSafe(s string, keepNewlines bool) string
 func IsBidiOrInvisible(r rune) bool
 func IsVariationSelector(r rune) bool
+func IsCombiningMark(r rune) bool
 ```
 
 `TerminalSafe` **REWRITES**, which is right when something must be printed: every C0 control and
@@ -3584,6 +3687,24 @@ hidden payload (`U+E0100`–`U+E01EF` alone is 240 values). `IsVariationSelector
 predicate (`unicode.Is(unicode.Variation_Selector, r)`), exported for the same embedding reason as
 `IsBidiOrInvisible`. `cmd/agent-busctl/watch.go`'s NDJSON `text`-field test applies the same rule by
 disqualifying rather than rewriting — see "When `text` is omitted" below and `AGENT_PROTOCOL.md`.
+
+**The "character passed through unchanged" base also excludes a combining mark (`TUI-29`,
+2026-10-09).** A nonspacing (`Mn`) or enclosing (`Me`) combining mark is passed through by
+`TerminalSafe` like any other visible rune, but it does not count as a base for a variation selector
+that follows it: a selector directly after a mark becomes a space, same as a selector after a
+second selector. Reason: marks stack on one glyph, so an alternation of mark and selector repeated
+after a single base character (e.g. a letter, then `U+0301` and `U+E0100` repeated N times) carries
+roughly 8 bits per pair while every selector choice stays invisible — the same hidden-payload shape
+the rule above already closes for a bare run of selectors, just reachable through marks instead. A
+selector after a character that is itself not a mark, even if that character follows a mark (a
+letter, `U+0301`, a second letter, `U+FE0F`), still qualifies — the base resets on the previous
+rune, not on the whole run. `IsCombiningMark(r rune) bool` (`unicode.In(r, unicode.Mn, unicode.Me)`)
+is the predicate, exported for the same embedding reason as `IsVariationSelector`; callers test
+`IsVariationSelector` first; a variation selector is itself `Mn`, so the two predicates are not
+mutually exclusive without that ordering. `cmd/agent-busctl/watch.go`'s NDJSON `text`-field test
+applies the same rule — see "When `text` is omitted" below and `AGENT_PROTOCOL.md`. A keycap
+sequence (digit + `U+FE0F` + `U+20E3`, the enclosing-mark keycap) is unaffected: the selector there
+follows the digit, not a mark, so `text` still passes it through.
 
 `keepNewlines` is for a message **BODY**, where a newline is content. It must **never** be set for an
 id, a timestamp or an error detail, where a line break is an attempt to forge a second line of
