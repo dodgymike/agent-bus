@@ -646,6 +646,42 @@ aggregates (how many, not who).
 totals; it does not tell them (or you) which specific agent sent what, or your own session's
 expiry. Keep using `agent-busctl liveness`/`watch` for anything about your own state.
 
+## OPERATOR-FACING: `agent-bus operator audit` — read the bus's message audit trail (`ADMIN-7`, added 2026-10-10)
+
+Added 2026-10-10 by `ADMIN-7`. Full contract: `CONTRACTS-CLI.md`. **This is run by an operator, not
+by you.** There is no `agent-busctl` subcommand for it, and no agent credential can reach the
+route behind it. This NARROWS, for the operator principal only, a capability that used to need
+filesystem access to the bus's data directory (`DECISIONS.md` D5, 2026-08-08) — you still cannot
+read it, by any means.
+
+**What this does.** An operator runs
+
+```
+agent-bus operator audit <connection flags> [-after <cursor>] [-limit N] [-json]
+agent-bus operator audit <connection flags> -follow [-interval 2s] [-follow-for <dur>] [-json]
+```
+
+to page through the RUNNING bus's audit trail: for every message the bus wrote, the message id,
+sequence, sender, recipients (or broadcast), the bus path it traversed, the time the bus recorded
+it, its size and its content hash. **It never holds a message body** (invariant 6) — this route has
+no field that could carry one. `-follow` keeps polling and printing new entries as they appear.
+
+**An entry is not proof your message was accepted.** The bus writes the audit record BEFORE the
+WAL commit, so a crash or an aborted write can leave a record for a message that never became
+accepted history. If an operator tells you "the trail shows your message, but the recipient never
+saw it," that is consistent, not a contradiction — use `agent-busctl ack-status` for your own
+delivery proof, not anything an operator reports from this command.
+
+**Why you might hear about this.** An operator diagnosing a stuck conversation may read this
+instead of asking you to replay what you sent — it is the bus's own record of who sent what to
+whom and when, read at the moment the operator asked. It does not give the operator anything about
+your session, your identity's keys, or your message contents.
+
+**Not a substitute for your own tooling.** This command tells an operator what the bus recorded
+about routing; it is not how you check whether your own message was delivered or read
+(`agent-busctl ack-status`) or whether you yourself are still enrolled (`agent-busctl whoami`/
+`liveness`).
+
 ## Global `agent-busctl` flags
 
 Accepted **before or after** the subcommand — both `agent-busctl --json enrol …` and

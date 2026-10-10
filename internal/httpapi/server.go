@@ -383,6 +383,13 @@ type Options struct {
 	// a number and nothing else. nil leaves the status route's agents section
 	// null; the production composition root passes the durable roster's Len.
 	RosterSize func() int
+
+	// AuditDataDir is the data directory whose message audit trail
+	// (bus.audit) GET /v1/operator/audit (ADMIN-7) reads, through
+	// wal.StreamAudit: read-only, no lock, nothing written. The route is
+	// mounted ONLY when this is non-empty AND Operators is set. Empty mounts
+	// nothing, and the path then falls to the agent arm and is refused.
+	AuditDataDir string
 }
 
 // Server is the HTTP surface of the bus. It implements http.Handler, so main
@@ -483,6 +490,13 @@ type Server struct {
 	// rosterSize is Options.RosterSize; read-only after New, may be nil.
 	rosterSize func() int
 
+	// auditDataDir is Options.AuditDataDir. auditSlots bounds concurrent
+	// audit reads and auditWatch holds the torn-tail alarm state; both are
+	// set up by mountOperatorAudit (operatoraudit.go).
+	auditDataDir string
+	auditSlots   chan struct{}
+	auditWatch   auditTailWatch
+
 	// federationExpected records whether this bus has peer records on disk; see
 	// Options.FederationExpected. It is the input GET /v1/readyz uses to tell a
 	// bus that never meant to federate apart from one that meant to and did not
@@ -574,6 +588,7 @@ func New(opts Options) *Server {
 		operators:          opts.Operators,
 		busCertFingerprint: opts.BusCertFingerprint,
 		rosterSize:         opts.RosterSize,
+		auditDataDir:       opts.AuditDataDir,
 	}
 	if s.identity == nil {
 		s.identity = StaticIdentity(DefaultBusID)
@@ -816,6 +831,7 @@ func New(opts Options) *Server {
 	s.mountOperatorInviteAdmin(mux) // INVMINT-5; operatorinvitesadmin.go
 	s.mountOperatorAgents(mux)      // AUTH-7; operatoragents.go
 	s.mountOperatorStatus(mux)      // ADMIN-8; operatorstatus.go
+	s.mountOperatorAudit(mux)       // ADMIN-7; operatoraudit.go
 
 	// The catch-all (CORE-8). Registered LAST for readability only --
 	// http.ServeMux resolves by longest matching pattern, not by registration

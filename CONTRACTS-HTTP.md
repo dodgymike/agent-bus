@@ -77,6 +77,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/operator/agents/sessions/clear` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (AUTH-7, 2026-10-09).** Drops every active session and pending challenge of ONE enrolled agent, at once, so it can re-handshake without a bus restart. ACTION class, same arm as `whoami`/the invite routes. Mounted whenever `Options.Operators` is set (the agent auth service, `Options.Auth`, is always present). NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/sessions/clear` below. |
 | `POST` | `/v1/operator/agents/remove` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (ADMIN-11, 2026-10-10).** Durably removes ONE agent from the roster of the RUNNING bus — AUTH-4's tombstone (the `"agent"` wal kind with `left_at` set), written and fsynced before 200, then a session sweep and a liveness tombstone, in Leave's order. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`. Mounted on the same condition as that route. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/remove` below. |
 | `GET` | `/v1/operator/status` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 401 / 403 / 405 | **NEW (ADMIN-8, 2026-10-10).** In-process counters for the RUNNING bus — messages, agents, operator sessions, invites — as AGGREGATES ONLY: no agent id, operator id, invite id, token, key, certificate fingerprint, file path, listen address or peer bus. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/`agents/remove`. Mounted whenever `Options.Operators` is set. Read-only: no WAL write. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### GET /v1/operator/status` below. |
+| `GET` | `/v1/operator/audit` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 401 / 403 / 405 / 409 / 500 / 503 | **NEW (ADMIN-7, 2026-10-10).** Pages through this bus's message audit trail (`bus.audit`) — METADATA ONLY (invariant 6): message id, sequence, sender, recipients or broadcast, traversed bus path, the time the bus recorded it, size and content hash, plus the record's file index and the WAL prepare index it was written under. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/`agents/remove`/`status`. Mounted only when `Options.Operators` AND `Options.AuditDataDir` are both set — `cmd/agent-bus` passes `-data-dir`. Read-only: no WAL write. An entry means "the bus wrote this audit record", never "the bus accepted this message" (`internal/wal/audit.go` writes it between the WAL prepare and commit) — see `### GET /v1/operator/audit` below. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. `DECISIONS.md` D5 (2026-08-08) is NARROWED for the operator principal only (2026-10-10 ruling, recorded in `DECISIONS.md` "2026-10-10 — ADMIN-7"); agents still never get it. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -3333,3 +3334,125 @@ authenticated` with `request_id`, `method`, `path` and `operator_id`; a refusal 
 INFO/WARN with `request_id`, `method`, `path` and `client_cert_sha256`, never a token. This route
 adds no log line of its own beyond that — a read has no outcome to distinguish (no replay, no
 "already done") the way a write route's log line does.
+
+### GET /v1/operator/audit (ADMIN-7, added 2026-10-10)
+
+Pages through this bus's message audit trail (`bus.audit`) for an authenticated OPERATOR —
+`internal/httpapi/operatoraudit.go`'s `handleOperatorAudit`. `DECISIONS.md` D5 (2026-08-08) kept
+reading the audit trail a co-located filesystem capability; the 2026-10-10 Q1 ruling NARROWED D5
+for the operator principal only — an operator may read it through this route, agents never get it
+(`DECISIONS.md` "2026-10-10 — ADMIN-7"; cite that entry rather than restating its reasoning here).
+
+**Mount condition.** Registered only when `Options.Operators` AND `Options.AuditDataDir` are BOTH
+set — `mountOperatorAudit` needs the data directory to read from; `cmd/agent-bus` passes
+`-data-dir` for `AuditDataDir`. **Not in `/v1/discovery` and not on the unauthenticated allow-list**
+(invariant 3).
+
+**Authentication — ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/
+`agents/remove`/`status`.** Bearer operator token AND the client certificate it is bound to; both
+required, both must name the SAME operator (invariant 11 unnarrowed). An AGENT bearer token
+presented here fails as "not a live operator session": **401**, the fixed `operatorRefusal` body
+every operator-plane auth refusal shares (`{"error":"operator credential refused"}`). A request
+with no client certificate at all is also **401**. A well-formed operator bearer token presented
+over a DIFFERENT operator's client certificate is **403**, the same fixed body. None of these
+disconnects (invariant 10).
+
+**Query, checked AFTER authentication** (so an unauthenticated probe still gets 401/403, never a
+hint the route exists). `limit` (1-1000, default 100) and `after` (an opaque `next_cursor` or
+`skip_cursor` from a previous page), each AT MOST ONCE; anything else — an unknown parameter, a
+repeated one, a malformed value, or a raw query string over 256 bytes — is **400** with the fixed
+body `{"error":"the only query parameters are limit (1-1000) and after (a next_cursor or
+skip_cursor from a previous page), each at most once"}`, which never echoes the query. `GET` only —
+`HEAD` too — any other method is **405**, `Allow: GET, HEAD`.
+
+**What it returns: METADATA ONLY (invariant 6).** Each entry is exactly the audit record's own
+fields — `message_id`, `seq`, `sender`, `broadcast`, `recipients`, `bus_path`, `sent_at`, `size`,
+`content_sha256` — plus the record's position in the trail file (`index`) and the WAL prepare index
+it was written under (`prepare_index`). The trail holds no message body and no field here could
+carry one. `TestOperatorAuditFieldSetIsExhaustive` pins the page, entry and tail key sets;
+`TestOperatorAuditNoBodies` writes bodies into the WAL and asserts none reaches the response.
+
+**"Audited" is not "accepted."** The bus writes the audit record AFTER the WAL prepare and BEFORE
+the WAL commit (`internal/wal/audit.go`), so the trail is a superset of accepted history: a crash or
+an aborted transaction between the two leaves an audit record for a message that was never
+acknowledged. This route does NOT pair entries with WAL commits — doing so would mean scanning
+`bus.wal` per request, which is unbounded. An entry here means only "the bus wrote this audit
+record"; `prepare_index` is returned so an OFFLINE check can pair it with the WAL commit that
+references it. Nothing on this route calls a message accepted.
+
+**Response** — 200, `Cache-Control: no-store`:
+
+```json
+{"entries":[{"message_id":"...","seq":1,"sender":"...","broadcast":false,
+  "recipients":["..."],"bus_path":["..."],"sent_at":"<RFC3339Nano UTC>","size":11,
+  "content_sha256":"<64 hex>","index":1,"prepare_index":1}],
+ "stop":"end","next_cursor":"a1.128.1.2051.9823749","gaps":0,"snapshot_size":256,"tail":null}
+```
+
+Every top-level key is always present. `stop` is one of `end` (everything in the trail was read —
+more may be appended later), `bound` (the page filled; resume at `next_cursor`), `torn-tail` (the
+trail ends partway through a record, usually an append in flight) or `damaged` (a record does not
+verify; nothing at or after it was returned). `gaps` counts holes in the index sequence among the
+entries returned, including one between the cursor's index and the first entry returned — a hole
+is a record the bus's recovery discarded: a loss. `snapshot_size` is the trail's size in bytes when
+this read opened it. `tail` is set only for `torn-tail` and `damaged`, `null` otherwise:
+
+| Tail field | Meaning |
+| --- | --- |
+| `offset` | byte offset of the frame that was not delivered |
+| `reason` | the reader's description; names no file path |
+| `frame_intact` | true when the frame's length was verified, so it can be skipped deliberately with `skip_cursor` (damaged only) |
+| `skip_cursor` | resumes AFTER the damaged frame; empty unless `frame_intact`. Using it is the operator's decision — the route never skips by itself — and the skipped record is then counted as a `gaps` loss on a later page |
+| `first_seen`, `persisted_seconds` | how long this route has seen a torn tail at this offset of this file; empty string / `0` for `damaged` |
+| `alarm` | true once a torn tail has persisted at the SAME offset of the SAME file for at least `OperatorAuditTornTailAlarmAfter` (5s) — damage or a stuck writer, not an append in flight. Computed server-side (one position remembered per process, not per caller) and logged **WARN** once per raising |
+
+`first_seen` is the EARLIER of the first time this process observed the torn tail and the trail
+file's modification time, so a tail that has already sat unchanged for 5s raises the alarm on the
+very FIRST read of it — the route does not wait for a second poll to notice a stale one. The
+remembered torn-tail position is cleared when a later read stops `end` or `bound` past that offset
+in the same file, or stops `end` or `bound` in a different file; a `damaged` stop (including one a
+forged cursor can produce) never clears it. A forged cursor that yields a torn tail at a DIFFERENT
+offset does move the remembered position (an operator credential is needed; a known limit,
+DECISIONS.md ADMIN-7 item 10); the real tail then still alarms on the next read once its file
+mtime is 5s old.
+
+**The cursor and a replaced trail.** `next_cursor` encodes the resume offset, the last delivered
+index, and the trail file's device and inode. On resume the route compares the file at the path
+with the cursor's identity, then passes that identity to the streaming reader as `SameFileAs`, so a
+replacement between the two checks is also caught. A trail rewritten or quarantined since the
+cursor was issued (a new inode) is **409** `audit_stream_replaced`. So is a cursor whose offset is
+past the end of the SAME-inode trail — whether the trail shrank because of the bus's startup repair
+or because it was truncated IN PLACE while the bus kept running, even to below the trail's own
+header; the route checks the current size against the cursor's offset explicitly for this case,
+separately from the streaming reader's own offset check. The remedy for every 409 here is the same:
+restart with no cursor and de-duplicate on `message_id`. The cursor is opaque but not trusted: a
+forged offset can only make the reader report damage at that offset.
+
+**Bounded per request, so the route cannot stall the bus.** `limit` 1-1000 (default 100); the
+streaming reader's frame budget is 1 MiB per request; encoded entries are capped at 768 KiB per page
+(the FIRST entry is always returned regardless of size, so one large record cannot block the
+stream — the largest record the audit writer accepts encodes well under 1 MiB); at most 4
+concurrent reads, a 5th gets **503** with `Retry-After`. The reader takes no lock, opens `bus.audit`
+read-only on its own descriptor, and reads nothing past one `fstat` snapshot of the file size, so
+the bus's writer never waits on a reader. A held read slot is released BEFORE the 200 body is
+written — the page is already assembled in memory by then — so a client that stops reading cannot
+hold a slot open. **No WAL write.**
+
+**Refusals.**
+
+| Status | Body | When |
+| --- | --- | --- |
+| 400 | `{"error":"the only query parameters are limit (1-1000) and after (a next_cursor or skip_cursor from a previous page), each at most once"}` | an unknown or repeated query parameter, a malformed `limit`/`after`, or a raw query string over 256 bytes |
+| 401 | `{"error":"operator credential refused"}` | no bearer token; an agent bearer token (over any certificate); a token presented with no client certificate; any credential that does not authenticate as a live operator session |
+| 403 | `{"error":"operator credential refused"}` | a well-formed operator bearer token presented over a DIFFERENT operator's client certificate than the one it is bound to |
+| 405 | `{"error":"method not allowed"}`, `Allow: GET, HEAD` | any method but GET/HEAD |
+| 409 | `{"error":"the audit trail was replaced or truncated since this cursor was issued; restart with no cursor and de-duplicate on message_id","code":"audit_stream_replaced"}` | the file at the trail's path is not the one the cursor names, or the cursor's offset is past the end of a truncated trail |
+| 500 | `{"error":"the audit trail could not be read; see the bus log"}` | an unexpected read failure; the cause is logged server-side, never returned |
+| 503 | `{"error":"too many audit reads are in progress; retry"}`, `Retry-After` | a 5th concurrent read (`operatorAuditMaxConcurrent`) |
+
+**No WAL record.** A read changes no table, so there is nothing for the append-only log to
+describe. Attribution is the generic operator-arm log line (`## Operator session plane` below).
+This route additionally logs: **INFO** on a read with a non-trivial result (entries returned, a
+torn tail, damage, or gaps); **WARN** once per torn-tail position that has persisted past the alarm
+threshold; **ERROR** once per damaged position — the counted, logged side of invariant 6's "every
+discard is logged loudly and specifically" requirement.

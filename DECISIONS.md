@@ -11079,3 +11079,88 @@ replace it.
 
 No new import beyond `client` (invariant 7); no transport change (invariant 11) — `Health`/`Info`
 already go through the pinned mTLS transport (`client/info.go`'s `unauthenticatedGet` -> `c.do`).
+
+## 2026-10-10 — ADMIN-7: an operator reads the audit trail through `GET /v1/operator/audit` (D5 narrowed, implemented)
+
+Context: D5 (2026-08-08) kept audit reading a co-located filesystem read. The operator's 2026-10-10
+Q1 ruling narrowed it: "the operator principal may read the audit log remotely through an operator
+route ... agents never get it" (posted on task 2147523d; recorded as status in the "2026-10-10 —
+ADMIN: ... (D1-D7 status)" entry above). This entry records the narrowing AS IMPLEMENTED and the
+choices made building it. Invariants read in full: 3, 4, 5, 6, 7, 11.
+
+1. **Who.** `GET /v1/operator/audit` is an operator ACTION route mounted through
+   `mountOperatorRoute` (bearer operator token AND the client certificate it is bound to). An agent
+   credential is refused 401 like on every operator route; the route is not in the discovery
+   document and not on the allow-list. For every caller that is not the operator principal, D5 is
+   unchanged. It is mounted only when `Options.Operators` AND `Options.AuditDataDir` are set;
+   `cmd/agent-bus` passes `-data-dir`. It is pinned in `TestOperatorAuthPlanesDisjoint` (e)'s operator
+   route set.
+2. **What is returned: the audit record's fields and nothing else** (invariant 6): `message_id`,
+   `seq`, `sender`, `broadcast`, `recipients`, `bus_path`, `sent_at`, `size`, `content_sha256`, plus
+   the record's file `index` and its WAL `prepare_index`. No body exists in the trail and no field
+   could carry one. `TestOperatorAuditFieldSetIsExhaustive` pins the page, entry and tail key sets
+   (wire and Go types); `TestOperatorAuditNoBodies` writes bodies into the WAL and asserts none
+   reaches the response.
+3. **"Audited" is not "accepted"; the route does not pair entries with WAL commits.** ADMIN-6's
+   requirement (d) allowed either pairing via `PrepareIndex` or stating precisely what "audited"
+   means. Pairing would need a scan of `bus.wal` for the commit that references each prepare index,
+   which is unbounded per request and conflicts with item 5. So nothing on this route, in the
+   client or in the CLI calls an entry accepted: an entry means "the bus wrote this audit record"
+   (the trail is a superset of committed history, `internal/wal/audit.go`). `prepare_index` is
+   returned so an offline check can pair it.
+4. **Resume and replacement (ADMIN-6 (b)).** The opaque cursor is `a1.<offset>.<after_index>.<dev>.<ino>`.
+   On resume the route `Lstat`s `bus.audit`, compares device and inode with the cursor, then passes
+   that `FileInfo` to `wal.StreamAudit` as `SameFileAs`, so a replacement between the two checks is
+   also caught. A replaced trail, and a cursor past the end of a truncated one
+   (`ErrAuditStreamOffset`), are both `409 audit_stream_replaced`; the remedy for both is a restart
+   with no cursor and de-duplication on `message_id`. A cursor whose offset is past the end of a
+   trail truncated in place (including below its own header) is the same 409. `client.AuditFollower`
+   restarts and de-duplicates, with a memory bounded at 65536 ids: after a restart it is "catching
+   up" and remembers newly delivered ids only once the re-read reaches the end of the trail, so
+   they cannot evict remembered ids the re-read has not reached (the reliability gate showed the
+   first version suppressed nothing on a trail of 65537 records). A second replacement during
+   catch-up remembers the pending ids before the new re-read. Ids older than the last 65536
+   delivered can be delivered again. NOT detected: a same-inode truncate-then-reappend at a bus
+   restart that has grown past the cursor before the next poll (ADMIN-6 documents this limit);
+   filed as a follow-up (a boot id in the cursor). The cursor is not authenticated: it
+   is the operator's own position, and a forged offset can only make the reader report damage at
+   that offset. No MAC was added for it (invariant 9: no bespoke constructions).
+5. **Bounded per request, so the route cannot stall the bus.** `limit` 1..1000 (default 100);
+   `StreamAudit` frame budget 1 MiB; encoded entries capped at 768 KiB per page (the first entry
+   always goes, so one large record cannot block the stream; the largest record the writer accepts
+   encodes under 1 MiB, the client's response limit); at most 4 concurrent reads, the fifth is 503
+   with `Retry-After`. A read slot is released before the 200 body is written, so a client that
+   stops reading cannot hold one. `StreamAudit` takes no lock, opens `bus.audit` read-only on its own
+   descriptor and reads nothing past one fstat snapshot, so the bus's writer never waits on it. No
+   WAL write; `Cache-Control: no-store`.
+6. **Torn tail alarm (ADMIN-6 (a)) is computed by the bus, not each caller.** The route remembers
+   ONE torn-tail position (file identity + offset) and its first-seen time. A torn tail at the same
+   position for at least 5 s (`OperatorAuditTornTailAlarmAfter`) sets `tail.alarm` and logs one WARN.
+   Server-side so the one-shot CLI, `-follow` and the TUI get the same answer without each keeping
+   state across polls. `first_seen` is the earlier of the first sighting and the file's mtime, so a
+   tail that has not changed for 5 s raises the alarm on the FIRST read. It is forgotten only when
+   a read that stops `end` or `bound` passes that offset, or the file changes; a `damaged` stop
+   (which a forged cursor can produce) does not reset it. Damage is logged at ERROR once per
+   position.
+7. **Gaps (ADMIN-6 (c))** are returned per page as `gaps` and printed by the CLI as losses.
+   Damage is never skipped by the bus: a damaged frame whose length was verified (`frame_intact`)
+   carries a `skip_cursor`; passing it is the operator's decision, and the skipped record is then a
+   gap.
+8. **CLI.** `agent-bus operator audit [-after c] [-limit N] [-json]` reads one page and prints
+   `next_cursor`. `-follow [-interval 2s] [-follow-for d]` polls, prints only pages with something
+   new (entries, gaps, duplicates, restart, or a changed stop state), restarts on a replaced trail,
+   rides out up to 5 consecutive transient failures (unreachable, 503) one interval apart -- never
+   a certificate failure (pin mismatch, no/expired/unusable certificate, x509 error), which is
+   reported as a network error by the client but ends `-follow` at once (exit 8 for a pin failure,
+   7 for a raw x509 error) -- waits
+   the interval after a `bound` page whose cursor did not move, and exits 0 on SIGINT/SIGTERM or
+   when `-follow-for` elapses. It never prompts. New exit code **20**: a
+   one-shot `-after` cursor names a replaced or truncated trail (`-follow` restarts instead). Every
+   id printed in human form goes through `client.TerminalSafe`, because the trail accepts any bytes
+   in an id field.
+9. **Wording: `sent_at` is when the bus RECORDED the message**, not when it accepted it, to agree
+   with item 3.
+10. **Known limits left as follow-ups** (gate findings, not blocking): a forged cursor that yields a
+   torn tail at a different offset still moves the remembered torn-tail position (operator
+   credential needed); damage at many forged offsets logs one ERROR each; `gaps` counts holes,
+   not missing records; the same-inode truncate-then-reappend case in item 4.

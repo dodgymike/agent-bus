@@ -252,6 +252,9 @@ func runOperatorCommand(args []string, stdout, stderr io.Writer) int {
 	case "status":
 		// operator_status.go (ADMIN-8).
 		return runOperatorStatus(args[1:], stdout, stderr)
+	case "audit":
+		// operator_audit.go (ADMIN-7).
+		return runOperatorAudit(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorUsage)
 		return exitOperatorOK
@@ -294,10 +297,13 @@ USAGE
                             [-idempotency-key <key>] <whoami's connection flags> [-json]
                             (see: agent-bus operator agent -h)
   agent-bus operator status <whoami's connection flags> [-json]
+  agent-bus operator audit  <whoami's connection flags> [-after <cursor>] [-limit N]
+                            [-follow [-interval <dur>] [-follow-for <dur>]] [-json]
+                            (see: agent-bus operator audit -h)
 
 OFFLINE AND ONLINE. keygen, add, list and revoke are OFFLINE: their authority is
 filesystem access to the data directory, and add/list/revoke need the bus
-STOPPED. whoami, invite, agent and status are ONLINE: their authority is the operator
+STOPPED. whoami, invite, agent, status and audit are ONLINE: their authority is the operator
 credential (the identity directory keygen wrote, registered by add), and they
 need the bus RUNNING. To connect to a running bus as an operator: keygen (operator's machine)
 -> add (bus host, bus stopped, once) -> start the bus -> whoami.
@@ -401,6 +407,8 @@ EXIT CODES
      reach the agent it enrolled, so nothing changed
   17 (invite revoke) a redemption or revocation of that invite is in
      progress; retry
+  20 (audit) the -after cursor names an audit trail that was replaced or
+     truncated; nothing was read. Run again without -after
   Codes 7-10 also apply to invite mint, list and revoke.
 `
 

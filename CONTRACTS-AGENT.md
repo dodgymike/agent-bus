@@ -1164,3 +1164,99 @@ to generate or send, because the call changes nothing. The response carries no a
 id, invite id, token, key, certificate fingerprint, file path, listen address or peer bus; see
 `CONTRACTS-HTTP.md`'s field table for what each field sources and why `TestOperatorStatusLeaksNoConfiguration`
 exists to keep it that way.
+
+## Operator audit — `client.(*Operator).Audit` / `NewAuditFollower` (`ADMIN-7`, 2026-10-10)
+
+Package `client` (`client/operatoraudit.go`, same `Operator` type as `Status`/`RemoveAgent` above).
+Pages through the RUNNING bus's message audit trail through the operator's already-pinned
+mutual-TLS session. It writes nothing durable. The CLI it backs is `agent-bus operator audit`
+(`cmd/agent-bus/operator_audit.go`) — see `CONTRACTS-CLI.md`. The route is `GET
+/v1/operator/audit` (`internal/httpapi/operatoraudit.go`; see `CONTRACTS-HTTP.md` for the full
+field table). This NARROWS, for the operator principal only, the co-located filesystem-only audit
+reading `DECISIONS.md` D5 (2026-08-08) established; an agent credential never reaches it.
+
+```go
+func (o *Operator) Audit(ctx context.Context, opts AuditOptions) (AuditPage, error)
+
+type AuditOptions struct {
+	After string // a next_cursor or skip_cursor from a previous page; "" starts at the beginning
+	Limit int     // 1..AuditMaxLimit (1000); 0 uses the bus default (AuditDefaultLimit, 100)
+}
+
+type AuditEntry struct {
+	MessageID, Sender, ContentSHA256 string
+	Seq, Index, PrepareIndex         uint64
+	Broadcast                        bool
+	Recipients, BusPath              []string
+	SentAt                           time.Time
+	Size                             int64
+}
+
+type AuditPage struct {
+	Entries      []AuditEntry
+	Stop         string // AuditStopEnd | AuditStopBound | AuditStopTornTail | AuditStopDamaged
+	NextCursor   string
+	Gaps         int
+	SnapshotSize int64
+	Tail         *AuditTail // set only for AuditStopTornTail / AuditStopDamaged
+}
+```
+
+**There is no body field, and there must never be one (invariant 6).** `AuditEntry` holds exactly
+the audit record's own fields plus `Index` (position in the trail file; not stable across a
+replaced trail — use `MessageID` or `Seq` for identity) and `PrepareIndex` (the WAL prepare index
+the message was written under).
+
+**An entry is NOT proof of acceptance.** The bus writes the audit record between the WAL prepare
+and the WAL commit, so a crash or an aborted write can leave a record for a message that was never
+acknowledged. `PrepareIndex` is what an OFFLINE check pairs with the WAL commit; nothing in this
+package calls a message accepted.
+
+**Strict decode, checked against the audit writer's own field rules** (`decodeAuditEntry`): a
+missing or unknown key, a null field, an empty or over-long id, a `Recipients` list inconsistent
+with `Broadcast`, an empty or over-long `BusPath`, a `ContentSHA256` that is not 64 lowercase hex,
+or entries out of index order all fail the call with `client.KindServer` — never a partial
+`AuditPage` returned alongside an error. A `404` is `client.KindVersionSkew`: the bus predates
+`ADMIN-7` and does not serve the route at all.
+
+**A replaced or truncated trail is `ErrorCodeAuditStreamReplaced` (HTTP 409).** The remedy is to
+restart with `After: ""` and de-duplicate on `MessageID` — `AuditFollower` (below) does both.
+
+**401 re-handshakes once, then `KindAuth`**, the same single-retry rule every other `Operator`
+method follows through the shared `authed` helper. `Audit` has no idempotency key and no
+multi-attempt retry policy — the call writes nothing, so a caller that hits a transient failure
+(network error, `503`) simply calls `Audit` again.
+
+**`AuditFollower` (`NewAuditFollower(after, limit)` / `(*AuditFollower).Next(ctx)` /
+`.Cursor()`)** is the resume-restart-deduplicate rule packaged for a poller: on
+`ErrorCodeAuditStreamReplaced` it restarts from the beginning ONCE within one `Next` call and drops
+entries whose `MessageID` was already delivered, remembering up to `MaxAuditFollowerSeen` (65536)
+ids (oldest evicted first). A torn tail or damage is returned as a page (`Stop`, `Tail`), never as
+an error — the position stays before it, so polling `Next` again re-reads it, and the bus's
+`Tail.Alarm` reports a torn tail that persists. `Next` never follows a `SkipCursor` by itself; that
+is always the caller's decision. Backs `agent-bus operator audit -follow` and is available to any
+embedder for the same reason the rest of `client` is importable (invariant 7).
+
+**Catch-up after a restart: newly delivered ids are held, not remembered, until the re-read
+reaches the end.** The call that detects the replacement sets `AuditFollowPage.Restarted` and
+begins "catching up": while catching up, every id this run has not seen before is still DELIVERED
+(returned in `Entries`) but is only placed in a PENDING list, not yet committed into the
+de-duplication memory. Catching up ends — and the whole pending list is committed at once — only
+when a re-read reaches a page whose `Stop` is not `AuditStopBound` (i.e. `end`, `torn-tail` or
+`damaged`). This exists because committing each id as soon as it is seen would let a large
+catch-up re-read EVICT memory of ids from before the restart that the re-read has not reached
+yet — the reliability gate reproduced exactly that: on a trail of 65537 records the first version
+of this code suppressed nothing at all. One consequence worth knowing: a page delivered DURING
+catch-up (not the restart page itself) can still report `Duplicates > 0` against memory held from
+before the restart, with `Restarted` false on that page — see `CONTRACTS-CLI.md`'s `operator
+audit` human/`--json` output for how that is shown. A second: of a trail of N records, every id
+among the LAST `MaxAuditFollowerSeen` delivered before a restart is suppressed on redelivery; an id
+OLDER than that can be delivered again — the follower's memory is bounded, not the trail's. A
+third: if the trail is replaced AGAIN while catching up, the pending ids are committed to memory
+before the new re-read starts, so they are not delivered a second time.
+
+**No secret in, no secret out.** The response carries no token, no key, no certificate
+fingerprint, no file path and no listen address — only ids the bus already recorded for routing
+(`MessageID`, `Sender`, `Recipients`, `BusPath`). This package does not print them; a caller that
+prints them must pass them through `client.TerminalSafe` first, because the trail accepts any bytes
+there (`agent-bus operator audit` does).

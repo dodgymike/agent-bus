@@ -1659,7 +1659,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions|remove|status` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10), `status` by `ADMIN-8` (2026-10-10))
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions|remove|status|audit` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10), `status` by `ADMIN-8` (2026-10-10), `audit` by `ADMIN-7` (2026-10-10))
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1687,6 +1687,9 @@ agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
 agent-bus operator agent remove [-id] <bus-id>.<name>-<n> -reason <text>
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
 agent-bus operator status <whoami's connection flags> [-json]
+agent-bus operator audit  <whoami's connection flags> [-after <cursor>] [-limit N] [-json]
+agent-bus operator audit  <whoami's connection flags> -follow [-after <cursor>] [-limit N]
+                          [-interval 2s] [-follow-for <dur>] [-json]
 ```
 
 `keygen`, `add`, `list` and `revoke` are on the **server** binary, not `agent-busctl` — the minting
@@ -1723,6 +1726,13 @@ RUNNING roster, which an offline command cannot touch.
 `client.Operator` type (`client.Operator.Status`, `client/operatorstatus.go`) — see `#### operator
 status` below. It writes nothing: there is no offline form because there is nothing offline to
 read — the counters it reports exist only in the RUNNING bus's memory.
+**`audit` (`ADMIN-7`, 2026-10-10) is ONLINE too**, same connection plumbing and the same
+`client.Operator` type (`client.Operator.Audit`, `client/operatoraudit.go`) — see `#### operator
+audit` below. It writes nothing. This NARROWS, for the operator principal only, the co-located
+filesystem-only audit reading `DECISIONS.md` D5 (2026-08-08) established; agents still never get
+it. **`audit` has no offline form, and none is needed**: reading a STOPPED bus's trail from the
+data directory is already `agent-bus log` (above); `audit` is for the different case — an operator
+reading a RUNNING bus's trail over HTTPS, without filesystem access to the data directory at all.
 
 #### `keygen` and `add` are separate on purpose
 
@@ -2408,6 +2418,134 @@ deliberately absent (liveness counts, the WAL index).
 `Health`/`Info`/`Discovery`) is a DIFFERENT, unauthenticated command that reports a bus's identity
 before enrolment — it shares a name but not a route, a credential, or a response shape with this
 one.
+
+#### `operator audit` — read the running bus's message audit trail (`ADMIN-7`, 2026-10-10)
+
+```
+agent-bus operator audit <connection flags> [-after <cursor>] [-limit N] [-json]
+agent-bus operator audit <connection flags> -follow [-after <cursor>] [-limit N]
+                          [-interval 2s] [-follow-for <dur>] [-json]
+```
+
+Source: `cmd/agent-bus/operator_audit.go`, dispatched from `operator.go`'s `audit` case. ONLINE,
+same connection plumbing and session cache as `whoami`/`invite list|revoke`/`agent
+clear-sessions`/`agent remove`/`status` (`client.Operator.Audit`, `client.Operator.NewAuditFollower`,
+`client/operatoraudit.go`) — there is no separate handshake. Calls `GET /v1/operator/audit`. Takes
+no data-directory lock: it goes over HTTPS to a RUNNING bus. **It writes nothing durable** and
+**never prompts**.
+
+**Connection flags — identical to `whoami`'s**, with identical env fallbacks (`-bus-url`,
+`-bus-fingerprint`, `-operator-id`, `-identity-dir`, `-timeout`).
+
+**One-shot (default)** reads ONE page from `-after` (or the start of the trail) and prints it, with
+the next cursor to resume from. `-follow` instead polls every `-interval` (default `2s`,
+`500ms`-`1m`) from `-after`, prints only pages with something new (entries, gaps, duplicates, a
+restart, or a changed stop state), restarts from the beginning of the trail when it has been
+replaced (dropping entries already printed, de-duplicated on `message_id`, bounded at
+`client.MaxAuditFollowerSeen` 65536 ids — see the catch-up note in `CONTRACTS-AGENT.md`'s
+`AuditFollower` section), and runs until interrupted (`SIGINT`/`SIGTERM`, exit `0`) or until
+`-follow-for` elapses. `-interval` and `-follow-for` require `-follow`. In one-shot mode a `-after`
+cursor naming an already-replaced or truncated trail is **exit `20`**, not a usage error (`2`) —
+the cursor is well-formed, it is the TRAIL that no longer matches it; `-follow` restarts by itself
+instead of failing.
+
+**`-follow` rides out transient failures and paces itself.** Up to `operatorAuditFollowRetries` = 5
+CONSECUTIVE transient failures — the bus unreachable, or `503` because its audit read slots are
+busy — are retried one `-interval` apart, each with a `warning:` line on stderr naming the attempt
+count; a 6th consecutive one, or any non-transient failure, ends `-follow` with that failure's exit
+code. A certificate failure — pin mismatch, no certificate, an expired or unusable pinned
+certificate, or an x509 verification error — is reported by the client as a network error but is
+NEVER retried: it ends `-follow` at once — exit `8` for the four pin failures, exit `7` for a raw
+x509 verification error (the same codes the one-shot command uses). Any successful poll resets the consecutive-failure count to zero. After a `bound` page whose
+cursor MOVED, the next poll runs immediately, with no wait — the trail is known to have more to
+read right away; every other case (`end`, `torn-tail`, `damaged`, or a `bound` page whose cursor did
+NOT move) waits the full `-interval` before polling again.
+
+An entry is an AUDIT RECORD the bus wrote, not proof the message was accepted — see `client.AuditEntry`
+and `### GET /v1/operator/audit` in `CONTRACTS-HTTP.md`. `-recipient`-style filtering does not
+exist on this command; every id printed in human output is passed through `client.TerminalSafe`,
+because the trail accepts any bytes in an id field.
+
+Human output on success (one-shot):
+
+```
+Audit trail of https://127.0.0.1:8443: 1 entries, stop end
+2026-10-10T12:00:00Z seq 7 alice.a-1 -> bob.b-1 size 11 sha256 <64 hex> id <msg id> path bus-1 prepare 7
+next cursor: a1.128.1.2051.9823749
+```
+
+(`sent_at` is formatted with Go's `time.RFC3339Nano`, which DROPS trailing fractional zeros — a
+whole second prints `...12:00:00Z`, never `...12:00:00.000000000Z`.)
+
+A `gaps` count above zero prints `WARNING: N gap(s) in the trail: records the bus discarded at
+recovery (losses)`. A `torn-tail` stop prints the offset and, once `tail.alarm` is true, an
+`ALARM:` line instead of the ordinary "an append in flight, so far" line. A `damaged` stop prints a
+`WARNING:` line and, when `frame_intact`, the `-after` value that skips that one record (noting the
+skip is then a loss). `-follow` prints a `WARNING:` line on every restart, naming how many
+already-printed entries were dropped as duplicates. Duplicates can also appear on a LATER page
+that is not itself the restart:
+only the FIRST page read after a replacement sets `Restarted`, but if the new trail is bigger than
+one page, catching up takes several `Next` calls, and any of those later pages can still repeat an
+id this run already remembered from before the replacement. Such a page prints the plainer `N
+entries already printed were skipped`, with no `WARNING:` prefix, because it is not itself a
+restart.
+
+**Exit codes — the shared `agent-bus operator` table (`0`, `1`, `2`, `7`-`10`); `20` is APPENDED
+by `ADMIN-7`, specific to this command:**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success (including a clean `-follow` stop on `SIGINT`/`SIGTERM` or `-follow-for`). |
+| `1` | Failed for any other reason, including a bus that predates `ADMIN-7` (the route answers 404) and a malformed or incomplete answer. |
+| `2` | Usage: bad flag, an unexpected bare argument, `-limit` outside `1`-`1000`, `-interval`/`-follow-for` given without `-follow`, `-interval` outside `500ms`-`1m`, or a negative `-follow-for`. |
+| `7` | The bus could not be reached. |
+| `8` | The bus certificate failed the pin check; nothing was sent. |
+| `9` | The bus refused the operator credential. |
+| `10` | `-identity-dir` is not a usable operator identity. |
+| `20` | **One-shot only.** The `-after` cursor names a trail that was replaced or truncated. Nothing was read. Run again without `-after` and de-duplicate on `message_id` — or use `-follow`, which restarts by itself. |
+
+**`--json` shape.** One-shot success, on **stdout**:
+
+```json
+{"ok":true,"bus_url":"https://127.0.0.1:8443",
+ "page":{"entries":[{"message_id":"...","seq":7,"sender":"...","broadcast":false,
+   "recipients":["..."],"bus_path":["..."],"sent_at":"<RFC3339Nano UTC>","size":11,
+   "content_sha256":"<64 hex>","index":7,"prepare_index":7}],
+   "stop":"end","next_cursor":"a1.128.1.2051.9823749","gaps":0,"snapshot_size":256,"tail":null},
+ "warnings":["…"]}
+```
+
+`-follow -json` prints one such object per line (NDJSON), only for a page with something new
+(entries, gaps, duplicates, a restart, or a changed stop state). `restarted` and `duplicates` are
+`omitempty` on `operatorAuditResult` — present only when `true` / non-zero respectively — and
+`duplicates` can be set with `restarted` absent, on a later catch-up page (see above). Failure uses
+the same `{"ok":false,"error":…,"remedy":…,"exit_code":N,"warnings":…}` shape every other operator
+subcommand uses; there is no `error_code` and no `idempotency_key` on this command's failures — it
+sends no idempotency key, because it writes nothing to retry.
+
+**`page` is `client.AuditPage` verbatim** (`CONTRACTS-AGENT.md`'s client reference has the full
+type). Three field quirks worth calling out because the shapes are easy to get wrong reading the
+struct alone:
+- `page.tail` is `null` except for `stop` `torn-tail`/`damaged`; when present it is
+  `client.AuditTail`, and for a **damaged** tail `first_seen` is NOT omitted — it is Go's
+  zero-value `time.Time`, which marshals as `"0001-01-01T00:00:00Z"` (the bus sends no
+  `first_seen` for `damaged`; only `torn-tail` carries a real one).
+- `tail.skip_cursor` is `omitempty`: absent entirely (no empty-string key) unless the bus offered
+  one, which only happens for `damaged` with `frame_intact` true.
+- `page.entries[].sent_at` is Go's `time.RFC3339Nano`, which drops trailing fractional zeros —
+  see the human-output note above; the same rule applies here.
+
+**No secret is ever printed** — entries are exactly the audit record's own fields (message id,
+sequence, sender, recipients/broadcast, bus path, time, size, content hash, index, prepare index),
+never a token, an operator id beyond the one authenticating, or a file path. See `### GET
+/v1/operator/audit` in `CONTRACTS-HTTP.md` for the full field table and the torn-tail/damaged
+semantics.
+
+**This is not something an agent can do.** No agent credential reaches this route; there is no
+`agent-busctl` subcommand for it. `agent-bus log` (above) remains the OFFLINE way to read a
+stopped bus's trail with filesystem access; this command is the ONLINE, operator-only way to read a
+RUNNING bus's trail remotely — narrower, per `DECISIONS.md` D5 as amended 2026-10-10, than
+filesystem access, because it never reaches an agent.
 
 #### Wiring status — BOTH GAPS ARE CLOSED (`AUTH-10-WIRING`, 2026-08-21)
 

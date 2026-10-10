@@ -128,6 +128,9 @@ func newOpRig(t *testing.T) *opRig {
 		Logger:    lg,
 		Auth:      agents,
 		Operators: ops,
+		// Mounts GET /v1/operator/audit (ADMIN-7) so (e) pins it. Nothing in
+		// this rig reads the directory; it holds no trail.
+		AuditDataDir: t.TempDir(),
 	})
 	hs := httptest.NewUnstartedServer(srv)
 	hs.TLS = &tls.Config{ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12}
@@ -650,10 +653,12 @@ func TestOperatorAuthPlanesDisjoint(t *testing.T) {
 		// (ADMIN-11) are mounted whenever an operator service is: they need
 		// only the agent auth service, which every server has.
 		// RouteOperatorStatus (ADMIN-8) is mounted whenever an operator service
-		// is: each counter section it cannot fill is null. Adding a route here
+		// is: each counter section it cannot fill is null.
+		// RouteOperatorAudit (ADMIN-7) is mounted when an operator service AND
+		// Options.AuditDataDir are set; this rig sets both. Adding a route here
 		// is a deliberate change to the operator surface and goes through the
 		// security gate.
-		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove, RouteOperatorStatus}
+		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove, RouteOperatorStatus, RouteOperatorAudit}
 		sort.Strings(wantOps)
 		gotOps := r.srv.OperatorRoutes()
 		if strings.Join(gotOps, "\n") != strings.Join(wantOps, "\n") {

@@ -2231,6 +2231,10 @@ func run(cfg Config) error {
 		// The roster size GET /v1/operator/status (ADMIN-8) reports as
 		// agents.enrolled. A count only: the route never sees the roster.
 		RosterSize: authRoster.Len,
+		// The data directory whose bus.audit GET /v1/operator/audit (ADMIN-7)
+		// pages through for an authenticated operator, read-only through
+		// wal.StreamAudit (no lock, nothing written). Agents never reach it.
+		AuditDataDir: cfg.DataDir,
 		// Makes an invite PRESENTED to /v1/enroll redeemable, atomically with the
 		// enrolment.
 		//

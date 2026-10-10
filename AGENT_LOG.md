@@ -10292,3 +10292,49 @@ the fixes) -> documentation. No tier skipped. Follow-up filed: `TUI-22-FU-MONITO
 (a9838aec-b2b8-46e8-889c-daea4173d504) for the monitor.go counters row. Full suite
 `go test -race -count=1 ./... -timeout 40m` at working tree @ 5147753 after the fixes: exit 0, 23
 packages ok.
+
+## 2026-10-10 — ADMIN-7: `GET /v1/operator/audit`, `client.Operator.Audit` + `AuditFollower`, `agent-bus operator audit` (2147523d-2f2c-4d33-bfce-e892b0010a64, feature-runner)
+
+Task: let the operator principal (and later the TUI audit pane, TUI-35) read the running bus's
+message audit trail over an operator-authenticated route, per the operator's 2026-10-10 Q1 ruling
+narrowing D5; agents never. Invariants read in full: 3, 4, 5, 6, 7, 11. Decision record:
+DECISIONS.md "2026-10-10 — ADMIN-7".
+
+Chain: spec-keeper (in_progress) -> implementer work by feature-runner (route over
+`wal.StreamAudit`, client, CLI, first tests) -> test-engineer (six mutations; found the entry-byte
+cap untested and added `TestOperatorAuditEntryByteCapSplitsPage`, gaps-across-pages, concurrent
+writer under -race, HEAD) -> documentation (AGENT_PROTOCOL.md, CONTRACTS-HTTP/CLI/AGENT.md) ->
+reviewer PASS with 6 non-blocking findings -> reliability-reviewer CHANGES-REQUIRED (AuditFollower
+de-dup suppressed nothing on a trail > 65536 records; -follow exited on any error; alarm needed two
+polls; slot held through the write; sent_at "accepted" wording) -> security PASS with LOW-1..3.
+Fixed: follower catch-up de-dup; -follow transient retry and no-progress wait; mtime-based
+first-read alarm; slot released before write; "recorded" wording; damaged stop no longer resets the
+alarm; 409 for a cursor past a shrunk trail; doc corrections. Reliability round 2
+CHANGES-REQUIRED: -follow retried pin failures (they are KindNetwork); second restart during
+catch-up re-delivered pending ids. Both fixed, each new test observed RED under mutation.
+Reviewer re-verify PASS (N1 vacuous test strengthened and observed RED; N3/N4 doc wording fixed).
+Final verdicts: reviewer PASS, reliability-reviewer PASS (round 3), security PASS (delta re-verify).
+
+Security ran (not skipped): product code plus a guard file
+(`internal/httpapi/operatorsession_invmint8_test.go`, `TestOperatorAuthPlanesDisjoint` pinned
+operator-route set, `RouteOperatorAudit` added). No tier skipped.
+
+Journal note: three notes posted on this task at 2026-10-10T09:57:01 (a `security` ADMIN-10 report,
+a `reviewer` CHANGES-REQUESTED about TERMINAL-RESTART, a `reviewer` model note) were sent from stale
+shared scratch files by the first reviewer pass and are NOT about ADMIN-7; the reviewer re-verify
+response note says so.
+
+Proof: `bash scripts/proof-check.sh 'go test -race -count=1 -run "TestOperatorAudit" ./internal/httpapi ./client ./cmd/agent-bus'`.
+End-to-end: `TestOperatorAuditOnline` drives the compiled `agent-bus` and `agent-busctl` binaries
+against a running bus (enrol two agents by operator-minted invites, three sends, one-shot -json,
+paging, human output, foreign cursor exit 20, -follow picking up a late send, SIGINT exit 0).
+
+Follow-ups (filed by spec-keeper): boot id in the cursor (same-inode truncate-then-reappend);
+gap count is holes not records; forged-cursor alarm position / per-offset ERROR noise; audit
+alarm on operator status. Also noted, not filed: `auditFollowTransient` copies the client's
+unexported pin/certificate error list (an exported `client` helper would remove the copy).
+
+Files: internal/httpapi/{operatoraudit.go,operatoraudit_test.go,operatoraudit_fixes_test.go,
+server.go,operatorsession_invmint8_test.go}, client/{operatoraudit.go,operatoraudit_test.go},
+cmd/agent-bus/{operator_audit.go,operator_audit_test.go,operator.go,main.go}, DECISIONS.md,
+AGENT_LOG.md, AGENT_PROTOCOL.md, CONTRACTS-{HTTP,CLI,AGENT}.md.
