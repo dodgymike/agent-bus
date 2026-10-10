@@ -223,6 +223,37 @@ func TestTUIFleetBusErrorIsShownNotOmitted(t *testing.T) {
 	}
 }
 
+// TestTUIFleetHealthVersionErrorsAreTerminalSafe: Health and Info errors are
+// bus-supplied text, same as the connect-failure errText covered by
+// TestTUIFleetBusErrorIsShownNotOmitted above, but reach the view through the
+// separate healthErr/versionErr fields and a different render branch
+// (fleetRow's "· health unavailable: …" / "· version unavailable: …"
+// segments). A malicious or compromised bus could use either field to inject
+// terminal escapes (clear screen, set window title, BEL) into an operator's
+// terminal; both must be neutralised the same way errText is.
+func TestTUIFleetHealthVersionErrorsAreTerminalSafe(t *testing.T) {
+	bad := &fleetFakeBus{
+		agents:    1,
+		healthErr: "health dial refused \x1b[2J\x1b]0;pwned\x07",
+		infoErr:   "info dial refused \x1b[2J\x1b]0;pwned\x07",
+	}
+	h := fleetHarness(t, []fleetMember{
+		{name: "bad", bus: bad, busID: "bus-b", agentID: "bus-b.me"},
+	}, time.Second, time.Hour)
+	h.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'6'}})
+	h.until("the bad bus to complete a poll", func(m model) bool { return m.fleet.members[0].polls >= 1 })
+	v := h.m.View()
+	if !strings.Contains(v, "health unavailable: health dial refused") {
+		t.Fatalf("the health failure's surviving text is not shown:\n%s", v)
+	}
+	if !strings.Contains(v, "version unavailable: info dial refused") {
+		t.Fatalf("the version failure's surviving text is not shown:\n%s", v)
+	}
+	if strings.Contains(v, "\x1b]0;") || strings.Contains(v, "\x1b[2J") || strings.Contains(v, "\x07") {
+		t.Fatalf("control sequences from healthErr/versionErr reached the view: %q", v)
+	}
+}
+
 // TestTUIFleetStaleHealthNotShownWhenUnreachable: a bus that answered once
 // (recording a health status and version) and is now UNREACHABLE must not
 // keep showing that earlier poll's health/version text beside the warning —

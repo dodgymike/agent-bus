@@ -588,6 +588,10 @@ func (st *opAgentState) removeDone(msg opRemoveAgentMsg) {
 		return r.RemovedAt.UTC().Format("2006-01-02 15:04:05Z")
 	}
 	switch {
+	case msg.err == nil && msg.res.Replayed && msg.res.AlreadyRemoved:
+		f.outcome = "agent " + id + ": this is a replay of an earlier attempt of this request whose answer was lost. " +
+			"That earlier attempt found the agent had already left the roster at " + at(msg.res) +
+			" (an earlier removal or its own leave); the bus wrote nothing. Nothing more was changed."
 	case msg.err == nil && msg.res.Replayed:
 		f.outcome = "agent " + id + ": ALREADY removed by an earlier attempt of this request whose answer was lost (removed at " +
 			at(msg.res) + fmt.Sprintf(", %d session(s) dropped). Nothing more was changed.", msg.res.SessionsDropped)

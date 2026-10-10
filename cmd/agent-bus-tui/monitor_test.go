@@ -178,14 +178,27 @@ func TestTUIMonitorModel(t *testing.T) {
 	t.Run("unavailable data names its owner", func(t *testing.T) {
 		rows := monitorRows(baseState(), 100, 0)
 		// health is no longer unavailable: TUI-20 renders it from
-		// client.Health/Info (TestTUIMonitorHealth).
+		// client.Health/Info (TestTUIMonitorHealth). counters is no longer
+		// unavailable either (see the next subtest): only telemetry still has
+		// no accessor anywhere.
 		for _, want := range []struct{ label, owner string }{
-			{"counters", "ADMIN-8"}, {"telemetry", "ADMIN-C3"},
+			{"telemetry", "ADMIN-C3"},
 		} {
 			r := rowWith(t, rows, want.label+" ")
 			if !strings.Contains(r.text, "unavailable") || !strings.Contains(r.text, want.owner) {
 				t.Errorf("%s row %q: want unavailable + %s", want.label, r.text, want.owner)
 			}
+		}
+	})
+
+	t.Run("counters data points at the operator view, not 'unavailable'", func(t *testing.T) {
+		rows := monitorRows(baseState(), 100, 0)
+		r := rowWith(t, rows, "counters ")
+		if strings.Contains(r.text, "unavailable") {
+			t.Errorf("counters row %q: still claims unavailable, but TUI-22 added an accessor (ADMIN-8)", r.text)
+		}
+		if !strings.Contains(r.text, "operator view") || !strings.Contains(r.text, "key 5") || !strings.Contains(r.text, "ADMIN-8") {
+			t.Errorf("counters row %q: want it to point at the operator view's status pane (key 5, then s) and name ADMIN-8", r.text)
 		}
 	})
 

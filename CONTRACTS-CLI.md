@@ -169,9 +169,9 @@ Three binaries live here:
   invariant 11's pinned mutual TLS and the mTLS/session-token cross-check apply to it exactly as
   they do to `agent-bus operator whoami`, through the same `client.Operator` (never a hand-written
   request, invariant 7). From the configured operator view, `m` mints an invite, `i` lists invites,
-  `d` (inside the list) revokes the selected one, `c` clears one agent's sessions, and `s` shows the
-  bus's status — see "Minting an invite is wired", "Listing and revoking invites", "Clearing one
-  agent's sessions" and "Bus status" below. The
+  `d` (inside the list) revokes the selected one, `c` clears one agent's sessions, `s` shows the
+  bus's status, and `x` removes one from the roster — see "Minting an invite is wired", "Listing and
+  revoking invites", "Clearing one agent's sessions", "Bus status" and "Removing an agent" below. The
   `--help` text for key `5` (`cmd/agent-bus-tui/main.go`) still names only the first three: "mint
   (m), list (i) and revoke (d in the list, with a required reason and a y confirmation)" — it has
   not been updated for `c` (`TUI-34`).
@@ -490,9 +490,13 @@ Three binaries live here:
 
   Outcomes, shown next to the agent id: REMOVED, with the dropped-session count, the time, and a
   reminder the id is never reused; the agent had already left the roster (`AlreadyRemoved` — an
-  earlier removal or its own leave) — nothing written; ALREADY removed by an earlier attempt of this
-  request whose answer was lost (`Replayed`) — the ORIGINAL counts are shown, nothing more changed;
-  unknown agent (`client.ErrorCodeAgentUnknown`, 404) — nothing changed; the idempotency key was
+  earlier removal or its own leave) — nothing written; a replay of an earlier attempt of this
+  request whose answer was lost, where that earlier attempt itself performed the removal
+  (`Replayed` without `AlreadyRemoved`) — the ORIGINAL session count and time are shown, nothing
+  more changed; a replay whose earlier attempt instead found the agent already gone (`Replayed`
+  with `AlreadyRemoved`) — says so, with no session count claimed, since that earlier attempt's
+  tombstone commit may or may not have run a session sweep, nothing more changed; unknown agent
+  (`client.ErrorCodeAgentUnknown`, 404) — nothing changed; the idempotency key was
   reused for a different id or reason (`client.ErrRemoveAgentKeyReused`, 409) — nothing removed, the
   next attempt takes a new key; no conclusive answer — the bus may or may not have removed it,
   retrying by confirming again is safe; any other refusal — the bus's own message and remedy. Every

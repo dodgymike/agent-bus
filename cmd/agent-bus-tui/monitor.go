@@ -21,11 +21,15 @@ package main
 //     so this pane cannot show a body, this principal's or anyone else's.
 //   - health: client.Health and client.Info (ADMIN-2), polled on the
 //     roster's cadence with their own deadline (TUI-20, monitor_health.go).
-//   - status counters, telemetry: NOT AVAILABLE. client/ offers no accessor
-//     for either, and this epic does not invent bus routes for the UI's
-//     convenience. Each is drawn as an explicit "unavailable" row naming the
-//     task that owns the datum; the follow-up TUI tasks that render them are
-//     blocked on those owners.
+//   - status counters: available, but not from THIS view. TUI-22 added an
+//     operator-view status pane (key 5, then s) over client.(*Operator).Status
+//     (ADMIN-8); that route is operator-only (invariant 3), and the monitor
+//     runs as the agent identity, so it cannot call it itself. The counters
+//     row points there instead of claiming no accessor exists.
+//   - telemetry: NOT AVAILABLE. client/ offers no accessor, and this epic does
+//     not invent bus routes for the UI's convenience. It is drawn as an
+//     explicit "unavailable" row naming the task that owns the datum; the
+//     follow-up TUI task that renders it is blocked on that owner.
 //
 // # Invariant 6
 //
@@ -80,10 +84,13 @@ const (
 	monitorErrMax = 200
 )
 
-// Owners of the data this view cannot show yet. The text is what the operator
-// sees; the follow-up TUI tasks carry the blocks edges.
+// Data this view's own table draws a row for but does not fetch itself. The
+// text is what the operator sees; the follow-up TUI tasks carry the blocks
+// edges. counters points elsewhere (the operator view has an accessor,
+// ADMIN-8/TUI-22; this view's identity cannot call it, invariant 3); telemetry
+// has no accessor anywhere yet and stays "unavailable".
 var monitorUnavailable = []struct{ label, why string }{
-	{"counters", "unavailable: client/ has no status-counter accessor (ADMIN-8)"},
+	{"counters", "see the operator view's status pane: key 5, then s (ADMIN-8, TUI-22)"},
 	{"telemetry", "unavailable: no telemetry lease stream (ADMIN-C3)"},
 }
 

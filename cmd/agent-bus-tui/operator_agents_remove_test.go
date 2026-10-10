@@ -455,6 +455,27 @@ func TestTUIOperatorRemoveAgentSurfacesRefusal(t *testing.T) {
 		}
 	})
 
+	t.Run("no conclusive answer, and the original attempt found the agent already gone: no session(s) dropped claimed", func(t *testing.T) {
+		f := &fakeAgentRemover{}
+		f.queue(removeErr(&client.Error{Kind: client.KindNetwork, Op: "operator agent remove", Message: "connection reset"}),
+			removed(removeTestAgent, 0, true, true))
+		h := removeHarness(t, f)
+		confirmRemove(h, f, removeTestAgent, "decommissioned")
+		out := confirmRemove(h, f, removeTestAgent, "decommissioned")
+		if !strings.Contains(out, removeTestAgent) {
+			t.Fatalf("replay-of-already-removed outcome %q: missing the agent id", out)
+		}
+		if !strings.Contains(out, "replay") || !strings.Contains(out, "answer was lost") {
+			t.Fatalf("replay-of-already-removed outcome %q: does not say this is a replay of a lost answer", out)
+		}
+		if !strings.Contains(out, "already left the roster") {
+			t.Fatalf("replay-of-already-removed outcome %q: does not say the original attempt found it already gone", out)
+		}
+		if strings.Contains(out, "session(s) dropped") {
+			t.Fatalf("replay-of-already-removed outcome %q: wrongly claims session(s) dropped", out)
+		}
+	})
+
 	t.Run("busy (503 after the client's retries) keeps the key", func(t *testing.T) {
 		f := &fakeAgentRemover{}
 		f.queue(removeErr(&client.Error{Kind: client.KindServer, Status: 503, Message: "the bus is busy"}),

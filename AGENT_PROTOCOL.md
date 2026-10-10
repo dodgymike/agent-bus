@@ -473,8 +473,9 @@ problem plus the same setup commands. Fully configured, it runs the same `WhoAmI
 
 From the configured view: `m` mints an invite (a two-field form — label, capped at 128 bytes; TTL, a
 Go duration or empty for the bus default), `i` lists invites, `d` inside that list revokes the
-selected one after a required reason and a `y` confirmation, and `c` clears one enrolled agent's
-sessions. Mint/list/revoke are the same operations as `agent-bus operator invite mint` / `list` /
+selected one after a required reason and a `y` confirmation, `c` clears one enrolled agent's
+sessions, and `x` removes one from the roster (a separate, destructive action — see below).
+Mint/list/revoke are the same operations as `agent-bus operator invite mint` / `list` /
 `revoke` above; `c` is the same operation as `agent-bus operator agent clear-sessions` (`AUTH-7`,
 below) — the operator types the agent's fully-qualified id, confirms with `y`, and the view shows
 the bus's answer (cleared, already cleared, unknown agent, or a refusal) next to that id. All four

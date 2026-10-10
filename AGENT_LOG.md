@@ -10338,3 +10338,127 @@ Files: internal/httpapi/{operatoraudit.go,operatoraudit_test.go,operatoraudit_fi
 server.go,operatorsession_invmint8_test.go}, client/{operatoraudit.go,operatoraudit_test.go},
 cmd/agent-bus/{operator_audit.go,operator_audit_test.go,operator.go,main.go}, DECISIONS.md,
 AGENT_LOG.md, AGENT_PROTOCOL.md, CONTRACTS-{HTTP,CLI,AGENT}.md.
+
+## 2026-10-10 — TUI-33-FU-XKEY-DOCS (a960c063-5ad6-4acb-8c5f-22bd2cca5a7d): `x` missing from the
+operator-key enumeration sentences (documentation, sonnet)
+
+Pure doc fix, no code change. Both `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` already had a full,
+correct paragraph documenting the operator view's `x` (remove an agent, `ADMIN-11`/`TUI-33`,
+2026-10-10), but the earlier summary sentence enumerating the view's keys (`m`, `i`, `d`, `c`, `s`)
+was never updated when that paragraph was added, so it undercounted the key set.
+
+`CONTRACTS-CLI.md:171-174`: changed "`c` clears one agent's sessions, and `s` shows the bus's
+status — see \"Minting an invite is wired\", \"Listing and revoking invites\", \"Clearing one
+agent's sessions\" and \"Bus status\" below." to "`c` clears one agent's sessions, `s` shows the
+bus's status, and `x` removes one from the roster — see \"Minting an invite is wired\", \"Listing
+and revoking invites\", \"Clearing one agent's sessions\", \"Bus status\" and \"Removing an agent\"
+below." (comma before `s`, added the `x` clause, added "Removing an agent" to the "see ... below"
+list — matching the short-title convention the other four entries already use).
+
+`AGENT_PROTOCOL.md:474-478`: changed "and `c` clears one enrolled agent's sessions. Mint/list/revoke
+are the same operations as ..." to "`c` clears one enrolled agent's sessions, and `x` removes one
+from the roster (a separate, destructive action — see below). Mint/list/revoke are the same
+operations as ..." (comma before `c`, added the `x` clause, re-wrapped the paragraph). Left the
+section heading at line 442 (`## OPERATOR-FACING: the TUI operator view -- mint, list and revoke
+invites`) untouched — `ADMIN-12`'s stored `proof_cmd` pins it verbatim — and left the "All four go
+through the same `client.Operator` (invariant 7)" sentence a few lines below untouched: that
+sentence groups mint/list/revoke/clear by their shared idempotency-key discipline discussed in that
+same paragraph, and `x`'s idempotency discipline is covered in its own separate paragraph below, so
+folding it into "All four"/"All five" would misdescribe the grouping, not just the count.
+
+Invariants read in full for this doc pass: 1 (ids — `x`'s own paragraph already states re-enrolling
+the same name after a removal gets a new id, never the old one; not touched by this edit, confirmed
+unchanged), 7 (CLI-is-the-client — `x` goes through `client.(*Operator).RemoveAgent`, no
+hand-written request, consistent with the rest of the sentence being edited), 10 (idempotency — the
+enumeration sentence I edited makes no idempotency claim itself; the existing `x` paragraph's
+idempotency-key discipline was read to confirm the "All four" sentence's scope is correctly left
+alone rather than widened to five).
+
+Proof: confirmed RED against HEAD before editing (both as a file-pinned `doc-check.sh section`
+assertion, not bare grep):
+`bash scripts/doc-check.sh section AGENT_PROTOCOL.md "OPERATOR-FACING: the TUI operator view --
+mint, list and revoke invites" "c clears one enrolled agent's sessions, and x removes one from the
+roster"` — FAIL, needle absent, lines 442-527.
+`bash scripts/doc-check.sh section CONTRACTS-CLI.md "Contracts: server / CLI flags + env vars" ...`
+(3 needles: the `c`/`s` comma form, the `x` clause, and `"Removing an agent"`) against a copy of
+HEAD's `CONTRACTS-CLI.md` placed temporarily inside the tree (removed immediately after) — FAIL, all
+3 needles absent, lines 1-4299. As the `TUI-34` entry above already noted, `CONTRACTS-CLI.md` has
+only the one level-1 heading, so `section` cannot scope tighter than the whole file here; the
+needles themselves are long enough (full sentence fragments) that this is not the dangerous
+incidental-match shape `doc-check.sh`'s own header warns about.
+
+After editing: both reruns PASS — `proof-check: verdict=PASS class=wrapper exit=0` for each.
+`bash scripts/doc-check.sh budget`: PASS, 3 file(s) within ceiling, 5 preserved phrase(s) present.
+
+Security: SKIPPED under the roster carve-out — this task changes only `CONTRACTS-CLI.md` and
+`AGENT_PROTOCOL.md`, both docs, no code; neither is a GUARD file (no AST guard, no `*guard*_test.go`,
+no invariant-check test) and neither is a CONTROL-PLANE file (not `{CLAUDE,AGENTS,INVARIANTS}.md`,
+not under `.claude/**`, not `docs/*.tsv`, not `scripts/{doc,proof}-check.sh`). Exact paths covered
+by the skip: `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`.
+
+Files: `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `AGENT_LOG.md` (this entry). Task not flipped to
+`done` by this agent — left as `in_progress`/owner `implementer` per the brief; reviewer still to
+pass before spec-keeper closes it.
+
+## 2026-10-10 — TUI-22-FU-MONITOR (a9838aec-b2b8-46e8-889c-daea4173d504), TUI-33-FU-REMOVE-WORDING
+(b688aeb3-6299-42e3-b899-faf3b8da0d17), ADMIN-13-FU-CTRLCHAR-TEST (021c03fb-d31c-48a9-ad50-e17f641e6104):
+final documentation pass on the 4-item TUI fix bundle (documentation, sonnet)
+
+Three code/test items from the same bundle whose fourth item (`TUI-33-FU-XKEY-DOCS`, docs-only) was
+already logged above. All three have passed reviewer (PASS, all 4 bundle items) and security (PASS,
+these 3 code/test items; item 4 was a valid docs-only carve-out). This entry is the one missing
+`AGENT_LOG.md` record for each; none of the three is committed yet.
+
+**TUI-22-FU-MONITOR.** `cmd/agent-bus-tui/monitor.go`'s `counters` row (line 93) and the header
+comment above it (lines 24-27, 89) now point at the operator view's status pane (key `5`, then `s`,
+`ADMIN-8`/`TUI-22`) instead of claiming the data is unavailable — the monitor view runs as the
+agent identity and cannot call the operator-only status route itself, so the row directs rather than
+fetches. `monitor_test.go` gained the split subtest `"counters data points at the operator view, not
+'unavailable'"` inside `TestTUIMonitorModel` (line 194), replacing the old unavailable-claim
+assertion. Files: `cmd/agent-bus-tui/{monitor.go,monitor_test.go}`.
+
+**TUI-33-FU-REMOVE-WORDING.** `operator_agents.go`'s `removeDone` (lines 576-610) gained a new
+`case msg.err == nil && msg.res.Replayed && msg.res.AlreadyRemoved` ahead of the existing
+`Replayed`-only case, so a replay of a removal request is told apart from a replay whose EARLIER
+attempt itself found the agent already gone: the first still says "ALREADY removed ... N session(s)
+dropped"; the second says the earlier attempt found the agent already left the roster and claims no
+session count, since that earlier attempt's tombstone commit may or may not have run a session
+sweep. `operator_agents_remove_test.go` gained the matching subtest `"no conclusive answer, and the
+original attempt found the agent already gone: no session(s) dropped claimed"` inside
+`TestTUIOperatorRemoveAgentSurfacesRefusal` (line 458). This pass also fixed the one stale
+`CONTRACTS-CLI.md` sentence left behind by that code change (lines 492-499): the "ALREADY removed by
+an earlier attempt ... the ORIGINAL counts are shown" clause described `Replayed` as one outcome; it
+now reads as two — a replay whose earlier attempt performed the removal (ORIGINAL session count and
+time shown) versus a replay whose earlier attempt found the agent already gone (says so, no session
+count claimed). Confirmed the new needles ("a replay whose earlier attempt instead found the agent
+already gone", "ORIGINAL session count and time are shown") are present via
+`bash scripts/doc-check.sh section CONTRACTS-CLI.md "Contracts: server / CLI flags + env vars" ...`
+— PASS, 2/2 needles, lines 1-4303 (the file has only the one level-1 heading, so `section` cannot
+scope tighter than the whole file here, same limit the `TUI-33-FU-XKEY-DOCS` entry above already
+hit). `bash scripts/doc-check.sh budget`: PASS, 3 files within ceiling, 5 preserved phrases present.
+Files: `cmd/agent-bus-tui/{operator_agents.go,operator_agents_remove_test.go}`, `CONTRACTS-CLI.md`.
+
+**ADMIN-13-FU-CTRLCHAR-TEST.** `fleet_test.go` gained `TestTUIFleetHealthVersionErrorsAreTerminalSafe`
+(line 234): a fake bus whose health/info dial errors carry ANSI/terminal control sequences
+(`\x1b[2J`, `\x1b]0;pwned\x07`), asserting the surviving error text reaches the fleet view's rendered
+output while the control sequences themselves never do. Test-only; `fleet.go` unmodified.
+Files: `cmd/agent-bus-tui/fleet_test.go`.
+
+Chain for all three: spec-keeper -> implementer/test-engineer -> reviewer PASS -> security PASS ->
+documentation (this entry). No tier skipped. Invariants read in full across the bundle by
+implementer/reviewer/security: 3 (sessions — the removal-wording case distinguishes a replay from a
+live outcome without inventing new session-count claims), 7 (CLI-is-the-client — all three changes
+are inside the compiled TUI/CLI surface, no hand-written HTTP), 10 (idempotency — the new
+`Replayed && AlreadyRemoved` case is exactly the "same key, same payload, legitimate retry" shape:
+it reports the original outcome rather than re-applying or disconnecting).
+
+Full suite: `go test -race ./cmd/agent-bus-tui/...` at working tree @
+`809ef3435da7ae7ecb05d6a10c6c2b100f62ef1c` -> ok, 17.686s, no failures (run once by the orchestrator;
+reused by reviewer and security per the no-N-re-runs rule; not re-run by this documentation pass).
+
+Status: all three are CODE-COMPLETE with gates PASS, NOT yet committed — awaiting the integrator's
+pathspec-scoped commit. Not live, not shipped.
+
+Files touched by this entry: `CONTRACTS-CLI.md`, `AGENT_LOG.md` (this entry). No Spec Server
+mutation made by this agent — task notes/follow-ups for these three tasks are being handled by
+another agent in parallel.
