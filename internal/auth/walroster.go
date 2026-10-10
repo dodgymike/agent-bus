@@ -77,6 +77,16 @@ type WALRoster struct {
 	mu   sync.Mutex
 	byID map[string]RosterEntry
 
+	// departed maps an agent id to the left_at of the FIRST tombstone record
+	// naming it (ADMIN-11). Guarded by mu. It is rebuilt by replay exactly like
+	// byID, so "this id was removed at T" survives a restart for as long as the
+	// tombstone record is in the log. It holds one entry per departed id, and
+	// a departed id was first enrolled through an invite, so its size is
+	// bounded by invites ever redeemed (the same bound DECISIONS.md 2026-08-22
+	// AUTH-4 gives the suffix floors). It is read-only metadata: nothing here
+	// can bring an id back onto the roster (invariant 1).
+	departed map[string]time.Time
+
 	// w is the durable log, set once by Attach. It is read under writeMu (Put)
 	// and written under writeMu (Attach), so no separate lock is needed.
 	w DurableWriter
@@ -89,7 +99,7 @@ type WALRoster struct {
 // hears about them — pass a logger in production, because "every discard is
 // LOGGED" is the absolute half of invariant 6.
 func NewWALRoster(logger *logging.Logger) *WALRoster {
-	return &WALRoster{log: logger, byID: make(map[string]RosterEntry)}
+	return &WALRoster{log: logger, byID: make(map[string]RosterEntry), departed: make(map[string]time.Time)}
 }
 
 // Attach binds the roster to the durable log it writes through. It must be
@@ -181,6 +191,12 @@ func (r *WALRoster) Apply(c wal.Committed) error {
 	defer r.mu.Unlock()
 
 	if e.LeftAt != nil {
+		// Remember the departure (ADMIN-11) whether or not the agent is still
+		// present: a tombstone is durable proof the id is gone. The FIRST
+		// tombstone's instant is kept; a later one for the same id is a retry.
+		if _, seen := r.departed[e.AgentID]; !seen {
+			r.departed[e.AgentID] = e.LeftAt.UTC()
+		}
 		// A LEAVE/TOMBSTONE record (AUTH-4). Its effect is REMOVAL, not
 		// insertion: the agent has left the bus, so it is deleted from the serving
 		// copy. Replay of enrol-then-leave therefore ends with the agent ABSENT,
@@ -508,11 +524,21 @@ func (r *WALRoster) Remove(agentID string, at time.Time) (bool, error) {
 		return false, err
 	}
 	if _, err := r.w.Write(wal.Entry{Kind: RecordKind, Body: body}); err != nil {
-		// ErrDiverged means the commit record was appended and FSYNCED before the
-		// failure: the departure is durable and only a neighbouring applier
-		// failed. Reported as removed so a caller does not treat a durable
-		// departure as un-done.
-		removed := errors.Is(err, wal.ErrDiverged)
+		// ErrDiverged from THIS write means the commit record was appended and
+		// FSYNCED before the failure: the departure is durable and only a
+		// neighbouring applier failed. But a log that was ALREADY poisoned by
+		// an earlier write returns the same ErrDiverged from Begin with NOTHING
+		// written (ADMIN-11 reliability gate, F1). The two are told apart by
+		// the serving copy: Apply deletes the agent under r.mu exactly when the
+		// tombstone commits, so the agent is absent if and only if this
+		// departure is durable. Reported as removed only then.
+		removed := false
+		if errors.Is(err, wal.ErrDiverged) {
+			r.mu.Lock()
+			_, still := r.byID[agentID]
+			r.mu.Unlock()
+			removed = !still
+		}
 		return removed, fmt.Errorf("auth: recording the departure of %q durably: %w", agentID, err)
 	}
 
@@ -569,6 +595,15 @@ func certBindingEqual(a, b CertBinding) bool {
 		return a.RetiredAt == nil && b.RetiredAt == nil
 	}
 	return a.RetiredAt.Equal(*b.RetiredAt)
+}
+
+// DepartedAt implements DepartureLookup: it reports the left_at of the first
+// committed tombstone naming agentID, rebuilt by replay (ADMIN-11).
+func (r *WALRoster) DepartedAt(agentID string) (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at, ok := r.departed[agentID]
+	return at, ok
 }
 
 // Get implements Roster. The returned entry is a DEEP COPY, exactly as

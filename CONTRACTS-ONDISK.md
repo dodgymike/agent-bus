@@ -1051,6 +1051,15 @@ never written in place over the agent's original enrolment record and never trun
 (`ErrInvalidRecord`) — a leave record carries the instant it happened, or it carries no `left_at` at
 all; there is no third spelling.
 
+**`ADMIN-11` (2026-10-10, operator-initiated removal of ANOTHER agent) reuses this EXACT
+tombstone — no new record type, no new `Entry.Kind`, no new field, no `RecordVersion` bump.**
+`POST /v1/operator/agents/remove` calls the SAME `Roster.Remove` that `POST /v1/leave` calls; the
+record it writes is byte-for-byte what a self-leave writes, and nothing on disk says WHO asked for
+the removal — a self-leave tombstone and an operator-removal tombstone are indistinguishable at
+replay. Attribution for an operator removal is the bus's log line only (`CONTRACTS-HTTP.md`'s
+`POST /v1/operator/agents/remove`), never the record, following the same "no revoker field on
+disk" rule INVMINT-5 already applied to invite revocation.
+
 **`left_at`'s downgrade consequence is the OPPOSITE of the generic case the paragraph below states,
 because it is not on every record.** `msg_pub`/`invite_id`/`cert_bindings` are optional fields on
 EVERY enrolment record, so an older binary meeting one it cannot decode discards THAT AGENT's
@@ -1093,6 +1102,18 @@ their field and its decoder together, in one build.
   bus still starts. This is invariant 6's recovery contract (2026-08-02): recovery always reaches a
   running server, damaged records are discarded, and the absolute requirement is that every discard is
   logged — availability over retention, not silence over damage.
+- **`ADMIN-11` (2026-10-10) adds an in-memory `departed` map, rebuilt by the SAME replay, one entry
+  per tombstone's `agent_id` holding the `left_at` of the FIRST tombstone seen for it.** This is
+  serving-copy state only — nothing new is written to disk, and the roster's on-disk shape is
+  unchanged — it exists so a SECOND removal attempt (an operator retry under a new key, or a
+  removal racing the agent's own leave) can answer `already_removed:true` with the ORIGINAL
+  departure instant instead of `agent_unknown`. Exposed through a new OPTIONAL interface,
+  `auth.DepartureLookup` (`DepartedAt(agentID) (time.Time, bool)`), implemented by both
+  `WALRoster` and `MemoryRoster` but kept OFF the `Roster` interface itself, so no existing test
+  double gains a method and `TestRosterReclamationIsLeaveOnly` is unaffected. A second tombstone
+  for the same agent id takes `Apply`'s "already absent" INFO branch (the duplicate-id rule covers
+  enrolment records only), and the map keeps the FIRST tombstone's `left_at`: `Apply` checks the
+  map before writing it.
 - **Two live bindings for ONE fingerprint can come off disk, and the READ is what declines to pick
   (`MTLS-BIND`, 2026-08-14).** `Put` refuses a fingerprint already live on another agent
   (`ErrCertFingerprintBound`), but `Apply` deliberately does not run that check: refusing a record

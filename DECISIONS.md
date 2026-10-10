@@ -10868,3 +10868,72 @@ fsynced durable write, a permanent audit record that can never be deleted, and a
 can never be reused. Ten nodes at one sample/second is ~864,000 permanent audit records a day whose
 entire content is 'fine'. This bus is engineered never to lose a message, which makes it a poor
 telemetry sink. Prefer the poll plane for anything the console can simply ask for."
+
+
+## 2026-10-10 — ADMIN-11: an operator removes ANOTHER agent from the running bus
+
+Context: AUTH-4 (2026-08-22) shipped self-leave only and deferred removing another agent to "a
+different authority model". The operator principal (INVMINT-1) is that model. ADMIN-11 adds
+`POST /v1/operator/agents/remove` `{agent_id, reason, idempotency_key}` (an operator ACTION route
+through `mountOperatorRoute`, never the allow-list), `auth.Service.RemoveAgent`
+(`internal/auth/removeagent.go`), `client.Operator.RemoveAgent` and `agent-bus operator agent remove
+[-id] <fq-id> -reason <text> [-idempotency-key k] [-json]`. Invariants read in full: 1, 2, 3, 4, 5, 6,
+7, 10, 11.
+
+1. **Reuse AUTH-4's tombstone; no new record type, no new field on disk.** The removal is
+   `Roster.Remove`: the "agent" wal kind with `left_at` set, prepared, committed and fsynced before
+   `RemoveAgent` returns and before the route answers 200 (invariant 4). Then, in Leave's order,
+   `revokeAgentSessions` drops every pending and active session and `notifyAgentRemoved` tombstones
+   liveness (LIVE-6-FU-REVOKE-TOMBSTONE; AUTH-7 item 4 required this). No reservation was needed.
+2. **The operator id and the reason are NOT on disk.** This follows INVMINT-5 item 1 ("no revoker
+   field on disk"): an optional field on the tombstone would make it undecodable by every older
+   binary under strict decode, and the agent would stay enrolled after a downgrade. Attribution is
+   the bus's WARN log line `operator REMOVED an agent from the roster; its id is never reissued`
+   with `operator_id`, `agent_id`, `reason`, `removed_at`, `sessions_dropped`. The reason is
+   validated (1-128 bytes, UTF-8, no C0/DEL/C1 control characters) before it is logged; a refused
+   reason is logged by length only.
+3. **The slot is freed; the id never is (invariant 1).** The per-name suffix floor
+   (`ids.OpenNameSuffixes`) is untouched, so a re-enrolment of the same name needs a new invite and
+   gets a strictly higher suffix. `TestRosterReclamationIsLeaveOnly` still holds: `Roster.Remove` is
+   still the one reclamation verb and the `Roster` interface is unchanged.
+4. **f505fb57 (bound on distinct agent names) is unaffected.** AUTH-4 moved that bound to the
+   invite gate: every enrolment costs one operator-minted, single-use invite, checked above the
+   mint. Operator removal is a second way to free a slot, but refilling a slot still costs an
+   invite, so distinct-name growth is still bounded by invites redeemed. The new departed-id map
+   (item 5) has one entry per removed id, and every removed id was enrolled through an invite, so it
+   has the same bound.
+5. **"Already removed" is a distinct, durable outcome.** `WALRoster.Apply` now records the `left_at`
+   of the first tombstone per agent id in a `departed` map, rebuilt by replay like the roster
+   itself; `MemoryRoster.Remove` records it too. Both expose it through a new OPTIONAL interface,
+   `auth.DepartureLookup`, kept off `Roster` so no test double changes and the reclamation guard's
+   method set is unchanged. A removal of an agent that is absent and has a tombstone (removed
+   earlier, or left by itself) is 200 `already_removed: true` with the ORIGINAL `removed_at`; an
+   absent agent with no tombstone is 404 `agent_unknown`. This is INVMINT-5 item 2's shape: the
+   requested end state already holds, so the call is a success that says so.
+6. **Idempotency (invariant 10).** Keys are scoped per operator. Same key + same `agent_id` + same
+   `reason` returns the original result with `replayed: true` and does nothing again. Same key +
+   different agent OR reason is 409 `idempotency_key_reused`, logged, not a disconnect. The key
+   table is memory-only, retained for `SessionLifetime`, bounded at `auth.MaxRemoveKeyEntries`
+   (1024), and fails closed (503 + Retry-After). This narrows invariant 10's "durable across
+   restart" less than AUTH-7 did: the removal itself is durable, so a retry that straddles a
+   restart cannot re-apply anything; it answers `already_removed: true` with the original
+   `removed_at` instead of `replayed: true`. An `agent_unknown` refusal does not consume the key.
+7. **Exit codes: reuse 18 and 19.** `agent_unknown` exits 18 and `idempotency_key_reused` exits 19,
+   the codes `operator agent clear-sessions` already uses for the same two refusals; no new exit
+   code is added. `already_removed` and `replayed` exit 0. The CLI never prompts; confirmation
+   belongs to the TUI (TUI-33).
+8. **Reserved identities.** None exist on the agent roster: operators are a separate registry and
+   id namespace (`op:`), and peer buses live in the relay registry, so this route cannot reach
+   either. A foreign-bus id is 404 `agent_unknown`, as on the clear-sessions route.
+9. **Lock order.** `RemoveAgent` takes a new `Service.removeMu` as the outermost lock, then
+   `enrolMu` around `Roster.Remove`, releases it, then `sessMu` for the sweep. `enrolMu` and
+   `sessMu` are still never held together. A durable removal that reports `wal.ErrDiverged` (the
+   commit fsynced, a neighbouring applier failed) still drops the sessions and fires the hook
+   before returning the error, so the running bus matches disk. A log that was ALREADY poisoned by
+   an earlier write returns the same `wal.ErrDiverged` from `Begin` with nothing written; the
+   reliability gate reproduced that the first version of this code dropped the sessions and
+   tombstoned liveness in that case while the agent stayed enrolled. `WALRoster.Remove` now
+   reports `removed=true` on `ErrDiverged` only when the agent is absent from the serving copy
+   (Apply deletes it under the same lock exactly when the tombstone commits), and the route's 500
+   ERROR line carries `tombstone_durable=<bool>` so an operator can tell the two apart.
+   `TestOperatorRemoveAgentDivergedLog` covers both cases.

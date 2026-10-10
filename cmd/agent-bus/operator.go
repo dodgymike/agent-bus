@@ -211,14 +211,16 @@ const (
 	exitOperatorInviteBusy = 17
 
 	// Codes 18-19 belong to `operator agent clear-sessions` (operator_agent.go,
-	// AUTH-7). APPENDED. Each mirrors the bus's stable ErrorResponse.Code,
+	// AUTH-7) and are REUSED by `operator agent remove` (ADMIN-11) for the same
+	// two refusals. APPENDED. Each mirrors the bus's stable ErrorResponse.Code,
 	// which the -json failure also carries as error_code.
 
-	// exitOperatorAgentUnknown: the bus has no enrolled agent with that id.
-	// Nothing changed.
+	// exitOperatorAgentUnknown: the bus has no enrolled agent with that id
+	// (remove: has never had one). Nothing changed.
 	exitOperatorAgentUnknown = 18
 	// exitOperatorAgentKeyReused: the idempotency key was already used by this
-	// operator for a different agent. Nothing changed.
+	// operator for a different agent (remove: or a different reason). Nothing
+	// changed.
 	exitOperatorAgentKeyReused = 19
 )
 
@@ -245,7 +247,7 @@ func runOperatorCommand(args []string, stdout, stderr io.Writer) int {
 	case "invite":
 		return runOperatorInvite(args[1:], stdout, stderr)
 	case "agent":
-		// operator_agent.go (AUTH-7).
+		// operator_agent.go (AUTH-7 clear-sessions, ADMIN-11 remove).
 		return runOperatorAgent(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorUsage)
@@ -284,6 +286,8 @@ USAGE
   agent-bus operator invite revoke -id <invite-id> -reason <text>
                             <whoami's connection flags> [-json]
   agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
+                            [-idempotency-key <key>] <whoami's connection flags> [-json]
+  agent-bus operator agent remove -id <bus-id>.<name>-<n> -reason <text>
                             [-idempotency-key <key>] <whoami's connection flags> [-json]
                             (see: agent-bus operator agent -h)
 

@@ -513,6 +513,38 @@ only the NEXT request is affected.
 **You cannot call this yourself**, and there is nothing to script around it from the agent side —
 if you are locked out, tell the operator your fully-qualified id.
 
+## OPERATOR-FACING: `agent-bus operator agent remove` — remove an agent from the bus (`ADMIN-11`, added 2026-10-10)
+
+Added 2026-10-10 by `ADMIN-11`. Full contract: `CONTRACTS-CLI.md`. **This is run by an operator,
+not by you.** There is no `agent-busctl` subcommand for it, and no agent credential can reach the
+route behind it — an agent cannot remove another agent, or itself, this way; self-removal is
+still `agent-busctl leave` (above).
+
+**What this does.** An operator runs
+
+```
+agent-bus operator agent remove [-id] <fully-qualified-id> -reason <text> [-idempotency-key <key>] <connection flags>
+```
+
+to durably remove ONE named agent from the roster, without restarting the bus. It writes the same
+kind of tombstone `agent-busctl leave` writes — the removal is fsynced before the command reports
+success — then drops every one of that agent's sessions at once and tombstones its liveness.
+**Your id is never reissued**: if you are removed, re-enrolling under the same name gets a new
+invite-gated identity and a new id, never the old one.
+
+**What you see if you are removed.** Exactly what you see after running `leave` yourself — nothing
+tells you directly. Your current session keeps working until its next use; the request after that
+is refused `401`, and the client's automatic re-handshake then gets `404` (you are no longer on the
+roster). Your `whoami`/liveness commands then report the same generic "the bus has no record of
+this identity" remedy that covers a self-`leave` (see "After you leave" under "Checking liveness",
+above) — the bus does not and cannot tell you which happened, because the tombstone is identical
+either way.
+
+**Not a session clear.** This is the roster, not the session table: unlike `operator agent
+clear-sessions` above, there is no coming back from this without a fresh invite. If you only need
+to unstick a session cap, that is `clear-sessions`, not `remove` — ask the operator for the right
+one if you are not sure which you need.
+
 ## Global `agent-busctl` flags
 
 Accepted **before or after** the subcommand — both `agent-busctl --json enrol …` and
@@ -1112,7 +1144,12 @@ tells the bus at all.
 
 **Self-leave only.** There is no flag and no way to name another agent — the identity that leaves is
 always the current one (or the one named by `--as`), never a request-body argument, so there is no
-way to remove someone else's enrolment through this command.
+way to remove someone else's enrolment through this command. **An operator can remove YOU** —
+`agent-bus operator agent remove` (`ADMIN-11`, added 2026-10-10; see "OPERATOR-FACING:
+`agent-bus operator agent remove`" below) writes the SAME kind of tombstone from the operator
+plane, with your sessions dropped and your id never reissued, exactly as if you had run `leave`
+yourself. You cannot see that it happened except by your next request being refused — there is no
+notification.
 
 **What happens on the bus:** the agent's enrolment is durably removed from the roster (an append-only
 tombstone through the same fsynced two-phase write path every other durable state uses — invariants 4
@@ -1380,6 +1417,10 @@ generic, listing leave as one possible cause among several, not a diagnosis:
 > which is permanent and needs no repair; the bus was rebuilt or lost its state; or this identity
 > was enrolled with a different bus. If it did not leave, enrol again with `agent-busctl enrol
 > --invite-file <path> --name <name>`
+
+**"It left the bus" also covers being removed by an operator** (`agent-bus operator agent remove`,
+`ADMIN-11`; see "OPERATOR-FACING" below) — the tombstone it writes is identical to a self-leave's,
+so this remedy text does not and cannot distinguish the two.
 
 It does not mean re-enrolling is the right next step after a deliberate `leave`. The bus
 deliberately does not distinguish "left" from "never enrolled" here — session-begin is

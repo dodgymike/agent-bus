@@ -4,8 +4,8 @@ package main
 // agent of a RUNNING bus, with the operator credential. Built on the online
 // plumbing in operator_online.go (operatorConnFlags,
 // classifyOperatorOnlineError) and dispatched from runOperatorCommand in
-// operator.go. AUTH-7 adds `clear-sessions`; removing an agent (ADMIN-11) is
-// expected to add its verb to runOperatorAgent.
+// operator.go. AUTH-7 added `clear-sessions`; ADMIN-11 adds `remove`.
+// Neither verb ever prompts: confirmation belongs to the TUI (invariant 7).
 //
 // Every request goes through client.Operator (invariant 7). This file parses
 // flags, prints, and maps errors to exit codes. It prints no token: the bus
@@ -28,6 +28,10 @@ const operatorAgentUsage = `agent-bus operator agent — act on ONE enrolled age
 USAGE
   agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
         [-idempotency-key <key>] <connection flags> [-json]
+  agent-bus operator agent remove -id <bus-id>.<name>-<n> -reason <text>
+        [-idempotency-key <key>] <connection flags> [-json]
+  agent-bus operator agent remove <bus-id>.<name>-<n> -reason <text> ...
+        (the id may be given as the first argument instead of -id)
 
   <connection flags> are whoami's: -bus-url, -bus-fingerprint (repeatable),
   -operator-id, -identity-dir, -timeout, each with its AGENT_BUS_OPERATOR_*
@@ -47,13 +51,30 @@ clear-sessions drops every active session and pending challenge of the agent,
        token. A request the agent had already started (a parked wait) runs to
        completion.
 
+remove REMOVES the agent from the bus's roster, durably, without restarting
+       the bus. The removal is written and fsynced before the command reports
+       success. The agent's sessions are dropped at once: its next request is
+       refused 401 and it cannot handshake again. Its id is NEVER reissued; to
+       bring it back it needs a new invite and gets a new id. Messages already
+       addressed to it are not delivered to anyone. -reason (1-128 bytes, no
+       control characters) is REQUIRED; the bus logs it with your operator id
+       and the agent id, and does not store it on disk. Repeating the command
+       with the SAME idempotency key returns the original result with
+       replayed=true. Removing an agent that already left (removed earlier, or
+       left by itself) succeeds with already_removed=true and the original
+       removal time. This command never asks for confirmation.
+
 EXIT CODES
-  0  success (including 0 sessions cleared, and a replayed clear)
+  0  success (including 0 sessions cleared, a replayed clear or removal, and
+     an agent that was already removed)
   1  failed (including the bus refusing at capacity: retry later)
-  2  usage: bad flag, missing or unqualified -id, malformed idempotency key
+  2  usage: bad flag, missing or unqualified id, missing or bad -reason,
+     malformed idempotency key
   7-10  as for "agent-bus operator whoami"
-  18 the bus has no enrolled agent with that id; nothing changed
-  19 the idempotency key was already used for a different agent; nothing changed
+  18 the bus has no enrolled agent with that id (remove: has never had one);
+     nothing changed
+  19 the idempotency key was already used for a different agent (remove: or a
+     different reason); nothing changed
   With -json, a refusal also carries the bus's error_code: agent_unknown or
   idempotency_key_reused, and every result and failure carries idempotency_key.
 `
@@ -67,6 +88,8 @@ func runOperatorAgent(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "clear-sessions":
 		return runOperatorAgentClearSessions(args[1:], stdout, stderr)
+	case "remove":
+		return runOperatorAgentRemove(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, operatorAgentUsage)
 		return exitOperatorOK
@@ -187,6 +210,104 @@ func runOperatorAgentClearSessions(args []string, stdout, stderr io.Writer) int 
 	} else {
 		fmt.Fprintf(stdout, "Cleared %d active session(s) and %d pending challenge(s) of %s at %s. The agent stays enrolled and must handshake again.\n",
 			res.ActiveSessionsCleared, res.PendingChallengesCleared, safe(res.AgentID), at)
+		fmt.Fprintf(stdout, "idempotency key: %s\n", safe(res.IdempotencyKey))
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(stdout, "WARNING: %s\n", safe(w))
+	}
+	return exitOperatorOK
+}
+
+// operatorRemoveAgentResult is `operator agent remove -json`'s success shape.
+type operatorRemoveAgentResult struct {
+	OK              bool     `json:"ok"`
+	BusURL          string   `json:"bus_url"`
+	AgentID         string   `json:"agent_id"`
+	RemovedAt       string   `json:"removed_at"`
+	SessionsDropped int      `json:"sessions_dropped"`
+	AlreadyRemoved  bool     `json:"already_removed"`
+	Replayed        bool     `json:"replayed"`
+	IdempotencyKey  string   `json:"idempotency_key"`
+	Warnings        []string `json:"warnings,omitempty"`
+}
+
+// runOperatorAgentRemove is `agent-bus operator agent remove`. It never
+// prompts.
+func runOperatorAgentRemove(args []string, stdout, stderr io.Writer) int {
+	const sub = "agent remove"
+	var (
+		conn    operatorConnFlags
+		asJSON  bool
+		agentID string
+		reason  string
+		key     string
+	)
+	fs := flag.NewFlagSet("agent-bus operator agent remove", flag.ContinueOnError)
+	conn.register(fs)
+	fs.BoolVar(&asJSON, "json", false, "emit the result as one JSON object on stdout")
+	fs.StringVar(&agentID, "id", "", "the fully-qualified agent id, <bus-id>.<name>-<n> (or give it as the first argument)")
+	fs.StringVar(&reason, "reason", "", "REQUIRED: why the agent is removed (1-128 bytes, no control characters); logged by the bus, not stored")
+	fs.StringVar(&key, "idempotency-key", "", "the key to send the removal under (1-128 bytes of [A-Za-z0-9._-]); generated when omitted")
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+
+	// The id may come first, before the flags: `remove <id> -reason x`. The
+	// flag package stops at the first non-flag argument, so take it here.
+	positional := ""
+	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
+		positional, args = args[0], args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, operatorAgentUsage)
+			return exitOperatorOK
+		}
+		fmt.Fprint(stderr, operatorAgentUsage)
+		return exitOperatorUsage
+	}
+	if fs.NArg() > 0 {
+		return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("unexpected argument", "pass the agent id once, as -id or as the first argument, and every other value as a flag"))
+	}
+	if positional != "" {
+		if agentID != "" {
+			return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("the agent id was given twice", "pass it as -id or as the first argument, not both"))
+		}
+		agentID = positional
+	}
+	if agentID == "" {
+		return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("the agent id is required", "pass the fully-qualified agent id, <bus-id>.<name>-<n>"))
+	}
+	if reason == "" {
+		return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("-reason is required", "say why the agent is removed; the bus logs it with your operator id"))
+	}
+	op, cmdErr := conn.connect()
+	if cmdErr != nil {
+		return operatorFail(stdout, stderr, asJSON, sub, cmdErr)
+	}
+	res, err := op.RemoveAgent(context.Background(), agentID, reason, key)
+	warnings := op.Warnings()
+	if err != nil {
+		return operatorAgentFail(stdout, stderr, asJSON, sub, err, warnings)
+	}
+	at := res.RemovedAt.UTC().Format(time.RFC3339Nano)
+	if asJSON {
+		return writeOperatorJSON(stdout, stderr, sub, operatorRemoveAgentResult{
+			OK: true, BusURL: op.BusURL(), AgentID: res.AgentID, RemovedAt: at,
+			SessionsDropped: res.SessionsDropped, AlreadyRemoved: res.AlreadyRemoved,
+			Replayed: res.Replayed, IdempotencyKey: res.IdempotencyKey, Warnings: warnings,
+		})
+	}
+	safe := func(s string) string { return client.TerminalSafe(s, false) }
+	switch {
+	case res.Replayed:
+		fmt.Fprintf(stdout, "%s was already removed at %s under idempotency key %s (%d session(s) dropped then); nothing more was done.\n",
+			safe(res.AgentID), at, safe(res.IdempotencyKey), res.SessionsDropped)
+	case res.AlreadyRemoved:
+		fmt.Fprintf(stdout, "%s had already left the roster at %s; nothing was written.\n", safe(res.AgentID), at)
+		fmt.Fprintf(stdout, "idempotency key: %s\n", safe(res.IdempotencyKey))
+	default:
+		fmt.Fprintf(stdout, "Removed %s from the roster at %s and dropped %d session(s). Its id is never reissued; to return it needs a new invite and gets a new id.\n",
+			safe(res.AgentID), at, res.SessionsDropped)
 		fmt.Fprintf(stdout, "idempotency key: %s\n", safe(res.IdempotencyKey))
 	}
 	for _, w := range warnings {

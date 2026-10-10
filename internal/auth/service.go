@@ -209,6 +209,15 @@ type Service struct {
 	// guards is a sessions mutation. Memory only; see clearsessions.go.
 	clearKeys map[string]clearKey
 
+	// removeMu serialises operator removals of an agent (ADMIN-11) and guards
+	// removeKeys. It is the OUTERMOST lock on that path: RemoveAgent takes
+	// enrolMu (around Roster.Remove) and then sessMu (the session sweep) ONE
+	// AT A TIME beneath it, releasing each before taking the next, so the
+	// "no path takes both enrolMu and sessMu" rule above still holds. Nothing
+	// else takes removeMu. See removeagent.go.
+	removeMu   sync.Mutex
+	removeKeys map[string]removeKey
+
 	// agentRemoved is the hook SetAgentRemovedHook registers, called after an
 	// agent's durable removal from the roster (LIVE-6-FU-REVOKE-TOMBSTONE). An
 	// atomic pointer so it can be set after construction without a lock on the
@@ -1070,7 +1079,9 @@ func (s *Service) Leave(agentID string) (LeaveResult, error) {
 // revocation, for example) must call notifyAgentRemoved after its durable
 // removal, as Leave does, alongside revokeAgentSessions.
 //
-// fn is called with no Service lock held. It must not block and must not write
+// Leave calls fn with no Service lock held. RemoveAgent (ADMIN-11) calls it
+// while holding removeMu, which only RemoveAgent takes, so fn must not call
+// RemoveAgent. In both cases fn must not block and must not write
 // anything durable: the removal is already committed when it runs, and fn
 // cannot fail it.
 func (s *Service) SetAgentRemovedHook(fn func(agentID string)) {

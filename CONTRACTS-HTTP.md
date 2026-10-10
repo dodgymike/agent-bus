@@ -75,6 +75,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `GET` | `/v1/operator/invites` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 405 | **NEW (INVMINT-5, 2026-10-04).** Lists retained invites, paged. Mounted only when `Options.Operators` AND `Options.Invites` are both set — unlike the mint route, no `Options.BusCertFingerprint` is required, because nothing this route returns is a pinning value. See `### GET /v1/operator/invites` below. |
 | `POST` | `/v1/operator/invites/revoke` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 500 | **NEW (INVMINT-5, 2026-10-04).** Revokes one unredeemed invite, durably. Same mount condition as the list route above. See `### POST /v1/operator/invites/revoke` below. |
 | `POST` | `/v1/operator/agents/sessions/clear` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (AUTH-7, 2026-10-09).** Drops every active session and pending challenge of ONE enrolled agent, at once, so it can re-handshake without a bus restart. ACTION class, same arm as `whoami`/the invite routes. Mounted whenever `Options.Operators` is set (the agent auth service, `Options.Auth`, is always present). NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/sessions/clear` below. |
+| `POST` | `/v1/operator/agents/remove` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (ADMIN-11, 2026-10-10).** Durably removes ONE agent from the roster of the RUNNING bus — AUTH-4's tombstone (the `"agent"` wal kind with `left_at` set), written and fsynced before 200, then a session sweep and a liveness tombstone, in Leave's order. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`. Mounted on the same condition as that route. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/remove` below. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
 | any | any path off the six-entry allow-list | `Authorization: Bearer <token>` that DID authenticate | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** `{"error":"this credential was not presented over the client certificate it is bound to"}` — invariant 11's cross-check, applied in `authMiddleware` **after the token authenticates but before the principal is attached to the context**, so no handler can ever see a principal the cross-check did not accept. Same four causes and same fixed body as the two session rows above; the agent id here is server-minted (out of the roster via `Authenticate`), never client-supplied. **No `WWW-Authenticate`** — unlike the 401 rows either side of this one, the caller already authenticated and re-presenting a bearer token cannot help. **Never `Connection: close`.** The acknowledged trade: 403 here versus those 401s does let a caller separate "valid token, wrong certificate" from "invalid token", which is accepted because reaching this row at all requires already holding a valid session token, and collapsing it would cost an honest client its only signal to re-enrol. |
 | any | unregistered path, no credential (or one that does not authenticate) | — | 401 | `authMiddleware` wraps the whole mux and refuses before the mux is ever consulted, so an anonymous caller cannot enumerate which paths this bus serves by probing unknown ones; same body/header shape as the row above |
@@ -327,9 +328,10 @@ verifier that turns it on; it is not itself that verifier.
 **`ErrorResponse.Code`** (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) is a STABLE,
 machine-readable reason, set only where the status alone cannot say WHICH refusal this is (today: the
 two conversation-send 409s below, the three operator-invite-revoke refusals (`INVMINT-5`,
-2026-10-04), and the two operator-agent-session-clear refusals (`AUTH-7`, 2026-10-09)). Absent on
-every other error response. The values are a contract — **never renamed, never reused** — and today
-there are exactly seven:
+2026-10-04), the two operator-agent-session-clear refusals (`AUTH-7`, 2026-10-09), and the same two
+codes reused by `POST /v1/operator/agents/remove` (`ADMIN-11`, 2026-10-10) — no new code was added
+for removal). Absent on every other error response. The values are a contract — **never renamed,
+never reused** — and today there are exactly seven:
 
 | `code` | status | meaning |
 | --- | --- | --- |
@@ -338,16 +340,17 @@ there are exactly seven:
 | `invite_unknown` | 404 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` named an invite id this bus does not retain (never minted here, or past its retention window). Nothing written. |
 | `invite_already_redeemed` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` named an already-redeemed invite; revoking it would not reach the agent it enrolled (`DECISIONS.md` E5), so it is refused. Nothing written. |
 | `invite_busy` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` found a redemption or another revocation of the same invite already in flight. `Retry-After: 1`. Nothing written. |
-| `agent_unknown` | 404 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear` named an agent id that is well formed but not enrolled on this bus. Nothing written (sessions are memory-only; nothing would have been written anyway). |
-| `idempotency_key_reused` | 409 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear`'s idempotency key was already used by this operator for a DIFFERENT agent. Nothing cleared. |
+| `agent_unknown` | 404 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear` named an agent id that is well formed but not enrolled on this bus. Nothing written (sessions are memory-only; nothing would have been written anyway). **Reused by `POST /v1/operator/agents/remove` (`ADMIN-11`, 2026-10-10)**: the agent id is well formed but was never enrolled on this bus (never enrolled at all, including a foreign-bus id). An agent that WAS enrolled here but already left (removed earlier, or by its own leave) is NOT this code — it is a 200 `already_removed:true`. |
+| `idempotency_key_reused` | 409 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear`'s idempotency key was already used by this operator for a DIFFERENT agent. Nothing cleared. **Reused by `POST /v1/operator/agents/remove` (`ADMIN-11`, 2026-10-10)**: this operator's key was already used for a removal naming a different `agent_id` OR a different `reason`. Nothing removed. |
 
 `client.Error.Code` / `client.ErrorPayload.Code` mirror these values as
 `client.ErrorCodeConversationNoDeliverableMembers` / `client.ErrorCodeConversationMembershipChanged`
 (`client/errorcode.go`); for the three invite-revoke codes, as `client.ErrorCodeInviteUnknown` /
 `client.ErrorCodeInviteAlreadyRedeemed` / `client.ErrorCodeInviteBusy` (`client/operatorinviteadmin.go`);
 and for the two agent-session-clear codes, as `client.ErrorCodeAgentUnknown` /
-`client.ErrorCodeIdempotencyKeyReused` (`client/operatoragents.go`) — all pinned as literals in
-`client/` because the client package must not import `internal/` (invariant 7).
+`client.ErrorCodeIdempotencyKeyReused` (`client/operatoragents.go`, the SAME two constants
+`ADMIN-11`'s `POST /v1/operator/agents/remove` reuses — no new `client` constant was added) — all
+pinned as literals in `client/` because the client package must not import `internal/` (invariant 7).
 
 **These five revoke-route outcomes are NOT an enumeration oracle, unlike enrolment's collapsed
 refusal.** `POST /v1/enroll` folds every invite refusal — unknown, spent, revoked, expired — into one
@@ -3137,3 +3140,106 @@ still enrolled; `hub.Liveness.Remove` (the terminal roster-removal tombstone) is
 request that already authenticated before the clear ran — a parked long-poll, say — runs to
 completion; the NEXT request presenting a cleared token is refused 401. Other agents are
 unaffected.
+
+### POST /v1/operator/agents/remove (ADMIN-11, added 2026-10-10)
+
+Durably removes ONE enrolled agent from the roster of the RUNNING bus, without a restart —
+`internal/httpapi/operatoragents.go`'s `handleOperatorRemoveAgent`, `auth.Service.RemoveAgent`
+(`internal/auth/removeagent.go`). AUTH-4 (2026-08-22) shipped self-leave only (`POST /v1/leave`
+acts on the authenticated principal) and deferred removing ANOTHER agent to "a different
+authority model"; the operator principal (INVMINT-1) is that model, and this is the route.
+
+**Mount condition.** Same as `/v1/operator/agents/sessions/clear`: registered whenever
+`httpapi.Options.Operators` is set (the agent auth service, `Options.Auth`, is always present).
+**Not in `/v1/discovery` and not on the unauthenticated allow-list** (invariant 3).
+
+**Authentication — ACTION class, same arm as `whoami` and the invite routes.** Bearer operator
+token AND the client certificate it is bound to; both required, both must name the SAME operator
+(invariant 11 unnarrowed). An AGENT bearer token presented here fails as "not a live operator
+session" — **401**, the fixed `operatorRefusal` body every operator-plane auth refusal shares. A
+client certificate that does not match the token's binding is **403**, same fixed body. No agent
+credential, and no path from agent A, ever reaches this handler — there is no way for one agent to
+remove another agent this way. None of these disconnects (invariant 10).
+
+**Request body** — `OperatorRemoveAgentRequest`, exactly three fields, unknown fields refused 400:
+
+| Field | Type | Required | Validation |
+| --- | --- | --- | --- |
+| `agent_id` | string | yes | the fully-qualified form `<bus-id>.<name>-<n>` (invariant 2), no surrounding whitespace; else 400 `"agent_id must be a fully-qualified agent id, <bus-id>.<name>-<n>, with no surrounding whitespace"`. The id is NOT logged when malformed — it is untrusted input that failed validation. |
+| `reason` | string | **yes** | 1-128 bytes (`auth.MaxRemoveReasonLen`) of UTF-8 with no C0, DEL or C1 control character; else 400 `"reason is required: 1-128 bytes of UTF-8 with no control characters"`. Logged with the removal; never stored on disk. A reason that fails validation is logged by length only. |
+| `idempotency_key` | string | **yes** | 1-128 bytes of `[A-Za-z0-9._-]`; else 400 `"idempotency_key is required: 1-128 bytes of [A-Za-z0-9_.-]"` |
+
+Content-Type must be `application/json` (else 415); body capped at `MaxOperatorAgentRequestBytes`
+= 4 KiB (else 413); malformed JSON, an unrecognised field, or trailing content is 400; any method
+but `POST` is 405 (`Allow: POST`).
+
+**Durability (invariants 4, 5).** The 200 is written only AFTER `RemoveAgent` returns, which is
+after the tombstone (the `"agent"` wal kind with `left_at` set — AUTH-4's record, no new kind, no
+new field) is prepared, committed and fsynced. The session sweep and the liveness-tombstone hook
+run AFTER the durable write, in Leave's order, so a dropped credential never outruns a committed
+removal; see `CONTRACTS-ONDISK.md` for the on-disk shape.
+
+**Response** — 200, `Cache-Control: no-store`, `OperatorRemoveAgentResponse`:
+
+```json
+{"agent_id":"bus-….agent-1","removed_at":"<RFC3339Nano UTC>","sessions_dropped":2,
+ "already_removed":false,"replayed":false}
+```
+
+`removed_at` is when the agent left the roster — THIS removal's tombstone, or, when
+`already_removed`, the EARLIER tombstone's instant. `sessions_dropped` counts the pending and
+active sessions this call (or, on `replayed`, the original call) dropped. The body carries no
+token and no reason — the reason is logged, never echoed.
+
+**Three distinct outcomes, not collapsed (invariant 10).**
+
+| Outcome | Status | Shape |
+| --- | --- | --- |
+| Removed | 200 | `already_removed:false, replayed:false`, a fresh tombstone written this call |
+| Already removed (an earlier removal, or the agent's own leave) | 200 | `already_removed:true`, `removed_at` is the ORIGINAL departure instant, `sessions_dropped` normally `0` (non-zero only when an earlier attempt's tombstone committed but its sweep never ran) |
+| Replayed (same operator + same key + same `agent_id` + same `reason`) | 200 | `replayed:true`, every other field is the ORIGINAL call's; nothing is done again |
+
+Never enrolled on this bus at all (including a foreign-bus id) is **404** `agent_unknown`, not a
+success — there is no tombstone to report.
+
+**Idempotency and retry (invariant 10), per operator, in memory.** The key is scoped to the
+authenticated operator. Same key + same `agent_id` + same `reason` is a legitimate retry: **200**,
+`replayed:true`, the ORIGINAL result, and nothing is removed again. Same key + a DIFFERENT
+`agent_id` OR a DIFFERENT `reason` is **409** `idempotency_key_reused`, logged at WARN, connection
+KEPT, nothing removed. The removal itself is durable, so a retry that straddles a restart cannot
+re-apply anything — it answers `already_removed:true` with the original `removed_at` rather than
+`replayed:true`; the key table (`auth.MaxRemoveKeyEntries` = 1024, retained for `SessionLifetime`)
+is memory-only and does not survive a restart, same narrowing as AUTH-7's clear-sessions key table.
+An `agent_unknown` refusal does not consume the key.
+
+**Refusals.**
+
+| Status | `Code` | Body | When |
+| --- | --- | --- | --- |
+| 400 | *(none)* | `{"error":"idempotency_key is required: 1-128 bytes of [A-Za-z0-9_.-]"}` | missing or malformed idempotency key |
+| 400 | *(none)* | `{"error":"agent_id must be a fully-qualified agent id, <bus-id>.<name>-<n>, with no surrounding whitespace"}` | `agent_id` unqualified, padded, or otherwise not server-shaped (invariant 2) |
+| 400 | *(none)* | `{"error":"reason is required: 1-128 bytes of UTF-8 with no control characters"}` | missing, oversized, non-UTF-8, or control-character reason |
+| 404 | `agent_unknown` | `{"error":"no agent with that id is enrolled on this bus"}` | the id is well formed but was never enrolled here (never enrolled at all, or enrolled on a different bus) |
+| 409 | `idempotency_key_reused` | `{"error":"idempotency_key was already used by this operator for a removal with a different agent_id or reason; nothing was removed"}` | this operator's key was already used for a removal naming a different agent or reason |
+| 503 | *(none)* | `{"error":"too many recent agent removals are remembered; retry later"}`, `Retry-After: 5` | the remembered-key table (`auth.MaxRemoveKeyEntries` = 1024) is full of unexpired keys; nothing removed |
+| 500 | *(none)* | `{"error":"internal error"}` | an unexpected failure. The bus's ERROR line carries `tombstone_durable=<bool>`: `true` when this request's tombstone committed and only a neighbouring applier failed (`wal.ErrDiverged`) — the agent IS removed on disk, its sessions were dropped and the liveness hook fired; `false` when nothing was removed, including on a log already poisoned by an earlier write, where nothing is written and nothing is dropped. A retry answers `already_removed:true` in the first case |
+
+**Attribution: the log line, never the disk.** The operator id and the reason are NOT written to
+the tombstone (INVMINT-5, "no revoker field on disk": an optional field there would make the record
+undecodable by every older binary under strict decode). A successful removal logs **WARN**
+`operator REMOVED an agent from the roster; its id is never reissued` with `request_id`,
+`operator_id`, `agent_id`, `reason`, `removed_at`, `sessions_dropped`, `already_removed:false`,
+`replayed:false`. A replay logs at **INFO** `operator agent removal: idempotent retry, nothing
+removed again` with the same fields and `replayed:true`; an already-removed outcome logs at
+**INFO** `operator agent removal: the agent had already left the roster; nothing written` with
+`already_removed:true`. Every other refusal that reaches `auth.Service.RemoveAgent` logs at
+Info/Warn/Error with `request_id` and `operator_id`, and with `agent_id` too once the id has passed
+`ids.ParseAgentID` — a malformed `agent_id` is logged only as its byte length
+(`agent_id_bytes`), never the raw value, and an invalid `reason` is logged only as its byte length
+(`reason_bytes`), never its text. No line logs a token.
+
+**Scope: the roster, then sessions, then liveness — not the log's history.** The agent's id is
+never reissued (invariant 1): the per-name suffix floor (`ids.OpenNameSuffixes`) is untouched, so a
+re-enrolment of the same name needs a new invite and gets a strictly higher suffix. Messages
+already addressed to the removed agent are not retroactively redirected or deleted — the log is
+append-only (invariant 6) — they simply have no live recipient to deliver to.

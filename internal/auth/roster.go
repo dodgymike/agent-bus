@@ -338,11 +338,34 @@ type MemoryRoster struct {
 	// Put's check-then-insert trivially atomic (invariant 8).
 	mu   sync.Mutex
 	byID map[string]RosterEntry
+
+	// departed records when each removed agent left (DepartureLookup,
+	// ADMIN-11). Guarded by mu. Memory only, like everything here.
+	departed map[string]time.Time
 }
 
 // NewMemoryRoster returns an empty in-memory roster.
 func NewMemoryRoster() *MemoryRoster {
-	return &MemoryRoster{byID: make(map[string]RosterEntry)}
+	return &MemoryRoster{byID: make(map[string]RosterEntry), departed: make(map[string]time.Time)}
+}
+
+// DepartureLookup is an OPTIONAL roster capability (ADMIN-11): it reports
+// whether agentID was removed from this roster (by a leave or an operator
+// removal) and when. It is deliberately NOT part of Roster, so no test double
+// has to implement it and the Roster method set guarded by
+// TestRosterReclamationIsLeaveOnly is unchanged. A roster without it makes an
+// operator removal of an absent agent report "unknown" rather than "already
+// removed"; nothing else depends on it.
+type DepartureLookup interface {
+	DepartedAt(agentID string) (at time.Time, ok bool)
+}
+
+// DepartedAt implements DepartureLookup.
+func (r *MemoryRoster) DepartedAt(agentID string) (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at, ok := r.departed[agentID]
+	return at, ok
 }
 
 // Put implements Roster.
@@ -398,16 +421,21 @@ func (r *MemoryRoster) BindClientCertificate(agentID string, fp [32]byte, idempo
 }
 
 // Remove implements Roster. MemoryRoster is memory-only, so removal is just a
-// map delete — nothing is written, and `at` is unused (there is no durable
-// tombstone to stamp). It is idempotent: removing an absent agent returns
-// (false, nil).
-func (r *MemoryRoster) Remove(agentID string, _ time.Time) (bool, error) {
+// map delete — nothing is written; `at` is remembered only for DepartedAt.
+// It is idempotent: removing an absent agent returns (false, nil).
+func (r *MemoryRoster) Remove(agentID string, at time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.byID[agentID]; !ok {
 		return false, nil
 	}
 	delete(r.byID, agentID)
+	if r.departed == nil {
+		r.departed = make(map[string]time.Time)
+	}
+	if _, seen := r.departed[agentID]; !seen {
+		r.departed[agentID] = at.UTC()
+	}
 	return true, nil
 }
 

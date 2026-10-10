@@ -1037,3 +1037,59 @@ so the guard is proven to reject something, not merely to pass.
 TUI renders a bus's identity to a person before that person has enrolled, which is exactly the case
 these three calls exist for. `agent-busctl status` is the CLI-shelling-out equivalent for everyone
 else.
+
+## Operator per-agent removal — `client.(*Operator).RemoveAgent` (`ADMIN-11`, 2026-10-10)
+
+Package `client` (`client/operatoragents.go`, same file as `ClearAgentSessions` above, same
+`Operator` type). Durably removes ONE enrolled agent from the roster of a RUNNING bus, through the
+operator's already-pinned mutual-TLS session: AUTH-4's tombstone (written and fsynced before the
+call returns), then a session sweep, then a liveness tombstone. The CLI it backs is `agent-bus
+operator agent remove` (`cmd/agent-bus/operator_agent.go`) — see `CONTRACTS-CLI.md`. The route is
+`POST /v1/operator/agents/remove` (`internal/httpapi/operatoragents.go`; see `CONTRACTS-HTTP.md`).
+
+```go
+func (o *Operator) RemoveAgent(ctx context.Context, agentID, reason, idempotencyKey string) (OperatorAgentRemoved, error)
+
+type OperatorAgentRemoved struct {
+	AgentID         string
+	RemovedAt       time.Time // this removal's tombstone, or, when AlreadyRemoved, the earlier one's
+	SessionsDropped int
+	AlreadyRemoved  bool   // true: the agent had already left the roster; nothing was written
+	Replayed        bool   // true: this call was a retry under an already-used key
+	IdempotencyKey  string // the key the removal was sent under, generated or given
+	Attempts        int
+}
+
+const MaxRemoveReasonLen = 128 // the longest removal reason the bus accepts, in bytes
+
+var ErrRemoveAgentKeyReused error // wrapped: the key was already used for a removal with a different agent id or reason
+```
+
+`agentID` must be the fully-qualified `<bus-id>.<name>-<n>` form (invariant 2); an unqualified or
+whitespace-padded id is a usage error, refused before any request is sent. `reason` is required:
+1-`MaxRemoveReasonLen` bytes of UTF-8 with no control characters, also validated client-side before
+any request is sent; the bus logs it with the operator id and does not store it on disk.
+`idempotencyKey` may be empty, in which case one is generated (`crypto/rand`,
+`"opremove-<32 hex>"`); it is returned on the result and on every `*Error` once a key exists, so a
+caller can always repeat the call with the same key, agent id and reason to learn whether an
+earlier attempt removed anyway — the same discipline `ClearAgentSessions` follows.
+
+**Retry policy.** Same as `ClearAgentSessions`: at most `maxClearSessionsAttempts` = 3 requests
+(the constant is shared between the two operations), all under the SAME idempotency key, retried
+on a network failure (excluding the caller's own `context.Canceled`/`context.DeadlineExceeded`) or
+a `503` carrying `Retry-After` (the remembered-key table full); never retried on a `409` (key
+reused for a different agent or reason) or any other refusal, which the bus is refusing on its
+merits.
+
+**Errors.** `client.ErrorCodeAgentUnknown` and `client.ErrorCodeIdempotencyKeyReused` — the SAME
+two constants `ClearAgentSessions` uses, no new ones were added — mean the same `KindRejected`
+things here: a `404` carrying `ErrorCodeAgentUnknown` is "the bus has never had an agent with that
+id", nothing changed; a `409` carrying `ErrorCodeIdempotencyKeyReused` wraps
+`ErrRemoveAgentKeyReused`, nothing changed. A `404` WITHOUT that code is `KindVersionSkew` — the
+bus predates `ADMIN-11` and does not serve the route at all. Every error's `*Error.IdempotencyKey`
+is set.
+
+**An agent that had already left the roster succeeds**, with `AlreadyRemoved:true` and
+`RemovedAt` set to the EARLIER departure's instant (an earlier operator removal, or the agent's own
+`leave`) — this is not an error, and nothing is written again. The response never carries a token,
+only counts and a timestamp.

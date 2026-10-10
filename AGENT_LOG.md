@@ -9852,3 +9852,36 @@ No tier skipped. security — ran (not skipped); paths: client/info.go, client/i
 Follow-up task 6e1c3868-296c-4e4c-886d-aaca31d9337b (ADMIN-2-FU-GUARD-SCOPE, not in this task): extend the guard to `cmd/agent-bus-tui` (not in `guardRoots`) and to
 generics/reflect construction, copy-by-dereference of `*http.Client`, and post-construction
 `.Transport`/`.TLSClientConfig` assignment (security + reviewer, non-blocking).
+
+## 2026-10-10 — ADMIN-11: operator removes another agent from the running bus (feature-runner)
+
+Task `07926508-4fa7-42ac-b882-5f5929143d2e`. Added `POST /v1/operator/agents/remove` (operator
+ACTION route via `mountOperatorRoute`), `auth.Service.RemoveAgent` (`internal/auth/removeagent.go`),
+`client.Operator.RemoveAgent` and `agent-bus operator agent remove [-id] <fq-id> -reason <text>`.
+It reuses AUTH-4's tombstone and session sweep and calls `notifyAgentRemoved`. No new record type,
+no new on-disk field, no reservation. A new in-memory `departed` map in `WALRoster`/`MemoryRoster`
+(optional `auth.DepartureLookup`), rebuilt by replay, gives the `already_removed` outcome.
+Design: DECISIONS.md "2026-10-10 — ADMIN-11". Invariants read in full: 1, 2, 3, 4, 5, 6, 7, 10, 11.
+
+Chain: spec-keeper (in_progress) -> implementer work done by feature-runner itself (auth, httpapi,
+client, CLI code, auth/httpapi tests) -> test-engineer (client + CLI tests, incl. the compiled-binary
+end-to-end with restart) -> documentation (AGENT_PROTOCOL.md, CONTRACTS-HTTP/CLI/ONDISK/AGENT.md)
+-> reviewer PASS (minor: hook-under-lock comment, CONTRACTS-ONDISK wording; both fixed) ->
+security PASS (L1 shared key table, L2 memory-only keys; accepted) -> reliability-reviewer
+CHANGES-REQUIRED F1 (on an already-poisoned log `WALRoster.Remove` reported removed=true with
+nothing written, so sessions were dropped and liveness tombstoned for a still-enrolled agent).
+F1 fixed in `internal/auth/walroster.go` + `removeagent.go` + the route's 500 log
+(`tombstone_durable`), regression test `TestOperatorRemoveAgentDivergedLog` observed RED before the
+fix; reliability re-verification and a second full suite run after the fix.
+
+Security ran (not skipped): product code and a guard file
+(`internal/httpapi/operatorsession_invmint8_test.go`, `TestOperatorAuthPlanesDisjoint`'s pinned
+operator-route set) are in scope.
+
+f505fb57 (distinct-name bound) is unaffected: refilling a freed slot still costs an invite.
+
+Files: internal/auth/{removeagent.go,removeagent_test.go,roster.go,service.go,walroster.go},
+internal/httpapi/{operatoragents.go,operatoragents_remove_test.go,operatorsession_invmint8_test.go},
+client/{operatoragents.go,operatoragents_remove_test.go},
+cmd/agent-bus/{operator.go,operator_agent.go,operator_agent_remove_test.go}, DECISIONS.md,
+AGENT_LOG.md, AGENT_PROTOCOL.md, CONTRACTS-{HTTP,CLI,ONDISK,AGENT}.md.

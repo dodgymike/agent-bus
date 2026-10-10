@@ -646,11 +646,12 @@ func TestOperatorAuthPlanesDisjoint(t *testing.T) {
 		if strings.Join(gotAllow, "\n") != strings.Join(wantAllow, "\n") {
 			t.Fatalf("UnauthenticatedRoutes() = %q, want exactly %q", gotAllow, wantAllow)
 		}
-		// RouteOperatorAgentClearSessions (AUTH-7) is mounted whenever an
-		// operator service is: it needs only the agent auth service, which
-		// every server has. Adding a route here is a deliberate change to the
-		// operator surface and goes through the security gate.
-		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions}
+		// RouteOperatorAgentClearSessions (AUTH-7) and RouteOperatorAgentRemove
+		// (ADMIN-11) are mounted whenever an operator service is: they need
+		// only the agent auth service, which every server has. Adding a route
+		// here is a deliberate change to the operator surface and goes through
+		// the security gate.
+		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove}
 		sort.Strings(wantOps)
 		gotOps := r.srv.OperatorRoutes()
 		if strings.Join(gotOps, "\n") != strings.Join(wantOps, "\n") {

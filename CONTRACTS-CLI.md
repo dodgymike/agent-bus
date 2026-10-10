@@ -1419,7 +1419,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09))
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions|remove` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10))
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1443,6 +1443,8 @@ agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
 agent-bus operator invite list   <whoami's connection flags> [-json]
 agent-bus operator invite revoke <whoami's connection flags> -id <invite-id> -reason <text> [-json]
 agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
+                          [-idempotency-key <key>] <whoami's connection flags> [-json]
+agent-bus operator agent remove [-id] <bus-id>.<name>-<n> -reason <text>
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
 ```
 
@@ -1472,6 +1474,10 @@ using `agent-bus operator invite revoke`; see `DECISIONS.md` 2026-10-04 "INVMINT
 (`client.Operator.ClearAgentSessions`, `client/operatoragents.go`) — see `#### operator agent
 clear-sessions` below. There is no offline form: it exists to replace a bus restart, which needs
 the bus stopped and would be no improvement.
+**`agent remove` (`ADMIN-11`, 2026-10-10) is ONLINE too**, same connection plumbing and the same
+`client.Operator` type (`client.Operator.RemoveAgent`, same `client/operatoragents.go`) — see
+`#### operator agent remove` below. There is no offline form either: the removal must reach the
+RUNNING roster, which an offline command cannot touch.
 
 #### `keygen` and `add` are separate on purpose
 
@@ -1974,6 +1980,106 @@ or given), including a network failure where the request may never have reached 
 **This is not something an agent can do.** No agent credential reaches this route or the service
 method behind it (`internal/auth/clearsessions.go`); there is no `agent-busctl` subcommand for it,
 and no path lets one agent clear another agent's sessions.
+
+#### `operator agent remove` — remove ONE agent from a RUNNING bus, as an operator (`ADMIN-11`, 2026-10-10)
+
+```
+agent-bus operator agent remove [-id] <bus-id>.<name>-<n> -reason <text>
+                          [-idempotency-key <key>] <connection flags> [-json]
+```
+
+Source: `cmd/agent-bus/operator_agent.go`, dispatched from `operator.go`'s `agent` case, same file
+and same dispatch as `clear-sessions` above. ONLINE, same connection plumbing and session cache as
+`whoami`/`invite list|revoke`/`clear-sessions` (`client.Operator.RemoveAgent`,
+`client/operatoragents.go`) — there is no separate handshake. Calls `POST
+/v1/operator/agents/remove`. Takes no data-directory lock: it goes over HTTPS to a RUNNING bus.
+**There is no offline form.**
+
+`-id` may be given as the first bare argument instead of the flag: `operator agent remove
+<fq-id> -reason "..."` and `operator agent remove -id <fq-id> -reason "..."` are equivalent; giving
+it both ways is a usage error (exit `2`).
+
+AUTH-4 (2026-08-22) shipped self-leave only and deferred removing ANOTHER agent to "a different
+authority model" — the operator credential. This command durably removes the named agent from the
+roster: the removal is written and fsynced BEFORE the command reports success, then the agent's
+sessions are dropped at once and its liveness is tombstoned, in Leave's order. The agent can no
+longer authenticate or handshake. **Its id is NEVER reissued** — bringing it back needs a new
+invite and gets a new id, never the old one.
+
+**Connection flags — identical to `clear-sessions`'s, with identical env fallbacks:** `-bus-url` /
+`AGENT_BUS_OPERATOR_URL`, `-bus-fingerprint` / `AGENT_BUS_OPERATOR_FINGERPRINT` (repeatable, at most
+two), `-operator-id` / `AGENT_BUS_OPERATOR_ID`, `-identity-dir` / `AGENT_BUS_OPERATOR_IDENTITY_DIR`,
+`-timeout` (default `30s`).
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `-id` | *(none — REQUIRED, or give it as the bare first argument)* | The target agent's FULLY-QUALIFIED id, `<bus-id>.<name>-<n>` (invariant 2). A bare name, or an id with surrounding whitespace, is exit `2`. |
+| `-reason` | *(none — REQUIRED)* | Why the agent is removed: 1-128 bytes of UTF-8 with no control characters. The bus logs it with your operator id and the agent id; it is NEVER stored on disk. Missing or invalid is exit `2`. |
+| `-idempotency-key` | *(generated)* | The key to send the removal under — 1-128 bytes of `[A-Za-z0-9._-]`; generated with `crypto/rand` when omitted, and printed back either way. Repeating the command with the SAME key, agent id and reason returns the original result with `replayed:true` and removes nothing again. |
+| `-json` | off | Emit one JSON object on **stdout**, success or failure. |
+
+This command **never prompts for confirmation** — confirmation belongs to the TUI (invariant 7;
+`TUI-33`), not the CLI. Human output on success:
+
+```
+Removed bus-….agent-1 from the roster at 2026-10-10T12:00:00Z and dropped 2 session(s). Its id is never reissued; to return it needs a new invite and gets a new id.
+idempotency key: opremove-<32 hex>
+```
+
+on an agent that had already left (an earlier removal, or its own `leave`):
+
+```
+bus-….agent-1 had already left the roster at 2026-10-10T11:00:00Z; nothing was written.
+idempotency key: opremove-<32 hex>
+```
+
+and on a replay:
+
+```
+bus-….agent-1 was already removed at 2026-10-10T12:00:00Z under idempotency key opremove-<32 hex> (2 session(s) dropped then); nothing more was done.
+```
+
+An agent the bus has never had (including a foreign-bus id) is exit `18`, `error_code:
+"agent_unknown"`, and nothing changes. An idempotency key already used for a DIFFERENT agent id OR
+a DIFFERENT reason is exit `19`, `error_code: "idempotency_key_reused"`, and nothing changes — use
+a new key, or re-send the ORIGINAL agent id and reason under the ORIGINAL key to learn what that
+removal did.
+
+**Exit codes — reuses `clear-sessions`'s `18` and `19`; no new exit code was added:**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success — including a replayed removal and an agent that was already removed. |
+| `1` | Failed for any other reason, including the bus refusing at capacity (`503`, the remembered-key table full): retry later. |
+| `2` | Usage: bad flag, missing or unqualified agent id, missing or invalid `-reason`, the agent id given twice, or a malformed idempotency key. Nothing is written. |
+| `7` | The bus could not be reached. |
+| `8` | The bus certificate failed the pin check; nothing was sent. |
+| `9` | The bus refused the operator credential. |
+| `10` | `-identity-dir` is not a usable operator identity. |
+| `18` | The bus has never had an enrolled agent with that id. Nothing changed. `-json` `error_code`: `agent_unknown`. |
+| `19` | The idempotency key was already used for a different agent id or reason. Nothing changed. `error_code`: `idempotency_key_reused`. |
+
+**`--json` shapes.** Success, on **stdout**:
+
+```json
+{"ok":true,"bus_url":"https://…","agent_id":"bus-….agent-1","removed_at":"<RFC3339Nano>",
+ "sessions_dropped":2,"already_removed":false,"replayed":false,
+ "idempotency_key":"opremove-…","warnings":["…"]}
+```
+
+`warnings` is omitted when empty. Failure uses the same `{"ok":false,"error":…,"remedy":…,
+"exit_code":N}` shape every other operator subcommand uses, **plus `"error_code"`** for the two
+reused reasons above (omitted for a connection-level failure, exit `7`-`10`, or a bare usage error)
+and **`"idempotency_key"`** — present on every failure once a key exists (generated or given),
+including a network failure where the request may never have reached the bus.
+
+**No secret is ever printed** — the bus answers with counts and a timestamp only, never a token,
+matching `clear-sessions`.
+
+**This is not something an agent can do.** No agent credential reaches this route or the service
+method behind it (`internal/auth/removeagent.go`); there is no `agent-busctl` subcommand for it,
+and no path lets one agent remove another agent, or itself, this way — self-removal is still
+`agent-busctl leave`, which is unaffected by this command.
 
 #### Wiring status — BOTH GAPS ARE CLOSED (`AUTH-10-WIRING`, 2026-08-21)
 
