@@ -254,7 +254,7 @@ read:
 			if len(out.Artifacts) == 0 && out.Skipped == 0 {
 				return rerr
 			}
-			out.Error = rerr.Error()
+			out.Error = receiveErrorText(rerr.Error())
 			stopCode = client.ExitCode(rerr)
 			break
 		}
@@ -447,15 +447,28 @@ func (r *artifactReceiver) refuse(entry artifactReceiveEntry, class string, code
 func (r *artifactReceiver) notAcked(entry artifactReceiveEntry, code int, why error) (artifactReceiveEntry, bool, bool) {
 	entry.Outcome = outcomeNotAcknowledged
 	entry.ExitCode = code
-	entry.Error = why.Error()
+	entry.Error = receiveErrorText(why.Error())
 	return entry, true, true
+}
+
+// receiveErrorText is how every error string enters the result (entry.error
+// and the top-level error). Those strings can carry git's stderr verbatim
+// (gitadapter's read-tree, rev-parse and config failures), a message from
+// the bus or a filesystem path, and git's stderr is often several lines. The
+// --json form is consumed by `jq -r .error`, which strips the JSON escaping,
+// so the text is neutralised here exactly as the human form prints it:
+// client.TerminalSafe with newlines NOT kept, then trimmed (TUI-30; the same
+// treatment TUI-28 gave git.untrusted_output, except that untrusted_output
+// keeps its line breaks and an error does not).
+func receiveErrorText(s string) string {
+	return strings.TrimSpace(client.TerminalSafe(s, false))
 }
 
 // ack sends the outcome. An ack that fails stops receive: the outcome was not
 // recorded, and a re-run repeats it.
 func (r *artifactReceiver) ack(entry artifactReceiveEntry, outcome, class string, code int, why error) (artifactReceiveEntry, bool, bool) {
 	if why != nil {
-		entry.Error = why.Error()
+		entry.Error = receiveErrorText(why.Error())
 	}
 	res, err := r.c.Ack(r.ctx, client.AckOptions{CorrelationKey: entry.CorrelationKey, Outcome: outcome, Class: class})
 	if err != nil {
@@ -464,7 +477,7 @@ func (r *artifactReceiver) ack(entry artifactReceiveEntry, outcome, class string
 		if entry.Error != "" {
 			entry.Error += "; "
 		}
-		entry.Error += "acknowledging " + outcome + ": " + err.Error()
+		entry.Error += "acknowledging " + outcome + ": " + receiveErrorText(err.Error())
 		return entry, true, true
 	}
 	entry.Outcome, entry.Class, entry.ExitCode = outcome, class, code

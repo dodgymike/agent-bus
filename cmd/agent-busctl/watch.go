@@ -400,7 +400,7 @@ func newWatchRecord(m client.Message) watchRecord {
 //
 // "Safe" is: valid UTF-8, no control characters other than tab and newline, no
 // bidi/invisible codepoint, and no variation selector except one directly
-// after a visible character.
+// after a visible character that is not a combining mark (Mn/Me, TUI-29).
 // Everything else in C0, DEL and C1 disqualifies the whole body, because the
 // point of `text` is that a consumer can print it, and one ESC in it makes that
 // untrue.
@@ -427,9 +427,11 @@ func plainText(body []byte) (string, bool) {
 		switch {
 		case r == '\t' || r == '\n':
 		case client.IsVariationSelector(r):
-			// TerminalSafe's rule (TUI-16-FU-VSANDDOCS): one selector,
-			// directly after a visible character. A run of them renders as
-			// nothing and can carry a hidden payload.
+			// TerminalSafe's rule (TUI-16-FU-VSANDDOCS, TUI-29): one
+			// selector, directly after a visible character that is not a
+			// combining mark. A run of them, or marks alternating with
+			// selectors, renders the selectors as nothing and can carry a
+			// hidden payload.
 			if !prevBase {
 				return "", false
 			}
@@ -444,7 +446,8 @@ func plainText(body []byte) (string, bool) {
 			return "", false
 		default:
 			// U+FFFD is not a base, matching TerminalSafe, which rewrites it.
-			base = r != utf8.RuneError
+			// Nor is a combining mark (TUI-29), matching TerminalSafe.
+			base = r != utf8.RuneError && !client.IsCombiningMark(r)
 		}
 	}
 	return string(body), true

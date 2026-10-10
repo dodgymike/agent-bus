@@ -57,8 +57,10 @@ const maxDetailBytes = 200
 //	                      check misses all of them
 //	invalid UTF-8         becomes U+FFFD
 //	variation selectors   every one except a single selector directly after a
-//	                      character passed through unchanged: a run of them
-//	                      renders as nothing and can carry a hidden payload
+//	                      character passed through unchanged that is not a
+//	                      combining mark (Mn/Me): a run of them renders as
+//	                      nothing and can carry a hidden payload, and so does
+//	                      an alternation of marks and selectors (TUI-29)
 //
 // U+2028 and U+2029 become a space even when keepNewlines is set. Callers count
 // and indent lines by '\n' only, so turning them into '\n' would be safe only if
@@ -81,8 +83,8 @@ func TerminalSafe(s string, keepNewlines bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	// base is true when the previous rune was written through unchanged and
-	// is not a variation selector or '\n': the only place a variation
-	// selector may follow (TUI-16-FU-VSANDDOCS).
+	// is not a variation selector, a combining mark or '\n': the only place a
+	// variation selector may follow (TUI-16-FU-VSANDDOCS, TUI-29).
 	base := false
 	for _, r := range s {
 		prevBase := base
@@ -95,8 +97,11 @@ func TerminalSafe(s string, keepNewlines bool) string {
 			// of selectors after one character renders as nothing and can
 			// carry a hidden payload (U+E0100..U+E01EF are 240 values); a
 			// selector at the start, after a newline or after a neutralised
-			// character selects nothing. Each of those becomes a space, so
-			// the hidden run takes visible width.
+			// character selects nothing. A selector after a combining mark
+			// (Mn/Me) selects nothing either: marks stack on one glyph, so
+			// mark+selector pairs repeated after one base carry about 8 bits
+			// each while the selector choice stays invisible (TUI-29). Each
+			// of those becomes a space, so the hidden run takes visible width.
 			if prevBase {
 				b.WriteRune(r)
 			} else {
@@ -129,16 +134,26 @@ func TerminalSafe(s string, keepNewlines bool) string {
 			b.WriteByte(' ')
 		default:
 			b.WriteRune(r)
-			base = true
+			base = !IsCombiningMark(r)
 		}
 	}
 	return b.String()
 }
 
+// IsCombiningMark reports whether r is a nonspacing (Mn) or enclosing (Me)
+// combining mark. TerminalSafe passes marks through but does not treat one as
+// a base for a following variation selector, and cmd/agent-busctl watch's
+// NDJSON text applies the same rule (TUI-29). Variation selectors are
+// themselves Mn; callers test IsVariationSelector first.
+func IsCombiningMark(r rune) bool {
+	return unicode.In(r, unicode.Mn, unicode.Me)
+}
+
 // IsVariationSelector reports whether r is a Unicode variation selector
 // (U+180B..U+180D, U+FE00..U+FE0F, U+E0100..U+E01EF, plus whatever a newer
 // toolchain's tables add). TerminalSafe passes one through only directly after a
-// character it passed through unchanged; a caller that disqualifies rather
+// character it passed through unchanged that is not a combining mark
+// (IsCombiningMark); a caller that disqualifies rather
 // than rewrites (cmd/agent-busctl watch's NDJSON text) applies the same rule.
 func IsVariationSelector(r rune) bool {
 	return unicode.Is(unicode.Variation_Selector, r)
@@ -207,8 +222,9 @@ func safeText(s string, max int) string {
 // selects the glyph of the character before it (U+FE0F turns U+2764 into an
 // emoji heart) and none reorders text or breaks a line. A RUN of them is
 // still invisible, so TerminalSafe passes one only directly after a
-// character it passed through unchanged and turns the rest into spaces
-// (IsVariationSelector, TUI-16-FU-VSANDDOCS).
+// character it passed through unchanged that is not a combining mark, and
+// turns the rest into spaces (IsVariationSelector, IsCombiningMark,
+// TUI-16-FU-VSANDDOCS, TUI-29).
 //
 // Also not in the set, because none reorders text, hides a character or breaks
 // a line: combining marks (Mn/Me), visible spaces (Zs, including U+00A0),
