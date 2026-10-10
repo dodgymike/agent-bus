@@ -19,11 +19,13 @@ package main
 //     THIS principal over its own long-poll (client.Watch) and the ones it sent.
 //     The monitor copies METADATA ONLY out of it (flowItem has no body field),
 //     so this pane cannot show a body, this principal's or anyone else's.
-//   - health, status counters, telemetry: NOT AVAILABLE. client/
-//     offers no accessor for any of them, and this epic does not invent bus
-//     routes for the UI's convenience. Each is drawn as an explicit
-//     "unavailable" row naming the task that owns the datum; the follow-up TUI
-//     tasks that render them are blocked on those owners.
+//   - health: client.Health and client.Info (ADMIN-2), polled on the
+//     roster's cadence with their own deadline (TUI-20, monitor_health.go).
+//   - status counters, telemetry: NOT AVAILABLE. client/ offers no accessor
+//     for either, and this epic does not invent bus routes for the UI's
+//     convenience. Each is drawn as an explicit "unavailable" row naming the
+//     task that owns the datum; the follow-up TUI tasks that render them are
+//     blocked on those owners.
 //
 // # Invariant 6
 //
@@ -81,7 +83,6 @@ const (
 // Owners of the data this view cannot show yet. The text is what the operator
 // sees; the follow-up TUI tasks carry the blocks edges.
 var monitorUnavailable = []struct{ label, why string }{
-	{"health", "unavailable: client/ has no Info/Health accessor (ADMIN-2)"},
 	{"counters", "unavailable: client/ has no status-counter accessor (ADMIN-8)"},
 	{"telemetry", "unavailable: no telemetry lease stream (ADMIN-C3)"},
 }
@@ -158,6 +159,9 @@ type monitor struct {
 	livErr      string
 	livErrAt    time.Time
 	livEndedErr string
+
+	// Health row (TUI-20, monitor_health.go).
+	health monitorHealth
 }
 
 func newMonitor(ctx context.Context, bus monitorBus) monitor {
@@ -169,6 +173,7 @@ func newMonitor(ctx context.Context, bus monitorBus) monitor {
 		refreshEvery: monitorRefreshEvery,
 		staleAfter:   monitorStaleAfter,
 		livEvents:    make(chan tea.Msg),
+		health:       newMonitorHealth(bus),
 	}
 	if lb, ok := bus.(monitorLiveBus); ok {
 		mon.livBus = lb
@@ -194,6 +199,9 @@ func (mon *monitor) open() tea.Cmd {
 	}
 	if mon.due() {
 		cmds = append(cmds, mon.fetch())
+	}
+	if c := mon.healthFetchIfDue(); c != nil {
+		cmds = append(cmds, c)
 	}
 	// The bus allows one liveness watch per identity, so the feed starts at
 	// most once per program run, not every time the view reopens.
@@ -311,10 +319,14 @@ func (mon *monitor) tick() tea.Cmd {
 		mon.ticking = false
 		return nil
 	}
+	cmds := []tea.Cmd{monitorTick()}
 	if mon.due() {
-		return tea.Batch(mon.fetch(), monitorTick())
+		cmds = append(cmds, mon.fetch())
 	}
-	return monitorTick()
+	if c := mon.healthFetchIfDue(); c != nil {
+		cmds = append(cmds, c)
+	}
+	return tea.Batch(cmds...)
 }
 
 // fetch starts one roster call under its own deadline, unless one is already
@@ -391,6 +403,9 @@ func (m *model) updateMonitor(msg tea.Msg) (tea.Cmd, bool) {
 	case monitorAgentsMsg:
 		m.mon.agentsDone(msg)
 		return nil, true
+	case monitorHealthMsg:
+		m.mon.healthDone(msg)
+		return nil, true
 	case monitorLivUpdateMsg:
 		m.mon.applyLiveness(msg.up)
 		return m.mon.listenLiveness(), true
@@ -420,6 +435,9 @@ func (m *model) updateMonitor(msg tea.Msg) (tea.Cmd, bool) {
 				// pressed rather than swallow it silently (TUI-26 L2).
 				m.mon.refreshIgnoredAt = m.mon.clock()
 			} else if c := m.mon.fetch(); c != nil {
+				cmds = append(cmds, c)
+			}
+			if c := m.mon.healthFetch(); c != nil {
 				cmds = append(cmds, c)
 			}
 			if m.mon.livBus != nil && m.mon.livStarted && !m.mon.livWatching {
@@ -516,6 +534,8 @@ type monitorState struct {
 	livErr      string
 	livErrAt    time.Time
 	livEndedErr string
+
+	health monitorHealth
 }
 
 func (mon *monitor) state(p *participant) monitorState {
@@ -542,6 +562,7 @@ func (mon *monitor) state(p *participant) monitorState {
 		livErr:           mon.livErr,
 		livErrAt:         mon.livErrAt,
 		livEndedErr:      mon.livEndedErr,
+		health:           mon.health,
 	}
 }
 
@@ -702,7 +723,7 @@ func monitorRows(s monitorState, budget, width int) []monitorRow {
 		}
 		busLine += "   (from the local identity record)"
 	}
-	fixed = append(fixed, monitorRow{rowPlain, busLine})
+	fixed = append(fixed, monitorRow{rowPlain, busLine}, healthRow(s))
 	for _, u := range monitorUnavailable {
 		fixed = append(fixed, monitorRow{rowDim, fmt.Sprintf("%-10s %s", u.label, u.why)})
 	}

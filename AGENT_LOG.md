@@ -10007,3 +10007,41 @@ tightly than that here, so this particular PASS is no stronger than a whole-file
 `bash scripts/doc-check.sh budget`: PASS, 3 files within ceiling, 5 preserved phrases present.
 
 No step was skipped.
+
+## 2026-10-10 — TUI-20: TUI monitor renders bus health/info from client.Health/Info (9ea0162c-6409-4a43-9fa1-8a2be9b39c75)
+
+Author: feature-runner (claude-opus-5-5). Invariants read in full: 7, 11.
+
+What shipped: the monitor view's health row, formerly the fixed "unavailable: client/ has no
+Info/Health accessor (ADMIN-2)" row, now shows the bus's own health status, bus id, version and
+uptime from `(*client.Client).Health` and `Info` (`ADMIN-2`). One check is `Health` then `Info`
+under one 10s deadline (`monitorCallTimeout`); `Info` is skipped when `Health` fails. The check
+runs when the view opens (if due), every 15s while it is open, and on `r`; at most one check
+outstanding. Files: `cmd/agent-bus-tui/monitor_health.go` (new), `cmd/agent-bus-tui/monitor_health_test.go`
+(new), `cmd/agent-bus-tui/monitor.go` (field, `newMonitor` init, health fetch in open/tick/`r`, one
+`Update` case, `monitorState` field, health row replaces the ADMIN-2 unavailable row, package
+comment), `cmd/agent-bus-tui/monitor_test.go` (owner subtest no longer lists health),
+`CONTRACTS-CLI.md`, `AGENT_LOG.md`.
+
+Evidence: RED — proof failed to build before `monitor_health.go` existed; test-engineer mutations
+(drop `safe()` on version; reset `downSince` every failure; remove `WithTimeout`; blank row on
+error; `Info` after `Health` fail) each turned the proof RED. Proof
+`bash scripts/proof-check.sh 'go test -race -count=1 -run "TestTUIMonitorHealth" ./cmd/agent-bus-tui/'`
+→ `verdict=PASS class=test exit=0 tests_run=9 top_level=2 skipped=0 failed=0 empty_pkgs=0` (before
+the uptime fix; feature-runner re-runs it after). Final proof-check after uptime fix:
+`verdict=PASS class=test exit=0 tests_run=10 top_level=2 skipped=0 failed=0 empty_pkgs=0`.
+Full suite run 1: `go test -race ./... -timeout 40m` @ working-tree 7e2fd18 + TUI-20: 22 ok, 1 FAIL
+`client` `TestClientCertConcurrentCreationYieldsOne` (untouched package; reran `-count=3` ok and
+`./client` ok — load flake with concurrent agents' test runs). Full suite run 2 (after uptime fix):
+`go test -race ./... -timeout 40m` @ working-tree 7e2fd18 + TUI-20: 23 packages ok, 0 FAIL, exit 0.
+
+Chain: spec-keeper (claim, sonnet) → implementer (feature-runner inline) → test-engineer (sonnet:
+suite, proof-check, 5 mutations) → reviewer (opus) PASS, non-blocking: `uptime()` overflow clamp
+rendered "up 0s" for a huge uptime; monitor.go hooks beyond the health row accepted as minimum →
+security (opus) PASS, same uptime finding, no blocking → fix: integer bound in `uptime()` + subtest
+`uptime_is_bounded_for_any_float`; reviewer re-verification (opus) PASS → documentation (sonnet). No
+tier skipped; security ran (code change).
+
+Follow-up still open: `6e1c3868` (ADMIN-2-FU-GUARD-SCOPE: info guard does not scan
+`cmd/agent-bus-tui`). Operator action: rebuild `agent-bus-tui`; no bus restart, no on-disk or wire
+change.

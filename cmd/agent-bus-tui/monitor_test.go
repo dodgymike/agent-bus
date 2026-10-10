@@ -177,8 +177,10 @@ func TestTUIMonitorModel(t *testing.T) {
 
 	t.Run("unavailable data names its owner", func(t *testing.T) {
 		rows := monitorRows(baseState(), 100, 0)
+		// health is no longer unavailable: TUI-20 renders it from
+		// client.Health/Info (TestTUIMonitorHealth).
 		for _, want := range []struct{ label, owner string }{
-			{"health", "ADMIN-2"}, {"counters", "ADMIN-8"}, {"telemetry", "ADMIN-C3"},
+			{"counters", "ADMIN-8"}, {"telemetry", "ADMIN-C3"},
 		} {
 			r := rowWith(t, rows, want.label+" ")
 			if !strings.Contains(r.text, "unavailable") || !strings.Contains(r.text, want.owner) {

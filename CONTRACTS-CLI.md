@@ -49,10 +49,11 @@ Three binaries live here:
   reported as "the bus is not responding" and the view keeps drawing from the last snapshot. The inbox
   flow pane is routing metadata only — time, sender, recipients, broadcast/conversation — of messages
   delivered to or sent by this principal in this session (last 1000 kept, same cap as the inbox
-  itself), never a body (invariant 6). Health, status counters and telemetry remain unavailable and
-  render as explicit "unavailable" rows naming the task that owns the datum (`ADMIN-2`, `ADMIN-8`,
-  `ADMIN-C3`); follow-ups `TUI-20` (health), `TUI-22` (counters), `TUI-23` (telemetry) are expected to
-  render them once those land. `TUI-21` (2026-10-02) implemented per-agent liveness: the monitor
+  itself), never a body (invariant 6). Status counters and telemetry remain unavailable and render
+  as explicit "unavailable" rows naming the task that owns the datum (`ADMIN-8`, `ADMIN-C3`);
+  follow-ups `TUI-22` (counters), `TUI-23` (telemetry) are expected to render them once those land.
+  The health row no longer belongs to this group — `TUI-20` (2026-10-10, below) replaced it with a
+  live reading of the bus. `TUI-21` (2026-10-02) implemented per-agent liveness: the monitor
   drives `client.WatchLiveness`, starting the watch at most once per program run — the bus allows only
   one liveness watch per identity (`AGENT_PROTOCOL.md`) — the first time the monitor view opens, and
   the watch keeps running after the view closes rather than restarting on a later open. Each roster row
@@ -66,7 +67,25 @@ Three binaries live here:
   liveness update but absent from the roster is never rendered — the roster is authoritative for this
   view. Every bus-sourced string here (agent id, state, error text) goes through `client.TerminalSafe`,
   truncated and bounded by terminal height/width exactly like the rest of the monitor. No new flag, env
-  var, route or on-disk file. An agent must never invoke this binary (see
+  var, route or on-disk file. `TUI-20` (2026-10-10) replaced the fixed "unavailable: client/ has no
+  Info/Health accessor (ADMIN-2)" health row with the bus's own health status, bus id, version and
+  uptime, from `client.Health` and `client.Info` (`ADMIN-2`). One check is `Health` then `Info` under
+  one 10s deadline (`monitorCallTimeout`), with `Info` skipped when `Health` fails; the check runs
+  when the view opens (if due), every 15s while it stays open, and on `r`, with at most one check
+  outstanding at a time. The row reads "not connected" when the bus value offers no `Health`/`Info`
+  accessor, "not checked yet" before the first check completes, or "`<status>` · bus `<id>` ·
+  version `<v>` · up `<dur>` · checked `<age>` ago" on success — with an "info failed (`<kind>`):
+  `<err>`" suffix (a warning) if `Info` failed on an otherwise-successful check. A failed check reads
+  "UNREACHABLE since `<age>` (`<kind>`): `<err>`", where the age runs from the first failure of the
+  current run of failures and `<kind>` is the `client.Error` `Kind`, "timeout", or "error", followed
+  by "never reached" or "last ok `<age>` ago: `<last known values>`". A check still outstanding past
+  its 10s deadline is reported "health check outstanding `<age>`, past its 10s deadline: the bus is
+  not responding". Any status other than exactly "ok" is also a warning. Every bus-sourced string
+  goes through `client.TerminalSafe`, error detail capped at `monitorErrMax` (200 characters); uptime is
+  bounded against a huge, NaN, or negative value. No credential is shown and no session token is
+  sent — the same pinned mTLS client and the same unauthenticated routes as `status` (below). The
+  fixed block is still 5 rows: bus line, health, counters, telemetry, liveness. An agent must never
+  invoke this binary (see
   `AGENT_PROTOCOL.md`). `TUI-6` (2026-10-01, `TestTUIMultiHumanIdentities`) confirms this holds for
   MULTIPLE humans, each running their own TUI process over their own identity directory: every id the
   MODEL carries (an inbox entry's sender, a draft's recipient, the string `View()` returns) is the
@@ -3115,8 +3134,10 @@ non-test code; or writes an unkeyed (positional) `client.Config` literal. It is 
 of invariant 11's pinning guards, added because `Health`/`Info`/`Discovery` are exactly the calls a
 later change might be tempted to make with a bare `http.Get` since they need no session.
 
-**Embedder note.** `cmd/agent-bus-tui` (`TUI-20`) is the intended direct embedder of `Health`/
-`Info`/`Discovery`, rather than `agent-busctl status`.
+**Embedder note.** `cmd/agent-bus-tui` was the intended direct embedder of `Health`/`Info`/
+`Discovery`, rather than `agent-busctl status`. `TUI-20` (2026-10-10) now does so: the monitor
+view's health row calls `Health` and `Info` directly (see the `TUI-4` entry above). `Discovery`
+remains unembedded.
 
 **Exit codes** (from the command's own help text, `cmd/agent-busctl/status.go`): `0` ok; `1`
 internal error; `2` bad usage; `3` no bus to ask — pass `--bus` and `--bus-fingerprint`; `5` the bus
