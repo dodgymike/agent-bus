@@ -26,6 +26,7 @@ import (
 const operatorAgentUsage = `agent-bus operator agent — act on ONE enrolled agent of the RUNNING bus, as an operator
 
 USAGE
+  agent-bus operator agent list <connection flags> [-json]
   agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
         [-idempotency-key <key>] <connection flags> [-json]
   agent-bus operator agent remove -id <bus-id>.<name>-<n> -reason <text>
@@ -36,6 +37,11 @@ USAGE
   <connection flags> are whoami's: -bus-url, -bus-fingerprint (repeatable),
   -operator-id, -identity-dir, -timeout, each with its AGENT_BUS_OPERATOR_*
   environment fallback (see: agent-bus operator -h).
+
+list   prints every agent enrolled on the bus, sorted by id: its FULLY-
+       QUALIFIED id (the value -id takes), the name it enrolled under, and
+       when the bus accepted the enrolment. Metadata only: no key, certificate
+       or session is sent. It writes nothing on the bus.
 
 clear-sessions drops every active session and pending challenge of the agent,
        at once, without restarting the bus. Use it when an agent is refused at
@@ -65,9 +71,10 @@ remove REMOVES the agent from the bus's roster, durably, without restarting
        removal time. This command never asks for confirmation.
 
 EXIT CODES
-  0  success (including 0 sessions cleared, a replayed clear or removal, and
-     an agent that was already removed)
-  1  failed (including the bus refusing at capacity: retry later)
+  0  success (including 0 sessions cleared, a replayed clear or removal, an
+     agent that was already removed, and an empty roster)
+  1  failed (including the bus refusing at capacity: retry later; and, for
+     list, a bus that predates the list route)
   2  usage: bad flag, missing or unqualified id, missing or bad -reason,
      malformed idempotency key
   7-10  as for "agent-bus operator whoami"
@@ -86,6 +93,8 @@ func runOperatorAgent(args []string, stdout, stderr io.Writer) int {
 		return exitOperatorUsage
 	}
 	switch args[0] {
+	case "list":
+		return runOperatorAgentList(args[1:], stdout, stderr)
 	case "clear-sessions":
 		return runOperatorAgentClearSessions(args[1:], stdout, stderr)
 	case "remove":
@@ -98,6 +107,76 @@ func runOperatorAgent(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, operatorAgentUsage)
 		return exitOperatorUsage
 	}
+}
+
+// operatorAgentJSON is one agent in `operator agent list -json`.
+type operatorAgentJSON struct {
+	AgentID    string `json:"agent_id"`
+	Name       string `json:"name"`
+	EnrolledAt string `json:"enrolled_at"`
+}
+
+// operatorAgentListResult is `operator agent list -json`'s success shape.
+type operatorAgentListResult struct {
+	OK       bool                `json:"ok"`
+	BusURL   string              `json:"bus_url"`
+	Count    int                 `json:"count"`
+	Agents   []operatorAgentJSON `json:"agents"`
+	Warnings []string            `json:"warnings,omitempty"`
+}
+
+// runOperatorAgentList is `agent-bus operator agent list` (TUI-36).
+func runOperatorAgentList(args []string, stdout, stderr io.Writer) int {
+	const sub = "agent list"
+	var (
+		conn   operatorConnFlags
+		asJSON bool
+	)
+	fs := flag.NewFlagSet("agent-bus operator agent list", flag.ContinueOnError)
+	conn.register(fs)
+	fs.BoolVar(&asJSON, "json", false, "emit the result as one JSON object on stdout")
+	fs.SetOutput(stderr)
+	fs.Usage = func() {}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, operatorAgentUsage)
+			return exitOperatorOK
+		}
+		fmt.Fprint(stderr, operatorAgentUsage)
+		return exitOperatorUsage
+	}
+	if fs.NArg() > 0 {
+		return operatorFail(stdout, stderr, asJSON, sub, usageOperatorError("unexpected argument", "list takes only the connection flags and -json"))
+	}
+	op, cmdErr := conn.connect()
+	if cmdErr != nil {
+		return operatorFail(stdout, stderr, asJSON, sub, cmdErr)
+	}
+	agents, err := op.ListAgents(context.Background())
+	warnings := op.Warnings()
+	if err != nil {
+		e := classifyOperatorOnlineError(err)
+		e.warnings = warnings
+		return operatorFail(stdout, stderr, asJSON, sub, e)
+	}
+	if asJSON {
+		res := operatorAgentListResult{OK: true, BusURL: op.BusURL(), Count: len(agents), Agents: make([]operatorAgentJSON, 0, len(agents)), Warnings: warnings}
+		for _, a := range agents {
+			res.Agents = append(res.Agents, operatorAgentJSON{AgentID: a.AgentID, Name: a.Name, EnrolledAt: a.EnrolledAt.UTC().Format(time.RFC3339Nano)})
+		}
+		return writeOperatorJSON(stdout, stderr, sub, res)
+	}
+	safe := func(s string) string { return client.TerminalSafe(s, false) }
+	if len(agents) == 0 {
+		fmt.Fprintf(stdout, "No agents are enrolled on %s.\n", safe(op.BusURL()))
+	}
+	for _, a := range agents {
+		fmt.Fprintf(stdout, "%s  name %s  enrolled %s\n", safe(a.AgentID), safe(a.Name), a.EnrolledAt.UTC().Format(time.RFC3339))
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(stdout, "WARNING: %s\n", safe(w))
+	}
+	return exitOperatorOK
 }
 
 // operatorClearSessionsResult is `operator agent clear-sessions -json`'s
@@ -297,21 +376,44 @@ func runOperatorAgentRemove(args []string, stdout, stderr io.Writer) int {
 			Replayed: res.Replayed, IdempotencyKey: res.IdempotencyKey, Warnings: warnings,
 		})
 	}
-	safe := func(s string) string { return client.TerminalSafe(s, false) }
-	switch {
-	case res.Replayed:
-		fmt.Fprintf(stdout, "%s was already removed at %s under idempotency key %s (%d session(s) dropped then); nothing more was done.\n",
-			safe(res.AgentID), at, safe(res.IdempotencyKey), res.SessionsDropped)
-	case res.AlreadyRemoved:
-		fmt.Fprintf(stdout, "%s had already left the roster at %s; nothing was written.\n", safe(res.AgentID), at)
-		fmt.Fprintf(stdout, "idempotency key: %s\n", safe(res.IdempotencyKey))
-	default:
-		fmt.Fprintf(stdout, "Removed %s from the roster at %s and dropped %d session(s). Its id is never reissued; to return it needs a new invite and gets a new id.\n",
-			safe(res.AgentID), at, res.SessionsDropped)
-		fmt.Fprintf(stdout, "idempotency key: %s\n", safe(res.IdempotencyKey))
-	}
+	fmt.Fprint(stdout, removeAgentText(res))
 	for _, w := range warnings {
-		fmt.Fprintf(stdout, "WARNING: %s\n", safe(w))
+		fmt.Fprintf(stdout, "WARNING: %s\n", client.TerminalSafe(w, false))
 	}
 	return exitOperatorOK
+}
+
+// removeAgentText is the human-readable result of a removal.
+//
+// A replay of an attempt that itself found the agent already gone
+// (Replayed && AlreadyRemoved) is worded differently from a replay of a real
+// removal: the original attempt wrote nothing, so it must not read as "was
+// already removed ... dropped then" (TUI-33-FU-REMOVE-WORDING-FU-CLI). On the
+// AlreadyRemoved paths the bus may still have dropped sessions (an earlier
+// tombstone whose session sweep never ran is swept now, internal/auth
+// removeagent.go), so a nonzero count is reported there too
+// (TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT).
+func removeAgentText(res client.OperatorAgentRemoved) string {
+	safe := func(s string) string { return client.TerminalSafe(s, false) }
+	at := res.RemovedAt.UTC().Format(time.RFC3339Nano)
+	id, key := safe(res.AgentID), safe(res.IdempotencyKey)
+	swept := func(who string) string {
+		if res.SessionsDropped <= 0 {
+			return ""
+		}
+		return fmt.Sprintf(" %s dropped %d session(s) the agent still held.", who, res.SessionsDropped)
+	}
+	switch {
+	case res.Replayed && res.AlreadyRemoved:
+		return fmt.Sprintf("%s: this replays an earlier attempt under idempotency key %s, which found the agent had already left the roster at %s; that attempt wrote nothing.%s Nothing more was done.\n",
+			id, key, at, swept("That attempt"))
+	case res.Replayed:
+		return fmt.Sprintf("%s was already removed at %s under idempotency key %s (%d session(s) dropped then); nothing more was done.\n",
+			id, at, key, res.SessionsDropped)
+	case res.AlreadyRemoved:
+		return fmt.Sprintf("%s had already left the roster at %s; nothing was written.%s\nidempotency key: %s\n", id, at, swept("The bus"), key)
+	default:
+		return fmt.Sprintf("Removed %s from the roster at %s and dropped %d session(s). Its id is never reissued; to return it needs a new invite and gets a new id.\nidempotency key: %s\n",
+			id, at, res.SessionsDropped, key)
+	}
 }

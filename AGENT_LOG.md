@@ -10510,3 +10510,33 @@ Proof: `go test -race -count=1 -run 'TestTUIOperatorAuditPane' ./cmd/agent-bus-t
 Status: CODE-COMPLETE with reviewer and security gates PASS, both re-verified after the fixes; not
 yet committed, awaiting the integrator's pathspec-scoped
 commit. Not live, not shipped.
+
+## 2026-10-10 — TUI-36 (67745bd9-d22d-4536-97fe-a792b8d39730) + TUI-33-FU-REMOVE-WORDING-FU-CLI (127da621-60a6-46e0-a1d3-b3fa39a832fa) + TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT (4ffda7db-9a29-4a19-893e-581f1ad93161) (feature-runner)
+
+The operator can pick the agent from the roster in the TUI's `c` and `x` panes. New operator-only
+route `GET /v1/operator/agents` (`internal/httpapi/operatoragentslist.go`, ACTION class via
+`mountOperatorRoute`, mounted with an operator service AND a hub, paged, metadata only:
+`agent_id`, `name`, `enrolled_at`), `client.(*Operator).ListAgents`, `agent-bus operator agent list
+[-json]`, and a `ctrl+p` picker mode inside the `c`/`x` panes (no new home-screen key; typing the
+id still works; the confirmations are unchanged). Folded: the CLI remove text no longer says
+"dropped then" for a replay of an already-removed answer, and the CLI and TUI report a nonzero
+`sessions_dropped` on already-removed answers. Design in DECISIONS.md 2026-10-10 "TUI-36".
+Invariants read in full: 1, 2, 3, 6, 7, 11.
+
+Chain: spec-keeper (proof_cmd + follow-ups, after gates) -> implementer/test-engineer
+(feature-runner) -> reviewer PASS (5 low findings: 1-3 doc fixes and 5 a new test, all applied;
+4 filed as follow-up) -> security PASS (LOW-1 no attribution log on the list read, LOW-2 Go drops
+malformed query pairs silently; both filed as follow-ups, no code change after the gates) ->
+documentation (CONTRACTS-HTTP/-CLI/-AGENT.md, AGENT_PROTOCOL.md). No tier skipped. Security ran
+because the change adds an operator route and edits a GUARD file
+(`internal/httpapi/operatorsession_invmint8_test.go`, `TestOperatorAuthPlanesDisjoint` pinned set).
+
+Full suite: `go test -race -count=1 ./... -timeout 40m` on working tree @ 322f7b2 + this change:
+EXIT=0, 23 packages ok. After it, only test and doc files changed (one new httpapi test,
+`TestOperatorListAgentsPagesPastARemovedCursor`); `go test -race -count=1 ./internal/httpapi` was
+re-run: ok. Proof in a clean HEAD overlay through its own proof-check.sh: verdict=PASS
+tests_run=49 failed=0 skipped=0. Before the change: VACUOUS; HEAD plus only the new tests: RED
+(build fails).
+
+Status: CODE-COMPLETE, gates PASS, NOT committed. The route goes live only after the bus binary is
+rebuilt and restarted.

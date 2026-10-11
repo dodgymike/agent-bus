@@ -413,15 +413,24 @@ Three binaries live here:
   separate `available` check). It is a thin shell over `client.(*Operator).ClearAgentSessions`
   (`AUTH-7`; invariant 7: no request is built here).
 
-  The operator TYPES the fully-qualified agent id, `<bus-id>.<name>-<n>` — there is no picker: the
-  operator view has no roster of its own, `client.Operator` has no list-agents call, and the
-  participant roster belongs to the agent identity's own view, possibly of a different bus. A picker
-  is a filed follow-up, not this task. `agentIDProblem` checks the typed id's shape before any round
-  trip (invariant 2): no whitespace, exactly one `.`, a bus id of 1-64 bytes of
-  `[A-Za-z0-9_-]`, a decimal suffix after the last `-` with no leading zero and never `0`, and the
-  whole id at most 150 bytes (the longest id the bus can mint: a 64-byte bus id, `.`, a 64-byte name,
-  `-`, 20 digits). This check is a pre-filter only — the bus remains authoritative on every id
-  (invariant 1) and may still refuse an id this check accepts.
+  The operator TYPES the fully-qualified agent id, `<bus-id>.<name>-<n>`, and `agentIDProblem`
+  checks its shape before any round trip (invariant 2): no whitespace, exactly one `.`, a bus id of
+  1-64 bytes of `[A-Za-z0-9_-]`, a decimal suffix after the last `-` with no leading zero and never
+  `0`, and the whole id at most 150 bytes (the longest id the bus can mint: a 64-byte bus id, `.`, a
+  64-byte name, `-`, 20 digits). This check is a pre-filter only — the bus remains authoritative on
+  every id (invariant 1) and may still refuse an id this check accepts.
+
+  **Picking the id from the roster (`TUI-36`, 2026-10-10).** `ctrl+p` on the id prompt opens a
+  picker over the bus's roster as the OPERATOR reads it (`client.(*Operator).ListAgents`, `GET
+  /v1/operator/agents`) — not the participant roster, which is the agent identity's own view,
+  possibly of a different bus. Typing filters the list by id or name, case-insensitively; `Up`/
+  `Down`/`PgUp`/`PgDn` move the cursor; `Enter` fills the id field and returns to the prompt;
+  `ctrl+r` reloads the roster; `Esc` returns to the prompt without picking. The roster is re-read
+  every time the picker opens, so it reflects enrolments and removals since the pane was last used.
+  Picking an id sends nothing by itself: the clear still needs `y` on the confirmation screen.
+  Typing the id by hand still works, with or without ever opening the picker. The prompt's key line
+  shows `ctrl+p pick from the roster` only when a roster source is wired into the view; pressing
+  `ctrl+p` with none wired leaves the prompt open and shows an error instead of opening the picker.
 
   `Enter` on a passing id shows a confirmation naming the agent and the bus; only `y` sends it, and
   `n` or `Esc` go back to the id prompt with the typed id kept. `y` typed in the prompt itself is
@@ -452,8 +461,10 @@ Three binaries live here:
   with the old session token is refused `401` and it handshakes again on its own, the same as an
   expired session; a request it had already started before the clear ran completes normally.
 
-  No new flag, env var, HTTP route or on-disk file: this is the TUI half of the route and counts
-  `AUTH-7` already defines, documented below under `operator agent clear-sessions`.
+  No new flag, env var or on-disk file: this is the TUI half of the route and counts `AUTH-7`
+  already defines, documented below under `operator agent clear-sessions`. The `ctrl+p` picker
+  (`TUI-36`) is the one addition that reaches a route this pane did not call before: `GET
+  /v1/operator/agents`, documented below under `operator agent list`.
 
   Proof: `TestTUIOperatorClearSessions` (model-level, against fakes: the prompt, the id check, the
   confirmation, the idempotency-key hold/replace/drop, and every outcome told apart) and
@@ -466,8 +477,9 @@ Three binaries live here:
   home screen opens the remove pane (`cmd/agent-bus-tui/operator_agents.go`), offered on the same
   condition as `c` above (an operator connection; no separate `available` check). It is a thin shell
   over `client.(*Operator).RemoveAgent` (invariant 7: no request is built here), and reuses `c`'s
-  typed-id field and `agentIDProblem` pre-check (invariant 2) rather than a second implementation of
-  either.
+  typed-id field, `agentIDProblem` pre-check (invariant 2) and `ctrl+p` roster picker (`TUI-36`,
+  described above) rather than a second implementation of any of them — picking an id here moves
+  the focus straight to the reason field, the next thing to fill in.
 
   The prompt has two fields, `Tab` cycling between them: the fully-qualified agent id and a REQUIRED
   reason — `client.MaxRemoveReasonLen` (128) bytes of UTF-8, not blank after trimming, no C0, DEL or
@@ -490,20 +502,25 @@ Three binaries live here:
 
   Outcomes, shown next to the agent id: REMOVED, with the dropped-session count, the time, and a
   reminder the id is never reused; the agent had already left the roster (`AlreadyRemoved` — an
-  earlier removal or its own leave) — nothing written; a replay of an earlier attempt of this
-  request whose answer was lost, where that earlier attempt itself performed the removal
-  (`Replayed` without `AlreadyRemoved`) — the ORIGINAL session count and time are shown, nothing
-  more changed; a replay whose earlier attempt instead found the agent already gone (`Replayed`
-  with `AlreadyRemoved`) — says so, with no session count claimed, since that earlier attempt's
-  tombstone commit may or may not have run a session sweep, nothing more changed; unknown agent
+  earlier removal or its own leave) — nothing written, **plus a trailing session count when the
+  bus swept a nonzero number on this call** (an earlier tombstone whose own session sweep never
+  ran, `TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT`); a replay of an earlier attempt of this request
+  whose answer was lost, where that earlier attempt itself performed the removal (`Replayed`
+  without `AlreadyRemoved`) — the ORIGINAL session count and time are shown, nothing more changed;
+  a replay whose earlier attempt instead found the agent already gone (`Replayed` with
+  `AlreadyRemoved`) — says so, worded as "that attempt wrote nothing" rather than "removed it"
+  (`TUI-33-FU-REMOVE-WORDING`), **with the same trailing session count when that earlier attempt's
+  sweep was nonzero**, nothing more changed; unknown agent
   (`client.ErrorCodeAgentUnknown`, 404) — nothing changed; the idempotency key was
   reused for a different id or reason (`client.ErrRemoveAgentKeyReused`, 409) — nothing removed, the
   next attempt takes a new key; no conclusive answer — the bus may or may not have removed it,
   retrying by confirming again is safe; any other refusal — the bus's own message and remedy. Every
   piece of bus-sourced text in this pane goes through `client.TerminalSafe`.
 
-  No new flag, env var, HTTP route or on-disk file: this is the TUI half of the route `ADMIN-11`
-  already defines, documented below under `operator agent remove`.
+  No new flag, env var or on-disk file: this is the TUI half of the route `ADMIN-11` already
+  defines, documented below under `operator agent remove`. Its `ctrl+p` picker reuses the same `GET
+  /v1/operator/agents` route (`TUI-36`) the clear-sessions pane's picker does, documented below
+  under `operator agent list`.
 
   Proof: `TestTUIOperatorRemoveAgentRequiresTypedID` and `TestTUIOperatorRemoveAgentSurfacesRefusal`
   (model-level, against fakes: the prompt, both field checks, the retype confirmation, the
@@ -1716,7 +1733,7 @@ the trail is damaged when it is, and notes that the count covers only the record
 
 ---
 
-### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent clear-sessions|remove|status|audit` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10), `status` by `ADMIN-8` (2026-10-10), `audit` by `ADMIN-7` (2026-10-10))
+### `agent-bus operator keygen|add|list|revoke|whoami|invite mint|list|revoke|agent list|clear-sessions|remove|status|audit` — the OPERATOR/ADMIN principal (`AUTH-10`, 2026-08-16; `whoami` added by `INVMINT-10`, `invite mint` by `INVMINT-4`, `invite list|revoke` by `INVMINT-5` (all 2026-10-04), `agent clear-sessions` by `AUTH-7` (2026-10-09), `agent remove` by `ADMIN-11` (2026-10-10), `status` by `ADMIN-8` (2026-10-10), `audit` by `ADMIN-7` (2026-10-10), `agent list` by `TUI-36` (2026-10-10))
 
 An **operator** is a bus-scoped identity that is **not an enrolled agent**. It exists so that
 operator-only capabilities can be authorised against something an AGENT credential can never satisfy:
@@ -1739,6 +1756,7 @@ agent-bus operator invite mint -out <path|-> [-label <text>] [-ttl <dur>]
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
 agent-bus operator invite list   <whoami's connection flags> [-json]
 agent-bus operator invite revoke <whoami's connection flags> -id <invite-id> -reason <text> [-json]
+agent-bus operator agent list  <whoami's connection flags> [-json]
 agent-bus operator agent clear-sessions -id <bus-id>.<name>-<n>
                           [-idempotency-key <key>] <whoami's connection flags> [-json]
 agent-bus operator agent remove [-id] <bus-id>.<name>-<n> -reason <text>
@@ -1790,6 +1808,13 @@ filesystem-only audit reading `DECISIONS.md` D5 (2026-08-08) established; agents
 it. **`audit` has no offline form, and none is needed**: reading a STOPPED bus's trail from the
 data directory is already `agent-bus log` (above); `audit` is for the different case — an operator
 reading a RUNNING bus's trail over HTTPS, without filesystem access to the data directory at all.
+**`agent list` (`TUI-36`, 2026-10-10) is ONLINE too**, same connection plumbing and the same
+`client.Operator` type (`client.Operator.ListAgents`, `client/operatoragentslist.go`) — see `####
+operator agent list` below. It writes nothing. It reads the OPERATOR's view of the roster (`GET
+/v1/operator/agents`), not an agent's own `agent-busctl agents` — built so the TUI's agent picker
+(the `ctrl+p` picker in `agent-bus-tui`'s `c` and `x` panes; the CLI subcommands have no picker and
+never prompt) can offer ids without an agent identity. There is no offline form: the roster it
+lists exists only in the RUNNING bus's memory.
 
 #### `keygen` and `add` are separate on purpose
 
@@ -2205,6 +2230,73 @@ a reason code.
 **No secret is ever printed by either command** — the bus holds only a digest and never sends one on
 this surface, matching `whoami` and the mint route.
 
+#### `operator agent list` — list every agent enrolled on a RUNNING bus, as an operator (`TUI-36`, 2026-10-10)
+
+```
+agent-bus operator agent list <connection flags> [-json]
+```
+
+Source: `cmd/agent-bus/operator_agent.go`'s `runOperatorAgentList`, dispatched from
+`runOperatorAgent`'s `list` case, same file and dispatch as `clear-sessions`/`remove` below.
+ONLINE, same connection plumbing and session cache as `whoami`/`invite list|revoke`
+(`client.Operator.ListAgents`, `client/operatoragentslist.go`) — there is no separate handshake.
+Calls `GET /v1/operator/agents`, paging at the client's maximum page size until the roster is
+exhausted (bounded at 64 pages). Takes no data-directory lock: it goes over HTTPS to a RUNNING
+bus. **It writes nothing.** Built mainly so the TUI's `ctrl+p` picker (in `agent-bus-tui`'s `c`
+and `x` panes; `agent clear-sessions` and `agent remove` themselves have no picker and never prompt)
+can offer ids read with the OPERATOR credential; it is also usable directly.
+
+**Connection flags — identical to `whoami`'s, with identical env fallbacks:** `-bus-url` /
+`AGENT_BUS_OPERATOR_URL`, `-bus-fingerprint` / `AGENT_BUS_OPERATOR_FINGERPRINT` (repeatable, at most
+two), `-operator-id` / `AGENT_BUS_OPERATOR_ID`, `-identity-dir` / `AGENT_BUS_OPERATOR_IDENTITY_DIR`,
+`-timeout` (default `30s`). `list` takes no other flag besides `-json`; a bare argument is a usage
+error (exit `2`).
+
+Metadata only: each agent's FULLY-QUALIFIED id, the name it enrolled under, and when the bus
+accepted the enrolment — no key, certificate, session or liveness is sent. Human output, one line
+per agent, sorted by id:
+
+```
+bus-….agent-1  name agent  enrolled 2026-10-10T12:00:00Z
+bus-….agent-2  name agent  enrolled 2026-10-10T12:05:00Z
+```
+
+or, with no agent enrolled:
+
+```
+No agents are enrolled on https://127.0.0.1:8443.
+```
+
+**Exit codes — the shared `agent-bus operator` table; no new code was added:**
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success — including an empty roster. |
+| `1` | Failed for any other reason, including a bus that predates `TUI-36` (the route answers 404). |
+| `2` | Usage: bad flag or an unexpected bare argument. |
+| `7` | The bus could not be reached. |
+| `8` | The bus certificate failed the pin check; nothing was sent. |
+| `9` | The bus refused the operator credential. |
+| `10` | `-identity-dir` is not a usable operator identity. |
+
+**`--json` shape.** Success, on **stdout**:
+
+```json
+{"ok":true,"bus_url":"https://127.0.0.1:8443","count":2,
+ "agents":[{"agent_id":"bus-….agent-1","name":"agent","enrolled_at":"<RFC3339Nano>"},
+           {"agent_id":"bus-….agent-2","name":"agent","enrolled_at":"<RFC3339Nano>"}],
+ "warnings":["…"]}
+```
+
+`warnings` is omitted when empty; `agents` is `[]`, never `null`, on an empty roster. Failure uses
+the same `{"ok":false,"error":…,"remedy":…,"exit_code":N}` shape every other operator subcommand
+uses.
+
+**No secret is ever printed** — the bus answers with ids, names and timestamps only, never a
+token, key or certificate, matching `whoami`/`status`.
+
+**This command never prompts.**
+
 #### `operator agent clear-sessions` — unstick ONE agent on a RUNNING bus, as an operator (`AUTH-7`, 2026-10-09)
 
 ```
@@ -2338,18 +2430,38 @@ Removed bus-….agent-1 from the roster at 2026-10-10T12:00:00Z and dropped 2 se
 idempotency key: opremove-<32 hex>
 ```
 
-on an agent that had already left (an earlier removal, or its own `leave`):
+on an agent that had already left (an earlier removal, or its own `leave`) — `removeAgentText`,
+`cmd/agent-bus/operator_agent.go` (`TUI-33-FU-REMOVE-WORDING-FU-CLI`):
 
 ```
 bus-….agent-1 had already left the roster at 2026-10-10T11:00:00Z; nothing was written.
 idempotency key: opremove-<32 hex>
 ```
 
-and on a replay:
+or, when that earlier departure's session sweep never ran and this call swept it
+(`TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT`):
+
+```
+bus-….agent-1 had already left the roster at 2026-10-10T11:00:00Z; nothing was written. The bus dropped 1 session(s) the agent still held.
+idempotency key: opremove-<32 hex>
+```
+
+on a plain replay (the ORIGINAL attempt actually removed the agent):
 
 ```
 bus-….agent-1 was already removed at 2026-10-10T12:00:00Z under idempotency key opremove-<32 hex> (2 session(s) dropped then); nothing more was done.
 ```
+
+and on a replay of an attempt that ITSELF found the agent already gone — worded differently from
+the plain replay above, because that original attempt wrote nothing, not "removed it":
+
+```
+bus-….agent-1: this replays an earlier attempt under idempotency key opremove-<32 hex>, which found the agent had already left the roster at 2026-10-10T11:00:00Z; that attempt wrote nothing. Nothing more was done.
+```
+
+(and, again, with a trailing `That attempt dropped N session(s) the agent still held.` sentence
+when that attempt's call swept a nonzero count.) The `-json` shapes for all four outcomes are
+unchanged: only `removeAgentText`'s human wording was adjusted.
 
 An agent the bus has never had (including a foreign-bus id) is exit `18`, `error_code:
 "agent_unknown"`, and nothing changes. An idempotency key already used for a DIFFERENT agent id OR

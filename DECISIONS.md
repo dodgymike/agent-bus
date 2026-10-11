@@ -11164,3 +11164,42 @@ choices made building it. Invariants read in full: 3, 4, 5, 6, 7, 11.
    torn tail at a different offset still moves the remembered torn-tail position (operator
    credential needed); damage at many forged offsets logs one ERROR each; `gaps` counts holes,
    not missing records; the same-inode truncate-then-reappend case in item 4.
+
+## 2026-10-10 — TUI-36: the operator picks the agent from an operator-side roster read
+
+Context: the TUI's clear-sessions (c) and remove (x) panes took only a typed fully-qualified id.
+The operator view had no roster, and `client.Operator` had no way to list agents. The participant
+roster in the TUI is read with the AGENT identity, possibly of another bus, so it was not used.
+
+1. **New route `GET /v1/operator/agents`**, operator ACTION class, mounted through
+   `mountOperatorRoute` (`internal/httpapi/operatoragentslist.go`). An agent credential is refused
+   (401; an operator token over another certificate is 403). Mounted only when the server has an
+   operator service AND a hub. `TestOperatorAuthPlanesDisjoint`'s pinned set now includes it; the
+   INVMINT-8 test rig gained an enrolment-only hub over its roster so the pin covers the route.
+2. **Metadata only.** Each entry is `agent_id` (fully qualified, invariant 2), `name`,
+   `enrolled_at` -- the same fields an agent sees on `GET /v1/agents`. The source is
+   `hub.Agents()`, whose element type has no key, certificate or session field;
+   `OperatorAgentView` copies named fields, and `TestOperatorListAgentsViewFieldSetIsPinned` pins
+   its field set. Liveness is not included: it has its own authorization model (LIVE-7) and the
+   picker needs only the id.
+3. **Paged and bounded.** `limit` 1..500 (default 200); `after` is the last agent id of the
+   previous page and must parse as a fully-qualified id; any other query is 400 with a fixed body.
+   The response carries `total` and `next_cursor`. A page of 500 is under 200 KiB.
+4. **Client and CLI (invariant 7).** `client.(*Operator).ListAgents(ctx) ([]OperatorAgent, error)`
+   pages to the end, validates every id (qualified, agent-id alphabet), name and time, and refuses
+   a page that repeats or rewinds ids or a cursor that does not advance (KindServer). A 404 is
+   KindVersionSkew naming the route. `agent-bus operator agent list [-json]` prints it; it never
+   prompts; exit 0 on success including an empty roster.
+5. **Picker is a mode inside the c and x panes, not a new pane key.** On either id prompt
+   `ctrl+p` opens it; typing filters by id or name (case-insensitive); Up/Down/PgUp/PgDn move;
+   Enter fills the id field; `ctrl+r` reloads; Esc returns to the prompt. The roster is read every
+   time the picker opens. While that read is in flight the previous answer stays listed and can be
+   picked; that is harmless because picking sends nothing and the bus checks the id at send. Picking sends
+   nothing: the clear still needs `y`, and the removal still needs the id typed again. Typing the
+   id by hand still works. Every id and name is drawn through `client.TerminalSafe`, and a picked
+   id still goes through `agentIDProblem` before any request.
+6. **Folded follow-ups.** `agent-bus operator agent remove` no longer prints "(N session(s)
+   dropped then)" for a replay of an attempt that itself found the agent already removed
+   (TUI-33-FU-REMOVE-WORDING-FU-CLI). Both the CLI and the TUI now report a nonzero
+   `sessions_dropped` on an already-removed answer, replayed or not
+   (TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT). No wire change.

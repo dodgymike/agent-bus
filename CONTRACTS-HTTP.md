@@ -76,6 +76,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/operator/invites/revoke` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 500 | **NEW (INVMINT-5, 2026-10-04).** Revokes one unredeemed invite, durably. Same mount condition as the list route above. See `### POST /v1/operator/invites/revoke` below. |
 | `POST` | `/v1/operator/agents/sessions/clear` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (AUTH-7, 2026-10-09).** Drops every active session and pending challenge of ONE enrolled agent, at once, so it can re-handshake without a bus restart. ACTION class, same arm as `whoami`/the invite routes. Mounted whenever `Options.Operators` is set (the agent auth service, `Options.Auth`, is always present). NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/sessions/clear` below. |
 | `POST` | `/v1/operator/agents/remove` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 404 / 405 / 409 / 503 / 500 | **NEW (ADMIN-11, 2026-10-10).** Durably removes ONE agent from the roster of the RUNNING bus — AUTH-4's tombstone (the `"agent"` wal kind with `left_at` set), written and fsynced before 200, then a session sweep and a liveness tombstone, in Leave's order. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`. Mounted on the same condition as that route. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### POST /v1/operator/agents/remove` below. |
+| `GET` | `/v1/operator/agents` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 401 / 403 / 405 | **NEW (TUI-36, 2026-10-10).** Lists every agent enrolled on the RUNNING bus, paged, sorted by agent id — metadata only (id, name, enrolment time; no key, certificate, session or liveness). ACTION class, same arm as `whoami`/the invite routes/`agents/remove`. Mounted only when the server has an operator service AND a hub (`internal/httpapi/operatoragentslist.go`'s `mountOperatorAgentList`) — NOT the same condition as `agents/sessions/clear`/`agents/remove`, which need the agent auth service instead. Read-only: no WAL write. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### GET /v1/operator/agents` below. |
 | `GET` | `/v1/operator/status` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 401 / 403 / 405 | **NEW (ADMIN-8, 2026-10-10).** In-process counters for the RUNNING bus — messages, agents, operator sessions, invites — as AGGREGATES ONLY: no agent id, operator id, invite id, token, key, certificate fingerprint, file path, listen address or peer bus. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/`agents/remove`. Mounted whenever `Options.Operators` is set. Read-only: no WAL write. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. See `### GET /v1/operator/status` below. |
 | `GET` | `/v1/operator/audit` | **operator bearer token AND the operator's client certificate**; an AGENT token never satisfies it | 200 / 400 / 401 / 403 / 405 / 409 / 500 / 503 | **NEW (ADMIN-7, 2026-10-10).** Pages through this bus's message audit trail (`bus.audit`) — METADATA ONLY (invariant 6): message id, sequence, sender, recipients or broadcast, traversed bus path, the time the bus recorded it, size and content hash, plus the record's file index and the WAL prepare index it was written under. ACTION class, same arm as `whoami`/the invite routes/`agents/sessions/clear`/`agents/remove`/`status`. Mounted only when `Options.Operators` AND `Options.AuditDataDir` are both set — `cmd/agent-bus` passes `-data-dir`. Read-only: no WAL write. An entry means "the bus wrote this audit record", never "the bus accepted this message" (`internal/wal/audit.go` writes it between the WAL prepare and commit) — see `### GET /v1/operator/audit` below. NOT in `/v1/discovery` and NOT on the unauthenticated allow-list. `DECISIONS.md` D5 (2026-08-08) is NARROWED for the operator principal only (2026-10-10 ruling, recorded in `DECISIONS.md` "2026-10-10 — ADMIN-7"); agents still never get it. |
 | any | any path off the six-entry allow-list (`/healthz`, `/v1/info`, `/v1/discovery`, `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete`) | `Authorization: Bearer <token>` required — see `## Authentication` below | 401 | `{"error":"authentication required"}` when no usable credential was presented at all (missing or duplicate `Authorization` header, a scheme other than `Bearer`, an empty/spaced/oversized/non-base64url token — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_request"`), or `{"error":"invalid or expired credential"}` when a well-formed token failed to authenticate (unknown, pending, or expired — deliberately indistinguishable, see `## Authentication` — `WWW-Authenticate: Bearer realm="agent-bus", error="invalid_token"`) |
@@ -3058,6 +3059,76 @@ Every request that passes body, id and reason validation logs at Info/Warn/Error
 `request_id`, `operator_id` and `invite_id` (a `400` for a malformed body, id or reason is answered
 before that line and is not logged with `operator_id`); the `reason` text itself is NOT in this log line (it is durable on the record instead —
 see `CONTRACTS-ONDISK.md`'s invite-record entry). A successful revocation also logs `already_revoked`.
+
+### GET /v1/operator/agents (TUI-36, added 2026-10-10)
+
+Lists every agent enrolled on the RUNNING bus for an authenticated OPERATOR, paged —
+`internal/httpapi/operatoragentslist.go`'s `handleOperatorAgentList`. Built so the TUI's agent
+picker (the `ctrl+p` picker in the clear-sessions and remove panes, see `AGENT_PROTOCOL.md` and
+`CONTRACTS-AGENT.md`) reads the roster with the OPERATOR credential rather than an agent's own
+`GET /v1/agents`, which may be a different bus's view or require an agent identity the operator
+does not hold.
+
+**Mount condition.** Registered only when the server has an operator service AND a hub
+(`mountOperatorAgentList`, called from `mountOperatorAgents`) — the roster comes from
+`hub.Agents()`, not from the agent auth service, so this route is mounted independently of
+`agents/sessions/clear` and `agents/remove`, which need `Options.Auth` instead. **Not in
+`/v1/discovery` and not on the unauthenticated allow-list** (invariant 3).
+
+**Authentication — ACTION class, same arm as `whoami`/the invite routes/`agents/remove`.** Bearer
+operator token AND the client certificate it is bound to; both required, both must name the SAME
+operator (invariant 11 unnarrowed). An AGENT bearer token presented here fails as "not a live
+operator session" — **401**, the fixed `operatorRefusal` body every operator-plane auth refusal
+shares. A client certificate that does not match the token's binding is **403**, same fixed body.
+None of these disconnects (invariant 10).
+
+**Query, checked AFTER authentication** (so an unauthenticated probe still gets 401/403, never a
+hint the route exists). `limit` (1-500, default 200) and `after` (the `agent_id` of the last entry
+of a previous page), each AT MOST ONCE; `after` must parse as a well-formed fully-qualified agent
+id (invariant 2) — a cursor this server could not have produced is refused, not silently ignored.
+Anything else — an unknown parameter, a repeated one, or a malformed value — is **400** with the
+fixed body `{"error":"the only query parameters are limit (1-500) and after (a next_cursor from a
+previous page), each at most once"}`, which never echoes the query. `GET` only — `HEAD` too,
+`requireGET`'s normal allowance — any other method is **405**, `Allow: GET, HEAD`.
+
+**Read-only.** The handler reads `hub.Agents()` (the in-memory roster of enrolments whose durable
+write already completed) and sorts by `agent_id`; nothing here writes the durable log.
+
+**Response** — 200, `Cache-Control: no-store`, `OperatorAgentListResponse`:
+
+```json
+{"agents":[{"agent_id":"bus-….agent-1","name":"agent","enrolled_at":"<RFC3339Nano UTC>"}],
+ "total":1}
+```
+
+`agents` is sorted by `agent_id`. `total` is how many agents the roster held when this page was
+built (not the total across the whole result set after paging). `next_cursor` is present, as the
+last entry's `agent_id`, only when more agents follow; it is absent on the last page.
+
+**What it deliberately does NOT carry (metadata only).** `OperatorAgentView` has no field for a
+public key, a certificate fingerprint, a session, or liveness — the same disclosure discipline as
+`GET /v1/agents`'s view of the roster to an agent. Liveness is deliberately excluded: it has its
+own authorization model (LIVE-7) and the picker needs only the id.
+`TestOperatorListAgentsViewFieldSetIsPinned` pins the field set.
+
+**Why it is paged.** The roster can hold more than `auth.DefaultMaxRosterEntries` agents when
+configured higher; a page is bounded (`OperatorAgentListMaxLimit` = 500) so no response body
+exceeds the client's 1 MiB read limit.
+
+**Refusals.**
+
+| Status | Body | When |
+| --- | --- | --- |
+| 401 | `{"error":"operator credential refused"}` | no bearer token; an agent bearer token (over any certificate); a token presented with no client certificate; or any credential that does not authenticate as a live operator session |
+| 403 | `{"error":"operator credential refused"}` | a well-formed operator bearer token presented over a DIFFERENT operator's client certificate than the one it is bound to |
+| 400 | `{"error":"the only query parameters are limit (1-500) and after (a next_cursor from a previous page), each at most once"}` | an unknown query parameter, a repeated one, a `limit` outside 1-500, or an `after` that does not parse as a fully-qualified agent id |
+| 405 | `{"error":"method not allowed"}`, `Allow: GET, HEAD` | any method but GET/HEAD |
+
+**No WAL record.** A read of this route changes no table. Attribution is the generic operator-arm
+log line every ACTION route gets (`## Operator session plane` below): an admitted request logs
+**INFO** `operator request authenticated` with `request_id`, `method`, `path` and `operator_id`; a
+refusal logs at INFO/WARN with `request_id`, `method`, `path` and `client_cert_sha256`, never a
+token.
 
 ### POST /v1/operator/agents/sessions/clear (AUTH-7, added 2026-10-09)
 

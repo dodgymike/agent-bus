@@ -8,11 +8,18 @@ package main
 // agentIDProblem), adds a required reason, and confirms by the id typed a
 // second time, because a removal is permanent; see opRemoveFlow.
 //
-// Nothing here builds a request (invariant 7): the client package does. The
-// id is typed rather than picked from a list because the operator view has no
-// roster of its own (the participant roster is the AGENT identity's view, of
-// possibly another bus), and because typing the whole id is the confirmation
-// that the operator means that agent.
+// Nothing here builds a request (invariant 7): the client package does.
+//
+// # Picking the agent (TUI-36)
+//
+// On either pane's id prompt, ctrl+p opens a picker over the bus's roster as
+// the OPERATOR reads it (client.(*Operator).ListAgents, GET
+// /v1/operator/agents). The participant roster is not used: it is the AGENT
+// identity's view, possibly of another bus. Picking fills the id field and
+// returns to the prompt; nothing is sent until the usual confirmation (y for
+// a clear, the id typed again for a removal), and typing the id by hand still
+// works. The roster is loaded each time the picker opens. Every id and name
+// the bus returned is drawn through client.TerminalSafe.
 //
 // # Ids (invariant 2)
 //
@@ -60,6 +67,7 @@ func init() {
 		// operator connection, which is exactly when attach has wired it.
 		attach: func(ov *operatorView, op *client.Operator) {
 			ov.agentActions().clear = op.ClearAgentSessions
+			ov.agentActions().list = op.ListAgents
 		},
 		open: func(ov *operatorView) tea.Cmd {
 			ov.agentActions().openPrompt()
@@ -74,14 +82,20 @@ func init() {
 			return ov.agentActions().keyClear(ov, k), true
 		},
 		handleMsg: func(ov *operatorView, msg tea.Msg) (tea.Cmd, bool) {
-			if m, ok := msg.(opClearSessionsMsg); ok {
+			switch m := msg.(type) {
+			case opClearSessionsMsg:
 				ov.agentActions().clearDone(m)
+				return nil, true
+			case opAgentRosterMsg:
+				// The roster serves both panes' pickers; it is handled here
+				// once.
+				ov.agentActions().rosterDone(m)
 				return nil, true
 			}
 			return nil, false
 		},
 		rows: func(ov *operatorView, width, budget int) ([]string, string) {
-			return ov.agentActions().clearRows(ov, width)
+			return ov.agentActions().clearRows(ov, width, budget)
 		},
 	})
 }
@@ -93,6 +107,7 @@ const (
 	opAgentOff     opAgentScreen = iota // the pane is not on screen
 	opAgentInput                        // typing the agent id
 	opAgentConfirm                      // the y/n confirmation
+	opAgentPick                         // picking the id from the roster (TUI-36)
 )
 
 // opAgentFlow is the prompt -> confirm -> send flow an action on one agent
@@ -107,6 +122,11 @@ type opAgentFlow struct {
 	key, keyFor string
 	sending     bool
 	outcome     string
+
+	// filter and pick are the picker's filter text and the cursor's index
+	// into the agents that match it (TUI-36).
+	filter []rune
+	pick   int
 }
 
 func (f *opAgentFlow) onScreen() bool { return f.screen != opAgentOff }
@@ -226,6 +246,14 @@ type opAgentState struct {
 	// remove and rm are the remove pane's action and flow (TUI-33).
 	remove opRemoveAgentFunc
 	rm     opRemoveFlow
+
+	// list reads the roster for the picker (TUI-36); roster is its last
+	// answer and rosterErr the text of its last failure.
+	list          opListAgentsFunc
+	roster        []client.OperatorAgent
+	rosterLoaded  bool
+	rosterLoading bool
+	rosterErr     string
 }
 
 // opAgentPaneSlot names this file's state in operatorView.panes.
@@ -255,6 +283,9 @@ type opClearSessionsMsg struct {
 }
 
 func (st *opAgentState) keyClear(ov *operatorView, k tea.KeyMsg) tea.Cmd {
+	if cmd, ok := st.keyPicker(ov, &st.opAgentFlow, k, nil); ok {
+		return cmd
+	}
 	if !st.keyFlow(k) {
 		return nil
 	}
@@ -348,15 +379,18 @@ func (st *opAgentState) clearDone(msg opClearSessionsMsg) {
 // confirmation, then what the action does. The view cuts lines from the
 // bottom on a short terminal, so the outcome (which may carry the bus's
 // refusal reason) comes first and the explanation last.
-func (st *opAgentState) clearRows(ov *operatorView, width int) ([]string, string) {
+func (st *opAgentState) clearRows(ov *operatorView, width, budget int) ([]string, string) {
 	bus := client.TerminalSafe(ov.conn.BusURL(), false)
 	lines := []string{"clear one agent's sessions on " + bus}
 	if st.outcome != "" {
 		lines = append(lines, wrapWidth(st.outcome, width)...)
 	}
 	lines = append(lines, "")
+	if st.screen == opAgentPick {
+		return st.pickRows(&st.opAgentFlow, lines, width, budget)
+	}
 	id := client.TerminalSafe(st.typedID(), false)
-	keys := "Enter continue · Esc back"
+	keys := "Enter continue · " + st.pickHint() + "Esc back"
 	switch {
 	case st.screen == opAgentConfirm:
 		lines = append(lines, wrapWidth("CLEAR every session of "+id+" on "+bus+"? This takes effect immediately.", width)...)
@@ -424,7 +458,7 @@ func init() {
 			return nil, false
 		},
 		rows: func(ov *operatorView, width, budget int) ([]string, string) {
-			return ov.agentActions().removeRows(ov, width)
+			return ov.agentActions().removeRows(ov, width, budget)
 		},
 	})
 }
@@ -482,6 +516,10 @@ type opRemoveAgentMsg struct {
 // keyRemove handles the prompt (id and reason) and the retype confirmation.
 func (st *opAgentState) keyRemove(ov *operatorView, k tea.KeyMsg) tea.Cmd {
 	f := &st.rm
+	// A picked id moves the focus to the reason, the next field to fill.
+	if cmd, ok := st.keyPicker(ov, &f.opAgentFlow, k, func() { f.field = 1 }); ok {
+		return cmd
+	}
 	if f.screen == opAgentConfirm {
 		switch k.String() {
 		case "esc":
@@ -587,17 +625,27 @@ func (st *opAgentState) removeDone(msg opRemoveAgentMsg) {
 	at := func(r client.OperatorAgentRemoved) string {
 		return r.RemovedAt.UTC().Format("2006-01-02 15:04:05Z")
 	}
+	// swept reports sessions the bus dropped on an already-removed answer: an
+	// earlier tombstone whose session sweep never ran is swept on this path
+	// (internal/auth removeagent.go), so the count can be nonzero although
+	// the roster write was a no-op (TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT).
+	swept := func(who string) string {
+		if msg.res.SessionsDropped <= 0 {
+			return ""
+		}
+		return fmt.Sprintf(" %s dropped %d session(s) the agent still held.", who, msg.res.SessionsDropped)
+	}
 	switch {
 	case msg.err == nil && msg.res.Replayed && msg.res.AlreadyRemoved:
 		f.outcome = "agent " + id + ": this is a replay of an earlier attempt of this request whose answer was lost. " +
 			"That earlier attempt found the agent had already left the roster at " + at(msg.res) +
-			" (an earlier removal or its own leave); the bus wrote nothing. Nothing more was changed."
+			" (an earlier removal or its own leave); the bus wrote nothing." + swept("That attempt") + " Nothing more was changed."
 	case msg.err == nil && msg.res.Replayed:
 		f.outcome = "agent " + id + ": ALREADY removed by an earlier attempt of this request whose answer was lost (removed at " +
 			at(msg.res) + fmt.Sprintf(", %d session(s) dropped). Nothing more was changed.", msg.res.SessionsDropped)
 	case msg.err == nil && msg.res.AlreadyRemoved:
 		f.outcome = "agent " + id + " had already left the roster at " + at(msg.res) +
-			" (an earlier removal or its own leave). The bus wrote nothing. Its id stays retired."
+			" (an earlier removal or its own leave). The bus wrote nothing." + swept("The bus") + " Its id stays retired."
 	case msg.err == nil:
 		f.outcome = "agent " + id + ": REMOVED at " + at(msg.res) + fmt.Sprintf(", %d session(s) dropped.", msg.res.SessionsDropped) +
 			" It can no longer sign in. Its id is never reused: re-enrolling needs a new invite and gets a new id."
@@ -632,7 +680,7 @@ func (st *opAgentState) removeDone(msg opRemoveAgentMsg) {
 // removeRows draws the pane: the last outcome first (the view cuts lines from
 // the bottom on a short terminal), then the prompt or the confirmation, then
 // what the action does.
-func (st *opAgentState) removeRows(ov *operatorView, width int) ([]string, string) {
+func (st *opAgentState) removeRows(ov *operatorView, width, budget int) ([]string, string) {
 	f := &st.rm
 	bus := client.TerminalSafe(ov.conn.BusURL(), false)
 	lines := []string{"remove one agent from " + bus + " -- PERMANENT"}
@@ -640,9 +688,12 @@ func (st *opAgentState) removeRows(ov *operatorView, width int) ([]string, strin
 		lines = append(lines, wrapWidth(f.outcome, width)...)
 	}
 	lines = append(lines, "")
+	if f.screen == opAgentPick {
+		return st.pickRows(&f.opAgentFlow, lines, width, budget)
+	}
 	id := client.TerminalSafe(f.typedID(), false)
 	reason := client.TerminalSafe(f.typedReason(), false)
-	keys := "Tab next field · Enter continue · Esc back"
+	keys := "Tab next field · Enter continue · " + st.pickHint() + "Esc back"
 	switch {
 	case f.screen == opAgentConfirm:
 		lines = append(lines, wrapWidth("REMOVE "+id+" from "+bus+"? This cannot be undone: the agent's sessions are dropped at once, "+
@@ -681,5 +732,203 @@ func (st *opAgentState) removeRows(ov *operatorView, width int) ([]string, strin
 	lines = append(lines, "")
 	lines = append(lines, wrapWidth("Removes the agent from the bus's roster for good: its sessions are dropped, it cannot authenticate or "+
 		"handshake again, and its id is never reissued. The bus logs the reason with your operator id; it is not stored on disk.", width)...)
+	return lines, keys
+}
+
+// Picking the agent from the roster (TUI-36). See the file comment.
+
+// opAgentPickKey opens the picker from either pane's id prompt. It is a key
+// inside the c and x panes, not a home-screen key, so it needs no pane slot
+// and no --help entry of its own; each prompt's key line names it.
+const opAgentPickKey = "ctrl+p"
+
+// opAgentReloadKey reloads the roster while the picker is open.
+const opAgentReloadKey = "ctrl+r"
+
+// opListAgentsFunc reads the roster of the operator's bus.
+type opListAgentsFunc func(ctx context.Context) ([]client.OperatorAgent, error)
+
+type opAgentRosterMsg struct {
+	agents []client.OperatorAgent
+	err    error
+}
+
+// pickHint is the prompt's key-line entry for the picker, or "" when this
+// view has no roster source.
+func (st *opAgentState) pickHint() string {
+	if st.list == nil {
+		return ""
+	}
+	return opAgentPickKey + " pick from the roster · "
+}
+
+// keyPicker handles the picker's keys for flow f: opening it from the id
+// prompt and every key while it is open. handled false leaves the key to the
+// pane. picked, when not nil, runs after an id is picked.
+func (st *opAgentState) keyPicker(ov *operatorView, f *opAgentFlow, k tea.KeyMsg, picked func()) (tea.Cmd, bool) {
+	switch f.screen {
+	case opAgentInput:
+		if k.String() != opAgentPickKey {
+			return nil, false
+		}
+		if f.sending {
+			return nil, true // the id is frozen while its request is outstanding
+		}
+		if st.list == nil {
+			f.idErr = "picking from the roster is not available on this view; type the agent's id"
+			return nil, true
+		}
+		f.screen, f.idErr, f.pick = opAgentPick, "", 0
+		f.filter = append([]rune(nil), f.id...)
+		return st.loadRoster(ov), true
+	case opAgentPick:
+	default:
+		return nil, false
+	}
+	matches := st.pickMatches(string(f.filter))
+	switch k.String() {
+	case "esc":
+		f.screen = opAgentInput
+	case "up":
+		if f.pick > 0 {
+			f.pick--
+		}
+	case "down":
+		if f.pick < len(matches)-1 {
+			f.pick++
+		}
+	case "pgup":
+		f.pick -= 10
+		if f.pick < 0 {
+			f.pick = 0
+		}
+	case "pgdown":
+		f.pick += 10
+		if f.pick > len(matches)-1 {
+			f.pick = len(matches) - 1
+		}
+		if f.pick < 0 {
+			f.pick = 0
+		}
+	case opAgentReloadKey:
+		return st.loadRoster(ov), true
+	case "enter":
+		if f.pick < 0 || f.pick >= len(matches) {
+			return nil, true
+		}
+		f.id = []rune(matches[f.pick].AgentID)
+		f.idErr, f.screen = "", opAgentInput
+		if picked != nil {
+			picked()
+		}
+	default:
+		// Anything else edits the filter.
+		f.filter = editRunes(f.filter, k, opMaxAgentIDInput)
+		f.pick = 0
+	}
+	return nil, true
+}
+
+// loadRoster asks the bus for its roster unless a load is already running.
+func (st *opAgentState) loadRoster(ov *operatorView) tea.Cmd {
+	if st.list == nil || st.rosterLoading {
+		return nil
+	}
+	st.rosterLoading = true
+	list, parent := st.list, ov.ctx
+	return func() tea.Msg {
+		if parent == nil {
+			parent = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(parent, opCallTimeout)
+		defer cancel()
+		agents, err := list(ctx)
+		return opAgentRosterMsg{agents: agents, err: err}
+	}
+}
+
+// rosterDone applies a roster answer. On a failure the previous list is
+// dropped, so the picker never offers ids from an answer it cannot vouch
+// for; typing the id still works.
+func (st *opAgentState) rosterDone(msg opAgentRosterMsg) {
+	st.rosterLoading = false
+	if msg.err != nil {
+		e, r := opErrorText(msg.err)
+		st.rosterErr = "could not read the roster: " + e
+		if r != "" {
+			st.rosterErr += " -- " + r
+		}
+		st.roster, st.rosterLoaded = nil, false
+	} else {
+		st.roster, st.rosterLoaded, st.rosterErr = msg.agents, true, ""
+	}
+	for _, f := range []*opAgentFlow{&st.opAgentFlow, &st.rm.opAgentFlow} {
+		if n := len(st.pickMatches(string(f.filter))); f.pick >= n {
+			f.pick = 0
+		}
+	}
+}
+
+// pickMatches returns the roster entries whose id or name contains filter,
+// case-insensitively, in the bus's (id) order.
+func (st *opAgentState) pickMatches(filter string) []client.OperatorAgent {
+	if filter == "" {
+		return st.roster
+	}
+	needle := strings.ToLower(filter)
+	var out []client.OperatorAgent
+	for _, a := range st.roster {
+		if strings.Contains(strings.ToLower(a.AgentID), needle) || strings.Contains(strings.ToLower(a.Name), needle) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// pickRows draws the picker under head (the pane's title and outcome) within
+// budget lines: the filter, the load state, then a window of matches that
+// keeps the cursor visible.
+func (st *opAgentState) pickRows(f *opAgentFlow, head []string, width, budget int) ([]string, string) {
+	lines := append(head, wrapWidth("pick an agent -- type to filter: "+client.TerminalSafe(string(f.filter), false)+"▌", width)...)
+	matches := st.pickMatches(string(f.filter))
+	switch {
+	case st.rosterErr != "":
+		lines = append(lines, wrapWidth(st.rosterErr+". Esc returns to the prompt, where the id can be typed.", width)...)
+	case st.rosterLoading && !st.rosterLoaded:
+		lines = append(lines, "reading the roster…")
+	case len(st.roster) == 0:
+		lines = append(lines, "no agents are enrolled on this bus")
+	default:
+		status := fmt.Sprintf("%d of %d agent(s) match", len(matches), len(st.roster))
+		if st.rosterLoading {
+			status += " · reloading…"
+		}
+		lines = append(lines, status)
+	}
+	keys := "↑/↓ move · Enter use this id · " + opAgentReloadKey + " reload · Esc back"
+	if len(matches) == 0 {
+		return lines, keys
+	}
+	room := budget - len(lines)
+	if room < 1 {
+		room = 1
+	}
+	first := 0
+	if f.pick >= room {
+		first = f.pick - room + 1
+	}
+	last := first + room
+	if last > len(matches) {
+		last = len(matches)
+	}
+	for i := first; i < last; i++ {
+		a := matches[i]
+		mark := "  "
+		if i == f.pick {
+			mark = "> "
+		}
+		lines = append(lines, fitWidth(mark+client.TerminalSafe(a.AgentID, false)+"  "+client.TerminalSafe(a.Name, false)+
+			"  enrolled "+opTime(a.EnrolledAt), width))
+	}
 	return lines, keys
 }

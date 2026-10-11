@@ -1094,6 +1094,45 @@ is set.
 `leave`) — this is not an error, and nothing is written again. The response never carries a token,
 only counts and a timestamp.
 
+## Operator agent-roster read — `client.(*Operator).ListAgents` (`TUI-36`, 2026-10-10)
+
+Package `client` (`client/operatoragentslist.go`, same `Operator` type as `RemoveAgent` above).
+Reads every agent enrolled on a RUNNING bus through the operator's already-pinned mutual-TLS
+session — metadata only, no key, certificate, session or liveness. It writes nothing. Built so
+the TUI's agent picker (the `ctrl+p` picker in the clear-sessions and remove panes,
+`cmd/agent-bus-tui/operator_agents.go`) reads the roster with the OPERATOR credential rather than
+the agent identity's own `GET /v1/agents`, which may be a different bus's view. The CLI it backs
+is `agent-bus operator agent list` (`cmd/agent-bus/operator_agent.go`) — see `CONTRACTS-CLI.md`.
+The route is `GET /v1/operator/agents` (`internal/httpapi/operatoragentslist.go`; see
+`CONTRACTS-HTTP.md`).
+
+```go
+func (o *Operator) ListAgents(ctx context.Context) ([]OperatorAgent, error)
+
+type OperatorAgent struct {
+	AgentID    string    // fully qualified, "<bus-id>.<name>-<n>" (invariant 2)
+	Name       string    // the name the agent enrolled under
+	EnrolledAt time.Time // when the bus accepted the enrolment
+}
+```
+
+`ListAgents` pages through the route at the bus's maximum page size (`limit=500`) until it reaches
+the last page (`next_cursor` absent), bounded at 64 pages (32000 agents — eight times the default
+roster bound) so a bus that never stops returning a cursor cannot hang the caller. It returns the
+full roster, sorted by `AgentID`. It writes nothing and takes no idempotency key — there is
+nothing to retry inconsistently.
+
+`AgentID` and `Name` are validated against the agent-id alphabet before being returned; they are
+still text the bus chose, so pass them through `TerminalSafe` before printing (same discipline as
+every other operator-sourced string).
+
+**Errors.** A page that repeats an id, returns ids out of order, or returns a cursor that does not
+advance is `KindServer` — the bus itself is misbehaving, not the caller. A page larger than the
+limit asked for is also `KindServer`. A `404` is `KindVersionSkew` naming the route
+(`/v1/operator/agents`) — the bus predates `TUI-36` and does not serve it at all; the remedy text
+says to upgrade the bus or type the agent's id by hand (the picker has no fallback data without
+this route).
+
 ## Operator status — `client.(*Operator).Status` (`ADMIN-8`, 2026-10-10)
 
 Package `client` (`client/operatorstatus.go`, same `Operator` type as `RemoveAgent` above). Reads

@@ -32,6 +32,7 @@ import (
 
 	"github.com/dodgymike/agent-bus/internal/auth"
 	"github.com/dodgymike/agent-bus/internal/buscert"
+	"github.com/dodgymike/agent-bus/internal/hub"
 	"github.com/dodgymike/agent-bus/internal/ids"
 	"github.com/dodgymike/agent-bus/internal/logging"
 	"github.com/dodgymike/agent-bus/internal/wal"
@@ -109,9 +110,17 @@ func newOpRig(t *testing.T) *opRig {
 	if err != nil {
 		t.Fatalf("building the agent id minter: %v", err)
 	}
-	agents, err := auth.NewService(auth.Options{Minter: minter, Roster: auth.NewMemoryRoster()})
+	roster := auth.NewMemoryRoster()
+	agents, err := auth.NewService(auth.Options{Minter: minter, Roster: roster})
 	if err != nil {
 		t.Fatalf("building the agent auth service: %v", err)
+	}
+	// An enrolment-only hub reading the SAME roster, as cmd/agent-bus wires it
+	// (hubRoster). It mounts GET /v1/operator/agents (TUI-36) so (e) pins it,
+	// and lets that route's tests list the agents this rig enrols.
+	h, err := hub.Open(hub.Options{BusID: opTestBusID, Roster: opRosterView{roster}})
+	if err != nil {
+		t.Fatalf("opening the enrolment-only hub: %v", err)
 	}
 	logBuf := &opLockedBuffer{}
 	lg := logging.New(logBuf, logging.LevelDebug)
@@ -128,6 +137,7 @@ func newOpRig(t *testing.T) *opRig {
 		Logger:    lg,
 		Auth:      agents,
 		Operators: ops,
+		Hub:       h,
 		// Mounts GET /v1/operator/audit (ADMIN-7) so (e) pins it. Nothing in
 		// this rig reads the directory; it holds no trail.
 		AuditDataDir: t.TempDir(),
@@ -654,11 +664,13 @@ func TestOperatorAuthPlanesDisjoint(t *testing.T) {
 		// only the agent auth service, which every server has.
 		// RouteOperatorStatus (ADMIN-8) is mounted whenever an operator service
 		// is: each counter section it cannot fill is null.
+		// RouteOperatorAgents (TUI-36) is mounted when an operator service AND
+		// a hub are set; this rig sets both.
 		// RouteOperatorAudit (ADMIN-7) is mounted when an operator service AND
 		// Options.AuditDataDir are set; this rig sets both. Adding a route here
 		// is a deliberate change to the operator surface and goes through the
 		// security gate.
-		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove, RouteOperatorStatus, RouteOperatorAudit}
+		wantOps := []string{RouteOperatorSessionBegin, RouteOperatorSessionComplete, RouteOperatorWhoami, RouteOperatorAgentClearSessions, RouteOperatorAgentRemove, RouteOperatorAgents, RouteOperatorStatus, RouteOperatorAudit}
 		sort.Strings(wantOps)
 		gotOps := r.srv.OperatorRoutes()
 		if strings.Join(gotOps, "\n") != strings.Join(wantOps, "\n") {

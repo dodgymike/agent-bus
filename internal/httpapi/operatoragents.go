@@ -127,8 +127,10 @@ const (
 )
 
 // mountOperatorAgents registers the per-agent operator routes when the server
-// has an operator service. The agent auth service is always present.
+// has an operator service. The agent auth service is always present. The
+// roster list (TUI-36, operatoragentslist.go) needs a hub instead.
 func (s *Server) mountOperatorAgents(mux *http.ServeMux) {
+	s.mountOperatorAgentList(mux)
 	if s.operators == nil || s.auth == nil {
 		return
 	}

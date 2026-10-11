@@ -442,8 +442,9 @@ offline revoke command for a stopped data directory.
 ## OPERATOR-FACING: the TUI operator view -- mint, list and revoke invites
 
 Added by `ADMIN-10` (mint, 2026-10-04), `INVMINT-11` (list/revoke, 2026-10-05), `TUI-34` (clear
-agent sessions, 2026-10-10), `TUI-22` (bus status, 2026-10-10) and `TUI-35` (audit trail,
-2026-10-10). Full contract:
+agent sessions, 2026-10-10), `TUI-22` (bus status, 2026-10-10), `TUI-35` (audit trail,
+2026-10-10) and `TUI-36` (the roster picker in the clear-sessions and remove panes, 2026-10-10).
+Full contract:
 `CONTRACTS-CLI.md`'s `cmd/agent-bus-tui` entry. **This is not something an agent does** — the same
 principal boundary as the three `agent-bus operator …` sections above: it authenticates as the
 separate OPERATOR principal, never as the agent identity the rest of the TUI uses, and **an agent
@@ -484,11 +485,23 @@ go through the same `client.Operator` (invariant 7) — never a hand-written req
 same idempotency-key discipline (invariant 10): a failed mint, or a clear that got no conclusive
 answer (network failure, server failure, bus busy), keeps its key so retrying
 with `Enter` (or `Enter`, `y` for a clear) cannot repeat the effect twice, and editing the input
-(label/TTL, or the agent id) discards it, starting a new request. A successful mint replaces the
-view with a one-time panel holding the invite secret; `s` saves it to a path with `O_CREATE|O_EXCL`
-mode `0600` (refusing an existing path), `x` dismisses and best-effort zeroes it, and nothing else
-acts while the panel is open. The secret never reaches the inbox, a status line, or a log; `--json`
-is not how this view talks — it is a terminal, not a script you shell out to.
+(label/TTL, or the agent id) discards it, starting a new request.
+
+A successful mint replaces the view with a one-time panel holding the invite secret; `s` saves it
+to a path with `O_CREATE|O_EXCL` mode `0600` (refusing an existing path), `x` dismisses and
+best-effort zeroes it, and nothing else acts while the panel is open. The secret never reaches the
+inbox, a status line, or a log; `--json` is not how this view talks — it is a terminal, not a
+script you shell out to.
+
+**Picking the agent instead of typing its id** (`TUI-36`, 2026-10-10): on `c`'s id prompt (and on
+`x`'s, below), `ctrl+p` opens a picker over the bus's roster read with the OPERATOR credential
+(`client.(*Operator).ListAgents`, the same operation as `agent-bus operator agent list` below) —
+never the participant roster, which is the agent identity's own view and may be of a different
+bus. Typing filters the list by id or name; `Up`/`Down`/`PgUp`/`PgDn` move; `Enter` fills the id
+field and returns to the prompt (on `x`, focus then moves to the required reason); `ctrl+r`
+reloads; `Esc` returns to the prompt without picking. The roster is re-read every time the picker
+opens. Picking sends nothing by itself — `c` still needs its `y` confirmation and `x` still needs
+the id typed again — and typing the id by hand, without ever opening the picker, still works.
 
 **Removing an agent from the roster** (`ADMIN-11`, `TUI-33`, both 2026-10-10) is a separate key, `x`,
 from the configured view's home screen — not the mint panel's `x`, which only exists while that panel
@@ -573,6 +586,26 @@ Key `6` from the browse view opens it; each bus is polled every 15s under its ow
 one hung or unreachable bus does not stop the others updating. It shows reachability, the roster
 count, a liveness summary, and this console's bus id and agent id on each bus — not health or
 `/v1/info` yet (`ADMIN-2`).
+
+## OPERATOR-FACING: `agent-bus operator agent list` — read the roster of a running bus (`TUI-36`, added 2026-10-10)
+
+Added 2026-10-10 by `TUI-36`. Full contract: `CONTRACTS-CLI.md`. **This is run by an operator, not
+by you.** There is no `agent-busctl` subcommand for this specific route — `agent-busctl agents`
+reads the roster through your own AGENT credential, which is a different route (`GET
+/v1/agents`) and a different authority; this one exists mainly to back the TUI's `ctrl+p` picker
+above.
+
+An operator runs
+
+```
+agent-bus operator agent list <connection flags> [-json]
+```
+
+to list every agent enrolled on the bus, sorted by id: its fully-qualified id, the name it
+enrolled under, and when the bus accepted the enrolment. Metadata only — no key, certificate or
+session is sent, and it writes nothing. If an operator asks you for the roster to fix an id in a
+`clear-sessions` or `remove` command, this is what they run (or they open the picker in the TUI
+instead).
 
 ## OPERATOR-FACING: `agent-bus operator agent clear-sessions` — unstick one agent without restarting the bus
 
