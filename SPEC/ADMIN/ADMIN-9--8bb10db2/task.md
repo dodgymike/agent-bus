@@ -5,13 +5,13 @@
 | Public id | `8bb10db2-faf5-4567-bc80-cde10094442a` |
 | Key | ADMIN-9 |
 | Epic | [ADMIN](../epic.md) |
-| Status | blocked |
+| Status | superseded |
 | Priority | P3 |
 | Component | admin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:24.903055+00:00 |
-| Updated | 2026-08-08T10:55:44.936200+00:00 |
+| Updated | 2026-10-09T23:05:09.247089+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -63,7 +63,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 
 
 - [ADMIN-3](../ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
-- [ADMIN-4](../ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (todo)
+- [ADMIN-4](../ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (done)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -73,7 +73,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
 - [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 
 ---

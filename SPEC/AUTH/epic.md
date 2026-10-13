@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**25 open / 52 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
+**24 open / 52 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (25)
+## Open tasks (24)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -14,9 +14,8 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-1-FU-ACTIVECAP-RETRYAFTER | AUTH-1-FU-ACTIVECAP-RETRYAFTER: a per-agent cap 503 tells the client the wrong thing and… | todo | P1 | [task.md](AUTH-1-FU-ACTIVECAP-RETRYAFTER--03a8512b/task.md) | — | [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) |
 | AUTH-1-FU-POPKEY | AUTH-1-FU-POPKEY: enrolment does not prove possession of the enrolling private key | todo | P1 | [task.md](AUTH-1-FU-POPKEY--6e3083b0/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) |
 | AUTH-3-FU-ROSTERDOS-DOCS | AUTH-3-FU-ROSTERDOS-DOCS: extend session.go availability analysis (untargeted/unamplified… | todo | P1 | [task.md](AUTH-3-FU-ROSTERDOS-DOCS--d5197abb/task.md) | — | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) |
-| AUTH-7 | AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus | todo | P1 | [task.md](AUTH-7--4ba67a7b/task.md) | blocked by [AUTH-10](AUTH-10--37993b49/task.md)<br>blocked by [AUTH-10-WIRING](AUTH-10-WIRING--b11ef24c/task.md)<br>relates to [INVMINT-8](../INVMINT/INVMINT-8--6cf2f907/task.md) | [AUTH-4](AUTH-4--a853261d/task.md) [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) |
 | AUTH-8-FU-RATELIMIT-SHAREDSRC | AUTH-8-FU-RATELIMIT-SHAREDSRC: co-located honest agents share one rate-limit bucket behin… | todo | P1 | [task.md](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) |
-| AUTH-ROSTER-RECLAIM | AUTH-ROSTER-RECLAIM: operator-side "agent-bus roster remove &lt;id&gt;" escape hatch -- filesys… | todo | P1 | [task.md](AUTH-ROSTER-RECLAIM--b418638c/task.md) | blocked by [f505fb57-25ab-46e1-a7a1-2ca5787529ab](Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md) | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [AUTH-4](AUTH-4--a853261d/task.md) [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) |
+| AUTH-ROSTER-RECLAIM | AUTH-ROSTER-RECLAIM: operator-side "agent-bus roster remove &lt;id&gt;" escape hatch -- filesys… | todo | P1 | [task.md](AUTH-ROSTER-RECLAIM--b418638c/task.md) | blocked by [f505fb57-25ab-46e1-a7a1-2ca5787529ab](Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md)<br>relates to [ADMIN-11](../ADMIN/ADMIN-11--07926508/task.md) | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [AUTH-4](AUTH-4--a853261d/task.md) [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) |
 | MTLS-VERIFY-FU | MTLS-VERIFY-FU-DOCSCHEME (README/PROTOCOL half): main still documents the bus as plaintex… | todo | P1 | [task.md](MTLS-VERIFY-FU--5f8e0cba/task.md) | blocks [HANDOVER-README](../HANDOVER/HANDOVER-README--1dc9cf90/task.md) | [MTLS-LISTENER](../MTLS/MTLS-LISTENER--17e70a7e/task.md) [MTLS-VERIFY-FU-DOCSCHEME](../DOCS/MTLS-VERIFY-FU-DOCSCHEME--cb4fd330/task.md) |
 | f505fb57-25ab-46e1-a7a1-2ca5787529ab | Any roster-reclamation path must ship a bound on distinct agent names in the SAME change… | todo | P1 | [task.md](Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md) | blocks [AUTH-4](AUTH-4--a853261d/task.md)<br>blocks [AUTH-ROSTER-RECLAIM](AUTH-ROSTER-RECLAIM--b418638c/task.md) | [AUTH-1](AUTH-1--54fa94c0/task.md) [AUTH-ROSTER-RECLAIM](AUTH-ROSTER-RECLAIM--b418638c/task.md) [AUTH-4](AUTH-4--a853261d/task.md) |
 | AUTH-10-FU-CHECKPOINT | AUTH-10-FU-CHECKPOINT: OperatorRegistry is not a wal.CheckpointParticipant — operator rec… | todo | P2 | [task.md](AUTH-10-FU-CHECKPOINT--4a7289bb/task.md) | follow-up [AUTH-10](AUTH-10--37993b49/task.md)<br>relates to [INVMINT-8](../INVMINT/INVMINT-8--6cf2f907/task.md) | [AUTH-10](AUTH-10--37993b49/task.md) |
@@ -36,7 +35,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-22 | AUTH-22: tombstone liveness when a Leave's durable write fails after commit | todo | P3 | [task.md](AUTH-22--109a4c79/task.md) | follow-up of [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) | [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) [LIVE-23](../LIVE/LIVE-23--943c294b/task.md) [LIVE-24](../LIVE/LIVE-24--440a1a80/task.md) |
 | AUTH-8-FU-POSTURE-DOCS | AUTH-8-FU-POSTURE-DOCS: document the composed anonymous-surface abuse posture (what each… | todo | P3 | [task.md](AUTH-8-FU-POSTURE-DOCS--46ede035/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-8-FU-RATELIMIT-SHAREDSRC](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) |
 
-## Closed tasks (27) — done, cancelled, superseded
+## Closed tasks (28) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -57,6 +56,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-4 | AUTH-4: POST /v1/leave -- leave / revocation | done | P1 | [task.md](AUTH-4--a853261d/task.md) | blocked by [AUTH-2-FU-POLLEXPIRY](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md)<br>blocked by [f505fb57-25ab-46e1-a7a1-2ca5787529ab](Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md)<br>blocks [AUTH-5-FU-REVOCATION](AUTH-5-FU-REVOCATION--fa579717/task.md) | [ID-3](../ID/ID-3--745cce13/task.md) [AUTH-1](AUTH-1--54fa94c0/task.md) |
 | AUTH-5 | AUTH-5: Auth crash/recovery test | done | P1 | [task.md](AUTH-5--2b0791d4/task.md) | — | — |
 | AUTH-6 | AUTH-6: Auth FAIL-OPEN risk -- wrap the mux with auth + an explicit unauthenticated allow… | superseded | P1 | [task.md](AUTH-6--1640e0b4/task.md) | — | [CORE-1](../CORE/CORE-1--eea035e4/task.md) [CORE-4](../CORE/CORE-4--d9ffbf08/task.md) [AUTH-2](AUTH-2--4b45a6d8/task.md) [CORE-8](../CORE/CORE-8--1e9dae04/task.md) |
+| AUTH-7 | AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus | done | P1 | [task.md](AUTH-7--4ba67a7b/task.md) | blocked by [AUTH-10](AUTH-10--37993b49/task.md)<br>blocked by [AUTH-10-WIRING](AUTH-10-WIRING--b11ef24c/task.md)<br>blocks [TUI-34](../TUI/TUI-34--5ff7de27/task.md)<br>relates to [ADMIN-11](../ADMIN/ADMIN-11--07926508/task.md)<br>relates to [ADMIN-11](../ADMIN/ADMIN-11--07926508/task.md)<br>relates to [INVMINT-8](../INVMINT/INVMINT-8--6cf2f907/task.md) | [AUTH-4](AUTH-4--a853261d/task.md) [INVMINT-2](../INVMINT/INVMINT-2--ef18b37a/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) |
 | AUTH-9 | AUTH-9: Opt-in session persistence (--persist-session) + agent-busctl session logout | done | P1 | [task.md](AUTH-9--483ee09b/task.md) | relates to [ART-18](../ART/ART-18--ef028209/task.md) | [AUTH-7](AUTH-7--4ba67a7b/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) |
 | MSG-FU-ROSTERSOURCE | MSG-FU-ROSTERSOURCE: the hub must read the AUTHORITATIVE roster the moment AUTH-3 makes e… | done | P1 | [task.md](MSG-FU-ROSTERSOURCE--fa26036c/task.md) | — | [AUTH-3](AUTH-3--d53e3b21/task.md) |
 | AUTH-14 | AUTH-14: hub.Open should refuse or warn when the Durable log lacks Begin (writeAdmitted s… | done | P2 | [task.md](AUTH-14--549c5a78/task.md) | follow-up [AUTH-20](AUTH-20--a3ff4257/task.md)<br>follow-up of [AUTH-11](AUTH-11--6161c139/task.md)<br>relates to [AUTH-17](AUTH-17--3b1ab527/task.md) | [AUTH-11](AUTH-11--6161c139/task.md) |

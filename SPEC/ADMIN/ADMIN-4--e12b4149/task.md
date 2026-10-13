@@ -5,19 +5,19 @@
 | Public id | `e12b4149-2d20-463b-871e-eced424cdec1` |
 | Key | ADMIN-4 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | admin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:23.822062+00:00 |
-| Updated | 2026-08-08T10:55:23.822062+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:52:06.290592+00:00 |
+| Completed | 2026-10-13T13:52:06.290574+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestOneHungBusDoesNotStallOthers|TestPerBusIdentityDirIsDistinct|TestConfigFileLoadsNBuses' ./cmd/agent-busadm
+go test -race -run 'TestTUIFleetHungBusDoesNotStallOthers|TestTUIFleetConfig|TestTUIFleetRealBusAndHungEndpoint' ./cmd/agent-bus-tui
 ```
 
 ## Description
@@ -49,6 +49,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > task's own field.
 
 
+- **follow-up** [ADMIN-13](../ADMIN-13--a9cceae5/task.md)
 - **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -68,12 +69,12 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-11](../ADMIN-11--07926508/task.md) — ADMIN-11: remove an agent from the console (BLOCKED on AUTH-4) (blocked)
+- [ADMIN-13](../ADMIN-13--a9cceae5/task.md) — ADMIN-13: TUI fleet view shows per-bus health status and bus version (ADMIN-2 follow-up) (done)
 - [ADMIN-3](../ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
-- [ADMIN-5](../ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (todo)
-- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) (todo)
-- [ADMIN-9](../ADMIN-9--8bb10db2/task.md) — ADMIN-9: the console enrols by redeeming an invite blob (BLOCKED on INVITE-GATE) (blocked)
-- [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (todo)
+- [ADMIN-5](../ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (superseded)
+- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: operator-authenticated audit route (GET /v1/operator/audit) + client + CLI (D5 n… (done)
+- [ADMIN-9](../ADMIN-9--8bb10db2/task.md) — ADMIN-9: the console enrols by redeeming an invite blob (BLOCKED on INVITE-GATE) (superseded)
+- [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (blocked)
 - [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---

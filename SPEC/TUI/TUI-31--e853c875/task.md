@@ -5,14 +5,14 @@
 | Public id | `e853c875-24c1-471a-ba32-d28f5ba5095d` |
 | Key | _(null in the export)_ |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | tui |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-05T22:16:12.994662+00:00 |
-| Updated | 2026-10-05T22:16:12.994662+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:51:50.407798+00:00 |
+| Completed | 2026-10-13T13:51:50.407781+00:00 |
 
 ## Proof command
 
@@ -49,7 +49,9 @@ The participant view's tab legend (cmd/agent-bus-tui/participant.go render(), th
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (todo)
+- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (done)
+- [TUI-20](../TUI-20--9ea0162c/task.md) — TUI-20: TUI monitor: render bus info/health once ADMIN-2 lands (done)
+- [TUI-32](../TUI-32--1c18bb06/task.md) — TUI-32: operator view pane registry -- each operator pane in its own file, no edits to op… (done)
 
 ---
 

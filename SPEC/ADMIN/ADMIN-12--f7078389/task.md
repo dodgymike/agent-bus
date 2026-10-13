@@ -5,14 +5,14 @@
 | Public id | `f7078389-e6bb-4f8c-bfaa-1c5510b259f0` |
 | Key | _(null in the export)_ |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-05T22:16:17.609642+00:00 |
-| Updated | 2026-10-05T22:16:17.609642+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:51:51.491232+00:00 |
+| Completed | 2026-10-13T13:51:51.491216+00:00 |
 
 ## Proof command
 
@@ -43,7 +43,17 @@ AGENT_PROTOCOL.md documents the CLI operator surface in three OPERATOR-FACING se
 - [ADMIN-10](../ADMIN-10--958d66e8/task.md) — ADMIN-10: TUI operator view — mint an invite from the TUI on a running bus, using the ope… (done)
 - [INVMINT-11](../../INVMINT/INVMINT-11--e0e64bd8/task.md) — INVMINT-11: TUI operator view — LIST and REVOKE invites (follow-up to ADMIN-10's mint vie… (done)
 - [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
-- [TUI-31](../../TUI/TUI-31--e853c875/task.md) — TUI-31: participant.go/monitor.go tab legends do not list key 5 (operator view) (todo)
+- [TUI-31](../../TUI/TUI-31--e853c875/task.md) — TUI-31: participant.go/monitor.go tab legends do not list key 5 (operator view) (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-33-FU-XKEY-DOCS](../../TUI/TUI-33-FU-XKEY-DOCS--a960c063/task.md) — TUI-33-FU-XKEY-DOCS: operator-key enumeration sentence missing the x remove-agent key (done)
+- [TUI-34](../../TUI/TUI-34--5ff7de27/task.md) — TUI-34: operator view -- clear one agent's sessions (AUTH-7), typed confirmation, refusal… (done)
 
 ---
 

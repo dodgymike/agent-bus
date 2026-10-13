@@ -9,15 +9,15 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**982 tasks in 32 epics — 509 open, 473 closed.**
+**1006 tasks in 32 epics — 505 open, 501 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
 | ACK | 32 | 59 | Planning epic for end-to-end message acknowledgement. Assumption: the user’s “ack/ack” means ACK/NACK (positi… | [SPEC/ACK/epic.md](SPEC/ACK/epic.md) |
-| ADMIN | 13 | 15 | The local operator console for a set of agent-bus nodes. Ships as a NEW BINARY \`agent-busadm\` | [SPEC/ADMIN/epic.md](SPEC/ADMIN/epic.md) |
+| ADMIN | 11 | 25 | RE-SCOPED 2026-10-09: there is no agent-busadm. The console is the TUI (cmd/agent-bus-tui, imports client/... | [SPEC/ADMIN/epic.md](SPEC/ADMIN/epic.md) |
 | AGENTIF | 4 | 13 | scripts/bus-*.sh wrappers (serve, enrol, agents, send, broadcast, wait, leave, peer) plus AGENT_PROTOCOL.md,… | [SPEC/AGENTIF/epic.md](SPEC/AGENTIF/epic.md) |
 | ART | 12 | 28 | Planning epic for secure small inline and resumable chunked artifact transfer, including federated buses. Git… | [SPEC/ART/epic.md](SPEC/ART/epic.md) |
-| AUTH | 25 | 52 | Agent submits a key, server signs it and returns a bearer token; token verification middleware; revocation/le… | [SPEC/AUTH/epic.md](SPEC/AUTH/epic.md) |
+| AUTH | 24 | 52 | Agent submits a key, server signs it and returns a bearer token; token verification middleware; revocation/le… | [SPEC/AUTH/epic.md](SPEC/AUTH/epic.md) |
 | CLI | 14 | 36 | A first-class command-line client for PEOPLE, distinct from the scripts/bus-*.sh agent wrappers. The wrappers… | [SPEC/CLI/epic.md](SPEC/CLI/epic.md) |
 | COMMS | 0 | 13 | Inter-agent communication over the bus: establish by measurement, not assertion, what a well-formed message b… | [SPEC/COMMS/epic.md](SPEC/COMMS/epic.md) |
 | CONTEXT | 30 | 36 | Cut the token cost of this repo's documentation without losing the rationale that stops agents breaking thing… | [SPEC/CONTEXT/epic.md](SPEC/CONTEXT/epic.md) |
@@ -42,7 +42,7 @@
 | RELAY | 70 | 160 | Peer enrolment between buses, message relay, agent-list exchange, loop prevention via a traversed-bus path, p… | [SPEC/RELAY/epic.md](SPEC/RELAY/epic.md) |
 | SIGN | 8 | 14 | RESCOPE, user instruction verbatim (2026-08-02): "ok, let's keep it simple and just use standard message auth… | [SPEC/SIGN/epic.md](SPEC/SIGN/epic.md) |
 | TOOLING | 13 | 18 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 2). The tooling an agent in THIS repo can… | [SPEC/TOOLING/epic.md](SPEC/TOOLING/epic.md) |
-| TUI | 8 | 38 | A user-facing TERMINAL interface to administrate, monitor, and instruct/communicate with agents AND OTHER | [SPEC/TUI/epic.md](SPEC/TUI/epic.md) |
+| TUI | 7 | 52 | A user-facing TERMINAL interface to administrate, monitor, and instruct/communicate with agents AND OTHER | [SPEC/TUI/epic.md](SPEC/TUI/epic.md) |
 | UNASSIGNED | 13 | 22 | — | [SPEC/UNASSIGNED/epic.md](SPEC/UNASSIGNED/epic.md) |
 | ZZ-SCRATCH | 0 | 2 | — | [SPEC/ZZ-SCRATCH/epic.md](SPEC/ZZ-SCRATCH/epic.md) |
 

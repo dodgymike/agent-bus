@@ -5,13 +5,13 @@
 | Public id | `fc0b4a88-e3cc-48db-9f35-395de6328a27` |
 | Key | ADMIN-5 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P2 |
 | Component | admin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:24.062350+00:00 |
-| Updated | 2026-08-08T10:55:24.062350+00:00 |
+| Updated | 2026-10-09T23:04:13.722318+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -51,6 +51,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 
 
 - **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
+- **superseded by** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -59,9 +60,9 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-4](../ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (todo)
-- [ADMIN-6](../ADMIN-6--f92aa33f/task.md) — ADMIN-6: bounded, tail-tolerant STREAMING audit reader in internal/wal (no dir lock, torn… (todo)
-- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) (todo)
+- [ADMIN-4](../ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (done)
+- [ADMIN-6](../ADMIN-6--f92aa33f/task.md) — ADMIN-6: bounded, tail-tolerant STREAMING audit reader in internal/wal (no dir lock, torn… (done)
+- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: operator-authenticated audit route (GET /v1/operator/audit) + client + CLI (D5 n… (done)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -71,6 +72,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
 - [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---

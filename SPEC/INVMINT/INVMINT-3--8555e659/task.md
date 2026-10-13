@@ -144,7 +144,7 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (todo)
+- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (done)
 - [INVMINT-1](../INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
 - [INVMINT-4](../INVMINT-4--ea948fb0/task.md) — INVMINT-4: the CLI subcommand for online invite minting + its AGENT_PROTOCOL.md entry (in… (done)
 - [INVMINT-5](../INVMINT-5--18f15aa9/task.md) — INVMINT-5: invite REVOCATION and LISTING over the same online operator surface (done)

@@ -55,13 +55,12 @@ ACCEPTANCE CRITERION ADDED (spec-keeper, 2026-08-02, from ID-3 reviewer F2 + sec
 
 
 - [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](../SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) — SEC: unauthenticated enrol permanently bricks the roster -- 4096-cap fails closed forever… (done)
-- [ADMIN-1](../../ADMIN/ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
-- [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md) — ADMIN-11: remove an agent from the console (BLOCKED on AUTH-4) (blocked)
+- [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md) — ADMIN-11: operator removes another agent from a running bus -- POST /v1/operator/agents/r… (done)
 - [AUTH-1](../AUTH-1--54fa94c0/task.md) — AUTH-1: POST /v1/enroll -- signed credential issuance (done)
 - [AUTH-11](../AUTH-11--6161c139/task.md) — AUTH-11: a send racing a self-leave can be durably accepted after the leave (roster check… (done)
 - [AUTH-2-FU-POLLEXPIRY](../AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) — AUTH-2-FU-POLLEXPIRY: A long-poll can outlive its session, quietly contradicting immediat… (done)
 - [AUTH-5-FU-REVOCATION](../AUTH-5-FU-REVOCATION--fa579717/task.md) — AUTH-5-FU-REVOCATION: agent-level revocation-recovery crash-injection test, blocked on AU… (todo)
-- [AUTH-7](../AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (todo)
+- [AUTH-7](../AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (done)
 - [AUTH-ROSTER-RECLAIM](../AUTH-ROSTER-RECLAIM--b418638c/task.md) — AUTH-ROSTER-RECLAIM: operator-side "agent-bus roster remove &lt;id&gt;" escape hatch -- filesys… (todo)
 - [CLI-2](../../CLI/CLI-2--39318208/task.md) — CLI-2: identity -- enrol, whoami, use, logout (ABSORBS AGENTIF-2; there is no bus-enrol.s… (done)
 - [CLI-2-FU-LEAVE](../../CLI/CLI-2-FU-LEAVE--df79f84f/task.md) — CLI-2-FU-LEAVE: Add /v1/leave and make busctl logout actually revoke (todo)

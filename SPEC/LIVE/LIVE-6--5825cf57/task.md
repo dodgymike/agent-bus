@@ -59,9 +59,9 @@ WIDENED 2026-10-02 per LIVE-1's ruling (Q1=a, Q3=a, Q4=a) -- this is the Phase-1
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (todo)
+- [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (done)
 - [AUTH-4](../../AUTH/AUTH-4--a853261d/task.md) — AUTH-4: POST /v1/leave -- leave / revocation (done)
-- [AUTH-7](../../AUTH/AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (todo)
+- [AUTH-7](../../AUTH/AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (done)
 - [LIVE-1](../LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
 - [LIVE-10](../LIVE-10--e06af8b7/task.md) — LIVE-10: Broadcast and roster-removal liveness interactions (superseded)
 - [LIVE-2](../LIVE-2--c0f4db11/task.md) — LIVE-2: Monotonic timing, threshold boundary and clock-skew contract (done)

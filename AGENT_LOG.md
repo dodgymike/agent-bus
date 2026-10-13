@@ -10540,3 +10540,52 @@ tests_run=49 failed=0 skipped=0. Before the change: VACUOUS; HEAD plus only the 
 
 Status: CODE-COMPLETE, gates PASS, NOT committed. The route goes live only after the bus binary is
 rebuilt and restarted.
+
+## 2026-10-13 — spec-keeper: retroactive closure sweep, committed TUI/ADMIN backlog + note hygiene (spec-keeper)
+
+User-authorized (2026-10-13, "Do it") closure of 26 tasks that were committed to `main` but never
+flipped to `done` in the Spec Server, plus annotation of misfiled journal notes found along the way.
+No source code was read, written, or reviewed by spec-keeper for this pass beyond running each
+task's stored `proof_cmd`.
+
+**Closures (26 tasks).** For each, resolved the full task UUID, extracted a clean overlay of the
+owning commit (`git archive <sha> | tar -x`, never the live worktree), ran the stored `proof_cmd`
+through `scripts/proof-check.sh` from inside that overlay, and only then posted `kind=report` +
+`kind=model` notes, cleared `status_note` via a separate `PATCH`, and called `complete` with
+`on_behalf_of` the task's recorded owner (or no assertion when unowned), `commit_sha`,
+`test_summary` (quoting proof-check.sh's own verdict line), and `proof_cmd`. Every proof-check.sh
+run PASSed (none VACUOUS, none FAIL) — verdicts and test counts are in each task's own notes:
+TUI-31, ADMIN-12 (4905e7e); TUI-29, TUI-30 (508eabd); AUTH-7 (8cf16e9); ADMIN-6 (53aaa08); TUI-32
+(b2ec31d); ADMIN-1 (e95b812); ADMIN-2 (7e2fd18); ADMIN-11 (212930c); ADMIN-4 (3bec9b0); TUI-34
+(248cfa4); TUI-20 (1f6d13d); TUI-33 (8fdeab9); ADMIN-8 (5147753); ADMIN-13 (8b5ffba); TUI-22
+(809ef34, test_summary notes the monitor counters-row gap was closed later by TUI-22-FU-MONITOR at
+322f7b2); ADMIN-7 (109522e); TUI-22-FU-MONITOR, TUI-33-FU-XKEY-DOCS, TUI-33-FU-REMOVE-WORDING,
+ADMIN-13-FU-CTRLCHAR-TEST (322f7b2); TUI-35 (3dcc19b); TUI-36, TUI-33-FU-REMOVE-WORDING-FU-CLI,
+TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT (e59c055). `test_summary` on the eight tasks whose proof
+exercises `internal/httpapi` (AUTH-7, ADMIN-6, ADMIN-7, ADMIN-8, ADMIN-11, and the three e59c055
+tasks) additionally says "live after bus rebuild" — the bus is mid-rebuild at `e59c055` and those
+are server-side routes, not yet running in the deployed container. The other 18 (docs/decision-text
+checks and TUI/CLI-only client code) carry no such caveat. TUI-19-DEPLOY was deliberately NOT
+touched — it needs a live two-identity check this sweep did not perform.
+
+**Note hygiene (misfiled notes from a stale shared scratch file, 2026-10-10).** Posted one
+`kind=report` annotation note (author spec-keeper) on each of: ADMIN-7 (three notes at
+2026-10-10T09:57:01 that are actually ADMIN-10's security/reviewer verdict on commit fb68614);
+ADMIN-13 (a reliability-reviewer note about a `mintInvite`/WAL-poison finding in `invite.go`,
+unrelated to ADMIN-13's fleet-view task); TUI-34 (a content-free `kind=test-status-check-ignore`
+note). Checked TUI-27 (986ef97e) and TUI-26 (c9ebc34b) for the ~2026-10-10T10:26 duplicate
+reviewer re-verification notes: both already carry the security agent's own correction note
+(2026-10-10T10:26:54/10:26:54.44) naming the same stale-script incident, so no further pointer was
+added per the no-op-if-already-corrected instruction. Posted one `kind=report` annotation each on
+the four INVMINT follow-ups carrying the 11 duplicated security notes from the same 2026-10-10
+stale-script run: INVMINT-4-FU-LABEL-IN-BLOB (9faae0c1, 2 duplicate notes), INVMINT-4-FU-FP-PINSET-
+WARN (4e00e5e3, 3), the stale INVITE-REVOKE remedy-strings task (f4ff80c3, 3), and the Exit-11
+remedy task (b813eaeb, 3) — 2+3+3+3 = 11, matching the reported count.
+
+**Mirror regeneration.** `bash scripts/gen-spec-mirror.sh` (default, with relations): fetched
+relations for 1006 tasks, built 1006 task files across 32 epics, `SPEC.md` 6655 -> 6670 bytes,
+`SPEC/` holds 1038 files (505 open, 501 closed). `git status --porcelain` afterward shows 109
+entries, all under `SPEC.md` or `SPEC/**` — confirmed by filtering the status output for any path
+outside those two prefixes (none found). Not committed; left for the integrator.
+
+security — SKIPPED under the docs-and-tests carve-out; paths: SPEC.md, SPEC/, AGENT_LOG.md.

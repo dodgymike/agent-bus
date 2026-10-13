@@ -5,51 +5,47 @@
 | Public id | `db334b3c-50ca-432f-b3af-e0a2e699366d` |
 | Key | ADMIN-1 |
 | Epic | [ADMIN](../epic.md) |
-| Status | blocked |
+| Status | done |
 | Priority | P2 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:23.121844+00:00 |
-| Updated | 2026-10-01T20:39:46.817165+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:52:03.174023+00:00 |
+| Completed | 2026-10-13T13:52:03.174005+00:00 |
 
 ## Proof command
 
 ```sh
-grep -Fq 'ADMIN: the operator console is LOCAL, CONSENT-BASED and READ-FIRST (D2-D7)' DECISIONS.md && test "$(grep -cE '^- \*\*D[2-7]\*\*' DECISIONS.md)" = 6
+grep -Fq 'ADMIN: the console is the TUI, operator actions use the operator principal (D1-D7 status)' DECISIONS.md && bash scripts/doc-check.sh section DECISIONS.md "$(grep -F 'ADMIN: the console is the TUI, operator actions use the operator principal (D1-D7 status)' DECISIONS.md)" '- **D1**' '- **D2**' '- **D3**' '- **D4**' '- **D5**' '- **D6**' '- **D7**'
 ```
-
-## Status note
-
-BLOCKED on INVITE-GATE (05a5216d, P0 todo). UNBLOCK WHEN INVITE-GATE CLOSES; the epic's sequencing ruling is in the ADMIN epic description -- read it before clearing this flag. Same blocker and same reason as ADMIN-9. This task is docs-only and harmless in itself; what is being guarded is the SIGNAL. An agent that claims an ADMIN task reasonably concludes the epic is live, and the NEXT claim after this one is not docs-only -- it is a console holding fleet-wide credentials against a bus anyone can currently enrol against. The sequencing ruling was prose in an epic description, and claim-next cannot read prose: `blocked` is the mechanism that enforces it. Also lowered P1 -> P2 so nothing in the epic sits above the band the operator ruled. CLEARING THIS DOES NOT CLEAR THE EPIC: ADMIN-9 (INVITE-GATE), ADMIN-10 (ruled out by D6) and ADMIN-11 (AUTH-4) are blocked INDEPENDENTLY on their own blockers and must each be judged on their own.
 
 ## Description
 
-DEPENDENCIES: none. BLOCKS EVERYTHING ELSE IN THE ADMIN EPIC -- no console code lands before the rulings are written down.
+REPLACE 2026-10-09 (planner re-scope). Write ONE dated DECISIONS.md section whose heading is EXACTLY
+    ## <date> -- ADMIN: the console is the TUI, operator actions use the operator principal (D1-D7 status)
+containing seven bullets that each begin `- **D1**` .. `- **D7**`, each stating the CURRENT status of that ruling
+with the dated entry that changed it: D1 OVERRULED (2026-08-16 ruling 2; 2026-10-01 TUI replaces console);
+D2/D3/D4 per the operator's answer to Q2 (in force for the DM telemetry plane, or deferred with the trio);
+D5 per Q1 (stands: co-located `agent-bus log` only; or narrowed: the operator principal may read the trail over
+/v1/operator/audit, agents never); D6 OVERRULED (2026-08-16 ruling 1; INVMINT-1 2026-10-04); D7 unchanged
+(`admin-control-schema` v1 reserved, unused while the trio is deferred). Also record: ADMIN-8's status route is
+an OPERATOR route (INVMINT-1 scope: all operator actions; an agent gets only /v1/info and /healthz via ADMIN-2);
+ADMIN-11 removal and AUTH-7 session clear are operator routes; ADMIN-5 and ADMIN-9 superseded (reasons below);
+relay must not be imported; /v1/broadcast still 501 for telemetry purposes; the telemetry cost warning
+verbatim from the epic if the trio stays. Do NOT edit earlier DECISIONS.md entries (append-only).
 
-NOTE (2026-10-01, spec-keeper, per the TUI-1 ruling "TUI replaces console" -- DECISIONS.md "2026-10-01 -- TUI: terminal interface vs the browser console"): this task's scope is MIXED. D1 (the browser-transport ruling) and the "name agent-busadm in the CONTRACTS.md index" deliverable are DROPPED -- ADMIN-3's browser surface is superseded outright and D1 has nothing left to govern. D2-D7 are transport-agnostic control decisions that remain in force, now serving the TUI instead of a browser console. The description and proof below reflect this: D2-D7 only, no CONTRACTS.md/agent-busadm requirement.
+PROOF DISCIPLINE: confirm RED before the fix.
 
-Write a dated DECISIONS.md section whose heading is EXACTLY (the proof pins this string, so do not paraphrase it):
-
-    ## <date> -- ADMIN: the operator console is LOCAL, CONSENT-BASED and READ-FIRST (D2-D7)
-
-and inside it, six bullets that each BEGIN `- **D2**` ... `- **D7**` (the proof counts exactly 6 such lines):
-
-- **D2** the reporter is an `agent-busctl report` subcommand, not a third binary.
-- **D3** ADVISORY LEASE: bounded, expires, does NOT survive restart. Cost accepted -- if the console is down, telemetry stops; that is fail-closed on a control channel, and a stolen console credential buys an attacker only until the lease expires. Durable standing configuration was EXPLICITLY REJECTED (it would need a new durable record type, let a remote party permanently alter a node's behaviour, and make revocation a distributed problem).
-- **D4** authorisation is a LOCAL ALLOW-LIST of admin agent ids per node. No new bus authority, no new route, no role tier.
-- **D5** NO REMOTE AUDIT READING. Co-located filesystem read only: the audit log is the bus's complete social graph, and reading it stays an operator/filesystem capability exactly as invite-minting already is.
-- **D6** NO ONLINE INVITE MINT. `agent-bus invite mint` takes the exclusive dirlock and needs the bus stopped; the console links to the command instead.
-- **D7** the control-message schema gets its OWN reserved namespace, `admin-control-schema` (v1 reserved 2026-08-08), so it can never be confused with `signing-format-version` or `ondisk-format-version`.
-
-Also record the epic-wide constraints: relay must not be imported (`TestHandshakeHandlerIsNotWiredIntoAnyMux` fails the build if any package outside `internal/relay` imports it), `/v1/broadcast` answers 501 so telemetry must be DM, the telemetry cost warning (two round trips + a fsynced durable write + a permanent audit record + a never-reusable sequence number per sample; ten nodes at 1/s is ~864k permanent records a day saying "fine" -- this bus is engineered never to lose a message, which makes it a poor telemetry sink), and the fact that the console is a NEW concentration of privilege created by the request rather than by the implementation.
-
-Do NOT add `cmd/agent-busadm` to CONTRACTS.md. That binary and its D1 transport ruling are superseded by TUI-1 (the TUI replaces the console); no browser-facing binary ships, so there is nothing to index.
-
-PROOF DISCIPLINE: the proof pins the exact heading text and counts the six `- **Dn**` bullets rather than grepping the word "admin" (an incidental match elsewhere in DECISIONS.md would green-light nothing). CONFIRM IT IS RED BEFORE THE FIX and quote scripts/proof-check.sh's verdict; a doc proof never observed failing is not evidence.
-
-SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a5216d) lands -- enrolment is currently open, so this console would hold fleet-wide credentials against a bus anyone can enrol against.
+PROOF NOTE (spec-keeper, 2026-10-09): the heading is DATED, so it cannot be pinned verbatim in the
+proof_cmd in advance -- doc-check.sh's heading match is exact-string (full ATX line, or heading text
+alone), never a substring or regex, per scripts/doc-check.sh's section_range. The proof_cmd below
+therefore (a) greps the file for the fixed, dateless heading text to confirm it exists and to extract
+the REAL heading line as written, then (b) feeds that captured line to `doc-check.sh section` as the
+heading argument (verbatim match against itself) with all seven `- **D1**`..`- **D7**` needles scoped
+to that section. The implementer must finalise this once the entry is written: confirm the grep -F
+match is unique (not also matching body prose that happens to repeat the heading text) before relying
+on the captured line, and adjust the needle if DECISIONS.md ever quotes this heading elsewhere.
 
 ## Relations (authoritative)
 
@@ -67,13 +63,13 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-10](../ADMIN-10--958d66e8/task.md) — ADMIN-10: TUI operator view — mint an invite from the TUI on a running bus, using the ope… (done)
-- [ADMIN-11](../ADMIN-11--07926508/task.md) — ADMIN-11: remove an agent from the console (BLOCKED on AUTH-4) (blocked)
-- [ADMIN-3](../ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
-- [ADMIN-9](../ADMIN-9--8bb10db2/task.md) — ADMIN-9: the console enrols by redeeming an invite blob (BLOCKED on INVITE-GATE) (blocked)
-- [AUTH-4](../../AUTH/AUTH-4--a853261d/task.md) — AUTH-4: POST /v1/leave -- leave / revocation (done)
-- [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
-- [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
+- [ADMIN-11](../ADMIN-11--07926508/task.md) — ADMIN-11: operator removes another agent from a running bus -- POST /v1/operator/agents/r… (done)
+- [ADMIN-2](../ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (done)
+- [ADMIN-5](../ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (superseded)
+- [ADMIN-8](../ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/operator/status -- operator-authenticated counters, exhaustive field-set… (done)
+- [ADMIN-9](../ADMIN-9--8bb10db2/task.md) — ADMIN-9: the console enrols by redeeming an invite blob (BLOCKED on INVITE-GATE) (superseded)
+- [AUTH-7](../../AUTH/AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (done)
+- [INVMINT-1](../../INVMINT/INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 
@@ -82,10 +78,10 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-2](../ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (todo)
+- [ADMIN-2](../ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (done)
 - [ADMIN-3](../ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
-- [ADMIN-6](../ADMIN-6--f92aa33f/task.md) — ADMIN-6: bounded, tail-tolerant STREAMING audit reader in internal/wal (no dir lock, torn… (todo)
-- [ADMIN-C1](../ADMIN-C1--9074f7f2/task.md) — ADMIN-C1: versioned control/telemetry schema in a new internal/adminctl -- unknown kinds… (todo)
+- [ADMIN-6](../ADMIN-6--f92aa33f/task.md) — ADMIN-6: bounded, tail-tolerant STREAMING audit reader in internal/wal (no dir lock, torn… (done)
+- [ADMIN-C1](../ADMIN-C1--9074f7f2/task.md) — ADMIN-C1: versioned control/telemetry schema in a new internal/adminctl -- unknown kinds… (blocked)
 
 ---
 

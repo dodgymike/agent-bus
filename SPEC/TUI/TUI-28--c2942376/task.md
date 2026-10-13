@@ -57,7 +57,7 @@ Follow-up of TUI-16-FU-CRTEXT (236f31e7-4e8a-49c6-86d7-1218b1c09d78), filed from
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-30](../TUI-30--9a2d72bd/task.md) — TUI-30: artifact receive --json entry.error and top-level error can carry multi-line git… (todo)
+- [TUI-30](../TUI-30--9a2d72bd/task.md) — TUI-30: artifact receive --json entry.error and top-level error can carry multi-line git… (done)
 
 ---
 

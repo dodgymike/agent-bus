@@ -5,19 +5,19 @@
 | Public id | `f92aa33f-a95f-4634-8b67-bfd4d0574025` |
 | Key | ADMIN-6 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | wal |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:24.260569+00:00 |
-| Updated | 2026-08-08T10:55:24.260569+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:52:01.090710+00:00 |
+| Completed | 2026-10-13T13:52:01.090692+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestStreamAuditSurfacesTornTail|TestStreamAuditTakesNoDirLock|TestStreamAuditIsBounded' ./internal/wal
+go test -race -count=1 -run "^TestStreamAudit" ./internal/wal
 ```
 
 ## Description
@@ -60,8 +60,8 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
-- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) (todo)
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
+- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: operator-authenticated audit route (GET /v1/operator/audit) + client + CLI (D5 n… (done)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -71,8 +71,9 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-5](../ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (todo)
-- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: audit view in the console, for a CO-LOCATED bus only (D5) (todo)
+- [ADMIN-5](../ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (superseded)
+- [ADMIN-7](../ADMIN-7--2147523d/task.md) — ADMIN-7: operator-authenticated audit route (GET /v1/operator/audit) + client + CLI (D5 n… (done)
+- [ADMIN-7-FU-BOOTID](../ADMIN-7-FU-BOOTID--f1ada89d/task.md) — ADMIN-7-FU-BOOTID: per-process boot id in the audit cursor, 409 audit_stream_replaced on… (todo)
 - [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 
 ---

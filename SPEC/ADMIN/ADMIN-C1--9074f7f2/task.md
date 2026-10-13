@@ -5,13 +5,13 @@
 | Public id | `9074f7f2-1147-4099-8407-b7d23f2a5802` |
 | Key | ADMIN-C1 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P3 |
 | Component | adminctl |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:29.656332+00:00 |
-| Updated | 2026-08-08T10:55:29.656332+00:00 |
+| Updated | 2026-10-10T07:32:33.450739+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestUnknownControlKindIsRefused|TestUnknownSchemaVersionIsRefused|TestLeaseRequestGrantedRefusedRoundTrip|TestTelemetrySampleRoundTrip' ./internal/adminctl
 ```
+
+## Status note
+
+deferred by operator 2026-10-10 (Q2)
 
 ## Description
 
@@ -62,7 +66,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -72,7 +76,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-C2](../ADMIN-C2--d31d77ff/task.md) — ADMIN-C2: \`agent-busctl report\` -- the node reporter: allow-list check, refuse-with-reaso… (todo)
+- [ADMIN-C2](../ADMIN-C2--d31d77ff/task.md) — ADMIN-C2: \`agent-busctl report\` -- the node reporter: allow-list check, refuse-with-reaso… (blocked)
 - [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 
 ---

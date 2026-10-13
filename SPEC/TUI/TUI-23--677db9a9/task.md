@@ -5,13 +5,13 @@
 | Public id | `677db9a9-2ed8-4c00-89f8-55665d94cc91` |
 | Key | TUI-23 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T23:44:28.426117+00:00 |
-| Updated | 2026-10-01T23:44:28.426117+00:00 |
+| Updated | 2026-10-10T07:32:32.652349+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestTUIMonitorModel' ./cmd/agent-bus-tui/ && echo TUI_MONITOR_TELEMETRY_OK
 ```
+
+## Status note
+
+deferred by operator 2026-10-10 (Q2)
 
 ## Description
 
@@ -47,7 +51,7 @@ The proof_cmd passes today only by re-running the existing TestTUIMonitorModel u
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-C3](../../ADMIN/ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (todo)
+- [ADMIN-C3](../../ADMIN/ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (blocked)
 - [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---

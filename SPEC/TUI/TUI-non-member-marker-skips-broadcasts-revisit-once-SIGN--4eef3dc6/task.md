@@ -5,14 +5,18 @@
 | Public id | `4eef3dc6-32ac-45de-a84f-36149f2045db` |
 | Key | _(null in the export)_ |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P3 |
 | Component | tui |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-02T20:35:39.958864+00:00 |
-| Updated | 2026-10-02T20:35:39.958864+00:00 |
+| Updated | 2026-10-09T23:06:32.367539+00:00 |
 | Completed | — |
+
+## Status note
+
+status aligned with its SIGN-3 edge; nothing to do until SIGN-3 ships.
 
 ## Description
 

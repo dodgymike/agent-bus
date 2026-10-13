@@ -64,7 +64,7 @@ Test DOES NOT EXIST YET; VACUOUS until written = the RED observation.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (todo)
+- [ADMIN-12](../../ADMIN/ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (done)
 
 ---
 

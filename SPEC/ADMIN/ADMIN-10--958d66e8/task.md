@@ -95,10 +95,9 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
-- [ADMIN-12](../ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (todo)
+- [ADMIN-12](../ADMIN-12--f7078389/task.md) — ADMIN-12: AGENT_PROTOCOL.md has no entry for the TUI operator view (mint/list/revoke) (done)
 - [INVMINT-11](../../INVMINT/INVMINT-11--e0e64bd8/task.md) — INVMINT-11: TUI operator view — LIST and REVOKE invites (follow-up to ADMIN-10's mint vie… (done)
-- [TUI-31](../../TUI/TUI-31--e853c875/task.md) — TUI-31: participant.go/monitor.go tab legends do not list key 5 (operator view) (todo)
+- [TUI-31](../../TUI/TUI-31--e853c875/task.md) — TUI-31: participant.go/monitor.go tab legends do not list key 5 (operator view) (done)
 
 ---
 

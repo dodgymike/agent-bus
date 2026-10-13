@@ -5,19 +5,19 @@
 | Public id | `786e0de1-b9c2-439d-a343-96248cb1bb81` |
 | Key | ADMIN-2 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:23.364957+00:00 |
-| Updated | 2026-08-08T10:55:23.364957+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:52:04.192355+00:00 |
+| Completed | 2026-10-13T13:52:04.192337+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestClientInfoHealthDiscovery|TestStatusCommandJSONShape|TestNoBusRequestBypassesPinnedTLSConfig' ./client ./cmd/agent-busctl && grep -Fq 'agent-busctl status' CONTRACTS-AGENT.md
+go test -race -run 'TestClientInfoHealthDiscovery|TestStatusCommandJSONShape|TestNoBusRequestBypassesPinnedTLSConfig' ./client ./cmd/agent-busctl && bash scripts/doc-check.sh section CONTRACTS-AGENT.md 'Bus status — `client.Info`/`Health`/`Discovery` and `agent-busctl status` (`ADMIN-2`, 2026-10-09)' 'agent-busctl status' 'invite_required' 'TestNoBusRequestBypassesPinnedTLSConfig' 'unkeyed'
 ```
 
 ## Description
@@ -53,6 +53,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 
 
 - **blocks** [TUI-20](../../TUI/TUI-20--9ea0162c/task.md)
+- **follow-up** [ADMIN-2-FU-GUARD-SCOPE](../ADMIN-2-FU-GUARD-SCOPE--6e1c3868/task.md)
 - **relates to** [TUI-22](../../TUI/TUI-22--01d7b2ec/task.md)
 - **relates to** [TUI-4](../../TUI/TUI-4--11898d9b/task.md)
 
@@ -63,7 +64,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (blocked)
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -73,12 +74,15 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [ADMIN-1](../ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
+- [ADMIN-13](../ADMIN-13--a9cceae5/task.md) — ADMIN-13: TUI fleet view shows per-bus health status and bus version (ADMIN-2 follow-up) (done)
+- [ADMIN-2-FU-GUARD-SCOPE](../ADMIN-2-FU-GUARD-SCOPE--6e1c3868/task.md) — ADMIN-2-FU-GUARD-SCOPE: extend TestNoBusRequestBypassesPinnedTLSConfig to cmd/agent-bus-t… (todo)
 - [ADMIN-3](../ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
-- [ADMIN-8](../ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
-- [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (todo)
+- [ADMIN-8](../ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/operator/status -- operator-authenticated counters, exhaustive field-set… (done)
+- [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (blocked)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 - [TUI-1](../../TUI/TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
-- [TUI-20](../../TUI/TUI-20--9ea0162c/task.md) — TUI-20: TUI monitor: render bus info/health once ADMIN-2 lands (todo)
+- [TUI-20](../../TUI/TUI-20--9ea0162c/task.md) — TUI-20: TUI monitor: render bus info/health once ADMIN-2 lands (done)
 - [TUI-4](../../TUI/TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
 
 ---

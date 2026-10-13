@@ -5,13 +5,13 @@
 | Public id | `70dd573a-b63e-4f95-becb-c4a1df867431` |
 | Key | CONV-AUTHZ-ADMIN |
 | Epic | [CONV](../epic.md) |
-| Status | blocked |
+| Status | todo |
 | Priority | P3 |
 | Component | conv |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-15T08:54:48.123237+00:00 |
-| Updated | 2026-08-15T08:54:48.123237+00:00 |
+| Updated | 2026-10-10T07:32:56.987197+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestConversationMembershipAdminAuthz' ./internal/httpapi ./internal/auth
 ```
+
+## Status note
+
+AUTH-10 (37993b49) shipped the operator/admin principal this task was blocked on; implement the admin arm against that operator principal (resolves reading (a) in this task's own ambiguity note, not the unbuilt agent-busadm console). Design left to the implementer.
 
 ## Description
 
@@ -78,6 +82,7 @@ READ IN FULL: INVARIANTS.md invariants 3 and 11.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [AUTH-10](../../AUTH/AUTH-10--37993b49/task.md) — AUTH-10: An operator/admin principal -- the missing noun blocking AUTH-7, INVMINT and CON… (done)
 - [CONV-SUCCESSION](../CONV-SUCCESSION--422be55b/task.md) — CONV-SUCCESSION: creator-only mutation freezes a conversation when the creator's agent id… (done)
 - [INVMINT-1](../../INVMINT/INVMINT-1--1bed65a8/task.md) — INVMINT-1: decide the invite-minting AUTHORITY MODEL and reconcile it with E4, FEDERATION… (done)
 - [INVMINT-2](../../INVMINT/INVMINT-2--ef18b37a/task.md) — INVMINT-2: introduce an OPERATOR PRINCIPAL — a bus-scoped, non-agent identity that can au… (superseded)

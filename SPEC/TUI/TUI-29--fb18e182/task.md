@@ -5,19 +5,19 @@
 | Public id | `fb18e182-d69d-4d4c-a2da-e286c7b9c0da` |
 | Key | TUI-29 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | security |
 | Section | backlog |
 | Tags | security, follow-up |
 | Created | 2026-10-02T22:42:19.613981+00:00 |
-| Updated | 2026-10-02T22:42:19.613981+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:51:52.551124+00:00 |
+| Completed | 2026-10-13T13:51:52.551107+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -count=1 -run "TestTerminalSafeRejectsVariationSelectorAfterCombiningMark" ./client
+go test -race -count=1 -run "TestTerminalSafeRejectsVariationSelectorAfterCombiningMark|TestPlainTextRejectsVariationSelectorAfterCombiningMark" ./client ./cmd/agent-busctl
 ```
 
 ## Description
@@ -31,6 +31,7 @@ Security finding, LOW severity, filed as a follow-up from TUI-16-FU-VSANDDOCS. A
 > task's own field.
 
 
+- **follow-up of** [TUI-29-FU-UNASSIGNED-BASE](../TUI-29-FU-UNASSIGNED-BASE--06a52423/task.md)
 - **follow-up of** [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -41,6 +42,15 @@ Security finding, LOW severity, filed as a follow-up from TUI-16-FU-VSANDDOCS. A
 
 
 - [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md) — TUI-16-FU-VSANDDOCS: variation-selector smuggling + missing watch-omission test + three d… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-29-FU-UNASSIGNED-BASE](../TUI-29-FU-UNASSIGNED-BASE--06a52423/task.md) — TUI-29-FU-UNASSIGNED-BASE: an unassigned codepoint still counts as a variation-selector b… (todo)
 
 ---
 

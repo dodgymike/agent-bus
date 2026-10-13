@@ -5,14 +5,14 @@
 | Public id | `9a2d72bd-9945-43f7-be76-f7d72f540f09` |
 | Key | TUI-30 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | security |
 | Section | backlog |
 | Tags | security, follow-up |
 | Created | 2026-10-02T22:42:19.873247+00:00 |
-| Updated | 2026-10-02T22:42:19.873247+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:51:53.667990+00:00 |
+| Completed | 2026-10-13T13:51:53.667973+00:00 |
 
 ## Proof command
 

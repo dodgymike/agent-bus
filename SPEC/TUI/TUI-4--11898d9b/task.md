@@ -94,6 +94,7 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 - **relates to** [ADMIN-C2](../../ADMIN/ADMIN-C2--d31d77ff/task.md)
 - **relates to** [ADMIN-C3](../../ADMIN/ADMIN-C3--ca0653e3/task.md)
 - **relates to** [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md)
+- **supersedes** [ADMIN-5](../../ADMIN/ADMIN-5--fc0b4a88/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -102,10 +103,10 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (todo)
-- [ADMIN-4](../../ADMIN/ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (todo)
-- [ADMIN-5](../../ADMIN/ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (todo)
-- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
+- [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (done)
+- [ADMIN-4](../../ADMIN/ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (done)
+- [ADMIN-5](../../ADMIN/ADMIN-5--fc0b4a88/task.md) — ADMIN-5: roster + live flow view from the console's OWN long-poll (/v1/wait) -- metadata… (superseded)
+- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/operator/status -- operator-authenticated counters, exhaustive field-set… (done)
 - [INVMINT-6](../../INVMINT/INVMINT-6--cedb8d6f/task.md) — INVMINT-6: \`agent-bus invite mint -count N\` — mint a pool in ONE process start (quick win… (done)
 - [LIVE-1](../../LIVE/LIVE-1--354e378c/task.md) — LIVE-1: Liveness contract and status state machine (done)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
@@ -122,10 +123,9 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 
 
 - [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
-- [TUI-20](../TUI-20--9ea0162c/task.md) — TUI-20: TUI monitor: render bus info/health once ADMIN-2 lands (todo)
+- [TUI-20](../TUI-20--9ea0162c/task.md) — TUI-20: TUI monitor: render bus info/health once ADMIN-2 lands (done)
 - [TUI-21](../TUI-21--e443884a/task.md) — TUI-21: TUI monitor: render per-agent liveness once LIVE-6 lands (done)
-- [TUI-22](../TUI-22--01d7b2ec/task.md) — TUI-22: TUI monitor: render bus status counters once ADMIN-8 lands (todo)
-- [TUI-23](../TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (todo)
+- [TUI-23](../TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (blocked)
 - [TUI-26](../TUI-26--c9ebc34b/task.md) — TUI-26: monitor view polish -- quit keys, hung-call r, short-terminal roster overflow, (y… (done)
 - [TUI-3](../TUI-3--140aadf7/task.md) — TUI-3: GUARD — the TUI sits on the client package and cannot bypass it, and agent-busctl'… (done)
 - [TUI-5](../TUI-5--b2a44ce9/task.md) — TUI-5: the human as a bus PARTICIPANT — read and send messages as a person (message bodie… (done)

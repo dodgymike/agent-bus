@@ -119,8 +119,8 @@ not put an admin capability on the agent surface.
 
 
 - [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md) — AUTH-10-WIRING: wire the operator principal into cmd/agent-bus/main.go — until this lands… (done)
-- [AUTH-7](../AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (todo)
-- [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) — CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… (blocked)
+- [AUTH-7](../AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (done)
+- [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) — CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… (todo)
 - [INVMINT-2](../../INVMINT/INVMINT-2--ef18b37a/task.md) — INVMINT-2: introduce an OPERATOR PRINCIPAL — a bus-scoped, non-agent identity that can au… (superseded)
 - [RELAY-48](../../RELAY/RELAY-48--9887b0eb/task.md) — RELAY-48: onward relay is NOT crash-safe -- a pending onward hop is durably ABANDONED at… (done)
 
@@ -135,6 +135,7 @@ not put an admin capability on the agent surface.
 - [AUTH-10-FU-ENROLSEAM](../AUTH-10-FU-ENROLSEAM--a83e9a13/task.md) — AUTH-10-FU-ENROLSEAM: cross-plane certificate uniqueness is one-directional — Service.Enr… (todo)
 - [AUTH-10-FU-LABELAGREE](../AUTH-10-FU-LABELAGREE--7336077e/task.md) — AUTH-10-FU-LABELAGREE: no test asserts the label-differs-still-silent path that two docum… (todo)
 - [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md) — AUTH-10-WIRING: wire the operator principal into cmd/agent-bus/main.go — until this lands… (done)
+- [CONV-AUTHZ-ADMIN](../../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) — CONV-AUTHZ-ADMIN: the ADMIN arm of membership change -- BLOCKED, there is no admin princi… (todo)
 - [INVMINT-10](../../INVMINT/INVMINT-10--741d43af/task.md) — INVMINT-10: \`agent-bus operator whoami\` — the CLI for the online operator plane; \`operato… (done)
 - [INVMINT-3](../../INVMINT/INVMINT-3--8555e659/task.md) — INVMINT-3: the invite-mint HTTP route on the running bus (NOT /v1/mint, which is message-… (done)
 - [a1b59f8e-57f6-42f1-8b2d-187efdbf3575](../../PROCESS/Spec-Server-fresh-namespace-reservation-auto-seed-missed--a1b59f8e/task.md) — Spec Server: fresh-namespace reservation auto-seed missed existing AUTH-9/AUTH-10 keys (todo)

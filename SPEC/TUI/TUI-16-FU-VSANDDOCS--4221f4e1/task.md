@@ -50,7 +50,8 @@ Grouped follow-up from TUI-16's security and reviewer rounds (both on bca5cc9d),
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [TUI-29](../TUI-29--fb18e182/task.md) — TUI-29: variation selector after a combining mark still passes TerminalSafe and watch pla… (todo)
+- [TUI-29](../TUI-29--fb18e182/task.md) — TUI-29: variation selector after a combining mark still passes TerminalSafe and watch pla… (done)
+- [TUI-29-FU-UNASSIGNED-BASE](../TUI-29-FU-UNASSIGNED-BASE--06a52423/task.md) — TUI-29-FU-UNASSIGNED-BASE: an unassigned codepoint still counts as a variation-selector b… (todo)
 
 ---
 

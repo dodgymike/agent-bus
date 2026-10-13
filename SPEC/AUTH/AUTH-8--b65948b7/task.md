@@ -121,7 +121,7 @@ _None recorded._
 
 
 - [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md) — AUTH-10-WIRING: wire the operator principal into cmd/agent-bus/main.go — until this lands… (done)
-- [AUTH-7](../AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (todo)
+- [AUTH-7](../AUTH-7--4ba67a7b/task.md) — AUTH-7: Operator/admin can clear one agent's active sessions without restarting the bus (done)
 - [AUTH-8-FU-MSGKEY-POP](../AUTH-8-FU-MSGKEY-POP--576a794d/task.md) — AUTH-8-FU-MSGKEY-POP: enrolment does not prove possession of the MESSAGING private key (A… (todo)
 - [AUTH-8-FU-POSTURE-DOCS](../AUTH-8-FU-POSTURE-DOCS--46ede035/task.md) — AUTH-8-FU-POSTURE-DOCS: document the composed anonymous-surface abuse posture (what each… (todo)
 - [AUTH-8-FU-RATELIMIT-SHAREDSRC](../AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) — AUTH-8-FU-RATELIMIT-SHAREDSRC: co-located honest agents share one rate-limit bucket behin… (todo)

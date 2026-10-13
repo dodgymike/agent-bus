@@ -40,6 +40,7 @@ Follow-up 2 of 3 from SEC roster-brick finding (1c4d3dea-b4f6-4f68-b823-78bb76a6
 
 
 - **blocked by** [f505fb57-25ab-46e1-a7a1-2ca5787529ab](../Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md)
+- **relates to** [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -60,6 +61,7 @@ Follow-up 2 of 3 from SEC roster-brick finding (1c4d3dea-b4f6-4f68-b823-78bb76a6
 
 
 - [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](../SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) — SEC: unauthenticated enrol permanently bricks the roster -- 4096-cap fails closed forever… (done)
+- [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md) — ADMIN-11: operator removes another agent from a running bus -- POST /v1/operator/agents/r… (done)
 - [f505fb57-25ab-46e1-a7a1-2ca5787529ab](../Any-roster-reclamation-path-must-ship-a-bound-on-distinc--f505fb57/task.md) — Any roster-reclamation path must ship a bound on distinct agent names in the SAME change… (todo)
 
 ---

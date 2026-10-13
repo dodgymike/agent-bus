@@ -32,6 +32,7 @@ Reliability-review follow-up on fa75953c. Store.Discards() also counts live Appl
 
 
 - **follow-up** [fa75953c-59aa-4825-8ecf-ce34825eb335](../Count-invite-records-discarded-on-WAL-replay-and-report--fa75953c/task.md)
+- **relates to** [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +42,15 @@ Reliability-review follow-up on fa75953c. Store.Discards() also counts live Appl
 
 
 - [fa75953c-59aa-4825-8ecf-ce34825eb335](../Count-invite-records-discarded-on-WAL-replay-and-report--fa75953c/task.md) — Count invite records discarded on WAL replay and report the count at startup (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/operator/status -- operator-authenticated counters, exhaustive field-set… (done)
 
 ---
 

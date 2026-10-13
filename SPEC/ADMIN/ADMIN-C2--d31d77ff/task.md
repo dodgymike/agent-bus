@@ -5,13 +5,13 @@
 | Public id | `d31d77ff-a1e6-400d-86ae-a130dddc447e` |
 | Key | ADMIN-C2 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:29.855975+00:00 |
-| Updated | 2026-08-08T10:55:29.855975+00:00 |
+| Updated | 2026-10-10T07:32:32.927317+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestReportRefusesSenderNotOnAllowList|TestReportEnforcesHardMinimumIntervalRegardlessOfRequest|TestLeaseDoesNotSurviveRestart|TestReportRefusalCarriesReason' ./cmd/agent-busctl ./internal/adminctl
 ```
+
+## Status note
+
+deferred by operator 2026-10-10 (Q2)
 
 ## Description
 
@@ -64,7 +68,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-C1](../ADMIN-C1--9074f7f2/task.md) — ADMIN-C1: versioned control/telemetry schema in a new internal/adminctl -- unknown kinds… (todo)
+- [ADMIN-C1](../ADMIN-C1--9074f7f2/task.md) — ADMIN-C1: versioned control/telemetry schema in a new internal/adminctl -- unknown kinds… (blocked)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -75,7 +79,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 
 
 - [ADMIN-3](../ADMIN-3--76bfce36/task.md) — ADMIN-3: \`agent-busadm serve\` -- loopback-only console with a capability token and an emb… (superseded)
-- [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (todo)
+- [ADMIN-C3](../ADMIN-C3--ca0653e3/task.md) — ADMIN-C3: console issues/renews telemetry leases and renders the stream -- A REFUSAL MUST… (blocked)
 
 ---
 

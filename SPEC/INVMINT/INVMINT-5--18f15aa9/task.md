@@ -116,6 +116,7 @@ broken proofs in this backlog and closed 2 tasks on targets that never existed.
 
 
 - [ADMIN-10](../../ADMIN/ADMIN-10--958d66e8/task.md) — ADMIN-10: TUI operator view — mint an invite from the TUI on a running bus, using the ope… (done)
+- [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md) — ADMIN-11: operator removes another agent from a running bus -- POST /v1/operator/agents/r… (done)
 - [INVMINT-11](../INVMINT-11--e0e64bd8/task.md) — INVMINT-11: TUI operator view — LIST and REVOKE invites (follow-up to ADMIN-10's mint vie… (done)
 - [b813eaeb-351c-4287-870b-a1684e085b88](../Exit-11-remedy-interpolates-an-invite-id-validated-only--b813eaeb/task.md) — Exit-11 remedy interpolates an invite id validated only by serverIDPattern (done)
 - [dfd46bd6-343b-4359-83e7-8c1d085cc3c3](../../DUR/TestClientCertConcurrentCreationYieldsOne-flakes-under-f--dfd46bd6/task.md) — TestClientCertConcurrentCreationYieldsOne flakes under full-suite load: worker sees a pri… (todo)

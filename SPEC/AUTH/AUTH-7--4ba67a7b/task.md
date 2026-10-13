@@ -5,14 +5,20 @@
 | Public id | `4ba67a7b-2253-4dfe-a99e-1b32e3b76bcc` |
 | Key | AUTH-7 |
 | Epic | [AUTH](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | auth |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-16T07:31:27.492916+00:00 |
-| Updated | 2026-08-16T07:31:27.492916+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:51:59.994803+00:00 |
+| Completed | 2026-10-13T13:51:59.994787+00:00 |
+
+## Proof command
+
+```sh
+go test -race -run "TestOperatorClearSessions" ./internal/auth ./internal/httpapi ./client ./cmd/agent-bus
+```
 
 ## Description
 
@@ -108,6 +114,9 @@ Decide, and record the decision.
 
 - **blocked by** [AUTH-10](../AUTH-10--37993b49/task.md)
 - **blocked by** [AUTH-10-WIRING](../AUTH-10-WIRING--b11ef24c/task.md)
+- **blocks** [TUI-34](../../TUI/TUI-34--5ff7de27/task.md)
+- **relates to** [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md)
+- **relates to** [ADMIN-11](../../ADMIN/ADMIN-11--07926508/task.md)
 - **relates to** [INVMINT-8](../../INVMINT/INVMINT-8--6cf2f907/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -129,6 +138,8 @@ Decide, and record the decision.
 
 
 - [6fd8c8c5-b653-4d35-af83-8c9d1b82dedd](../../PROCESS/Correct-stale-wave-label-AUTH-7-to-its-real-task-identit--6fd8c8c5/task.md) — Correct stale wave label AUTH-7 to its real task identity across code and docs (todo)
+- [ADMIN-1](../../ADMIN/ADMIN-1--db334b3c/task.md) — ADMIN-1: record the operator-console trust/control rulings D2-D7 in DECISIONS.md (done)
+- [ADMIN-11-FU-KEYS](../../ADMIN/ADMIN-11-FU-KEYS--93d532ff/task.md) — ADMIN-11-FU-KEYS: operator agent-removal key table can be filled by already_removed resul… (todo)
 - [AUTH-10](../AUTH-10--37993b49/task.md) — AUTH-10: An operator/admin principal -- the missing noun blocking AUTH-7, INVMINT and CON… (done)
 - [AUTH-10-WIRING-DOCS](../AUTH-10-WIRING-DOCS--82724d91/task.md) — AUTH-10-WIRING-DOCS: six published sites still say the operator plane is unwired - correc… (done)
 - [AUTH-9](../AUTH-9--483ee09b/task.md) — AUTH-9: Opt-in session persistence (--persist-session) + agent-busctl session logout (done)
@@ -161,6 +172,7 @@ Decide, and record the decision.
 - [INVMINT-9](../../INVMINT/INVMINT-9--a1b1adba/task.md) — INVMINT-9: operator ONLINE session plane, client side — exported operator handshake in pa… (done)
 - [LIVE-6](../../LIVE/LIVE-6--5825cf57/task.md) — LIVE-6: Authorized status subscription HTTP API and CLI watch (done)
 - [LIVE-6-FU-REVOKE-TOMBSTONE](../../LIVE/LIVE-6-FU-REVOKE-TOMBSTONE--578091f8/task.md) — LIVE-6-FU-REVOKE-TOMBSTONE: operator revocation must tombstone liveness (call Liveness().… (done)
+- [TUI-34](../../TUI/TUI-34--5ff7de27/task.md) — TUI-34: operator view -- clear one agent's sessions (AUTH-7), typed confirmation, refusal… (done)
 
 ---
 

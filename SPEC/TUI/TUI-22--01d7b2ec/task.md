@@ -1,34 +1,33 @@
-# TUI-22: TUI monitor: render bus status counters once ADMIN-8 lands
+# TUI-22: TUI operator view: status counters pane from client.Operator.Status (ADMIN-8)
 
 | Field | Value |
 | --- | --- |
 | Public id | `01d7b2ec-c8e6-45c8-a9bb-4f809b1c8acc` |
 | Key | TUI-22 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T23:44:21.589482+00:00 |
-| Updated | 2026-10-01T23:44:21.589482+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:52:12.273865+00:00 |
+| Completed | 2026-10-13T13:52:12.273850+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestTUIMonitorModel' ./cmd/agent-bus-tui/ && echo TUI_MONITOR_COUNTERS_OK
+go test -race -run "TestTUIOperatorStatusPane" ./cmd/agent-bus-tui/
 ```
 
 ## Description
 
-The TUI-4 monitor view (cmd/agent-bus-tui/monitor.go, monitorRows) renders bus status counters as an explicit "unavailable (ADMIN-8)" row today, because client/ exposes no accessor for it yet.
-
-Datum: in-process counters from GET /v1/status.
-
-When ADMIN-8 lands, replace that row with the real value through the client/ accessor only -- no hand-built HTTP, no new bus route invented for the UI (TUI epic rule). Every bus-sourced string rendered must go through client.TerminalSafe before reaching the terminal. Extend TestTUIMonitorModel to cover this datum.
-
-The proof_cmd passes today only by re-running the existing TestTUIMonitorModel unchanged; it is VACUOUS-on-content until the test is extended to actually assert the real status counter values -- that extension is this task's deliverable, not a pre-existing artefact.
+ADMIN-8 makes status an OPERATOR route, so the counters cannot come from the monitor's agent client. Render them
+as a pane in the operator view (key 5), registered through TUI-32's pane registry in a NEW file
+cmd/agent-bus-tui/operator_status.go. Change the monitor's 'counters' unavailable row to point at the operator
+view (one-line edit in monitor.go). Every bus-sourced string through client.TerminalSafe; per-call timeout; a
+failed or refused call is rendered as an error with the reason, not as an empty pane; unconfigured operator
+identity shows the setup commands the view already shows.
 
 ## Relations (authoritative)
 
@@ -38,6 +37,9 @@ The proof_cmd passes today only by re-running the existing TestTUIMonitorModel u
 
 
 - **blocked by** [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md)
+- **blocked by** [TUI-20](../TUI-20--9ea0162c/task.md)
+- **blocked by** [TUI-32](../TUI-32--1c18bb06/task.md)
+- **follow-up** [TUI-22-FU-MONITOR](../TUI-22-FU-MONITOR--a9838aec/task.md)
 - **follow-up of** [TUI-4](../TUI-4--11898d9b/task.md)
 - **relates to** [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md)
 
@@ -48,8 +50,18 @@ The proof_cmd passes today only by re-running the existing TestTUIMonitorModel u
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
-- [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
+- [ADMIN-8](../../ADMIN/ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/operator/status -- operator-authenticated counters, exhaustive field-set… (done)
+- [TUI-32](../TUI-32--1c18bb06/task.md) — TUI-32: operator view pane registry -- each operator pane in its own file, no edits to op… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [TUI-22-FU-MONITOR](../TUI-22-FU-MONITOR--a9838aec/task.md) — TUI-22-FU-MONITOR: monitor's counters row points at the operator status pane (done)
+- [TUI-32](../TUI-32--1c18bb06/task.md) — TUI-32: operator view pane registry -- each operator pane in its own file, no edits to op… (done)
 
 ---
 

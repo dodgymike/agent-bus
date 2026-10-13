@@ -5,19 +5,19 @@
 | Public id | `9ea0162c-6409-4a43-9fa1-8a2be9b39c75` |
 | Key | TUI-20 |
 | Epic | [TUI](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | CLI |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-10-01T23:44:06.010754+00:00 |
-| Updated | 2026-10-01T23:44:06.010754+00:00 |
-| Completed | — |
+| Updated | 2026-10-13T13:52:08.310718+00:00 |
+| Completed | 2026-10-13T13:52:08.310701+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestTUIMonitorModel' ./cmd/agent-bus-tui/ && echo TUI_MONITOR_HEALTH_OK
+go test -race -count=1 -run "TestTUIMonitorHealth" ./cmd/agent-bus-tui/
 ```
 
 ## Description
@@ -30,6 +30,8 @@ When ADMIN-2 lands, replace that row with the real value through the client/ acc
 
 The proof_cmd passes today only by re-running the existing TestTUIMonitorModel unchanged; it is VACUOUS-on-content until the test is extended to actually assert the real bus id/version/health values -- that extension is this task's deliverable, not a pre-existing artefact.
 
+APPEND 2026-10-09 (planner re-scope): Use a NARROW interface satisfied by runtime type assertion (the monitorLiveBus pattern in monitor.go), so participant.go's busClient is not edited. Put the fetch/model code in a NEW file cmd/agent-bus-tui/monitor_health.go; the only monitor.go edit is the health row in monitorUnavailable/monitorRows. Starts after ADMIN-2 AND TUI-31 have landed (TUI-31 edits monitor.go legends). TestTUIMonitorHealth asserts the real bus id/version/health values, a hung Info call does not stall the view, and a hostile version string goes through client.TerminalSafe.
+
 ## Relations (authoritative)
 
 > Authoritative, from the Spec Server's relations resource. `blocks` is inert
@@ -38,6 +40,7 @@ The proof_cmd passes today only by re-running the existing TestTUIMonitorModel u
 
 
 - **blocked by** [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md)
+- **blocks** [TUI-22](../TUI-22--01d7b2ec/task.md)
 - **follow-up of** [TUI-4](../TUI-4--11898d9b/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -47,8 +50,18 @@ The proof_cmd passes today only by re-running the existing TestTUIMonitorModel u
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (todo)
+- [ADMIN-2](../../ADMIN/ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (done)
+- [TUI-31](../TUI-31--e853c875/task.md) — TUI-31: participant.go/monitor.go tab legends do not list key 5 (operator view) (done)
 - [TUI-4](../TUI-4--11898d9b/task.md) — TUI-4: the read-only MONITOR view — renders LIVE/ADMIN data, re-specifies none of it (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [ADMIN-2-FU-GUARD-SCOPE](../../ADMIN/ADMIN-2-FU-GUARD-SCOPE--6e1c3868/task.md) — ADMIN-2-FU-GUARD-SCOPE: extend TestNoBusRequestBypassesPinnedTLSConfig to cmd/agent-bus-t… (todo)
 
 ---
 

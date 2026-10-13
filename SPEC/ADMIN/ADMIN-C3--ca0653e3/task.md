@@ -5,13 +5,13 @@
 | Public id | `ca0653e3-1a60-44fe-a1d1-73bb1fb3caad` |
 | Key | ADMIN-C3 |
 | Epic | [ADMIN](../epic.md) |
-| Status | todo |
+| Status | blocked |
 | Priority | P3 |
 | Component | admin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-08T10:55:30.115666+00:00 |
-| Updated | 2026-08-08T10:55:30.115666+00:00 |
+| Updated | 2026-10-10T07:32:33.191080+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 go test -race -run 'TestConsoleRendersRefusalVisibly|TestConsoleRenewsLeaseBeforeExpiry|TestConsoleShowsLeaseExpiredNotStaleData' ./cmd/agent-busadm
 ```
+
+## Status note
+
+deferred by operator 2026-10-10 (Q2)
 
 ## Description
 
@@ -63,10 +67,10 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-2](../ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (todo)
-- [ADMIN-4](../ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (todo)
-- [ADMIN-8](../ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/status -- authenticated, in-process counters, exhaustive field-set pin,… (todo)
-- [ADMIN-C2](../ADMIN-C2--d31d77ff/task.md) — ADMIN-C2: \`agent-busctl report\` -- the node reporter: allow-list check, refuse-with-reaso… (todo)
+- [ADMIN-2](../ADMIN-2--786e0de1/task.md) — ADMIN-2: client.Info/Health/Discovery + \`agent-busctl status \[--json\]\`, shipped together… (done)
+- [ADMIN-4](../ADMIN-4--e12b4149/task.md) — ADMIN-4: N buses from a config file, polled concurrently -- one hung bus must not stall t… (done)
+- [ADMIN-8](../ADMIN-8--7f550309/task.md) — ADMIN-8: GET /v1/operator/status -- operator-authenticated counters, exhaustive field-set… (done)
+- [ADMIN-C2](../ADMIN-C2--d31d77ff/task.md) — ADMIN-C2: \`agent-busctl report\` -- the node reporter: allow-list check, refuse-with-reaso… (blocked)
 - [INVITE-GATE](../../INVITE/INVITE-GATE--05a5216d/task.md) — INVITE-GATE: POST /v1/enroll REQUIRES a valid invite and fails closed; invite consumption… (done)
 
 ## Referenced by other tasks (derived, not authoritative)
@@ -76,8 +80,7 @@ SEQUENCING (epic-wide, operator-decided): must not start before INVITE-GATE (05a
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [ADMIN-11](../ADMIN-11--07926508/task.md) — ADMIN-11: remove an agent from the console (BLOCKED on AUTH-4) (blocked)
-- [TUI-23](../../TUI/TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (todo)
+- [TUI-23](../../TUI/TUI-23--677db9a9/task.md) — TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands (blocked)
 
 ---
 

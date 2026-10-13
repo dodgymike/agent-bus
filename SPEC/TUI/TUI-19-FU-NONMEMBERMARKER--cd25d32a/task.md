@@ -50,7 +50,7 @@ Security LOW from TUI-19's security review (security kind=response on 8228d24a):
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [4eef3dc6-32ac-45de-a84f-36149f2045db](../TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md) — TUI non-member marker skips broadcasts; revisit once SIGN-3 allows relayed broadcasts wit… (todo)
+- [4eef3dc6-32ac-45de-a84f-36149f2045db](../TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md) — TUI non-member marker skips broadcasts; revisit once SIGN-3 allows relayed broadcasts wit… (blocked)
 
 ---
 
