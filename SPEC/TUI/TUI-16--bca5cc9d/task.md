@@ -34,6 +34,7 @@ Security finding on TUI-5 (LOW, both audit rounds, pre-existing and not introduc
 - **follow-up** [TUI-16-FU-CRTEXT](../TUI-16-FU-CRTEXT--236f31e7/task.md)
 - **follow-up** [TUI-16-FU-VSANDDOCS](../TUI-16-FU-VSANDDOCS--4221f4e1/task.md)
 - **follow-up of** [TUI-5](../TUI-5--b2a44ce9/task.md)
+- **relates to** [PLUGIN-7](../../PLUGIN/PLUGIN-7--93393e32/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

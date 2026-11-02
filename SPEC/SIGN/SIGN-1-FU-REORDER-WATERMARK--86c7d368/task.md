@@ -5,19 +5,19 @@
 | Public id | `86c7d368-9733-434e-848d-05dd12fecf3a` |
 | Key | SIGN-1-FU-REORDER-WATERMARK |
 | Epic | [SIGN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P0 |
 | Component | hub |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-14T17:15:06.148256+00:00 |
-| Updated | 2026-08-14T17:15:06.148256+00:00 |
-| Completed | — |
+| Updated | 2026-11-02T08:20:50.454476+00:00 |
+| Completed | 2026-11-02T08:20:50.454458+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run 'TestReorderWatermark' ./internal/hub ./internal/store
+go test -race -count=1 -run "^TestReorderWatermark" ./internal/hub ./internal/store
 ```
 
 ## Description
@@ -94,6 +94,7 @@ RECREATED 2026-08-14 (spec-keeper) as a straight duplicate of c829af9a-4418-437a
 
 
 - [IDEM-14](../../IDEM/IDEM-14--b0facce9/task.md) — IDEM-14: Idempotency violation path -- key reuse with a different payload rejects, logs a… (todo)
+- [PLUGIN-5](../../PLUGIN/PLUGIN-5--2c2bc8b2/task.md) — PLUGIN-5: Plan W2-F: correct stale statements in AGENT_PROTOCOL.md and client/messages.go (done)
 - [POLL-CONCURRENT-WAITERS](../../POLL/POLL-CONCURRENT-WAITERS--f6268dab/task.md) — POLL-CONCURRENT-WAITERS: two long-polls on ONE agent id can split delivery non-determinis… (done)
 - [RATCHET-2](../../RATCHET/RATCHET-2--ade31a62/task.md) — RATCHET-2: Threat model -- what Ed25519 signing defends against, and explicitly what it d… (todo)
 - [RELAY-FU-BUSPATH-OFFBYONE](../../RELAY/RELAY-FU-BUSPATH-OFFBYONE--97fc6038/task.md) — RELAY-FU-BUSPATH-OFFBYONE: bus-path off-by-one between internal/relay/path.go:128 and int… (done)

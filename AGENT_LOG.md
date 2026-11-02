@@ -10706,3 +10706,9 @@ comments only), so the docs-and-tests carve-out does not apply.
 Agent names wrapped in `client.TerminalSafe(name, false)` in human output: `cmd/agent-busctl/enrol.go`, `whoami.go`, `agents.go` (name column width computed from the sanitised value). `--json` unchanged. Test `TestAgentNamesNeutralised` (`cmd/agent-busctl/agent_names_plugin8_test.go`), RED on HEAD 2d2c8ae, PASS after; covers agents table and whoami; enrol shares the one-line change but has no unit test (needs a live bus).
 Skipped: documentation tier (no contract or agent-facing surface change; output sanitisation only), paths: cmd/agent-busctl/{enrol,whoami,agents}.go. Security: NOT skipped.
 Gates: reviewer (sonnet) CHANGES-REQUIRED then PASS on the final diff (whoami.go pending-enrolment name sites 182/203/207 added); security (opus) PASS on the final diff.
+
+## 2026-11-02 — spec mirror regenerated after PLUGIN-1..8
+
+Ran `bash scripts/gen-spec-mirror.sh` (full run, with relations). The PLUGIN epic now has tasks PLUGIN-1..36 (1-8 done); SIGN-1-FU-REORDER-WATERMARK (86c7d368) is now done. This change is generated output only (`SPEC.md`, `SPEC/**`).
+
+Skipped tiers: reviewer and security are SKIPPED for `SPEC.md` and `SPEC/**`. These are a generated mirror of the Spec Server and contain no guard file and no control-plane file.

@@ -73,7 +73,7 @@ PROOF NOTE: the stored proof_cmd names a regression test this task MUST WRITE (b
 - [RELAY-24-BLOCKER-HUBINGEST](../../RELAY/RELAY-24-BLOCKER-HUBINGEST--9ee98866/task.md) — RELAY-24-BLOCKER-HUBINGEST: internal/hub exported relay-ingest entry point -- foreign sen… (done)
 - [RELAY-24-FU-STOREMSGLOOKUP-DOCS](../../RELAY/RELAY-24-FU-STOREMSGLOOKUP-DOCS--e02aa062/task.md) — RELAY-24-FU-STOREMSGLOOKUP-DOCS: CONTRACTS-ONDISK.md + DECISIONS.md + AGENT_LOG.md entrie… (done)
 - [SIGN-1-FU-REORDER-WATERMARK](../SIGN-1-FU-REORDER-WATERMARK--c829af9a/task.md) — SIGN-1-FU-REORDER-WATERMARK: a late-arriving lower sequence is never delivered to a reade… (superseded)
-- [SIGN-1-FU-REORDER-WATERMARK](../SIGN-1-FU-REORDER-WATERMARK--86c7d368/task.md) — SIGN-1-FU-REORDER-WATERMARK: a late-arriving lower sequence is never delivered to a reade… (todo)
+- [SIGN-1-FU-REORDER-WATERMARK](../SIGN-1-FU-REORDER-WATERMARK--86c7d368/task.md) — SIGN-1-FU-REORDER-WATERMARK: a late-arriving lower sequence is never delivered to a reade… (done)
 - [SIGN-1-FU-STORE-LOGGER](../SIGN-1-FU-STORE-LOGGER--50081b3c/task.md) — SIGN-1-FU-STORE-LOGGER: pass the hub's configured logger into store.New so the invariant-… (todo)
 
 ---
