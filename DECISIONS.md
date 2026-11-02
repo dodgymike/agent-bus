@@ -11234,3 +11234,25 @@ Invariants read in full: 1, 3, 7, 10, 11. None is weakened.
    exit 0, so a batch of discarded messages is not reported as an empty inbox. An explicit
    `--limit 0` is a usage error; omitting `--limit` gives 64.
 6. **Out of scope, not built:** `--hook-context`, the caps renderer, `--project-scope`.
+
+## 2026-11-02 — PLUGIN-3: when a bounded `watch` that delivered nothing exits 8, and when it exits with its failure
+
+Decision — A bounded `agent-busctl watch` (`--count`/`--for`) that delivered nothing exits with the
+LAST transient failure's code (5 network, 6 transient bus-side) only when BOTH hold: no poll completed
+(`WatchStats.Polls == 0`; a timed-out poll counts as completed) AND at least one attempt failed (seen
+through `WatchOptions.OnRetry`). Otherwise it exits 8.
+
+Why this rule and not "Polls == 0 means failure": on a quiet live bus with the default 30s
+`--poll-timeout`, `watch --for 10s --count 1` parks one poll and `--for` cuts it off, so it also
+completes zero polls. Treating zero polls as failure would turn the normal "nothing arrived" case into
+an error. Only an attempt that actually failed is evidence the bus was not answering.
+
+Why one completed poll keeps exit 8 even if the bus is then lost: the acceptance criterion says so,
+and the bus has answered during the window; the later outage is reported by the stderr retry lines.
+
+Accepted limitation: a connect that hangs (packets dropped, not refused) until `--for` elapses records
+no failure and exits 8. The watch has only an attempt it cut short, not a failure it can report.
+
+Where: CLI-side only (`cmd/agent-busctl/watch.go`, `neverPolledError`). `client.Watch` keeps its
+contract — a deadline stop returns a nil error — so embedders are unaffected; its `OnRetry` doc says
+how a bounded embedder applies the same rule.

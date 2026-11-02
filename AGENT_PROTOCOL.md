@@ -2330,15 +2330,26 @@ Ctrl-C / SIGTERM stops cleanly, exit 0 — an interrupted tail is a finished tai
 `agent-busctl watch --for 30s --count 1` can be used as "wait for one message" and a caller branches on
 the timeout without parsing text. An unbounded watch stopped by a signal always exits 0.
 
+**A stopped bus exits `5`, not `8` (changed 2026-11-02, `PLUGIN-3`).** A bounded watch that **never
+completed a poll** — a timed-out poll counts as completed — and saw at least one attempt fail exits
+with the **last failure's** code instead: **`5`** for a bus that could not be reached, **`6`** for a
+transient error the bus reported. Before this change a stopped bus exited `8`, the same as a quiet
+one, and the failure appeared only as a retry line on stderr. Two cases still exit `8`: a watch that
+completed at least one poll and then lost the bus (the outage shows as retry lines on stderr), and a
+watch whose only attempt was still in flight when `--for` elapsed — a poll parked on a quiet bus, or
+a connect that hangs. The second case means a bus that drops packets rather than refusing the
+connection can still exit `8`; the watch has no failure to report, only an attempt it cut short.
+
 Flags: `--limit N` (messages per batch, 1-256; omit to let the bus choose), `--poll-timeout <dur>`
 (how long each poll parks, default 30s, ceiling enforced by the bus — refused if too long, never
 clamped). The global `--timeout` does **not** bound a watch; it bounds the individual calls
 underneath.
 
 Exit codes: `0` stopped cleanly, `1` internal, `2` bad usage, `3` no usable identity, `4` credential
-rejected, `5` bus unreachable, `6` bus reported its own error (including a fatal 503 — the bus's
-write path cannot durably accept messages), `7` bus refused the request, `8` a bounded watch
-delivered nothing, `9` the bus has no `/v1/wait` or `/v1/messages` route — it is older than this
+rejected, `5` bus unreachable (including a bounded watch whose attempts failed before any poll
+completed), `6` bus reported its own error (including a fatal 503 — the bus's write path cannot
+durably accept messages), `7` bus refused the request, `8` a bounded watch delivered nothing (see
+the rule above for when a failure replaces it), `9` the bus has no `/v1/wait` or `/v1/messages` route — it is older than this
 client, and the watch stops rather than polling on.
 
 **A session ending mid-watch is handled (added 2026-10-02, `AUTH-2-FU-POLLEXPIRY`).** The bus caps

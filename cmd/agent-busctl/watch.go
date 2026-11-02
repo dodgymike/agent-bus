@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -102,6 +103,15 @@ STOPPING
   and the caller can branch on the timeout without parsing text. An UNBOUNDED
   watch stopped by a signal always exits 0, however many messages it saw.
 
+  A bounded watch that never completed a poll (a timed-out poll counts as
+  completed) and saw at least one attempt fail exits with the LAST failure's
+  code instead of 8 — 5 for a bus that could not be reached, 6 for a
+  transient error the bus reported — so a stopped bus is not mistaken for a
+  quiet one. Once one poll has completed, a later outage still
+  ends in exit 8; the outage shows as retry lines on stderr. A poll still
+  parked, or a connect still hanging, when --for elapses is not a failure:
+  that also exits 8.
+
 FLAGS
   --limit N            messages per batch, 1-256. Omit it and the bus chooses.
   --poll-timeout <dur> how long each poll parks, default ` + client.DefaultPollTimeout.String() + `, ceiling ` + client.MaxPollTimeout.String() + `.
@@ -113,11 +123,13 @@ FLAGS
   It bounds the individual request/response calls underneath.
 
 EXIT CODES
-  0 stopped cleanly             5 the bus could not be reached
-  1 internal error              6 the bus reported an error of its own (incl. a
-  2 bad usage                     fatal 503: it cannot durably accept messages)
-  3 no usable identity          7 the bus refused the request
-  4 credential rejected         8 a bounded watch delivered nothing
+  0 stopped cleanly             5 the bus could not be reached, including a
+  1 internal error                bounded watch whose attempts failed before
+  2 bad usage                     any poll completed
+  3 no usable identity          6 the bus reported an error of its own (incl. a
+  4 credential rejected           fatal 503: it cannot durably accept messages)
+  8 a bounded watch delivered   7 the bus refused the request
+    nothing (see STOPPING)
   9 the bus has no route for this request: it is older than this client
 `,
 		run: runWatch,
@@ -254,6 +266,11 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		return nil
 	}
 
+	// lastFailure is the most recent transient failure the watch retried. It is
+	// what a bounded watch reports when it never completed a poll (see the
+	// exit-8 decision below), so it is only meaningful while stats.Polls is 0.
+	var lastFailure error
+
 	// ctx is passed through UNBOUNDED on purpose. It is the process's
 	// signal-cancelled context; --timeout bounds individual calls inside the
 	// client (and client.Read gives a long poll its own, longer deadline), so
@@ -268,6 +285,7 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		Max:         *count,
 		For:         *forDur,
 		OnRetry: func(err error, delay time.Duration) {
+			lastFailure = err
 			// STDERR, always. A retry notice on stdout would land in the middle
 			// of a JSON stream and break the consumer this command exists for.
 			fmt.Fprintf(env.stderr, "agent-busctl watch: %s; retrying in %s\n", err, delay.Round(time.Millisecond))
@@ -278,6 +296,27 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	if werr != nil {
 		return werr
 	}
+
+	bounded := *count > 0 || *forDur > 0
+
+	// A bounded watch that NEVER COMPLETED A POLL, and whose attempts failed,
+	// did not observe "no messages" — it observed nothing at all. Reporting
+	// exit 8 there told a script waiting on `--for 30s --count 1` that the bus
+	// was quiet when it was stopped (PLUGIN-3). Exit with the last failure's
+	// own code instead: 5 for a bus that could not be reached, 6 for a
+	// transient bus-side error.
+	//
+	// The rule is deliberately narrow:
+	//   - one completed poll (timed-out ones count) proves the bus answered, so
+	//     a later outage keeps exit 8 and is visible in the stderr retry lines;
+	//   - no completed poll and NO failure means every attempt was still in
+	//     flight when --for elapsed — a quiet bus with a poll parked — and also
+	//     keeps exit 8. A connect that hangs past --for falls here too: the
+	//     watch has no failure to report, only an attempt it cut short.
+	//
+	// It is checked after the human summary line, so a TTY reader still sees
+	// "0 message(s) over 0 poll(s)" beside the failure.
+	neverPolled := bounded && stats.Delivered == 0 && stats.Polls == 0 && lastFailure != nil
 
 	if !ndjson {
 		// The resume clause is omitted when there is no position to resume
@@ -292,11 +331,15 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 			stats.Delivered, stats.Polls, resume)
 	}
 
+	if neverPolled {
+		return neverPolledError(lastFailure)
+	}
+
 	// A bounded watch that saw nothing is "nothing to report", not a failure —
 	// it is how `--for 30s --count 1` says "no message arrived in time" to a
 	// script that must not have to parse text. An unbounded watch is never
 	// empty in this sense: it was stopped by a signal, and that is a success.
-	if (*count > 0 || *forDur > 0) && stats.Delivered == 0 {
+	if bounded && stats.Delivered == 0 {
 		return &client.Error{
 			Kind:    client.KindEmpty,
 			Op:      "watch",
@@ -305,6 +348,26 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		}
 	}
 	return nil
+}
+
+// neverPolledError reports a bounded watch that ended without completing a
+// single poll. It keeps the last failure's Kind — that Kind is what selects
+// the exit code — and its Remedy, and says in the message that no poll
+// completed, so the reader does not take it for one failed request among many
+// successful ones.
+func neverPolledError(last error) error {
+	e := &client.Error{
+		Kind:    client.KindOf(last),
+		Op:      "watch",
+		Message: "no poll completed before the watch finished; last failure: " + last.Error(),
+		Err:     last,
+	}
+	var ce *client.Error
+	if errors.As(last, &ce) {
+		e.Remedy = ce.Remedy
+		e.Status = ce.Status
+	}
+	return e
 }
 
 // watchRecord is the NDJSON shape of one message.

@@ -57,6 +57,12 @@ type WatchOptions struct {
 	// unreachable, retrying in 1.2s") without this package deciding to log
 	// anything itself. A watch never gives up on a transient failure, so without
 	// this hook a bus outage would be completely silent.
+	//
+	// It is also how a BOUNDED caller tells an unreachable bus from a quiet
+	// one: Watch returns a nil error when For elapses either way, so record the
+	// last error seen here and check WatchStats.Polls == 0 when it returns.
+	// `agent-busctl watch` does exactly that to exit 5 rather than 8
+	// (PLUGIN-3).
 	OnRetry func(error, time.Duration)
 }
 

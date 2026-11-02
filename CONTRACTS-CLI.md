@@ -3702,8 +3702,17 @@ way `send`'s is.
 No code changes meaning; some commands give one a more specific sense:
 
 - `8` — `agents` on an empty roster, and a **bounded** `watch` (`--count`/`--for`) that delivered
-  nothing before it finished. An unbounded `watch` stopped by a signal is always `0`, however many
+  nothing before it finished, unless it never completed a poll and saw a failure (see the `5` / `6`
+  bullet below). An unbounded `watch` stopped by a signal is always `0`, however many
   messages it saw.
+- `5` / `6` — **a bounded `watch` that never completed a poll (changed 2026-11-02, `PLUGIN-3`).**
+  If no poll completed (a timed-out poll counts as completed) and at least one attempt failed, the
+  watch exits with the LAST failure's code — `5` for an unreachable bus, `6` for a transient
+  bus-side error — not `8`. One completed poll keeps exit `8` even if the bus is lost afterwards;
+  an attempt still in flight when `--for` elapses (a parked poll, or a hanging connect) is not a
+  failure and also keeps `8`. Implemented in `cmd/agent-busctl/watch.go` (`neverPolledError`, fed
+  by `WatchOptions.OnRetry`); `client.Watch`'s contract is unchanged — it still returns a nil error
+  on a deadline stop. Proof: `TestBoundedWatchUnreachableExits5`.
 - `7` — a 409 idempotency-key conflict on `send`/`broadcast` (same key, different payload — the bus
   **rejects and logs it and does NOT disconnect**; invariant 10, narrowed 2026-08-08), and an unknown
   recipient on `send`.

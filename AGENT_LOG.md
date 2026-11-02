@@ -10662,3 +10662,24 @@ two-objects-on-commit-failure case documented, duplicates-only exit 8 and `ok:tr
 AGENT_PROTOCOL example, the CONTRACTS-CLI command-count sentence corrected, and
 TestInboxCLIWriteErrorRedelivers now asserts exit 1 and the write-error message. Not applied
 (outside boundary): adding `inbox` to `versionSkewCommands` in `cmd/agent-busctl/cli_test.go`.
+
+## 2026-11-02 — PLUGIN-3: bounded `watch` against an unreachable bus exits 5, not 8
+
+Task 76aa7884-8aee-4c53-b2e7-b2193e630d97. Agent: feature-runner. Invariants read: 7, 10.
+Change: `cmd/agent-busctl/watch.go` records the last `OnRetry` error; a bounded watch with
+Delivered==0, Polls==0 and a recorded failure returns `neverPolledError` (the failure's Kind, Remedy,
+Status) instead of the exit-8 KindEmpty. Help STOPPING + EXIT CODES table updated. Rule recorded in
+DECISIONS.md (same date). `client/watch.go`: `OnRetry` doc comment only.
+Tests: `TestBoundedWatchUnreachableExits5` (`cmd/agent-busctl/watch_test.go`), four subtests — closed
+port exits 5 (plain and `--json` kind=network), every poll 502 exits 6, quiet live bus exits 8, one
+answered poll then dropped connections exits 8.
+Docs: `AGENT_PROTOCOL.md` "Watching" (rule paragraph + exit-code list), `CONTRACTS-CLI.md` exit-code
+`8` and new `5`/`6` bullets.
+PROOF: `go test -race -run "^TestBoundedWatchUnreachableExits5$" ./cmd/agent-busctl` via
+proof-check.sh — FAIL on HEAD code (closed_port: exit 8), PASS on the tree and in a HEAD+PLUGIN-3
+overlay. Live: real bus + compiled CLI, stopped bus `watch --for 500ms --count 1` exit 5 (same as
+`whoami --verify`), quiet bus exit 8.
+GATES — reviewer (opus): CHANGES-REQUESTED (help table/doc said exit 8 required a completed poll,
+which contradicts the quiet-bus case); fixed, then reviewer re-verified PASS. security (opus): PASS on the
+revision before that fix; the later edits are help text, docs, one test subtest and a moved comment, no logic change. Not skipped.
+

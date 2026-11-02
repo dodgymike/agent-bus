@@ -387,6 +387,128 @@ func TestCLIWatchBoundedEmptyExitsEmpty(t *testing.T) {
 	})
 }
 
+// TestBoundedWatchUnreachableExits5 checks a bounded watch that could not reach
+// the bus reports THAT, not "no messages arrived" (PLUGIN-3).
+//
+// The rule under test: a bounded watch that delivered nothing exits 8 ONLY if
+// at least one poll completed, or if no poll attempt failed (a poll still
+// parked when --for elapsed is a quiet bus, not a broken one). If no poll ever
+// completed and an attempt failed, it exits with the LAST failure's code — 5
+// for a bus that could not be reached. Once one poll has completed the bus is
+// known to have answered, and a later outage keeps exit 8; the outage is
+// reported by the stderr retry lines.
+//
+// The three subtests are the three sides of that rule. The first is the
+// defect: before the fix it exited 8, while `whoami --verify` against the same
+// stopped bus exited 5.
+func TestBoundedWatchUnreachableExits5(t *testing.T) {
+	t.Run("closed port exits 5", func(t *testing.T) {
+		for _, jsonMode := range []bool{false, true} {
+			bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+				t.Errorf("the stub bus was closed and must not be reached, got %s", r.URL.Path)
+			})
+			// Close the listener: every dial is refused, which is a stopped bus.
+			bus.srv.Close()
+
+			args := []string{"watch", "--poll-timeout", "5s", "--for", "500ms", "--count", "1"}
+			if jsonMode {
+				args = append([]string{"watch", "--json"}, args[1:]...)
+			}
+			res := bus.run(t, "", false, false, args...)
+			if res.Code != client.ExitNetwork {
+				t.Fatalf("json=%v: bounded watch against a closed port exited %d, want client.ExitNetwork (%d) — an unreachable bus is not an empty one; stdout=%q stderr=%q",
+					jsonMode, res.Code, client.ExitNetwork, res.Stdout, res.Stderr)
+			}
+			if !strings.Contains(res.Stderr, "retrying in") {
+				t.Fatalf("json=%v: no retry line on stderr; the watch may not have attempted a poll at all, so the exit code proves nothing. stderr=%q", jsonMode, res.Stderr)
+			}
+			if jsonMode {
+				var payload map[string]interface{}
+				if err := json.Unmarshal([]byte(strings.TrimSpace(res.Stdout)), &payload); err != nil {
+					t.Fatalf("--json did not render the failure as one parseable object: %v (%q)", err, res.Stdout)
+				}
+				if kind, _ := payload["kind"].(string); kind != string(client.KindNetwork) {
+					t.Fatalf("kind = %v, want %q", payload["kind"], client.KindNetwork)
+				}
+			}
+		}
+	})
+
+	t.Run("transient bus-side error on every poll exits 6", func(t *testing.T) {
+		var polls int32
+		bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != stubRouteWait {
+				http.NotFound(w, r)
+				return
+			}
+			atomic.AddInt32(&polls, 1)
+			// A 502 is KindServer and NOT fatal, so the watch retries it — this is
+			// the "last failure was the bus's own error" side of the rule.
+			stubWriteJSON(w, http.StatusBadGateway, map[string]string{"error": "upstream unavailable"})
+		})
+		res := bus.run(t, "", false, false, "watch", "--poll-timeout", "5s", "--for", "500ms", "--count", "1")
+		if atomic.LoadInt32(&polls) == 0 {
+			t.Fatalf("the bus was never polled; this subtest would pass for the wrong reason. stderr=%q", res.Stderr)
+		}
+		if res.Code != client.ExitServer {
+			t.Fatalf("bounded watch whose every poll got a 502 exited %d, want client.ExitServer (%d); stdout=%q stderr=%q",
+				res.Code, client.ExitServer, res.Stdout, res.Stderr)
+		}
+	})
+
+	t.Run("quiet live bus still exits 8", func(t *testing.T) {
+		var polls int32
+		bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&polls, 1)
+			<-r.Context().Done()
+		})
+		res := bus.run(t, "", false, false, "watch", "--poll-timeout", "5s", "--for", "500ms", "--count", "1")
+		if atomic.LoadInt32(&polls) == 0 {
+			t.Fatalf("the bus was never polled; this subtest would pass for the wrong reason. stderr=%q", res.Stderr)
+		}
+		if res.Code != client.ExitEmpty {
+			t.Fatalf("quiet live bus exit = %d, want client.ExitEmpty (%d); stdout=%q stderr=%q", res.Code, client.ExitEmpty, res.Stdout, res.Stderr)
+		}
+	})
+
+	t.Run("answered one poll then unreachable keeps exit 8", func(t *testing.T) {
+		var polls int32
+		bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != stubRouteWait {
+				http.NotFound(w, r)
+				return
+			}
+			if atomic.AddInt32(&polls, 1) == 1 {
+				stubWriteJSON(w, http.StatusOK, client.Batch{Messages: []client.Message{}, TimedOut: true})
+				return
+			}
+			// Every later poll: drop the connection without a response, which the
+			// client classifies as a network failure.
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Errorf("stub response writer cannot hijack")
+				return
+			}
+			conn, _, err := hj.Hijack()
+			if err != nil {
+				t.Errorf("hijack: %v", err)
+				return
+			}
+			_ = conn.Close()
+		})
+		res := bus.run(t, "", false, false, "watch", "--poll-timeout", "5s", "--for", "700ms", "--count", "1")
+		if got := atomic.LoadInt32(&polls); got < 2 {
+			t.Fatalf("the bus saw %d poll(s), want at least 2 — the failure after the first answered poll was never exercised. stderr=%q", got, res.Stderr)
+		}
+		if !strings.Contains(res.Stderr, "retrying in") {
+			t.Fatalf("no retry line on stderr; the post-answer failure was not observed. stderr=%q", res.Stderr)
+		}
+		if res.Code != client.ExitEmpty {
+			t.Fatalf("a bus that answered a poll then dropped exited %d, want client.ExitEmpty (%d); stdout=%q stderr=%q", res.Code, client.ExitEmpty, res.Stdout, res.Stderr)
+		}
+	})
+}
+
 // TestWatchFatalUnavailableExitCodeMatchesDocumentedTable pins the ONE fact
 // that a help text can get wrong without anything failing to build: the number
 // `agent-busctl watch` documents for a fatal 503 must be the number it actually
