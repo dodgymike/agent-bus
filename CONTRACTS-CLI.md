@@ -3088,6 +3088,7 @@ damaged.
 | `send <to-agent-id> [body]` / `send --to <id> [--to <id> ...] [body]` | Send one direct message, **signed**, durable before it returns (invariant 4). **Multi-recipient as of 2026-09-09 (`CONV-MULTI-CLI`):** address one recipient with the positional `<to-agent-id>` (the original shorthand, unchanged) OR many with a repeatable `--to` flag — use exactly one form. **When any `--to` is present every positional is the body**; the list is 1..64 recipients, no duplicates, each a fully-qualified `<bus-id>.<agent-id>` (invariant 2), all validated LOCALLY (exit 2) before anything is sent. `--json` reports every recipient in the `to` array. Exit codes unchanged. | yes — `POST /v1/mint` **then** `POST /v1/send` (two calls, one idempotency key — see "Signed sends" below) |
 | `broadcast [body]` | **BROKEN as of 2026-08-07.** The subcommand is still registered and still builds a request; the bus answers **501** because a broadcast has no canonical audience under signing format v1. Surfaces as **exit 6** — see below. | yes — `POST /v1/mint` then `POST /v1/broadcast`, which refuses |
 | `watch` | Long-poll and stream messages addressed to you until stopped | yes — `GET /v1/messages`, `GET /v1/wait` |
+| `inbox [--json] [--peek] [--limit N]` | (`PLUGIN-2`, added 2026-11-02) Print the messages waiting for you now and return; never waits, never acks. Moves the `watch` cursor only after the output is written. Exit `8` on an empty inbox. See "`inbox`: output, cursor and seen-set contract" below. | yes — `GET /v1/messages` only (never `/v1/wait`) |
 | `ack-status <correlation-key>` | (`ACK-9`, added 2026-08-16) Report the sender-visible delivery status of a message you sent — one row per recipient, `--wait <dur>` to park until it settles | yes — `GET /v1/ack/<correlation-key>` |
 | `ack <message-id>` | (`ACK-15`, added 2026-08-21) Acknowledge a message you RECEIVED: `delivered` by default, `--refuse <class>` for one of the three recipient classes. Signs the canonical acknowledgement bytes with the agent's **messaging** key. **Nothing else can move a row to `delivered`.** | yes — `POST /v1/ack` |
 | `conversation create --recipient <id> [--recipient <id> ...] [--name <label>] [--idempotency-key <key>]` | (`CONV-CREATE-CLI`, added 2026-08-30) Mint a server-tracked, multi-party conversation: the bus mints the id and records the CREATOR as the authenticated caller (invariant 1), never a value the client supplies. `--recipient` is repeatable, 1..64, each a fully-qualified `<bus-id>.<agent-id>` (invariant 2). Idempotent (invariant 10) — see `AGENT_PROTOCOL.md`'s conversations section for the retry contract. | yes — `POST /v1/conversations` |
@@ -3099,11 +3100,11 @@ damaged.
 | `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
 
 **There is no `agent-busctl keygen` and no `agent-busctl trust` subcommand.** `cmd/agent-busctl/root.go`
-registers **sixteen** commands: the fifteen rows above (eleven before `ack-status`, `ACK-9`,
-2026-08-16; twelve before `ack`, `ACK-15`, 2026-08-21; thirteen after `leave`, `AUTH-4`, 2026-08-22;
-fourteen after `conversation`, `CONV-CREATE-CLI`, 2026-08-30; fifteen after `artifact`, `ART-15`,
-2026-10-01) plus `session`, which has its own
-section. The `conversation send` row (`CONV-SEND-BY-ID`, 2026-08-31) and the `conversation members
+registers **nineteen** commands: the sixteen commands with rows above (eleven before `ack-status`,
+`ACK-9`, 2026-08-16; twelve before `ack`, `ACK-15`, 2026-08-21; thirteen after `leave`, `AUTH-4`,
+2026-08-22; fourteen after `conversation`, `CONV-CREATE-CLI`, 2026-08-30; fifteen after `artifact`,
+`ART-15`, 2026-10-01; sixteen after `inbox`, `PLUGIN-2`, 2026-11-02) plus `session`, `status` and
+`liveness`, which have their own sections and no row. **(2026-11-02)** The count of sixteen was already out of date: `status` (`ADMIN-2`), `liveness` (`LIVE-6`) and `inbox` (`PLUGIN-2`) were added without updating it. `commands()` in `cmd/agent-busctl/root.go` registers nineteen: `enrol`, `whoami`, `status`, `use`, `logout`, `leave`, `session`, `pin`, `client-cert`, `agents`, `liveness`, `send`, `broadcast`, `conversation`, `watch`, `inbox`, `ack-status`, `ack`, `artifact`. The `conversation send` row (`CONV-SEND-BY-ID`, 2026-08-31) and the `conversation members
 set` row (`CONV-MEMBER-CHANGE`) each add a SUBCOMMAND, not a new command — `conversation` is one
 registered command with four subcommands (`create`, `send`, `members set`, `tracked` — the last
 added by `CONV-TRACK-WIRE`, 2026-09-13), and `artifact` is one registered command with two
@@ -3992,6 +3993,71 @@ This is the load-bearing part of `watch`, and it applies whether the output is h
   two identities if you need two independent streams. The slot frees the instant the holding watch
   returns, times out or disconnects.
 
+### `inbox`: output, cursor and seen-set contract (PLUGIN-1, PLUGIN-2, 2026-11-02)
+
+`agent-busctl inbox [--json] [--peek] [--limit N]` is a non-parking read of what is waiting. The Go
+API is `Client.Inbox(ctx, InboxOptions) (InboxResult, error)` in `client/inbox.go`.
+
+**Why it is not `watch` with a short timeout.** `watch` long-polls `GET /v1/wait`, and the bus allows
+one parked poll per agent (see the single-active bullet above), so a one-shot reader built on it
+fails with exit `7` whenever a `watch` is running on the same identity. `inbox` reads
+`GET /v1/messages` (`Client.Read` with no wait), which never parks and does not take that slot. It
+makes no `/v1/wait` call. On an empty inbox it returns at once.
+
+**Never acks.** Reading a message is not receipt. An ack is a separate `agent-busctl ack`.
+
+**`--json` shape** (`InboxResult`, with each message rendered as a `watch` record):
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `messages` | array of `watch` records | The delivered messages, in delivery order, duplicates removed. `[]` when none. |
+| `count` | integer | `len(messages)`. |
+| `rejected` | array of `RejectedMessage` | Messages the client discarded on read: metadata only, no body. `[]` when none. Non-empty means messages arrived and were discarded; it is not an empty inbox. Today `Client.Read` verifies no signatures, so this is empty against a current bus. |
+| `duplicates` | integer | Messages read and not shown because their id is in the seen-set or appeared earlier in this call. |
+| `unread` | integer | Messages read but over `--limit`. They stay unread. |
+| `more` | boolean | The bus has messages beyond what was read. `unread > 0` or `more` means another run returns something. |
+| `cursor` | string | The stored position after this run; `""` is the start of the retained window. Unchanged under `--peek`. |
+| `peek` | boolean | `true` under `--peek`. |
+
+Human output is each message as `watch` prints it, then one `inbox: N message(s)` summary line.
+
+**Limit.** `--limit N` is 1..`MaxInboxLimit` (256); the default is `DefaultInboxLimit` (64).
+`--limit 0` given explicitly, a negative value and a value over 256 are exit `2`, checked before an
+identity or session is opened. In the Go API `InboxOptions.Limit == 0` means the default.
+
+**Exit codes** are the ordinary `0`-`9` set: `0` messages or rejections printed; `8` the inbox is
+empty (nothing printed, no rejections); `2` bad usage; `7` the bus refused the request; `9` the bus
+has no `/v1/messages` route. A run that read only duplicates prints nothing and exits `8`.
+
+**The cursor rule is `watch`'s.** The cursor moves only AFTER the output has been written, and only
+past the messages that were delivered. A write error, a cursor-store error or a crash leaves the
+stored position unchanged and the next run reads the same messages: delivery is at-least-once. If
+the output cannot be written, `inbox` exits `1` (`KindInternal`) and the cursor does not move. Under
+`--peek` the cursor and the seen-set are not written; the output is rendered as for a read.
+
+**Committing a cursor for k of n messages (re-read).** The cursor is an opaque server position
+(invariants 1 and 10), so the client does not compute "the position after message k" from a batch
+and does not parse the token or order on `Seq`. When `InboxOptions.Admit` admits fewer messages
+than were read (`--limit` is applied by reading no more than the limit, so the CLI normally does not
+hit this; an embedder can), `Inbox` re-reads from the start of the page holding the first
+unadmitted message with `Limit` set to the number of messages before it, and commits the cursor the
+bus returns for that read. It commits it only if the re-read returned a prefix of the messages
+already delivered, in order, by `message_id`. Otherwise it falls back to the page start, which only
+redelivers. One call makes at most 64 reads.
+
+**No compare-and-set.** `Store.SetCursor` has none. A `watch` that persists its cursor and an
+`inbox` (or two `inbox` runs) on the same identity and bus can each move the cursor back over the
+other. That redelivers; it never skips. The seen-set suppresses most of those redeliveries.
+
+**The seen-set** is `<identity-dir>/inbox-seen.json` (see "Credential storage"). Ids are recorded
+only after the cursor commit succeeds, so a failed commit redelivers instead of being suppressed.
+If recording the ids fails after the cursor moved, `inbox` warns and still succeeds. It fails open:
+a missing file is empty; an unreadable, invalid or other-version file is treated as empty with a
+store warning, which `agent-busctl` prints to stderr as `agent-busctl: WARNING: …`. The cost is a
+duplicate the caller already has to tolerate.
+
+**Sender ids are asserted by the bus.** This client does not yet verify message signatures.
+
 ### Credential storage
 
 | Path | Mode | Contents |
@@ -4002,6 +4068,8 @@ This is the load-bearing part of `watch`, and it applies whether the output is h
 | `<identity-dir>/trusted-keys/` | `0700` | (added 2026-08-07) The local trust store — `client.TrustedKeysDirName`. One `0600` file per peer, **named `<fully-qualified-agent-id>.pub`**, holding the standard base64 of that peer's 32-byte Ed25519 **messaging** public key. Deliberately the dullest format that works: one key, one file, no index, so an operator can inspect/add/remove with `cat`/`cp`/`rm` during an incident and a damaged file costs trust in one peer rather than all. A file over `4 KiB` is refused unread. The `0600`/`0700` modes protect **INTEGRITY, not secrecy** — these are public keys; whoever can write this directory decides whose signatures this agent accepts. |
 | `<identity-dir>/cursors.json` | `0600` | Format version `1` — **unchanged, and deliberately so, even though every cursor it stores changed meaning on 2026-08-14** (`SIGN-1-FU-REORDER-WATERMARK`): the cursor is an OPAQUE server token, so the file's own schema is untouched and an older `agent-busctl` reading this file does not throw it away. The token inside moved from a sequence to a delivery position and its internal version moved `v1` → `v2`, so **every cursor written by an older build is remapped by the bus to the start of the retained window and replays once** — accepted and remapped, never rejected, because a rejected cursor would never be cleared and would be re-presented for ever. One `watch` read position per (`agent_id`, `bus_id`) pair — **`bus_id`, the server-minted one, NOT the bus URL, since `CLI-3-FU-URLKEY` (2026-08-08)**; see below. No key material. Capped at 256 records, and 512 bytes per stored cursor, so a bus cannot grow the file without bound. |
 | `<identity-dir>/cursors.lock` | `0600` | A **separate** exclusive lock from `identities.lock` — a cursor advances far more often than a credential changes, and sharing one lock would put `watch` in needless contention with `enrol`/`use`/`logout`. |
+| `<identity-dir>/inbox-seen.json` | `0600` | (added 2026-11-02, `PLUGIN-1`) Format version `1` (its own schema version, separate from `cursors.json`; a file with any other version is ignored with a store warning). The message ids `inbox` has printed, per (`agent_id`, `bus_id`): `{"version":1,"records":[{"agent_id","bus_id","message_ids","updated_at"}]}`. At most 1024 ids per record (oldest dropped first), 64 records (least recently updated evicted), 256 bytes per id. Written through the store's atomic save. No key material, no bodies. **Fails open**: a missing file is empty; an unreadable, non-JSON or other-version file is treated as empty with a store warning. |
+| `<identity-dir>/inbox-seen.lock` | `0600` | A separate exclusive lock for `inbox-seen.json`, with its own file, like `cursors.lock` is for `cursors.json`. |
 
 **The `identities.json` accept-set field is migrated, one-way, on load (`MTLS-ROTATE`, 2026-08-07).**
 A store written by the single-pin `MTLS-PIN` build carries a scalar `bus_fingerprint` per identity;
@@ -4417,6 +4485,7 @@ Exported surface as of 2026-08-02:
 | `Identity`, `Credential`, `PendingEnrolment`, `Store` (`OpenStore`, `Dir`, `Path`, `Warnings`, `List`, `ListPending`, `Resolve`, `SetCurrent`, `Remove`, `RemoveAll`, `FindApplied`, `PromotePending`, `Cursor`, `SetCursor`, `ClearCursor`, `CursorPath`) | Credential storage, plus `watch`'s persisted read position (`cursors.json` — see above). The in-flight-enrolment methods that take the unexported record type (`ClaimEnrolment`, `FindPending`, `DropPending`) are effectively package-internal and are NOT part of the embeddable surface. |
 | `EnrolOptions`, `EnrolResult`, `SessionInfo`, `LogoutResult`, `LeaveResult` | Operation inputs and results. `LeaveResult` (added 2026-08-22, `AUTH-4`) is `client.Leave`'s result — see the `leave` JSON shape above; it is the server-notified counterpart to `LogoutResult`. |
 | `SendOptions`, `BroadcastOptions`, `SendResult`, `AgentSummary`, `AgentList`, `ReadOptions`, `Batch`, `Message`, `WatchOptions`, `WatchStats` | Messaging inputs, results and the wire-faithful `Message`/`Batch` types. `SendResult.Skipped` (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) is set only by a conversation send: the departed members it did not reach. |
+| `Client.Inbox`, `InboxOptions`, `InboxResult`, `DefaultInboxLimit`, `MaxInboxLimit` | (`PLUGIN-1`, added 2026-11-02) The non-parking read behind `agent-busctl inbox`. `Client.Inbox` reads `GET /v1/messages` from the stored cursor, hands the result to `InboxOptions.Deliver`, and commits the cursor only after `Deliver` returns nil (at-least-once; never acks). `InboxOptions` has `Limit` (0 = `DefaultInboxLimit` = 64; max `MaxInboxLimit` = 256, equal to `MaxBatchLimit`), `Peek`, `Admit` and `Deliver`. `InboxResult` has `Messages`, `Rejected`, `Duplicates`, `Unread`, `More`, `Cursor`, `Peek`, json-tagged as in the `inbox --json` table. See "`inbox`: output, cursor and seen-set contract". |
 | `Client.SendToConversation`, `ConversationSendOptions`, `Client.ChangeConversationMembership`, `ChangeMembershipOptions`, `MembershipChangeResult` | (`CONV-SEND-BY-ID`, `CONV-MEMBER-CHANGE`) The two-step conversation send and membership-change calls, each driving the mint+send (or mint+change) handshake under one idempotency key. Both gained a `Skipped []string` field on their result (`omitempty`; `MembershipChangeResult.Skipped` additionally absent on a replay) and an automatic re-mint/re-sign/re-send(/change) retry, bounded at `maxMembershipChangedAttempts` = 3, on a `conversation_membership_changed` refusal (`CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) — see "Conversations" below. |
 | `Error`, `Kind` (+ the `Kind*` constants), `KindOf`, `ExitCode`, `ErrorPayload`, `NewErrorPayload`, the `Exit*` constants, `IsFatalUnavailable`, `IdempotencyKeyOf` | Errors and the exit-code contract. `Error.Code` / `ErrorPayload.Code` (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) carry the bus's stable `code` reason, when it sent one — `ErrorCodeConversationNoDeliverableMembers` / `ErrorCodeConversationMembershipChanged` (`client/errorcode.go`) are the only two values today, pinned as literals mirroring `internal/httpapi`'s `Code*` constants under the same no-`internal/`-import rule. A hostile bus's `code` is bounded to `^[a-z0-9_]{1,64}$` before it is accepted; anything else decodes as `""`. |
 | `SessionSigningContext`, `AgentNamePattern` | Pinned protocol constants |

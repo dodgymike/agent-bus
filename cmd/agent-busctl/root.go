@@ -174,6 +174,7 @@ func commands() []command {
 		broadcastCommand(),
 		conversationCommand(),
 		watchCommand(),
+		inboxCommand(),
 		ackStatusCommand(),
 		ackCommand(),
 		artifactCommand(),

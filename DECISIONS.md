@@ -11203,3 +11203,34 @@ roster in the TUI is read with the AGENT identity, possibly of another bus, so i
    (TUI-33-FU-REMOVE-WORDING-FU-CLI). Both the CLI and the TUI now report a nonzero
    `sessions_dropped` on an already-removed answer, replayed or not
    (TUI-33-FU-REMOVE-WORDING-FU-SESSIONCOUNT). No wire change.
+
+## 2026-11-02 — PLUGIN-1 / PLUGIN-2: `client.Inbox` and `agent-busctl inbox` (feature-runner)
+
+Tasks: PLUGIN-1 (fbe9246c-66f6-4dd6-97c6-ab26351dca85), PLUGIN-2 (d2e70c97-299b-4d65-8a07-c43064d0bf47).
+Invariants read in full: 1, 3, 7, 10, 11. None is weakened.
+
+1. **Non-parking read on GET /v1/messages.** `Client.Inbox` uses `Client.Read` with `Wait: 0`.
+   That route does not take the one-long-poll-per-agent slot (`internal/hub/wait.go`, `History`
+   versus `Wait`), so `inbox` works while a `watch` is parked on the same identity. Observed on a
+   real bus: a second `watch` exited 7; `inbox` exited 8 in 11 ms.
+2. **Cursor moves only after the caller's `Deliver` returns nil.** Same rule as `Watch`. A write
+   error or a cursor-store error leaves the stored position unchanged and the next call redelivers.
+   `inbox` never acks.
+3. **Committing a cursor for k of n messages without parsing the cursor.** The cursor is an opaque
+   server position (invariants 1, 10). For k < n, `Inbox` re-reads from the start of the page that
+   holds the first unadmitted message with `Limit` = the number of messages before it, and commits
+   the returned cursor only if the re-read returned an in-order `message_id` prefix of what was
+   delivered. Otherwise it commits the page start. Both outcomes can only redeliver.
+4. **A persisted seen-set, client-local.** `<identity-dir>/inbox-seen.json` (+ `inbox-seen.lock`)
+   holds delivered `message_id`s per (agent id, bus id): 1024 ids, 64 records, 256 bytes per id,
+   written through the store's existing atomic 0600 save and ownership-token lock. Ids are recorded
+   only after the cursor commit succeeds, so a failed commit redelivers instead of being suppressed.
+   It fails open like `cursors.json`. Its `version: 1` is this file's own schema number, like
+   `cursors.json`'s; it is not a bus record type or wire version, so no reservation was taken.
+   Reason for persisting it: `SetCursor` has no compare-and-set, so a concurrent `watch` that
+   persists can move the cursor backwards; the seen-set suppresses most of the resulting duplicates.
+5. **Exit codes.** Empty inbox is exit 8 (`KindEmpty`), matching `agents`, `whoami --all` and a
+   bounded `watch`. A run that read only duplicates is also 8. A run with only `rejected` entries is
+   exit 0, so a batch of discarded messages is not reported as an empty inbox. An explicit
+   `--limit 0` is a usage error; omitting `--limit` gives 64.
+6. **Out of scope, not built:** `--hook-context`, the caps renderer, `--project-scope`.

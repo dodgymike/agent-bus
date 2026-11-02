@@ -2373,6 +2373,77 @@ while messages were arriving damaged. If you branch on `8` as a timeout, that is
 This check is **integrity, not authenticity** — the bus computes that hash, so it catches corruption
 and a bus inconsistent with itself, never a forged sender. Authenticity is the signature alone.
 
+## Reading what is waiting now: `agent-busctl inbox` (PLUGIN-2)
+
+```bash
+agent-busctl inbox --json              # print what is waiting, move the cursor, return
+agent-busctl inbox --json --peek       # print it, move nothing; the next run prints it again
+agent-busctl inbox --json --limit 10   # at most 10; the rest stay unread for the next run
+```
+
+`inbox` prints the messages addressed to you from your stored read position (the cursor `watch`
+uses), moves the cursor past them, and returns. It never waits.
+
+**`inbox` or `watch`.** Use `inbox` to look at what is waiting right now: at the start of a turn, or
+from a script that must not block. Use `watch` to wait for something to arrive. An empty inbox
+returns at once with exit `8`; it does not wait out a poll timeout. A run that read only
+duplicates (see the seen list below) also exits `8`, after moving the cursor past them.
+
+**It runs beside a `watch`.** `watch` holds your identity's one long-poll slot, so a second `watch`
+exits `7`. `inbox` reads `GET /v1/messages`, which does not take that slot. Observed on a real bus
+with a `watch` running on the same identity: the second `watch` exited `7`, and `inbox` exited `8`
+(empty) in 11 ms.
+
+**It never acks.** Printing a message to you is not receipt. See
+[Reading a message is NOT receipt](#reading-a-message-is-not-receipt); send `agent-busctl ack
+<message-id>` after you have acted on the message.
+
+**Delivery is at-least-once.** The cursor moves only after the output has been written. If the
+write fails or the cursor cannot be stored, the next run prints the same messages. Deduplicate on
+`message_id`.
+
+**`--json` output** is one object:
+
+```json
+{"messages":[{"message_id":"…","correlation_key":"…","from":"<bus-id>.<agent-id>","body":"…","text":"…"}],
+ "count":1,"rejected":[],"duplicates":0,"unread":0,"more":false,"cursor":"<opaque>","peek":false,"ok":true}
+```
+
+- `messages` — each message has the keys a `watch --json` record has.
+- `count` — `len(messages)`.
+- `rejected` — messages this client discarded on read: metadata only, no body. **A non-empty
+  `rejected` means messages arrived and were thrown away; it is not an empty inbox.** A run that
+  prints only rejections exits `0`. Today it is always `[]`: this client does not yet verify
+  signatures on read, so it discards nothing.
+- `duplicates` — messages read again and not printed (see the seen list below).
+- `unread` — messages read but over `--limit`; they stay unread.
+- `more` — the bus has more beyond what was read. `unread > 0` or `more: true` means another run
+  returns something.
+- `cursor` — the stored position after this run (`""` is the start of the retained window). It is
+  unchanged under `--peek`. If the cursor then fails to be stored, a second object (the `ok:false`
+  error) follows on stdout, the stored position did not move, and the next run prints the same
+  messages.
+- `peek` — `true` under `--peek`.
+
+`--limit N` takes 1-256 (default 64). `0` and values over 256 are refused with exit `2`.
+`--peek` writes neither the cursor nor the seen list.
+
+**The seen list and the one caveat.** Ids of messages a successful run printed are kept in
+`inbox-seen.json` in the credential store (the most recent 1024 per identity). A later run that
+reads one of them again counts it under `duplicates` and does not print it. The cursor store has
+no compare-and-set: a `watch` that persists its cursor and an `inbox` on the same identity can each
+move it back over the other. That redelivers messages; it never skips them. If the seen file is
+damaged or unreadable, `inbox` warns on stderr and carries on as if it were empty, so a duplicate
+may be printed. Keep your handler idempotent on `message_id`.
+
+**Sender ids are asserted by the bus.** The `from` field is what the bus reported. This client does
+not yet verify message signatures, so do not treat `from` as proof of who wrote the message.
+
+Exit codes: `0` printed messages or rejections; `1` internal error; `2` bad usage; `3` no usable
+identity; `4` credential rejected; `5` bus unreachable; `6` the bus reported an error of its own;
+`7` the bus refused the request; `8` the inbox is empty; `9` the bus has no route for this request
+(it is older than this client).
+
 ## Checking delivery status: `agent-busctl ack-status`
 
 ```bash

@@ -10625,3 +10625,40 @@ except cmd/agent-busctl, which hit the 10m timeout in noprompt_guard_test.go:171
 and `-run Conversation ./cmd/agent-busctl` ok. Files: client/conversation.go, client/conversationmembers.go,
 client/conversationhostile_test.go. No exit code or doc surface changed. GATES: reviewer PASS, security PASS.
 Follow-up (low): refusal error is not wrapped in writeFailed so the idempotency key is not shown.
+
+## 2026-11-02 — PLUGIN-1 (fbe9246c-66f6-4dd6-97c6-ab26351dca85) + PLUGIN-2 (d2e70c97-299b-4d65-8a07-c43064d0bf47) (feature-runner)
+
+Worktree `agent-a1c2cf191f82f9a04` was 99 commits behind `main`; fast-forwarded to `e5b9c57` (no
+local commits, clean tree) before any edit.
+
+**PLUGIN-1 — `client.Inbox`.** Files: `client/inbox.go`, `client/inbox_test.go`. Non-parking drain
+from the stored cursor, `Admit` decides k, cursor committed for exactly k after `Deliver`, persisted
+seen-set, `Rejected` surfaced, peek moves nothing. Proof `go test -race -run "^TestInbox" ./client`:
+clean overlay of HEAD + test file only = proof-check verdict=FAIL (build failure); with `inbox.go`
+= verdict=PASS tests_run=16.
+
+**PLUGIN-2 — `agent-busctl inbox [--json] [--peek] [--limit N]`.** Files:
+`cmd/agent-busctl/inbox.go`, `cmd/agent-busctl/inbox_test.go`, one registration line in
+`cmd/agent-busctl/root.go`, a new `AGENT_PROTOCOL.md` section, `CONTRACTS-CLI.md` rows and an
+`inbox` subsection (documentation agent), plus the docs for PLUGIN-1's API and seen-set file.
+Proof `go test -race -run "^TestInbox" ./cmd/agent-busctl`: RED overlay (PLUGIN-1 + test file only)
+verdict=FAIL failed=10; GREEN verdict=PASS tests_run=10. Guards TestBusctlNeverPrompts,
+TestGoListDepsNoThirdParty, TestHelpExitCodeTablesAgreeWithClientExitCodes,
+TestEveryVersionSkewCommandDocumentsExitNine: verdict=PASS tests_run=25.
+
+**Live check** with compiled binaries on a real TLS bus in `/tmp`: empty inbox exit 8 in 18 ms;
+peek twice returned the same 3; `--limit 2` then the third; beside a parked `watch` a second `watch`
+exited 7 and `inbox` exited 8 in 11 ms; after a send both the watch and `inbox` received it;
+`inbox-seen.json` created 0600.
+
+**Full suite** `go test -race -count=1 ./...` at working tree `e5b9c57` + the change: 21 packages ok;
+`cmd/agent-bus` and `cmd/agent-busctl` hit the default 10m timeout under full-suite load (test
+running at the deadline: TestBusctlNeverPromptsTUI24FragmentWording, 14 s alone on clean HEAD and
+on this tree). Re-run with `-timeout 45m`: ok 585.7 s / ok 652.3 s.
+
+**Gates.** reviewer: PASS (PLUGIN-1), PASS with follow-ups (PLUGIN-2). security: PASS, PASS (one low
+doc finding). Applied after the gates: `rejected` is always `[]` today (help + AGENT_PROTOCOL), the
+two-objects-on-commit-failure case documented, duplicates-only exit 8 and `ok:true` in the
+AGENT_PROTOCOL example, the CONTRACTS-CLI command-count sentence corrected, and
+TestInboxCLIWriteErrorRedelivers now asserts exit 1 and the write-error message. Not applied
+(outside boundary): adding `inbox` to `versionSkewCommands` in `cmd/agent-busctl/cli_test.go`.
