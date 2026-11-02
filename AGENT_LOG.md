@@ -10712,3 +10712,15 @@ Gates: reviewer (sonnet) CHANGES-REQUIRED then PASS on the final diff (whoami.go
 Ran `bash scripts/gen-spec-mirror.sh` (full run, with relations). The PLUGIN epic now has tasks PLUGIN-1..36 (1-8 done); SIGN-1-FU-REORDER-WATERMARK (86c7d368) is now done. This change is generated output only (`SPEC.md`, `SPEC/**`).
 
 Skipped tiers: reviewer and security are SKIPPED for `SPEC.md` and `SPEC/**`. These are a generated mirror of the Spec Server and contain no guard file and no control-plane file.
+
+## 2026-11-02 — PLUGIN-12 session claim file (feature-runner)
+
+Added `client/sessionclaim.go` and `client/sessionclaim_test.go`; DECISIONS.md entry appended. Proof `go test -race -run "^TestSessionClaim" ./client`: RED (build failed, 0 tests) before the implementation, then `proof-check: verdict=PASS`, 10 tests, 10 passed. `go test -race ./client` ok at working-tree @ 5f4f52b. go vet clean, go fmt no changes.
+
+Skipped tiers: none planned; reviewer and security are run (code change in client/).
+
+### PLUGIN-12 addendum (final gate state)
+
+Reviewer returned CHANGES-REQUIRED on the first pass (own writeClaim duplicated saveJSON; no temp sweep). Fixed: writeClaim removed, `saveJSON(sessionClaimFile, ...)` used, `sweepTempFiles(sessionClaimFile)` called under the lock. Security LOW-1 fixed (pid > MaxInt32 treated as dead). Re-verified on the final code: reviewer PASS, security PASS. Final tests: `bash scripts/proof-check.sh 'go test -race -run "^TestSessionClaim" ./client'` verdict=PASS, 10 run, 10 passed; `go test -race ./client` ok (135.7s) on working-tree @ 5f4f52b after the fixes. Follow-up for the stale-pid-reuse case filed as 0dd3079e-5b1e-4429-a1d4-2daa8967bfcf (P3).
+
+Skipped tiers: none.

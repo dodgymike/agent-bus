@@ -11256,3 +11256,14 @@ no failure and exits 8. The watch has only an attempt it cut short, not a failur
 Where: CLI-side only (`cmd/agent-busctl/watch.go`, `neverPolledError`). `client.Watch` keeps its
 contract — a deadline stop returns a nil error — so embedders are unaffected; its `OnRetry` doc says
 how a bounded embedder applies the same rule.
+
+## 2026-11-02 — PLUGIN-12: advisory session claim file in the identity store
+
+Decision: `client/sessionclaim.go` adds `Store.ClaimSession(sessionID)` and `Store.ReleaseSession(sessionID)`. The claim is `session-claim.json` in the store directory, holding `{session_id, pid, claimed_at}`, mode 0600, written to a temp file and renamed.
+
+- Lock: the claim uses `Store.lockFile` (the O_EXCL token lock, `lockAcquireTimeout` = 2s) with its own descriptor and lock file `session-claim.json.lock`, not the credential lock. A claim therefore never waits on enrolment or the cursor, and the wait is still bounded at 2s.
+- Claim succeeds when there is no claim, the claim names the same session (pid and time refreshed), or the holder pid is not alive. Otherwise the result has `Claimed=false` and `Holder` set.
+- Liveness: signal 0 via `os.Process.Signal`. ESRCH / `os.ErrProcessDone` mean dead. EPERM means alive. Other errors are treated as alive, because evicting a live holder is worse than keeping a dead claim. Pid <= 0 is treated as dead (signal 0 to pid 0 targets a process group). Pid reuse can make a dead holder look alive; this is accepted for an advisory claim.
+- An unparseable or empty claim file is treated as absent and overwritten.
+- `ReleaseSession` removes the file only if `sessionID` holds it.
+- Advisory only: no other client operation consults the claim. No CLI surface in this task.
