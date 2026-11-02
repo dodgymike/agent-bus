@@ -225,6 +225,16 @@ func (c *Client) ChangeConversationMembership(ctx context.Context, opts ChangeMe
 		}
 	}
 
+	// Same identity-field checks as create and list/show (PLUGIN-6); the CLI
+	// prints these. created_at is not in this response.
+	if _, err := validateConversationSummary(op, conversationSummaryBody{
+		ConversationID: out.ConversationID,
+		Creator:        out.Creator,
+		Recipients:     out.Recipients,
+	}); err != nil {
+		return MembershipChangeResult{IdempotencyKey: key}, err
+	}
+
 	return MembershipChangeResult{
 		Skipped:        out.Skipped,
 		ConversationID: out.ConversationID,

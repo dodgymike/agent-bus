@@ -10615,3 +10615,13 @@ not RED, because the gap it describes is already closed.
 GATES: reviewer PASS (showed the test FAILs with a narrowed predicate missing U+2060 and tag chars,
 PASSes on HEAD). Security SKIPPED for client/sanitize_formatchars_test.go (docs/tests carve-out: test-only,
 no guard or control-plane file; no product code touched).
+
+## 2026-11-02 PLUGIN-6 (feature-runner): validate bus-returned conversation fields on create/members set
+CreateConversation and ChangeConversationMembership now run conversation id, creator, recipients (and
+created_at on create) through validateConversationSummary, as list/show do. Refusal is KindServer.
+Proof: `go test -race -run "^TestConversationCreateRejectsHostileServerFields$" ./client` — RED on HEAD
+(9 failed), PASS after (proof-check verdict=PASS, 10 tests, 0 skipped). `go test -race ./...`: all ok
+except cmd/agent-busctl, which hit the 10m timeout in noprompt_guard_test.go:1713 under load; `-race ./client`
+and `-run Conversation ./cmd/agent-busctl` ok. Files: client/conversation.go, client/conversationmembers.go,
+client/conversationhostile_test.go. No exit code or doc surface changed. GATES: reviewer PASS, security PASS.
+Follow-up (low): refusal error is not wrapped in writeFailed so the idempotency key is not shown.

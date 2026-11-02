@@ -132,12 +132,25 @@ func (c *Client) CreateConversation(ctx context.Context, opts CreateConversation
 		return ConversationResult{}, writeFailed(op, key, err)
 	}
 
-	return ConversationResult{
+	// The bus is authoritative on these, not unvalidated: the CLI prints them
+	// (PLUGIN-6). Same checks as list/show.
+	sum, err := validateConversationSummary(op, conversationSummaryBody{
 		ConversationID: body.ConversationID,
-		Creator:        body.Creator,
 		Name:           body.Name,
+		Creator:        body.Creator,
 		Recipients:     body.Recipients,
 		CreatedAt:      body.CreatedAt,
+	})
+	if err != nil {
+		return ConversationResult{IdempotencyKey: key}, err
+	}
+
+	return ConversationResult{
+		ConversationID: sum.ConversationID,
+		Creator:        sum.Creator,
+		Name:           body.Name,
+		Recipients:     body.Recipients,
+		CreatedAt:      sum.CreatedAt,
 		Replayed:       strings.EqualFold(resp.Header.Get(idempotencyReplayedHeader), "true"),
 		IdempotencyKey: key,
 	}, nil
