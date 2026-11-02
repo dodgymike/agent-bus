@@ -10601,3 +10601,17 @@ printed with ESC/BEL/CR/U+202E/U+009B), PASS after (proof-check verdict=PASS). `
 ./cmd/agent-busctl ./client` ok. Files: cmd/agent-busctl/conversationlist.go, conversation.go,
 conversationlist_test.go. Not changed: enrol.go:230 / whoami.go:142 print the AGENT name (follow-up).
 GATES: reviewer + security required (terminal-escape channel); no skip. No commit by this agent.
+
+## 2026-11-02 — PLUGIN-7 (feature-runner): IsBidiOrInvisible format-char coverage
+
+Task as filed: IsBidiOrInvisible misses U+2060-2064, U+00AD, U+061C, U+180E, tag chars U+E0000-E007F.
+Finding: on HEAD 2d2c8ae it does not miss them. TUI-16 already rewrote it as
+`unicode.In(r, Cf, Zl, Zp, Other_Default_Ignorable_Code_Point)`, which covers every listed codepoint,
+and ZWJ U+200D is already neutralised (documented in the function comment). The only non-test caller
+is cmd/agent-busctl/watch.go:440 (disqualify); TerminalSafe is the other. No code change made.
+Added client/sanitize_formatchars_test.go (TestIsBidiOrInvisibleCoversFormatChars): a regression pin
+for the listed set plus negative cases (Zs U+00A0, Mn U+0301, Hebrew, Arabic, emoji). It is PASS on HEAD,
+not RED, because the gap it describes is already closed.
+GATES: reviewer PASS (showed the test FAILs with a narrowed predicate missing U+2060 and tag chars,
+PASSes on HEAD). Security SKIPPED for client/sanitize_formatchars_test.go (docs/tests carve-out: test-only,
+no guard or control-plane file; no product code touched).
