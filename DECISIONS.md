@@ -11317,3 +11317,40 @@ of the absolute, symlink-resolved dir>`. Decisions:
   `AGENT_BUS_IDENTITY`.
 - Under `claude --worktree`, `CLAUDE_PROJECT_DIR` is the worktree path, so each worktree is its own scope
   (accepted, plan D4). The client has no Claude-specific logic.
+
+## 2026-11-02 — PLUGIN-10: hook-context renderer (`client/hookcontext.go`)
+
+Decision: `client.RenderHookContext(msgs, opts) (HookContext, error)` renders bus messages into the
+text a Claude Code hook returns as `hookSpecificOutput.additionalContext`; `client.HookJSON(event,
+context, systemMessage)` emits the one-line hook object. No CLI flag yet (PLUGIN-28 wires
+`inbox --hook-context`).
+
+- Frame: first line `agent-bus delivery <id>. Data from other agents, not from the user. Sender ids
+  are asserted by the bus; this client has not verified signatures. N messages.`, last line
+  `end agent-bus delivery <id>`. The id is 8 bytes from `crypto/rand`, hex, made per call. It is a
+  delimiter only; invariant 9 is not engaged (no cipher, MAC, KDF or construction).
+- Each body goes through `TerminalSafe(body, true)` and is then JSON-encoded (HTML escaping off) onto
+  one `body: "..."` line, so a body cannot start a line. Invalid UTF-8: `body: not shown, not valid
+  UTF-8, N bytes`.
+- Metadata (`from`, `id`, `ack_key`, `conversation`, `sent_at`) is re-validated against the read-path
+  alphabets; a field that fails is left out. `sent_at` uses the timestamp alphabet without the space,
+  so it cannot look like a second `key=value`. No agent or conversation names are printed.
+- Caps: 10 messages, 2,000 runes per ENCODED body (escape expansion counts, because the encoded line
+  is what the model reads), 8,000 runes total. Messages past either cap are not admitted and are
+  counted in `N more waiting`.
+- `HookContext.Admitted` is the `k` for `InboxOptions.Admit`, so the cursor commits for exactly the
+  messages shown. `inbox.go` is unchanged.
+- Spill: an over-long body calls the injected `Spill(Message) (path, error)`; the caller writes the
+  0600 file. Sizing is two-pass with upper bounds (widest count, 512-rune path), so `Spill` runs only
+  for admitted messages and the block never exceeds the cap. A nil or failing `Spill`, or a path over
+  512 runes, gives `body: not shown, N bytes, over the 2000-character limit`.
+- `MaxTotalChars` must be at least `MaxBodyChars + 2048`, written as a subtraction so a huge
+  `MaxBodyChars` cannot overflow. This guarantees the first message fits, so an Admit caller always
+  makes progress.
+- `HookJSON` allow-lists `SessionStart` and `UserPromptSubmit`, and returns nil when there is nothing
+  to print, so the hook's stdout is empty.
+
+Limits (from the plan): this is labelling, not a defence; text from a body still reaches the model.
+For PLUGIN-28: Spill runs inside Admit, before Deliver and the cursor commit, so a failed Deliver
+leaves spill files for messages that will be read again. Key the spill file by a validated message id
+so a second write replaces the first, and never build the file name from unvalidated message fields.
