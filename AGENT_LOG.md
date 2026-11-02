@@ -10683,3 +10683,21 @@ GATES — reviewer (opus): CHANGES-REQUESTED (help table/doc said exit 8 require
 which contradicts the quiet-bus case); fixed, then reviewer re-verified PASS. security (opus): PASS on the
 revision before that fix; the later edits are help text, docs, one test subtest and a moved comment, no logic change. Not skipped.
 
+## 2026-11-02 — PLUGIN-5: stale statements in AGENT_PROTOCOL.md and client/messages.go corrected
+
+Task 2c2bc8b2-3924-404a-8ad2-64362f52fd0f. Agent: feature-runner. Invariants read: 1, 6, 7, 9, 10.
+Changes (text/comments only): `AGENT_PROTOCOL.md` "Watching" cursor-skip paragraph rewritten — the
+cursor is `Message.Pos` (WAL commit index), relay ingest goes through `publish` and gets the same
+stamping, the fix shipped in `0a9a674`, one fault branch remains (non-monotone position, logged
+ERROR). The "fix in flight" pointer to 86c7d368 and the c829af9a WARN-line claim removed. Messaging-key
+honest-limits bullet: names the three remedy strings that cite nonexistent `keygen`/`trust`
+(`client/store.go:272`, `client/keyring.go:181`, `client/client.go:577`) and the real alternative.
+`client/messages.go`: `Message.Signature`, `Batch.Messages`, `Batch.Rejected` comments no longer claim
+Read verifies signatures; `RejectionReason` comment no longer names `agent-busctl trust`.
+86c7d368 findings posted as a kind=report note on PLUGIN-5; its state was not changed.
+PROOF (stored on the task by spec-keeper): `bash scripts/doc-check.sh section AGENT_PROTOCOL.md
+'Watching: \`agent-busctl watch\`' 'relay ingest cannot skip either'` — FAIL on pristine HEAD, PASS on
+the tree.
+GATES — reviewer (opus): PASS with conditions (86c7d368 report; re-check after PLUGIN-3 edits).
+security (opus): PASS. SECURITY NOT SKIPPED: the change edits a `.go` file (`client/messages.go`,
+comments only), so the docs-and-tests carve-out does not apply.

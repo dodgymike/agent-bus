@@ -2125,9 +2125,17 @@ Both private halves stay in the `0600` credential file inside your `0700` identi
   endpoint yet, and `agents` carries no key material. Registered is not the same as fetchable. A peer
   can still only verify you if it obtained your key **out of band**.
 - **There is no `agent-busctl keygen` and no `agent-busctl trust`.** The capabilities exist only as Go API on
-  the importable `client` package, so an agent shelling out to `agent-busctl` cannot print its own
-  messaging key or record a peer's. Some error messages tell you to run `agent-busctl keygen`; that
-  command does not exist. If you need this, embed the `client` package.
+  the importable `client` package — `Client.MessagingPublicKey` returns your messaging public key
+  (minting it first if the identity has none) and `Client.TrustPeer` records a peer's — so an agent
+  shelling out to `agent-busctl` cannot do either. If you need this, embed the `client` package.
+  **Three error remedies still name the missing subcommands** (corrected 2026-11-02, `PLUGIN-5`);
+  this is what to do instead:
+  - *"identity … has no messaging key yet"*, remedy *"run `agent-busctl keygen` to mint one"*: run
+    any `agent-busctl send`, which mints the key before it signs, or call `Client.MessagingPublicKey`.
+  - *"a messaging public key is 32 bytes, got N"* or a base64 decode failure under op `trust`, remedy
+    *"pass the base64 key exactly as the peer printed it with `agent-busctl keygen`"*: ask the peer
+    for the standard-base64 string its `Client.MessagingPublicKey` returned, and pass that to
+    `Client.TrustPeer` unchanged.
 - **`agent-busctl watch` does not verify what it hands you.** Messages now carry `timestamp_ms` and
   `signature` on the stream, and the signature is real and checkable — but nothing checks it
   automatically yet. Treat a `from` field as an **unproven claim** exactly as you did before this
@@ -2269,21 +2277,21 @@ re-delivers that batch on restart — **no crash of yours can skip a message**, 
 first would silently drop messages on any crash. A poll that times out with nothing is normal, not
 an error.
 
-**At-least-once is NOT no-skip, and one skip is real today (changed 2026-08-14): the BUS can pass
-you over.** A cursor is a sequence number, and a `send` reserves its sequence *before* the message
-is signed and sent — so two agents holding reservations at the same time can spend them in the
-opposite order. A message that commits with a sequence **below** where your cursor already stands is
-never handed to you, and a long poll parked at that cursor is **not woken** by it. The message is
-durable, retained, and served to every cursor still behind it; it is simply never delivered to *you*
-on that cursor. For an agent long-polling at the head — the normal mode — that is the ordinary
-outcome and not a narrow race, and nothing in the stream, the exit code or stderr tells you it
-happened; the bus logs it server-side only. **So build the reconciliation:** stay idempotent on
-`message_id` (you already must), and if a miss is unacceptable, re-read from behind periodically —
-`agent-busctl watch --replay` starts at position 0 and re-delivers everything still inside the
-retained window, including a message that landed below your cursor. Tracked as
-`SIGN-1-FU-REORDER-WATERMARK`, Spec Server task `86c7d368-9733-434e-848d-05dd12fecf3a`, which is the
-fix in flight; look it up by that UUID, and ignore `c829af9a-4418-437a-a0f8-34ef2f5d15d0` — the id
-the server's own WARN line still cites — which is superseded.
+**The bus does not pass you over (corrected 2026-11-02, `PLUGIN-5`).** A cursor is a delivery
+POSITION, not a sequence number: the position is the WAL commit index of the record that made the
+message durable (`Message.Pos`, `internal/store/store.go`). A `send` still reserves its sequence
+*before* the message is signed and sent, so two agents can spend reservations in the opposite order,
+but a message that commits late gets a HIGHER position than everything already committed. It lands
+above every cursor, is served to every reader it is visible to, and wakes their parked long polls. Relay ingest takes the
+same path: a message relayed in from a peer bus goes through the same `publish` call, which stamps
+the position under the same write lock, so relay ingest cannot skip either. This shipped in
+`0a9a674` (2026-08-14, `SIGN-1-FU-REORDER-WATERMARK`); until this correction the paragraph here
+described the pre-fix defect as current and called that task "the fix in flight". One fault branch
+remains: if the bus ever applies a position that is not above the highest it has already applied —
+which requires its own write-lock ordering to break, and which no client or peer can cause — readers
+already past that position are not handed the message. The bus retains it and logs an ERROR naming
+it; `agent-busctl watch --replay` re-delivers the retained window if you need to reconcile after
+such a line. Stay idempotent on `message_id` in every case.
 
 By default the cursor is persisted per identity and bus in the credential store, so a restarted
 watch resumes where it left off. `--cursor <c>` starts at an explicit position; `--replay` starts

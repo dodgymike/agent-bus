@@ -200,11 +200,14 @@ type Message struct {
 	// exactly 64 bytes, over the canonical encoding of this message (see
 	// canonical.go).
 	//
-	// It is carried on the type because it is a wire field, NOT because a caller
-	// should verify it: Read has already done that, and a message that reaches a
-	// caller in Batch.Messages is one that verified. A caller re-verifying it
-	// must resolve the key from From through a trust store and nothing else — the
-	// signature is not self-describing on purpose.
+	// Read does NOT verify it. The verification seam (verifySignedMessage,
+	// canonical.go) exists, but nothing on the read path calls it, and
+	// TestReadDoesNotYetVerifyReceivedMessages (wedge_test.go) pins that: an
+	// unsigned message from a sender with no trusted key reaches
+	// Batch.Messages. A message in hand has had its BODY checked against Size and
+	// ContentSHA256, not its signature. A caller that verifies it must resolve
+	// the key from From through a trust store and nothing else — the signature
+	// is not self-describing on purpose.
 	Signature string `json:"signature"`
 
 	// Size is the body length in bytes, as the bus recorded it.
@@ -379,7 +382,9 @@ type ReadOptions struct {
 //	no_trusted_key             you have never been given this sender's key.
 //	                           Today this is the ORDINARY state of the world —
 //	                           see keyring.go's blocker note — and the remedy is
-//	                           `agent-busctl trust`, not an investigation.
+//	                           to record the key (Client.TrustPeer; there is
+//	                           no `agent-busctl trust` subcommand), not an
+//	                           investigation.
 //	malformed_trusted_key      the key you hold is not a 32-byte Ed25519 key.
 //	                           An OPERATOR fault: the trust store is damaged.
 //	no_signature               the message carried none. This is the exact case
@@ -440,13 +445,16 @@ type RejectedMessage struct {
 
 // Batch is one page of messages plus the position to resume from.
 type Batch struct {
-	// Messages are the VERIFIED messages, unchanged. Every message here carried
-	// a signature that verified against a key resolved from its own From field
-	// through the local trust store.
+	// Messages are the messages the bus delivered, unchanged. Each body has been
+	// checked against its Size and ContentSHA256 (verifyMessageBody). Their
+	// SIGNATURES have NOT been checked: Read does not call verifySignedMessage
+	// (see Message.Signature), so From is an unproven claim.
 	Messages []Message `json:"messages"`
 
-	// Rejected are the messages that did NOT verify and whose bodies were
-	// discarded. It is empty in the ordinary case.
+	// Rejected is for messages that did NOT verify and whose bodies were
+	// discarded. Read never populates it today, because Read does not verify
+	// signatures (see Messages); it is always empty. The policy below is the
+	// one that applies once the read path calls verifySignedMessage.
 	//
 	// THE CURSOR STILL ADVANCED PAST THEM, and that is settled policy, not an
 	// oversight: fail-closed applies to the BODY, not to the cursor. Blocking the
