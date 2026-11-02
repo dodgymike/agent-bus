@@ -139,7 +139,7 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 		fmt.Fprintf(w, "%s\n", res.AgentID)
 		fmt.Fprintf(w, "  bus      %s (%s)\n", res.BusID, res.BusURL)
 		writePinnedCerts(w, "  cert     ", res.BusFingerprints)
-		fmt.Fprintf(w, "  name     %s\n", res.Name)
+		fmt.Fprintf(w, "  name     %s\n", client.TerminalSafe(res.Name, false))
 		fmt.Fprintf(w, "  enrolled %s\n", res.EnrolledAt)
 		if res.Session != nil {
 			fmt.Fprintf(w, "  session  verified, expires %s (refresh at %s)\n",
@@ -179,7 +179,7 @@ func runWhoamiAll(env *cliEnv, c *client.Client) error {
 		if len(pending) > 0 {
 			fmt.Fprintf(w, "\nunfinished enrolments — the bus may already have applied these:\n")
 			for _, p := range pending {
-				fmt.Fprintf(w, "  %s at %s, started %s\n", p.Name, p.BusURL, p.CreatedAt)
+				fmt.Fprintf(w, "  %s at %s, started %s\n", client.TerminalSafe(p.Name, false), p.BusURL, p.CreatedAt)
 				// An INVITED attempt must be resumed with the SAME invite: the
 				// bus fingerprints the invite id, so a different one is "same
 				// key + different payload" and is refused before it is sent
@@ -200,11 +200,11 @@ func runWhoamiAll(env *cliEnv, c *client.Client) error {
 					safeInvite := client.TerminalSafe(p.InviteID, false)
 					fmt.Fprintf(w, "    redeeming invite %s\n", safeInvite)
 					fmt.Fprintf(w, "    resume: agent-busctl enrol --invite-file <the file holding invite %s> --name %s --idempotency-key %s\n",
-						safeInvite, p.Name, p.IdempotencyKey)
+						safeInvite, client.TerminalSafe(p.Name, false), p.IdempotencyKey)
 					continue
 				}
 				fmt.Fprintf(w, "    resume: agent-busctl enrol --bus %s --name %s --idempotency-key %s\n",
-					p.BusURL, p.Name, p.IdempotencyKey)
+					p.BusURL, client.TerminalSafe(p.Name, false), p.IdempotencyKey)
 			}
 		}
 	})

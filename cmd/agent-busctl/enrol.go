@@ -227,7 +227,7 @@ func runEnrol(ctx context.Context, env *cliEnv, args []string) error {
 		// Echoed so the operator can compare it against the invite they were
 		// given, at the one moment they still have it to hand.
 		writePinnedCerts(w, "  cert       ", res.BusFingerprints)
-		fmt.Fprintf(w, "  name       %s\n", res.Name)
+		fmt.Fprintf(w, "  name       %s\n", client.TerminalSafe(res.Name, false))
 		if res.InviteID != "" {
 			// The ID, which is a name and safe to print. NEVER the secret.
 			//

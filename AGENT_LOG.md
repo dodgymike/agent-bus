@@ -10701,3 +10701,8 @@ the tree.
 GATES — reviewer (opus): PASS with conditions (86c7d368 report; re-check after PLUGIN-3 edits).
 security (opus): PASS. SECURITY NOT SKIPPED: the change edits a `.go` file (`client/messages.go`,
 comments only), so the docs-and-tests carve-out does not apply.
+
+## 2026-11-02 — PLUGIN-8 (feature-runner)
+Agent names wrapped in `client.TerminalSafe(name, false)` in human output: `cmd/agent-busctl/enrol.go`, `whoami.go`, `agents.go` (name column width computed from the sanitised value). `--json` unchanged. Test `TestAgentNamesNeutralised` (`cmd/agent-busctl/agent_names_plugin8_test.go`), RED on HEAD 2d2c8ae, PASS after; covers agents table and whoami; enrol shares the one-line change but has no unit test (needs a live bus).
+Skipped: documentation tier (no contract or agent-facing surface change; output sanitisation only), paths: cmd/agent-busctl/{enrol,whoami,agents}.go. Security: NOT skipped.
+Gates: reviewer (sonnet) CHANGES-REQUIRED then PASS on the final diff (whoami.go pending-enrolment name sites 182/203/207 added); security (opus) PASS on the final diff.

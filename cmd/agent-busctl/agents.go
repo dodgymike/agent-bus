@@ -164,7 +164,8 @@ func agentTableWidth(lookupEnv func(string) (string, bool)) int {
 // drops both and then overruns — which is right: an id that does not fit is
 // printed in full and allowed to wrap, never cut.
 //
-// Nothing here sanitises the strings: client.Agents has already REJECTED the
+// Names also go through client.TerminalSafe here (PLUGIN-8). Otherwise nothing
+// here sanitises the strings: client.Agents has already REJECTED the
 // whole response if any id, name or timestamp contained anything a terminal
 // could act on (client/sanitize.go). Do not add a second, weaker check here;
 // add it there if it is ever missing.
@@ -182,7 +183,7 @@ func writeAgentTable(w io.Writer, agents []client.AgentSummary, budget int) {
 	for i, a := range agents {
 		enrolled[i] = shortTimestamp(a.EnrolledAt)
 		idW = maxInt(idW, len(a.AgentID))
-		nameW = maxInt(nameW, len(a.Name))
+		nameW = maxInt(nameW, len(client.TerminalSafe(a.Name, false)))
 		busW = maxInt(busW, len(a.BusID))
 		enrolledW = maxInt(enrolledW, len(enrolled[i]))
 	}
@@ -221,7 +222,7 @@ func writeAgentTable(w io.Writer, agents []client.AgentSummary, budget int) {
 
 	row(idHead, nameHead, busHead, enrolledHead)
 	for i, a := range agents {
-		row(a.AgentID, a.Name, a.BusID, enrolled[i])
+		row(a.AgentID, client.TerminalSafe(a.Name, false), a.BusID, enrolled[i])
 	}
 	fmt.Fprintf(w, "\n%s agent(s)\n", strconv.Itoa(len(agents)))
 }
