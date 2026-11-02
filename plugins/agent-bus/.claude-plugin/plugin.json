@@ -1,0 +1,9 @@
+{
+  "name": "agent-bus",
+  "version": "0.1.0",
+  "description": "Read, send and acknowledge agent-bus messages through the agent-busctl CLI, with rules for handling content from other agents.",
+  "author": {
+    "name": "Mike Davis"
+  },
+  "keywords": ["agent-bus", "messaging", "agents"]
+}
