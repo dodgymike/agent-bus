@@ -1,0 +1,478 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"time"
+)
+
+// Inbox: a NON-PARKING read of what is waiting, with the cursor advanced only
+// past what the caller says it delivered (PLUGIN-1).
+//
+// # Why this is not Watch with a short timeout
+//
+// Watch long-polls GET /v1/wait, and the bus admits ONE parked poll per agent:
+// a second one is refused (409 poll_active). A one-shot reader built on Watch
+// therefore fails whenever a `watch` is already running on the same identity.
+// Inbox reads GET /v1/messages (Read with Wait 0), which never parks and does
+// not take that slot (internal/hub/wait.go: History versus Wait), so it runs
+// beside a parked watch. It also returns at once on an empty inbox instead of
+// waiting out a poll timeout.
+//
+// # The cursor rule is Watch's rule
+//
+// The cursor moves only AFTER Deliver has returned nil, and only past the
+// messages the caller admitted. A Deliver error, a cursor-write error, a crash
+// between the two: in every case the stored position is where it was and the
+// same messages are read again next time. Delivery stays AT-LEAST-ONCE.
+// Advancing first would make it at-most-once and lose messages on a crash.
+//
+// Inbox NEVER acks. Reading a message is not receipt (AGENT_PROTOCOL.md); an
+// ack is a separate, explicit `agent-busctl ack`.
+//
+// # Committing a cursor for k of n messages
+//
+// The cursor is an OPAQUE server position (invariants 1 and 10). This client
+// cannot compute "the position after message k" from a batch, and must not try
+// by parsing the token or by ordering on Seq. When the caller admits fewer
+// messages than were read, Inbox RE-READS from the start of the page that holds
+// the first unadmitted message, with Limit set to the number of messages before
+// it, and uses the cursor the bus returns for that read. It commits that cursor
+// only if the re-read returned a prefix of the messages already delivered, in
+// order, by MessageID. Anything else (retention evicted the head of the page, or
+// the bus answered differently) falls back to the page start, which only ever
+// redelivers.
+//
+// # No compare-and-set
+//
+// Store.SetCursor has no compare-and-set. A concurrent writer of the same
+// (agent, bus) cursor — a `watch` that persists, or a second `inbox` — can
+// move it backwards. That REDELIVERS; it never skips. The seen-set below
+// suppresses most of those redeliveries.
+//
+// # The seen-set
+//
+// inbox-seen.json records the MessageIDs Inbox has delivered, per (agent, bus),
+// bounded. A message whose id is in it is counted in Duplicates and not shown
+// again. Ids are recorded only AFTER the cursor commit succeeds, so a failed
+// commit redelivers rather than being suppressed. The file fails OPEN like
+// cursors.json: a damaged or unreadable one is treated as empty, with a store
+// warning, and the only cost is a duplicate the caller already has to tolerate.
+
+// DefaultInboxLimit is the number of messages Inbox delivers when the caller
+// sets no Limit.
+const DefaultInboxLimit = 64
+
+// MaxInboxLimit is the largest Limit Inbox accepts. It equals MaxBatchLimit so
+// every read Inbox makes, including the commit re-read, is a legal bus request.
+const MaxInboxLimit = MaxBatchLimit
+
+// maxInboxReads bounds the reads one Inbox call makes, so a bus that reports
+// More for ever cannot keep it looping. 1 MiB batch bodies over 64 KiB maximum
+// bodies is 16 messages per read at worst; 256 messages need at most 16 reads,
+// and the margin covers pages that held only duplicates.
+const maxInboxReads = 64
+
+// InboxOptions configures Inbox.
+type InboxOptions struct {
+	// Limit is the most messages delivered by this call, 1..MaxInboxLimit.
+	// 0 means DefaultInboxLimit.
+	Limit int
+
+	// Peek reads and moves NOTHING: the stored cursor is not written and the
+	// seen-set is not updated. Deliver is still called, so a caller renders a
+	// peek exactly like a read.
+	Peek bool
+
+	// Admit decides how many of the read messages the caller will take, given
+	// them in delivery order. It returns k; the first k are passed to Deliver
+	// and the cursor is committed for exactly those k. A value outside
+	// [0, len(msgs)] is clamped. nil admits all of them.
+	//
+	// A caller whose Admit always returns 0 makes no progress: the first
+	// message is read again on every call.
+	Admit func(msgs []Message) int
+
+	// Deliver is handed the result BEFORE the cursor moves. If it returns an
+	// error, Inbox returns that error and moves nothing, so the same messages
+	// are read again next time. It is where a caller writes its output. nil
+	// means nothing is written before the commit.
+	Deliver func(InboxResult) error
+}
+
+// InboxResult is what one Inbox call read and delivered.
+//
+// The json tags are a contract surface (CONTRACTS-CLI.md, `inbox`).
+type InboxResult struct {
+	// Messages are the admitted messages, in delivery order, with duplicates
+	// already removed.
+	Messages []Message `json:"messages"`
+
+	// Rejected are messages the client refused on read (Batch.Rejected). Their
+	// bodies were discarded and the cursor moves past them, as it does for
+	// Watch. They are reported so that a batch of rejections does not look like
+	// an empty inbox. A rejection that lies after the committed position (the
+	// caller admitted fewer than were read) is reported again by the next call.
+	// Today Read verifies no signatures, so this is empty against a current bus.
+	Rejected []RejectedMessage `json:"rejected"`
+
+	// Duplicates is how many messages were read and not shown because their
+	// MessageID is in the seen-set or appeared earlier in this call.
+	Duplicates int `json:"duplicates"`
+
+	// Unread is how many messages were read but not admitted. They stay unread
+	// and come back on the next call.
+	Unread int `json:"unread"`
+
+	// More reports that the bus has messages beyond the ones read. Unread > 0
+	// or More means another call will return something.
+	More bool `json:"more"`
+
+	// Cursor is the position the store holds once this call succeeds: the new
+	// one after a read, the unchanged one after a peek. "" means the start of
+	// the retained window.
+	Cursor string `json:"cursor"`
+
+	// Peek echoes InboxOptions.Peek.
+	Peek bool `json:"peek"`
+}
+
+// inboxPage is one Read, with the position it started from.
+type inboxPage struct {
+	start string
+	batch Batch
+}
+
+// inboxSlot locates one visible message: page index and raw index in that
+// page's Messages.
+type inboxSlot struct {
+	page, raw int
+}
+
+// Inbox reads what is waiting from the stored cursor without parking, hands it
+// to opts.Deliver, and then commits the cursor for the admitted messages. See
+// the file comment for the full contract.
+func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, error) {
+	const op = "inbox"
+	res := InboxResult{Messages: []Message{}, Rejected: []RejectedMessage{}, Peek: opts.Peek}
+
+	limit := opts.Limit
+	switch {
+	case limit == 0:
+		limit = DefaultInboxLimit
+	case limit < 0 || limit > MaxInboxLimit:
+		return res, usagef(op, "use a limit between 1 and "+strconv.Itoa(MaxInboxLimit)+", or 0 for the default of "+strconv.Itoa(DefaultInboxLimit),
+			"limit %d is not between 1 and %d", limit, MaxInboxLimit)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	cred, err := c.credential()
+	if err != nil {
+		return res, err
+	}
+	agentID := cred.AgentID
+	busID, err := cursorBusID(cred)
+	if err != nil {
+		return res, err
+	}
+	start, err := c.store.Cursor(agentID, busID)
+	if err != nil {
+		return res, err
+	}
+	res.Cursor = start
+
+	seen := c.store.inboxSeen(agentID, busID)
+
+	// Drain: read pages until the limit is met, the bus says there is no more,
+	// or a page makes no progress.
+	var (
+		pages   []inboxPage
+		visible []Message
+		slots   []inboxSlot
+	)
+	cursor := start
+	for reads := 0; ; reads++ {
+		if reads == maxInboxReads {
+			res.More = true
+			break
+		}
+		b, rerr := c.Read(ctx, ReadOptions{Cursor: cursor, Limit: limit - len(visible)})
+		if rerr != nil {
+			return res, rerr
+		}
+		p := len(pages)
+		pages = append(pages, inboxPage{start: cursor, batch: b})
+		res.Rejected = append(res.Rejected, b.Rejected...)
+		for j, m := range b.Messages {
+			if seen[m.MessageID] {
+				res.Duplicates++
+				continue
+			}
+			seen[m.MessageID] = true
+			visible = append(visible, m)
+			slots = append(slots, inboxSlot{page: p, raw: j})
+		}
+		res.More = b.More
+		progressed := b.Cursor != "" && b.Cursor != cursor
+		if progressed {
+			cursor = b.Cursor
+		}
+		if !b.More || !progressed || len(visible) >= limit {
+			break
+		}
+	}
+
+	k := len(visible)
+	if opts.Admit != nil {
+		k = opts.Admit(append([]Message(nil), visible...))
+		if k < 0 {
+			k = 0
+		}
+		if k > len(visible) {
+			k = len(visible)
+		}
+	}
+	res.Messages = append(res.Messages, visible[:k]...)
+	res.Unread = len(visible) - k
+
+	commit := cursor
+	if k < len(visible) && !opts.Peek {
+		commit, err = c.inboxCommitCursor(ctx, pages, slots[k])
+		if err != nil {
+			return res, err
+		}
+	}
+	if opts.Peek {
+		commit = start
+	}
+	res.Cursor = commit
+
+	if opts.Deliver != nil {
+		if derr := opts.Deliver(res); derr != nil {
+			res.Cursor = start
+			return res, derr
+		}
+	}
+	if opts.Peek {
+		return res, nil
+	}
+
+	if commit != start {
+		if serr := c.store.SetCursor(agentID, busID, commit); serr != nil {
+			res.Cursor = start
+			return res, serr
+		}
+	}
+
+	if len(res.Messages) > 0 {
+		ids := make([]string, 0, len(res.Messages))
+		for _, m := range res.Messages {
+			ids = append(ids, m.MessageID)
+		}
+		if serr := c.store.recordInboxSeen(agentID, busID, ids); serr != nil {
+			// The cursor is already past these messages, so nothing is lost:
+			// the seen-set only suppresses redeliveries. Warn and succeed.
+			c.store.warnf("could not record delivered message ids in %s (%v); a later redelivery of them will not be suppressed",
+				c.store.inboxSeenPath(), serr)
+		}
+	}
+	return res, nil
+}
+
+// inboxCommitCursor returns the position just before the first unadmitted
+// message, which lives at slot. See the file comment.
+func (c *Client) inboxCommitCursor(ctx context.Context, pages []inboxPage, slot inboxSlot) (string, error) {
+	pg := pages[slot.page]
+	if slot.raw == 0 {
+		return pg.start, nil
+	}
+	b, err := c.Read(ctx, ReadOptions{Cursor: pg.start, Limit: slot.raw})
+	if err != nil {
+		return "", err
+	}
+	want := pg.batch.Messages[:slot.raw]
+	if len(b.Messages) == 0 || len(b.Messages) > len(want) || b.Cursor == "" {
+		return pg.start, nil
+	}
+	for i, m := range b.Messages {
+		if m.MessageID != want[i].MessageID {
+			return pg.start, nil
+		}
+	}
+	return b.Cursor, nil
+}
+
+// The seen-set file. Same atomic save and ownership-token lock as
+// cursors.json, with its own file and lock (store.go, storeFile).
+const (
+	inboxSeenFileName     = "inbox-seen.json"
+	inboxSeenLockFileName = "inbox-seen.lock"
+
+	// inboxSeenFormatVersion is this file's own schema version. A file with
+	// any other version is ignored with a warning, like cursors.json.
+	inboxSeenFormatVersion = 1
+
+	// maxInboxSeenIDs bounds the ids kept per (agent, bus). The oldest are
+	// dropped first. It is four times MaxInboxLimit, so the ids of the last
+	// few full reads survive.
+	maxInboxSeenIDs = 1024
+
+	// maxInboxSeenKeys bounds the (agent, bus) records in the file; the
+	// least recently updated is evicted.
+	maxInboxSeenKeys = 64
+
+	// maxInboxSeenIDLen bounds one stored id. A server-minted message id is
+	// far shorter; a longer value is not one the bus issued.
+	maxInboxSeenIDLen = 256
+)
+
+var inboxSeenFile = storeFile{
+	op:       "inbox seen-set",
+	name:     inboxSeenFileName,
+	lockName: inboxSeenLockFileName,
+	what:     "the inbox seen-set file",
+	lockWhat: "the inbox seen-set lock",
+	busyWhat: "the inbox seen-set file",
+}
+
+type inboxSeenRecord struct {
+	AgentID   string   `json:"agent_id"`
+	BusID     string   `json:"bus_id"`
+	IDs       []string `json:"message_ids"`
+	UpdatedAt string   `json:"updated_at"`
+}
+
+type inboxSeenData struct {
+	Version int               `json:"version"`
+	Records []inboxSeenRecord `json:"records"`
+}
+
+func (s *Store) inboxSeenPath() string { return filepath.Join(s.dir, inboxSeenFileName) }
+
+// inboxSeen returns the recorded ids for (agentID, busID) as a set. It never
+// fails: a missing file is empty, and a damaged one is empty with a warning.
+func (s *Store) inboxSeen(agentID, busID string) map[string]bool {
+	set := map[string]bool{}
+	d, ok := s.loadInboxSeen()
+	if !ok {
+		return set
+	}
+	for _, rec := range d.Records {
+		if rec.AgentID != agentID || rec.BusID != busID {
+			continue
+		}
+		for _, id := range rec.IDs {
+			set[id] = true
+		}
+	}
+	return set
+}
+
+// recordInboxSeen appends ids to the (agentID, busID) record under the lock,
+// keeping the newest maxInboxSeenIDs.
+func (s *Store) recordInboxSeen(agentID, busID string, ids []string) error {
+	release, err := s.lockFile(inboxSeenFile)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s.sweepTempFiles(inboxSeenFile)
+
+	d, ok := s.loadInboxSeen()
+	if !ok {
+		d = inboxSeenData{}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	i := -1
+	for j := range d.Records {
+		if d.Records[j].AgentID == agentID && d.Records[j].BusID == busID {
+			i = j
+			break
+		}
+	}
+	if i < 0 {
+		d.Records = append(d.Records, inboxSeenRecord{AgentID: agentID, BusID: busID})
+		i = len(d.Records) - 1
+	}
+	rec := &d.Records[i]
+	have := make(map[string]bool, len(rec.IDs))
+	for _, id := range rec.IDs {
+		have[id] = true
+	}
+	for _, id := range ids {
+		if id == "" || len(id) > maxInboxSeenIDLen || have[id] {
+			continue
+		}
+		have[id] = true
+		rec.IDs = append(rec.IDs, id)
+	}
+	if len(rec.IDs) > maxInboxSeenIDs {
+		rec.IDs = append([]string(nil), rec.IDs[len(rec.IDs)-maxInboxSeenIDs:]...)
+	}
+	rec.UpdatedAt = now
+
+	if len(d.Records) > maxInboxSeenKeys {
+		sort.SliceStable(d.Records, func(a, b int) bool {
+			return seenUpdatedAt(d.Records[a]).Before(seenUpdatedAt(d.Records[b]))
+		})
+		d.Records = append([]inboxSeenRecord(nil), d.Records[len(d.Records)-maxInboxSeenKeys:]...)
+	}
+	d.Version = inboxSeenFormatVersion
+	return s.saveJSON(inboxSeenFile, d)
+}
+
+func seenUpdatedAt(rec inboxSeenRecord) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, rec.UpdatedAt)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// loadInboxSeen reads the seen-set file. ok is false when nothing usable is
+// there, which is not an error. Oversized or empty ids and over-long records
+// are dropped on load, so a hand-edited file cannot grow memory without bound.
+func (s *Store) loadInboxSeen() (inboxSeenData, bool) {
+	b, err := os.ReadFile(s.inboxSeenPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return inboxSeenData{Version: inboxSeenFormatVersion}, true
+	}
+	if err != nil {
+		s.warnf("cannot read the inbox seen-set file %s (%v); duplicates already delivered by `inbox` may be shown again", s.inboxSeenPath(), err)
+		return inboxSeenData{}, false
+	}
+	var d inboxSeenData
+	if err := json.Unmarshal(b, &d); err != nil {
+		s.warnf("the inbox seen-set file %s is not valid JSON; ignoring it, so duplicates already delivered by `inbox` may be shown again", s.inboxSeenPath())
+		return inboxSeenData{}, false
+	}
+	if d.Version != inboxSeenFormatVersion {
+		s.warnf("the inbox seen-set file %s is format version %d and this build understands version %d; ignoring it",
+			s.inboxSeenPath(), d.Version, inboxSeenFormatVersion)
+		return inboxSeenData{}, false
+	}
+	if len(d.Records) > maxInboxSeenKeys {
+		d.Records = d.Records[len(d.Records)-maxInboxSeenKeys:]
+	}
+	for i := range d.Records {
+		ids := d.Records[i].IDs[:0]
+		for _, id := range d.Records[i].IDs {
+			if id != "" && len(id) <= maxInboxSeenIDLen {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) > maxInboxSeenIDs {
+			ids = ids[len(ids)-maxInboxSeenIDs:]
+		}
+		d.Records[i].IDs = ids
+	}
+	return d, true
+}
