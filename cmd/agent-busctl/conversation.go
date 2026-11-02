@@ -240,7 +240,7 @@ func emitConversationResult(env *cliEnv, res client.ConversationResult) error {
 		fmt.Fprintf(w, "created %s\n", res.ConversationID)
 		fmt.Fprintf(w, "  creator    %s\n", res.Creator)
 		if res.Name != "" {
-			fmt.Fprintf(w, "  name       %s\n", res.Name)
+			fmt.Fprintf(w, "  name       %s\n", client.TerminalSafe(res.Name, false))
 		}
 		fmt.Fprintf(w, "  recipients %s\n", strings.Join(res.Recipients, ", "))
 		fmt.Fprintf(w, "  created_at %s\n", res.CreatedAt)
@@ -548,7 +548,7 @@ func emitMembershipChangeResult(env *cliEnv, res client.MembershipChangeResult) 
 		fmt.Fprintf(w, "membership changed %s\n", res.ConversationID)
 		fmt.Fprintf(w, "  creator    %s\n", res.Creator)
 		if res.Name != "" {
-			fmt.Fprintf(w, "  name       %s\n", res.Name)
+			fmt.Fprintf(w, "  name       %s\n", client.TerminalSafe(res.Name, false))
 		}
 		fmt.Fprintf(w, "  recipients %s\n", strings.Join(res.Recipients, ", "))
 		if len(res.Skipped) > 0 {

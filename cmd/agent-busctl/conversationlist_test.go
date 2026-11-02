@@ -180,3 +180,53 @@ func TestConversationShow(t *testing.T) {
 		}
 	})
 }
+
+// TestConversationListNeutralisesName is PLUGIN-4's proof: a conversation name is
+// sender-chosen free text, so the human output of list and show must not carry
+// ESC, other control characters or bidi overrides, while --json is unchanged.
+func TestConversationListNeutralisesName(t *testing.T) {
+	const hostile = "evil\x1b[2J\x07\u202elive\r\u009bx"
+	const showID = stubConvMineConversation
+	rec := map[string]interface{}{
+		"conversation_id": showID,
+		"name":            hostile,
+		"creator":         stubConvSelf,
+		"recipients":      []string{stubConvSelf, "bus-x.bob-1"},
+		"created_at":      "2026-09-19T10:00:00Z",
+	}
+	list := map[string]interface{}{"conversations": []map[string]interface{}{rec}, "count": 1}
+
+	bad := func(s string) bool {
+		return strings.ContainsAny(s, "\x1b\x07\r\u009b\u202e")
+	}
+	for _, args := range [][]string{
+		{"conversation", "list"},
+		{"conversation", "show", showID},
+	} {
+		bus := convReadBus(t, list, showID, rec)
+		res := bus.run(t, "", true, false, args...)
+		if res.Code != client.ExitOK {
+			t.Fatalf("%v exit = %d; stderr=%q", args, res.Code, res.Stderr)
+		}
+		if bad(res.Stdout) {
+			t.Fatalf("%v human output carries a control/bidi character: %q", args, res.Stdout)
+		}
+		if !strings.Contains(res.Stdout, "evil") || !strings.Contains(res.Stdout, "live") {
+			t.Fatalf("%v human output lost the visible name text: %q", args, res.Stdout)
+		}
+		// --json keeps the raw name (json-escaped), unchanged.
+		jargs := append(append([]string{}, args...), "--json")
+		jres := convReadBus(t, list, showID, rec).run(t, "", false, false, jargs...)
+		var m map[string]interface{}
+		if err := json.Unmarshal([]byte(jres.Stdout), &m); err != nil {
+			t.Fatalf("%v --json not JSON: %v", jargs, err)
+		}
+		got := m["name"]
+		if got == nil {
+			got = m["conversations"].([]interface{})[0].(map[string]interface{})["name"]
+		}
+		if got != hostile {
+			t.Fatalf("%v --json name = %q, want raw %q", jargs, got, hostile)
+		}
+	}
+}

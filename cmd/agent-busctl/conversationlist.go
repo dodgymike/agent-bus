@@ -79,7 +79,7 @@ func runConversationList(ctx context.Context, env *cliEnv, args []string) error 
 		}
 		fmt.Fprintf(w, "%d conversation(s)\n", res.Count)
 		for _, cv := range res.Conversations {
-			name := cv.Name
+			name := client.TerminalSafe(cv.Name, false)
 			if name == "" {
 				name = "(no name)"
 			}
@@ -163,7 +163,7 @@ func runConversationShow(ctx context.Context, env *cliEnv, args []string) error 
 		fmt.Fprintf(w, "conversation %s\n", res.ConversationID)
 		fmt.Fprintf(w, "  creator    %s\n", res.Creator)
 		if res.Name != "" {
-			fmt.Fprintf(w, "  name       %s\n", res.Name)
+			fmt.Fprintf(w, "  name       %s\n", client.TerminalSafe(res.Name, false))
 		}
 		fmt.Fprintf(w, "  recipients %s\n", strings.Join(res.Recipients, ", "))
 		fmt.Fprintf(w, "  created_at %s\n", res.CreatedAt)

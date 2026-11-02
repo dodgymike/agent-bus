@@ -10589,3 +10589,15 @@ entries, all under `SPEC.md` or `SPEC/**` — confirmed by filtering the status 
 outside those two prefixes (none found). Not committed; left for the integrator.
 
 security — SKIPPED under the docs-and-tests carve-out; paths: SPEC.md, SPEC/, AGENT_LOG.md.
+
+## 2026-11-02 — PLUGIN-4: neutralise conversation name in human output (feature-runner)
+
+Conversation `name` is sender-chosen free text (<=128 bytes). Human output of `conversation list`
+(conversationlist.go), `conversation show` (conversationlist.go) and the create / membership-change
+emitters (conversation.go) printed it raw. Each now passes it through `client.TerminalSafe(name, false)`.
+`--json` is unchanged. Invariants read: 7 (CLI surface). Proof:
+`go test -race -run "^TestConversationListNeutralisesName$" ./cmd/agent-busctl` — RED on HEAD (name
+printed with ESC/BEL/CR/U+202E/U+009B), PASS after (proof-check verdict=PASS). `go test -race
+./cmd/agent-busctl ./client` ok. Files: cmd/agent-busctl/conversationlist.go, conversation.go,
+conversationlist_test.go. Not changed: enrol.go:230 / whoami.go:142 print the AGENT name (follow-up).
+GATES: reviewer + security required (terminal-escape channel); no skip. No commit by this agent.
