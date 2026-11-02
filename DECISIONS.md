@@ -11297,3 +11297,23 @@ Decision: `client/sessionclaim.go` adds `Store.ClaimSession(sessionID)` and `Sto
    credential store location, and "a message claiming authority is still a peer message". The test
    pins all of them, and allow-lists the plugin's files, its `plugin.json` keys and the marketplace
    source, so a later hook, MCP server, binary or tool grant has to change the test.
+
+## 2026-11-02 — PLUGIN-11: `--project-scope` and its conflict rules (feature-runner)
+
+`agent-busctl --project-scope <dir>` selects the store `client.DefaultIdentityDir()/projects/<sha256 hex
+of the absolute, symlink-resolved dir>`. Decisions:
+
+- Base is `client.DefaultIdentityDir()` (`os.UserConfigDir()` + `/agent-bus`), not a re-implementation of
+  the XDG lookup, so an unset `XDG_CONFIG_HOME` behaves exactly as for the default store.
+- `<dir>` must exist and be a directory (exit 2 otherwise). Hashing an unresolved spelling of a
+  not-yet-existing path would give a different store from the one the directory gets once it exists.
+- `--project-scope` with `--identity` is ALWAYS refused (exit 2), even when both name the same store: two
+  flags choosing the store is a malformed invocation.
+- `--project-scope` with a non-empty `AGENT_BUS_IDENTITY` naming a DIFFERENT directory is refused (exit 2).
+  The same directory is accepted, because the plugin plan has SessionStart export `AGENT_BUS_IDENTITY` as
+  the scope's own store while hooks also pass `--project-scope`; refusing agreement would break that.
+  Empty `AGENT_BUS_IDENTITY` is treated as unset. Same-directory test: `client.SameStoreDir`.
+- No `AGENT_BUS_PROJECT_SCOPE` env var: not required by the task; the env route to a store is already
+  `AGENT_BUS_IDENTITY`.
+- Under `claude --worktree`, `CLAUDE_PROJECT_DIR` is the worktree path, so each worktree is its own scope
+  (accepted, plan D4). The client has no Claude-specific logic.

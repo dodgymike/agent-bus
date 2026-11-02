@@ -35,10 +35,23 @@ type globals struct {
 	// path the easy path (invariant 11).
 	busFingerprint string
 
-	identity string
-	as       string
-	json     bool
-	timeout  time.Duration
+	identity trackedString
+
+	// projectScope selects a per-directory credential store
+	// (client.ProjectScopeDir) instead of --identity. PLUGIN-11. Given
+	// together with --identity it is refused, and given with an
+	// AGENT_BUS_IDENTITY naming a DIFFERENT directory it is refused too —
+	// see resolveIdentityDir.
+	//
+	// Both are trackedString so a flag GIVEN WITH AN EMPTY VALUE
+	// (`--project-scope "$UNSET_VAR"`) is told apart from an absent one. An
+	// empty --project-scope read as "absent" would fall back to the global
+	// store with no error and enrol every such project under one identity.
+	projectScope trackedString
+
+	as      string
+	json    bool
+	timeout time.Duration
 
 	// persistSession caches the session token on disk so the NEXT process
 	// reuses it. GLOBAL because the whole point is that it applies to every
@@ -58,12 +71,36 @@ func (g *globals) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.bus, "bus", g.bus, "base URL of the bus (env "+client.EnvBusURL+")")
 	fs.StringVar(&g.busFingerprint, "bus-fingerprint", g.busFingerprint,
 		"SHA-256 of the bus's TLS certificate, 64 lowercase hex, from the invite (env "+client.EnvBusFingerprint+")")
-	fs.StringVar(&g.identity, "identity", g.identity, "credential store DIRECTORY (env "+client.EnvIdentityDir+")")
+	fs.Var(&g.identity, "identity", "credential store DIRECTORY (env "+client.EnvIdentityDir+")")
+	fs.Var(&g.projectScope, "project-scope",
+		"use the credential store for this project DIRECTORY, under the config dir; conflicts with --identity")
 	fs.StringVar(&g.as, "as", g.as, "act as this stored identity without changing the stored selection (env "+client.EnvAgentID+")")
 	fs.BoolVar(&g.json, "json", g.json, "machine-readable JSON on stdout")
 	fs.DurationVar(&g.timeout, "timeout", g.timeout, "bound one operation, e.g. 30s (env "+client.EnvTimeout+")")
 	fs.BoolVar(&g.persistSession, "persist-session", g.persistSession,
 		"cache the session token in the credential store so the next process reuses it; WRITES A BEARER TOKEN TO DISK (env "+client.EnvPersistSession+")")
+}
+
+// trackedString is a string flag that also records whether it was given at
+// all, so `--flag ""` is not mistaken for an absent flag. It is registered by
+// pointer on every flag set, so a value the root set parsed survives
+// registration on a subcommand's set.
+type trackedString struct {
+	val string
+	set bool
+}
+
+func (t *trackedString) String() string {
+	if t == nil {
+		return ""
+	}
+	return t.val
+}
+
+func (t *trackedString) Set(v string) error {
+	t.val = v
+	t.set = true
+	return nil
 }
 
 // cliEnv is what a subcommand is handed: the resolved globals, the renderer,
@@ -100,7 +137,11 @@ func (e *cliEnv) client() (*client.Client, error) {
 	cfg := client.DefaultConfig()
 	cfg.BusURL = e.g.bus
 	cfg.BusFingerprint = e.g.busFingerprint
-	cfg.IdentityDir = e.g.identity
+	identityDir, err := e.resolveIdentityDir()
+	if err != nil {
+		return nil, err
+	}
+	cfg.IdentityDir = identityDir
 	cfg.AgentID = e.g.as
 	cfg.PersistSession = e.g.persistSession
 	switch {
@@ -122,7 +163,7 @@ func (e *cliEnv) client() (*client.Client, error) {
 		// withDefaults fills in DefaultTimeout if the environment says nothing.
 		cfg.Timeout = 0
 	}
-	cfg, err := cfg.ApplyEnv(e.lookupEnv)
+	cfg, err = cfg.ApplyEnv(e.lookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -139,6 +180,46 @@ func (e *cliEnv) client() (*client.Client, error) {
 	}
 	e.lastClient = c
 	return c, nil
+}
+
+// resolveIdentityDir returns the credential store directory the globals name,
+// or "" to let ApplyEnv and client.New fall back to AGENT_BUS_IDENTITY and then
+// the default store.
+//
+// --project-scope <dir> selects client.ProjectScopeDir(<dir>). It is REFUSED,
+// exit 2, when:
+//   - --identity is also given, whatever it names: two flags each choosing the
+//     store is a malformed invocation, and picking one silently would put a
+//     private key in a store the caller did not expect;
+//   - AGENT_BUS_IDENTITY is set (non-empty) and names a DIFFERENT directory.
+//     The same directory is accepted, because a caller that exported the
+//     scope's own path (the plugin's SessionStart hook does this) and also
+//     passes --project-scope is consistent, not conflicting.
+func (e *cliEnv) resolveIdentityDir() (string, error) {
+	if !e.g.projectScope.set {
+		return e.g.identity.val, nil
+	}
+	if e.g.identity.set {
+		return "", &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl",
+			Message: "--project-scope and --identity both choose the credential store; pass one",
+			Remedy:  "drop --identity to use the project's store, or drop --project-scope to use the named directory",
+		}
+	}
+	dir, err := client.ProjectScopeDir(e.g.projectScope.val)
+	if err != nil {
+		return "", err
+	}
+	if v, ok := e.lookupEnv(client.EnvIdentityDir); ok && strings.TrimSpace(v) != "" && !client.SameStoreDir(v, dir) {
+		return "", &client.Error{
+			Kind:    client.KindUsage,
+			Op:      "agent-busctl",
+			Message: fmt.Sprintf("--project-scope selects %s but %s names a different store, %s", dir, client.EnvIdentityDir, v),
+			Remedy:  "unset " + client.EnvIdentityDir + ", or drop --project-scope",
+		}
+	}
+	return dir, nil
 }
 
 // command is one subcommand.
@@ -404,6 +485,12 @@ FLAGS (accepted before or after the command)
                     the bus's TLS certificate, as 64 lowercase
                     hex characters, from the invite           (env ` + client.EnvBusFingerprint + `)
   --identity <dir>  credential store DIRECTORY, not an agent  (env ` + client.EnvIdentityDir + `)
+  --project-scope <dir>
+                    use the store for this project directory:
+                    <config dir>/agent-bus/projects/<sha256 of
+                    the resolved path>. Refused (exit 2) with
+                    --identity, or with an ` + client.EnvIdentityDir + `
+                    naming a different directory
   --as <agent-id>   act as a stored identity for this command
                     only, without changing the selection      (env ` + client.EnvAgentID + `)
   --json            machine-readable JSON on stdout

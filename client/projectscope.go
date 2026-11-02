@@ -1,0 +1,116 @@
+package client
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ProjectScopesSubdir is the directory, under DefaultIdentityDir, that holds
+// one credential store per project directory (PLUGIN-11).
+const ProjectScopesSubdir = "projects"
+
+// ProjectScopeDir returns the credential store directory for the project
+// directory projectDir:
+//
+//	DefaultIdentityDir()/projects/<sha256 hex of the absolute, symlink-resolved projectDir>
+//
+// On Linux that is $XDG_CONFIG_HOME/agent-bus/projects/<hex>, falling back to
+// ~/.config exactly as the default store does, because the base is
+// DefaultIdentityDir and nothing else.
+//
+// projectDir must name an EXISTING directory. It is resolved with
+// filepath.Abs and then filepath.EvalSymlinks before it is hashed, so a
+// symlink and its target, or a relative and an absolute spelling, select the
+// SAME store. A path that does not exist is refused rather than hashed as
+// spelled: hashing the unresolved spelling would give a different store from
+// the one the same directory gets once it exists, and two stores for one
+// project means two identities for one project.
+//
+// The store is NOT inside projectDir. Private keys beside a working tree get
+// committed; that is the reason DefaultIdentityDir is never in the repository,
+// and the same reason holds here.
+//
+// This function only computes the path. OpenStore creates it (0700, with every
+// missing parent also created 0700) when the client first opens it.
+func ProjectScopeDir(projectDir string) (string, error) {
+	base, err := DefaultIdentityDir()
+	if err != nil {
+		return "", err
+	}
+	return projectScopeDirUnder(base, projectDir)
+}
+
+// projectScopeDirUnder is ProjectScopeDir with the base store directory
+// supplied, so it can be tested without touching the process environment.
+func projectScopeDirUnder(base, projectDir string) (string, error) {
+	resolved, err := resolveProjectDir(projectDir)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(resolved))
+	return filepath.Join(base, ProjectScopesSubdir, hex.EncodeToString(sum[:])), nil
+}
+
+// resolveProjectDir returns the absolute, symlink-resolved, cleaned form of
+// projectDir, refusing anything that is not an existing directory.
+func resolveProjectDir(projectDir string) (string, error) {
+	if strings.TrimSpace(projectDir) == "" {
+		return "", usagef("project-scope", "pass --project-scope <dir> naming an existing directory", "--project-scope needs a directory")
+	}
+	abs, err := filepath.Abs(projectDir)
+	if err != nil {
+		return "", wrapError(KindUsage, "project-scope",
+			"cannot make --project-scope "+projectDir+" absolute",
+			"pass an absolute path to an existing directory", err)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", wrapError(KindUsage, "project-scope",
+			"--project-scope "+projectDir+" cannot be resolved",
+			"pass a path to an EXISTING directory; the store is keyed on its resolved path", err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", wrapError(KindUsage, "project-scope",
+			"cannot stat --project-scope "+projectDir,
+			"pass a path to an existing directory", err)
+	}
+	if !info.IsDir() {
+		return "", usagef("project-scope", "pass the project DIRECTORY, not a file inside it",
+			"--project-scope %s is not a directory", projectDir)
+	}
+	return filepath.Clean(resolved), nil
+}
+
+// SameStoreDir reports whether a and b name the same directory. Each side is
+// made absolute and, when it exists, symlink-resolved; a side that does not
+// exist yet is compared by its cleaned absolute spelling. Existing directories
+// are additionally compared with os.SameFile, which catches bind mounts and
+// other aliases EvalSymlinks does not see.
+func SameStoreDir(a, b string) bool {
+	ca, aerr := canonicalStoreDir(a)
+	cb, berr := canonicalStoreDir(b)
+	if aerr != nil || berr != nil {
+		return false
+	}
+	if ca == cb {
+		return true
+	}
+	ia, aerr := os.Stat(ca)
+	ib, berr := os.Stat(cb)
+	return aerr == nil && berr == nil && os.SameFile(ia, ib)
+}
+
+func canonicalStoreDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil {
+		return filepath.Clean(resolved), nil
+	}
+	return filepath.Clean(abs), nil
+}
