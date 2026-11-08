@@ -60,13 +60,14 @@ func TestStatusCommandJSONShape(t *testing.T) {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		if want := "enrolment,health,info,ok"; strings.Join(keys, ",") != want {
+		if want := "client_version,enrolment,health,info,ok"; strings.Join(keys, ",") != want {
 			t.Fatalf("top-level keys = %v, want %s", keys, want)
 		}
 
 		var body struct {
-			OK     bool `json:"ok"`
-			Health struct {
+			OK            bool   `json:"ok"`
+			ClientVersion string `json:"client_version"`
+			Health        struct {
 				Status string `json:"status"`
 			} `json:"health"`
 			Info struct {
@@ -142,4 +143,51 @@ func TestStatusCommandJSONShape(t *testing.T) {
 			t.Errorf("exit %d, want %d\nstdout: %s\nstderr: %s", code, client.ExitNetwork, out, errOut)
 		}
 	})
+}
+
+// TestStatusReportsClientVersion pins that `status` reports this binary's own
+// version as client_version, in human and --json output, defaulting to "unversioned",
+// and that the value is read at run time and settable by -ldflags -X.
+func TestStatusReportsClientVersion(t *testing.T) {
+	url, pin := newStatusBus(t, httpapi.New(httpapi.Options{Identity: httpapi.StaticIdentity("bus-status"), Version: "v1.2.3-test"}))
+	base := []string{"--identity", t.TempDir(), "--bus", url, "--bus-fingerprint", pin, "status"}
+
+	jsonVersion := func(t *testing.T, out string) string {
+		t.Helper()
+		var b struct {
+			ClientVersion *string `json:"client_version"`
+		}
+		if err := json.Unmarshal([]byte(out), &b); err != nil || b.ClientVersion == nil {
+			t.Fatalf("no client_version in %q (err %v)", out, err)
+		}
+		return *b.ClientVersion
+	}
+
+	if version != "unversioned" {
+		t.Fatalf("default version = %q, want unversioned", version)
+	}
+	code, out, errOut := runStatusCLI(t, append(base, "--json")...)
+	if code != client.ExitOK {
+		t.Fatalf("exit %d: %s %s", code, out, errOut)
+	}
+	if got := jsonVersion(t, out); got != "unversioned" {
+		t.Fatalf("json client_version = %q, want unversioned", got)
+	}
+	_, human, _ := runStatusCLI(t, base...)
+	if !strings.Contains(human, "client    unversioned\n") {
+		t.Fatalf("human output lacks client version line:\n%s", human)
+	}
+
+	// Read at run time, so a linker-set value is what is reported.
+	old := version
+	version = "v9.9.9-override"
+	t.Cleanup(func() { version = old })
+	_, out, _ = runStatusCLI(t, append(base, "--json")...)
+	if got := jsonVersion(t, out); got != "v9.9.9-override" {
+		t.Fatalf("json client_version = %q after override", got)
+	}
+	_, human, _ = runStatusCLI(t, base...)
+	if !strings.Contains(human, "client    v9.9.9-override\n") {
+		t.Fatalf("human output lacks overridden version:\n%s", human)
+	}
 }

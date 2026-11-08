@@ -1019,14 +1019,19 @@ one you pinned is refused before the request is ever sent, exactly as in
 [The bus's certificate is pinned](#the-buss-certificate-is-pinned) above. Skipping the session does
 not relax the certificate check.
 
-**Output.** Human: one line each for bus, health, version, uptime and enrolment policy. `--json`:
+**Output.** Human: one line each for bus, health, version, client, uptime and enrolment policy. `--json`:
 
 ```json
-{"health":{"status":"ok"},
+{"client_version":"unversioned",
+ "health":{"status":"ok"},
  "info":{"bus_id":"bus-x","version":"…","uptime_seconds":123.4,"discovery":"/v1/discovery"},
  "enrolment":{"invite_required":true,"invite_accepted":true},
  "ok":true}
 ```
+
+**`client_version` is the version of the `agent-busctl` binary you are running** (`info.version` is the
+bus's). It is `unversioned` unless the binary was built with `-ldflags "-X main.version=<v>"`; the human line
+is `client    <v>`.
 
 **There is no `bus_url` field anywhere in this shape.** The command does not echo back the `--bus`
 value you gave it; what it reports is what the bus itself said about itself.

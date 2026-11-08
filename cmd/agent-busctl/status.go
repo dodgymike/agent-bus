@@ -26,8 +26,9 @@ WHAT IT DOES
   pinned TLS — a bus presenting a different certificate is not contacted.
 
 OUTPUT
-  Human: one line each for bus, health, version, uptime and enrolment.
-  --json: {"health":{"status":…},"info":{"bus_id":…,"version":…,
+  Human: one line each for bus, health, version, client (this binary's own
+  version, "unversioned" unless set at build time), uptime and enrolment.
+  --json: {"client_version":…,"health":{"status":…},"info":{"bus_id":…,"version":…,
   "uptime_seconds":…,"discovery":…},"enrolment":{"invite_required":…,
   "invite_accepted":…},"ok":true}
 
@@ -52,9 +53,10 @@ type statusEnrolment struct {
 
 // statusResult is the JSON shape of `status`. Emit adds "ok".
 type statusResult struct {
-	Health    client.HealthStatus `json:"health"`
-	Info      client.BusInfo      `json:"info"`
-	Enrolment statusEnrolment     `json:"enrolment"`
+	ClientVersion string              `json:"client_version"`
+	Health        client.HealthStatus `json:"health"`
+	Info          client.BusInfo      `json:"info"`
+	Enrolment     statusEnrolment     `json:"enrolment"`
 }
 
 func runStatus(ctx context.Context, env *cliEnv, args []string) error {
@@ -89,8 +91,9 @@ func runStatus(ctx context.Context, env *cliEnv, args []string) error {
 	}
 
 	res := statusResult{
-		Health: health,
-		Info:   info,
+		ClientVersion: version,
+		Health:        health,
+		Info:          info,
 		Enrolment: statusEnrolment{
 			InviteRequired: doc.Enrolment.InviteRequired,
 			InviteAccepted: doc.Enrolment.InviteAccepted,
@@ -103,6 +106,7 @@ func runStatus(ctx context.Context, env *cliEnv, args []string) error {
 		fmt.Fprintf(w, "bus       %s\n", client.TerminalSafe(info.BusID, false))
 		fmt.Fprintf(w, "health    %s\n", client.TerminalSafe(health.Status, false))
 		fmt.Fprintf(w, "version   %s\n", client.TerminalSafe(info.Version, false))
+		fmt.Fprintf(w, "client    %s\n", client.TerminalSafe(version, false))
 		fmt.Fprintf(w, "uptime    %s\n", time.Duration(info.UptimeSeconds*float64(time.Second)).Round(time.Second))
 		var policy string
 		switch {

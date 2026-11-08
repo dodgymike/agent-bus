@@ -931,6 +931,16 @@ in this package uses — built once, by `newHTTPClient` in `client/transport.go`
 trust-on-first-use (invariant 11): a bus presenting a certificate outside the caller's accept-set
 is refused before the request is sent, exactly as for an authenticated call.
 
+### `agent-busctl status` client version (`PLUGIN-13`, 2026-11-02)
+
+`cmd/agent-busctl/main.go` declares `var version = "unversioned"`, settable with
+`go build -ldflags "-X main.version=<v>"`. `status` reports it as `client_version` in `--json`
+(top-level, beside `health`/`info`/`enrolment`/`ok`) and as a `client    <v>` line in human output.
+It is the CLI binary's version, distinct from `info.version` (the bus's). The default is
+`unversioned`, not `dev`: the no-prompt guard bans a `"dev"` literal in this package. The Dockerfile
+already builds `agent-busctl` with `-X main.version=${VERSION}` (default build arg `dev`); a build
+with no ldflags reports `unversioned`.
+
 ### Exported API
 
 ```go

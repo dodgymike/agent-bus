@@ -10746,3 +10746,9 @@ Note: the Write tool decoded `\u` escapes in Go string literals into raw bidi ch
 Documentation tier: done by feature-runner within the task boundary (DECISIONS.md entry, godoc). No CONTRACTS-*.md or AGENT_PROTOCOL.md change: no route, flag, env var, on-disk format or CLI subcommand changed. The `inbox --hook-context` subcommand and its AGENT_PROTOCOL.md entry are PLUGIN-28 (invariant 7).
 Security: NOT skipped (`.go` product code).
 Final reviewer pass: CHANGES-REQUESTED, test-only. Two guards could be deleted with all tests still passing while the block went over the cap: the spill-path length check and the "N more waiting" line in the pass-1 size. Added `TestHookContextSpillPathTooLong` (6001-rune path, smallest total cap) and `TestHookContextWaitingLineCounted` (40 messages, 55-byte bodies, MaxMessages 1000). Mutation run in a scratch overlay of HEAD plus the two files, using the reviewer's `mut.sh`: guard removed -> KILLED by `TestHookContextSpillPathTooLong` only; waiting line removed from sizing -> KILLED by `TestHookContextWaitingLineCounted` only; unmutated ok. Proof in that overlay: verdict=PASS tests_run=25 top_level=14 skipped=0 failed=0. gofmt -l: empty. No product code changed in this pass.
+
+## 2026-11-02 — PLUGIN-13 (feature-runner)
+`status` reports `client_version` (human `client` line + `--json`), default `unversioned` (not `dev`: noprompt guard), ldflags-settable.
+Files: cmd/agent-busctl/{main,status,status_test}.go, AGENT_PROTOCOL.md (status section), CONTRACTS-AGENT.md, DECISIONS.md.
+Proof: TestStatusReportsClientVersion, proof-check verdict=PASS. Reviewer/security: see report.
+PLUGIN-13 gates (final diff): reviewer COMPLETED PASS; security COMPLETED PASS (opus, guard file untouched); documentation written by feature-runner (AGENT_PROTOCOL.md status section, CONTRACTS-AGENT.md, DECISIONS.md). Full suite: ok cmd/agent-busctl 384.205s. Skipped tiers: none.

@@ -11354,3 +11354,13 @@ Limits (from the plan): this is labelling, not a defence; text from a body still
 For PLUGIN-28: Spill runs inside Admit, before Deliver and the cursor commit, so a failed Deliver
 leaves spill files for messages that will be read again. Key the spill file by a validated message id
 so a second write replaces the first, and never build the file name from unvalidated message fields.
+
+## 2026-11-02 — PLUGIN-13: client version via `main.version` ldflags variable
+
+`agent-busctl` carries `var version = "unversioned"` in `cmd/agent-busctl/main.go`, overridable with
+`-ldflags "-X main.version=<v>"`, and `status` reports it as `client_version`. No `version`
+subcommand was added. The default is `unversioned`, a change from the task's stated `"dev"`: the
+no-prompt guard (`noprompt_guard_test.go`, TUI-14) rejects a `"dev"` literal as a terminal-path
+fragment, and the guard is not to be edited or evaded. The Dockerfile already stamps agent-busctl
+via `-X main.version=${VERSION}`; `scripts/fed-smoke.sh` builds it without the flag and reports
+`unversioned`.

@@ -18,6 +18,10 @@ import (
 	"syscall"
 )
 
+// version is this binary's own version, reported by `status` as
+// client_version. Set at build time: go build -ldflags "-X main.version=v1.2.3".
+var version = "unversioned"
+
 func main() {
 	// A Ctrl-C or a SIGTERM cancels the operation's context, so an in-flight
 	// request is abandoned cleanly rather than the process being torn down
