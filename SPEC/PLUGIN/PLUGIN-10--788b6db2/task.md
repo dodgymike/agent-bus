@@ -5,20 +5,24 @@
 | Public id | `788b6db2-3d4f-4855-bc2f-ec68b4c388dc` |
 | Key | PLUGIN-10 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:37.608739+00:00 |
-| Updated | 2026-11-02T07:40:37.608739+00:00 |
-| Completed | — |
+| Updated | 2026-11-02T20:45:22.986214+00:00 |
+| Completed | 2026-11-02T20:45:22.986197+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestHookContext" ./client
 ```
+
+## Status note
+
+feature-runner implementing client/hookcontext.go in worktree agent-a8a0a23ecd6d37d2d
 
 ## Description
 

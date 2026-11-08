@@ -5,20 +5,24 @@
 | Public id | `ad0ef1f7-40b1-4668-b6df-1e51c79794af` |
 | Key | PLUGIN-14 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:43.073799+00:00 |
-| Updated | 2026-11-02T07:40:43.073799+00:00 |
-| Completed | — |
+| Updated | 2026-11-02T20:30:51.351416+00:00 |
+| Completed | 2026-11-02T20:30:51.351399+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestPluginSkillSafetyRules$" ./tests/plugin
 ```
+
+## Status note
+
+feature-runner implementing in worktree agent-ade04a803cb29efc4
 
 ## Description
 
@@ -40,6 +44,18 @@ Deps: none. Security review required: control text.
 - **blocks** [PLUGIN-16](../PLUGIN-16--f8d25cb7/task.md)
 - **blocks** [PLUGIN-21](../PLUGIN-21--4a778d99/task.md)
 - **blocks** [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md)
+- **follow-up of** [PLUGIN-37](../PLUGIN-37--be1fc8c5/task.md)
+- **follow-up of** [PLUGIN-38](../PLUGIN-38--779f0e65/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-37](../PLUGIN-37--be1fc8c5/task.md) — PLUGIN-37: allow-list marketplace plugin entry keys in skill test (todo)
+- [PLUGIN-38](../PLUGIN-38--779f0e65/task.md) — PLUGIN-38: SKILL.md describes the rejected array in inbox --json (todo)
 
 ---
 

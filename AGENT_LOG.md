@@ -10752,3 +10752,7 @@ Final reviewer pass: CHANGES-REQUESTED, test-only. Two guards could be deleted w
 Files: cmd/agent-busctl/{main,status,status_test}.go, AGENT_PROTOCOL.md (status section), CONTRACTS-AGENT.md, DECISIONS.md.
 Proof: TestStatusReportsClientVersion, proof-check verdict=PASS. Reviewer/security: see report.
 PLUGIN-13 gates (final diff): reviewer COMPLETED PASS; security COMPLETED PASS (opus, guard file untouched); documentation written by feature-runner (AGENT_PROTOCOL.md status section, CONTRACTS-AGENT.md, DECISIONS.md). Full suite: ok cmd/agent-busctl 384.205s. Skipped tiers: none.
+
+## 2026-11-08 — spec-keeper: PLUGIN wave 1 close-out, mirror regeneration
+Regenerated `SPEC.md` and `SPEC/` with `bash scripts/gen-spec-mirror.sh` (full run, with relations). Backlog changes before the regen: PLUGIN-13 description corrected (default is "unversioned"), PLUGIN-12 status_note corrected, PLUGIN-40..43 filed (follow_up to PLUGIN-11 / PLUGIN-13), request note posted on PLUGIN-28 (PLUGIN-10 spill constraints). Reservation 39 in task-key-PLUGIN was consumed by a probe and is unused.
+Skipped tiers: reviewer and security are SKIPPED for `SPEC.md` and `SPEC/**`. These are a generated mirror of the Spec Server and contain no guard file and no control-plane file.

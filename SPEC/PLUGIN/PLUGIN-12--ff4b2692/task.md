@@ -5,20 +5,24 @@
 | Public id | `ff4b2692-51a4-4ad9-bc44-f76abbee36e7` |
 | Key | PLUGIN-12 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:40.231103+00:00 |
-| Updated | 2026-11-02T07:40:40.231103+00:00 |
-| Completed | — |
+| Updated | 2026-11-08T11:40:34.455462+00:00 |
+| Completed | 2026-11-02T20:13:20.929880+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestSessionClaim" ./client
 ```
+
+## Status note
+
+committed at f488216 (2026-11-08); done
 
 ## Description
 
@@ -37,6 +41,16 @@ Deps: none.
 
 
 - **blocks** [PLUGIN-21](../PLUGIN-21--4a778d99/task.md)
+- **relates to** [PLUGIN-12-FU-CLAIM-MAX-AGE](../PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-12-FU-CLAIM-MAX-AGE](../PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md) — PLUGIN-12-FU-CLAIM-MAX-AGE: optional max age for session claim (todo)
 
 ---
 

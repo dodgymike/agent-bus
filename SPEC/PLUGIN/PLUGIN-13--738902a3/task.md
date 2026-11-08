@@ -5,14 +5,14 @@
 | Public id | `738902a3-c19c-4085-b653-9759c6d062f7` |
 | Key | PLUGIN-13 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:41.571732+00:00 |
-| Updated | 2026-11-02T07:40:41.571732+00:00 |
-| Completed | — |
+| Updated | 2026-11-08T11:40:34.235915+00:00 |
+| Completed | 2026-11-08T11:39:42.056300+00:00 |
 
 ## Proof command
 
@@ -28,6 +28,7 @@ Files: cmd/agent-busctl/main.go, cmd/agent-busctl/status.go, cmd/agent-busctl/st
 Invariants: 7.
 Proof: go test -race -run "^TestStatusReportsClientVersion$" ./cmd/agent-busctl (must be RED first; run through scripts/proof-check.sh).
 Deps: none.
+Correction 2026-11-08: shipped default is "unversioned", not "dev"; cmd/agent-busctl/noprompt_guard_test.go rejects a "dev" literal. Commit ed937f9.
 
 ## Relations (authoritative)
 
@@ -38,6 +39,16 @@ Deps: none.
 
 - **blocks** [PLUGIN-17](../PLUGIN-17--549d26fb/task.md)
 - **blocks** [PLUGIN-21](../PLUGIN-21--4a778d99/task.md)
+- **follow-up of** [PLUGIN-43](../PLUGIN-43--76379dad/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-43](../PLUGIN-43--76379dad/task.md) — PLUGIN-43: Dockerfile and scripts/fed-smoke.sh build agent-busctl without -X main.version (todo)
 
 ---
 

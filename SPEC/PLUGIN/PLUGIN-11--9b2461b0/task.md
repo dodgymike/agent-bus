@@ -5,14 +5,14 @@
 | Public id | `9b2461b0-f383-4abf-a374-3da98a871fd8` |
 | Key | PLUGIN-11 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:38.831547+00:00 |
-| Updated | 2026-11-02T07:40:38.831547+00:00 |
-| Completed | — |
+| Updated | 2026-11-02T20:37:59.551061+00:00 |
+| Completed | 2026-11-02T20:37:59.551043+00:00 |
 
 ## Proof command
 
@@ -39,6 +39,20 @@ Deps: none.
 - **blocks** [PLUGIN-16](../PLUGIN-16--f8d25cb7/task.md)
 - **blocks** [PLUGIN-21](../PLUGIN-21--4a778d99/task.md)
 - **blocks** [PLUGIN-28](../PLUGIN-28--420b0ed8/task.md)
+- **follow-up of** [PLUGIN-42](../PLUGIN-42--72e04349/task.md)
+- **follow-up of** [PLUGIN-40](../PLUGIN-40--9e189cd5/task.md)
+- **follow-up of** [PLUGIN-41](../PLUGIN-41--fdd43fce/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-40](../PLUGIN-40--9e189cd5/task.md) — PLUGIN-40: whoami/flag to print a project scope's store path (todo)
+- [PLUGIN-41](../PLUGIN-41--fdd43fce/task.md) — PLUGIN-41: client.SameStoreDir refuses AGENT_BUS_IDENTITY reaching the scope store via a… (todo)
+- [PLUGIN-42](../PLUGIN-42--72e04349/task.md) — PLUGIN-42: two bind-mount aliases of one project directory get two stores (todo)
 
 ---
 
