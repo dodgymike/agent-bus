@@ -11414,3 +11414,17 @@ script writes an archive and a sha256 file locally and nothing references an arc
 shim chooses only among four fixed file names derived from `uname`; it does not read an
 environment variable or evaluate input to choose what to execute. The plugin file allow-list in
 `tests/plugin/skill_test.go` gained `bin/agent-busctl` only; `libexec/` remains disallowed.
+
+## 2026-11-15 — PLUGIN-24: wake budget state (client/wakebudget.go)
+
+- Wake and reply budgets are fixed one-hour windows kept in `wake-budget.json` in the identity store
+  (saveJSON, lockFile with its 2s bound, sweepTempFiles; same pattern as `session-claim.json`). Wake
+  counters are keyed by session id; reply counters by session id plus sender id.
+- Defaults are constants (6 wakes/hour, 3 replies/sender/hour). The caller passes `WakeLimits`; zero
+  means default, negative is a usage error.
+- A corrupt or structurally invalid state file fails CLOSED for both wake and reply: the call returns a
+  denial with `FailedClosed=true` and a reason naming the file. The file is not overwritten; removing it
+  resets the budget. A full table (1024 live windows) also fails closed.
+- Only fully-qualified sender ids (invariant 2, `splitQualifiedID`, no surrounding whitespace) are counted;
+  anything else is denied and consumes nothing.
+- A window that starts more than one window in the future (clock moved back) is treated as expired.

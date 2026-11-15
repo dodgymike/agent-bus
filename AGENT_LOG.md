@@ -10768,3 +10768,11 @@ Added `ClaimSessionMaxAge` and `claimExpired` in `client/sessionclaim.go`; five 
 
 ## 2026-11-15 — feature-runner: PLUGIN-17 plugin release build and shim
 Added `scripts/build-plugin-release.sh`, `plugins/agent-bus/bin/agent-busctl`, `.gitignore` entries (`/plugins/agent-bus/libexec/`, `/dist/`), allow-list entry in `tests/plugin/skill_test.go`, `CONTRACTS-AGENT.md` and `DECISIONS.md` sections. Proof `bash scripts/build-plugin-release.sh --check` was RED (exit 127, script absent) then PASS via `proof-check.sh`. `go test -race ./tests/plugin` ok; `claude plugin validate ./plugins/agent-bus --strict` passed.
+
+## 2026-11-15 — PLUGIN-24 wake budget (feature-runner)
+
+Added `client/wakebudget.go` (`Store.ConsumeWake`, `Store.ConsumeReply`, `WakeLimits`, `BudgetResult`) and
+`client/wakebudget_test.go`. Proof: `go test -race -run "^TestWakeBudget" ./client` was RED (build failure,
+symbols undefined) before the implementation, then `proof-check.sh` PASS, 9 tests. No CLI wiring (PLUGIN-23,
+PLUGIN-26 consume it). Documentation tier SKIPPED for CLI/AGENT_PROTOCOL/CONTRACTS: no CLI surface exists yet;
+DECISIONS.md entry added. Paths covered by the skip: CONTRACTS-CLI.md, AGENT_PROTOCOL.md.
