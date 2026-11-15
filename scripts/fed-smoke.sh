@@ -625,7 +625,11 @@ claim_root "$ROOT_C"
 mkdir -m 0700 -- "$IDENTITY_A" "$IDENTITY_C" "${ROOT_A}/bin"
 
 note "building the compiled agent CLI into an owned isolated directory"
-(cd "$REPO_ROOT" && go build -o "$CTL" ./cmd/agent-busctl)
+# Stamp the version like the Dockerfile does, so the CLI does not report
+# "unversioned"; fall back to a fixed label when the VCS tool is unavailable.
+CTL_VERSION="$(cd "$REPO_ROOT" && git describe --tags --always 2>/dev/null || true)"
+CTL_VERSION="${CTL_VERSION:-fed-smoke-nogit}"
+(cd "$REPO_ROOT" && go build -ldflags "-X main.version=${CTL_VERSION}" -o "$CTL" ./cmd/agent-busctl)
 
 # First start creates each server-authoritative bus identity, TLS certificate,
 # and signing key. Each server binary is built into its own run directory.

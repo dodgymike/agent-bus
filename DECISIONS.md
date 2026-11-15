@@ -11575,3 +11575,6 @@ Added three user-invoked skills, `/agent-bus:join`, `/agent-bus:send` and `/agen
   `DisallowUnknownFields` against the Claude Code hook output fields; `hookEventName` must match
   the event. Hooks for one event run sequentially (Claude Code runs them in parallel) and matchers
   are not evaluated.
+
+## 2026-11-15 PLUGIN-43: fed-smoke CLI build is version-stamped
+fed-smoke.sh builds agent-busctl with `-X main.version` from `git describe --tags --always`, falling back to `fed-smoke-nogit`, matching the Dockerfile. The server binary is built by scripts/bus-serve.sh, which was left unchanged (outside the task boundary).
