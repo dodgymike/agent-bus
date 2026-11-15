@@ -11519,3 +11519,35 @@ Watch or Inbox.
   AGENT_PROTOCOL.md entry, the CONTRACTS rows, and wiring `Decide` into the wake path are PLUGIN-44
   (`6050cf45-192d-4c37-ab7c-76da73077c1a`, follow_up to PLUGIN-25). Until PLUGIN-44 lands, the
   capability has no CLI and is not complete under invariant 7.
+
+## 2026-11-15 — PLUGIN-16: user skills join, send, inbox
+Added three user-invoked skills, `/agent-bus:join`, `/agent-bus:send` and `/agent-bus:inbox`, under
+`plugins/agent-bus/skills/`. All three set `disable-model-invocation: true`. `tests/plugin/userskills_test.go`
+(`TestPluginUserSkills`) checks them. Decisions:
+
+1. **Project scope is written as `--project-scope '${CLAUDE_PROJECT_DIR}'`, not `"$CLAUDE_PROJECT_DIR"`.**
+   The Claude Code docs (code.claude.com/docs/en/plugins-reference.md, "Where each variable resolves")
+   say `CLAUDE_PROJECT_DIR` is not set in the Bash tool's environment in the main session or in
+   subagents. skills.md says `${CLAUDE_PROJECT_DIR}` is substituted inline in the skill body. It was
+   also absent from a Bash-tool environment when checked locally. An empty `--project-scope` is refused
+   by the CLI (exit 2), so if the substitution fails the result is a refusal, not use of the global
+   store. The value is single-quoted, so a project directory containing a single quote makes each
+   skill stop.
+2. **`join` accepts an invite file path only, not stdin.** The Bash tool has no terminal for the user
+   to type into, and piping invite text in would put it on a command line. The task description was
+   amended to match (reviewer gate). If the user pastes the invite text as an argument, the skill
+   refuses, does not repeat the text, and tells the user to have the invite revoked.
+3. **`send` pre-approves nothing; no skill in the plugin has `allowed-tools`. This deviates from plan
+   W2-C**, which granted `allowed-tools: Bash(agent-busctl send *)` for the invoking turn. Orchestrator
+   decision, 2026-11-15, on the security gate's Medium finding: that glob also approves
+   `send --file <any path>`, `--stdin`, several `--to`, `--identity`, `--as` and `--bus`, in a turn
+   whose context may hold peer messages. That reopens the exfiltration path plan D5 exists to block. Skill
+   text that forbids those flags is an instruction to the model, not a control. So every send goes
+   through the normal Bash permission prompt, where the user sees the full command. The skill keeps its
+   flag guidance. `tests/plugin/skill_test.go` (no `allowed-tools` in any plugin file) and
+   `TestPluginUserSkills` (`allowed-tools` off the frontmatter key allow-list and absent from every user
+   skill) enforce it. Follow-up: a restricted CLI send form whose permission pattern can be pinned
+   narrowly (single recipient; no `--file`, `--stdin`, `--identity`, `--as`, `--bus`); after it ships,
+   `/agent-bus:send` could pre-approve that form.
+4. **Every command and flag a skill names is checked against the help of a CLI built from the tree.**
+   `--hook-context` (PLUGIN-28) is not named in any skill because it is not on main.

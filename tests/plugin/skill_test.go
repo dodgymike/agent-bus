@@ -226,6 +226,11 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			// PLUGIN-17: the POSIX sh shim. Built binaries go under libexec/,
 			// which is gitignored and deliberately NOT allowed here.
 			"bin/agent-busctl": true,
+			// PLUGIN-16: user-invoked skills. TestPluginUserSkills pins
+			// their frontmatter. None of them grants a tool.
+			"skills/join/SKILL.md":  true,
+			"skills/send/SKILL.md":  true,
+			"skills/inbox/SKILL.md": true,
 		}
 		pdir := filepath.Join(root, "plugins", "agent-bus")
 		seen := 0
