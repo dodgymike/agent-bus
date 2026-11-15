@@ -140,6 +140,70 @@ func TestProjectScopeDirFollowsDefaultIdentityDir(t *testing.T) {
 	}
 }
 
+func TestSameStoreDirSymlinkedConfigDir(t *testing.T) {
+	root := t.TempDir()
+	realCfg := filepath.Join(root, "real")
+	if err := os.Mkdir(realCfg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkCfg := filepath.Join(root, "link")
+	if err := os.Symlink(realCfg, linkCfg); err != nil {
+		t.Fatal(err)
+	}
+	// The store dir does not exist yet under either spelling.
+	if !SameStoreDir(filepath.Join(realCfg, "store", "x"), filepath.Join(linkCfg, "store", "x")) {
+		t.Errorf("same not-yet-existing store via symlinked config dir refused")
+	}
+	if SameStoreDir(filepath.Join(realCfg, "store", "x"), filepath.Join(linkCfg, "store", "y")) {
+		t.Errorf("different not-yet-existing stores reported as same")
+	}
+	other := filepath.Join(root, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if SameStoreDir(filepath.Join(other, "store"), filepath.Join(linkCfg, "store")) {
+		t.Errorf("different directory passed")
+	}
+	// A dangling symlink must not pass as a new path.
+	dang := filepath.Join(root, "dang")
+	if err := os.Symlink(filepath.Join(root, "nowhere"), dang); err != nil {
+		t.Fatal(err)
+	}
+	if SameStoreDir(filepath.Join(dang, "store"), filepath.Join(root, "nowhere", "store")) {
+		t.Errorf("dangling symlink treated as same store")
+	}
+	// ".." after a symlink is physical: real/.. is root.
+	if !SameStoreDir(linkCfg+"/../other/s", filepath.Join(other, "s")) {
+		t.Errorf("link/.. not resolved physically")
+	}
+	if SameStoreDir(linkCfg+"/../other/s", filepath.Join(realCfg, "other", "s")) {
+		t.Errorf(".. let a different directory pass")
+	}
+	// Symlink and target in different parents: link/.. is the target's parent.
+	deep := filepath.Join(root, "far", "deep")
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := filepath.Join(root, "h")
+	if err := os.Mkdir(h, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lk := filepath.Join(h, "lk")
+	if err := os.Symlink(deep, lk); err != nil {
+		t.Fatal(err)
+	}
+	if !SameStoreDir(lk+"/..", filepath.Join(root, "far")) {
+		t.Errorf("lk/.. is not the target's parent")
+	}
+	if SameStoreDir(lk+"/..", h) {
+		t.Errorf("lexical .. let the symlink's own parent pass")
+	}
+	// A missing component followed by .. then a symlink is unresolvable.
+	if SameStoreDir(h+"/m/../lk/..", h) {
+		t.Errorf("missing/../symlink/.. let a different directory pass")
+	}
+}
+
 func TestProjectScopeSameStoreDir(t *testing.T) {
 	real := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")

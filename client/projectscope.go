@@ -86,8 +86,9 @@ func resolveProjectDir(projectDir string) (string, error) {
 }
 
 // SameStoreDir reports whether a and b name the same directory. Each side is
-// made absolute and, when it exists, symlink-resolved; a side that does not
-// exist yet is compared by its cleaned absolute spelling. Existing directories
+// made absolute and symlink-resolved up to its deepest existing ancestor, with
+// the not-yet-existing remainder re-appended; a path that cannot be resolved
+// (dangling symlink, loop) is never the same store. Existing directories
 // are additionally compared with os.SameFile, which catches bind mounts and
 // other aliases EvalSymlinks does not see.
 func SameStoreDir(a, b string) bool {
@@ -104,13 +105,51 @@ func SameStoreDir(a, b string) bool {
 	return aerr == nil && berr == nil && os.SameFile(ia, ib)
 }
 
+// canonicalStoreDir resolves dir physically: symlinks are followed component by
+// component (so "link/.." means the parent of link's target, not a lexical
+// pop), and components below the deepest existing ancestor are appended as
+// written. A dangling symlink is an error, so it cannot pass as a new path.
 func canonicalStoreDir(dir string) (string, error) {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
+	if !filepath.IsAbs(dir) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		dir = wd + string(filepath.Separator) + dir
 	}
-	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil {
-		return filepath.Clean(resolved), nil
+	sep := string(filepath.Separator)
+	cur := sep
+	missing := false
+	for _, c := range strings.Split(dir, sep) {
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			if missing {
+				// Cannot be resolved physically below a missing component.
+				return "", os.ErrNotExist
+			}
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, c)
+		if missing {
+			cur = next
+			continue
+		}
+		if _, err := os.Lstat(next); err != nil {
+			if !os.IsNotExist(err) {
+				return "", err
+			}
+			missing = true
+			cur = next
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(next)
+		if err != nil {
+			return "", err // dangling symlink, loop, or unreadable
+		}
+		cur = resolved
 	}
-	return filepath.Clean(abs), nil
+	return filepath.Clean(cur), nil
 }

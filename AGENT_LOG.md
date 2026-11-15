@@ -10835,3 +10835,7 @@ PLUGIN-18 correction (orchestrator, 2026-11-15): the security skip above does NO
 
 ## 2026-11-15 — feature-runner: PLUGIN-42 bind-mount limitation documented
 Docs-only. Edited the `--project-scope` row in `AGENT_PROTOCOL.md` (Global flags table); appended a section to `DECISIONS.md`. SKIPPED tier: security, under the docs/tests carve-out. Paths covered: `AGENT_PROTOCOL.md`, `DECISIONS.md`, `AGENT_LOG.md`. No guard file and no control-plane file among them.
+
+## 2026-11-15 — feature-runner: PLUGIN-41 SameStoreDir with a not-yet-existing store
+Added a dated section only; see DECISIONS.md. `client/projectscope.go` canonicalStoreDir now resolves path components physically; `client/projectscope_test.go` gained TestSameStoreDirSymlinkedConfigDir (RED on old code at the first assertion, PASS via proof-check.sh). Security tier: RUN (credential-store selection). AGENT_PROTOCOL.md not edited (PLUGIN-42 owns that row; its text already says symlink-resolved); CONTRACTS-CLI.md row updated.
+Gate update (PLUGIN-41, final code working-tree @ 589743e): reviewer re-run APPROVE, security re-run APPROVE, both on the final canonicalStoreDir; go test -race ./client ok (162s) on final code.
