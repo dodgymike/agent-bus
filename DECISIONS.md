@@ -11578,3 +11578,6 @@ Added three user-invoked skills, `/agent-bus:join`, `/agent-bus:send` and `/agen
 
 ## 2026-11-15 PLUGIN-43: fed-smoke CLI build is version-stamped
 fed-smoke.sh builds agent-busctl with `-X main.version` from `git describe --tags --always`, falling back to `fed-smoke-nogit`, matching the Dockerfile. The server binary is built by scripts/bus-serve.sh, which was left unchanged (outside the task boundary).
+
+## 2026-11-15 — PLUGIN-42: bind-mount aliases of one project directory get separate stores (accepted)
+`--project-scope` hashes the absolute, symlink-resolved path. `filepath.EvalSymlinks` does not see through bind mounts, so two bind-mount aliases of one directory give two paths, two credential stores, and two identities for one project. Accepted and documented in the `--project-scope` row of `AGENT_PROTOCOL.md` (remedy: use one canonical path). Alternative rejected: hashing by device+inode. The key would change when a directory is deleted and recreated, or copied, so a project would lose its identity in cases where it should keep it; that failure is worse than the bind-mount split, which needs an unusual setup and has a simple remedy. No code change.

@@ -10832,3 +10832,6 @@ PLUGIN-18 correction (orchestrator, 2026-11-15): the security skip above does NO
 - scripts/fed-smoke.sh: `go build` of agent-busctl now passes `-ldflags "-X main.version=<git describe --tags --always>"`, fallback label `fed-smoke-nogit`. Server build is in scripts/bus-serve.sh:393 (outside this task's boundary, not stamped; follow-up).
 - Proof pinned to the go build line: RED before, PASS after via proof-check.sh. `bash -n` OK. Smoke script not run.
 - Documentation tier: no CONTRACTS/AGENT_PROTOCOL surface changed; nothing to update.
+
+## 2026-11-15 — feature-runner: PLUGIN-42 bind-mount limitation documented
+Docs-only. Edited the `--project-scope` row in `AGENT_PROTOCOL.md` (Global flags table); appended a section to `DECISIONS.md`. SKIPPED tier: security, under the docs/tests carve-out. Paths covered: `AGENT_PROTOCOL.md`, `DECISIONS.md`, `AGENT_LOG.md`. No guard file and no control-plane file among them.
