@@ -383,7 +383,7 @@ type ReadOptions struct {
 //	                           Today this is the ORDINARY state of the world —
 //	                           see keyring.go's blocker note — and the remedy is
 //	                           to record the key (Client.TrustPeer; there is
-//	                           no `agent-busctl trust` subcommand), not an
+//	                           no agent-busctl subcommand for it yet), not an
 //	                           investigation.
 //	malformed_trusted_key      the key you hold is not a 32-byte Ed25519 key.
 //	                           An OPERATOR fault: the trust store is damaged.

@@ -20,7 +20,7 @@ import (
 // server-attested key-bundle endpoint — does not exist. There is therefore NO
 // WAY to obtain a sender's messaging public key FROM THE BUS. A recipient can
 // verify a sender only if it obtained that sender's key OUT OF BAND and put it
-// here, with `agent-busctl trust <agent-id> <base64-key>`.
+// here, with Client.TrustPeer. No agent-busctl subcommand does this yet.
 //
 // The consequence is not hidden and must not be softened: on a bus where nobody
 // has exchanged keys, EVERY message is unverifiable, every body is discarded,
@@ -178,7 +178,7 @@ func (r *DirKeyRing) Trust(agentID string, pub ed25519.PublicKey) error {
 	if len(pub) != MessagingPublicKeySize {
 		return newError(KindUsage, "trust",
 			fmt.Sprintf("a messaging public key is %d bytes, got %d", MessagingPublicKeySize, len(pub)),
-			"pass the base64 key exactly as the peer printed it with `agent-busctl keygen`")
+			"pass the base64 key exactly as the peer obtained it from Client.MessagingPublicKey (32 bytes, standard base64)")
 	}
 	path, err := r.path(agentID)
 	if err != nil {

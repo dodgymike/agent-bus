@@ -10759,3 +10759,6 @@ Skipped tiers: reviewer and security are SKIPPED for `SPEC.md` and `SPEC/**`. Th
 
 ## 2026-11-15 — PLUGIN-9 (feature-runner, docs-only)
 Added DECISIONS.md section "2026-11-02 — PLUGIN-9 spike: idle-wake mechanisms" from the spike note. Security tier SKIPPED under the docs/tests carve-out; paths covered: DECISIONS.md, AGENT_LOG.md. Neither is a guard or control-plane file. Two statements (log-deletion reason, refused dev-flag dispatch) are attributed to the orchestrator session record, 2026-11-02, per coordinator instruction; the reviewer (sonnet) re-reviewed the final text.
+
+## 2026-11-15 — PLUGIN-32 remedy strings naming nonexistent agent-busctl keygen/trust (feature-runner)
+Replaced remedies/comments in client/{store,keyring,client,config,canonical,messages,wedge_test}.go. Messaging key is minted at enrolment, so the store.go remedy says to re-enrol; trust is Client.TrustPeer (no CLI subcommand yet). Added client/remedy_commands_test.go (RED before: 11 hits; GREEN after). `agent-bus operator keygen` (server) untouched. No security skip: product code strings, security gate required.

@@ -269,7 +269,7 @@ func (c Credential) MessagingPrivateKey() (ed25519.PrivateKey, error) {
 	if c.MessagingKeySeed == "" {
 		return nil, newError(KindConfig, "messaging key",
 			"identity "+c.AgentID+" has no messaging key yet",
-			"run `agent-busctl keygen` to mint one, then hand the printed public key to your peers")
+			"the messaging key is minted at enrolment; re-enrol with a fresh invite (agent-busctl enrol --invite-file <file> --name <name>; you will get a new agent id)")
 	}
 	seed, err := base64.StdEncoding.Strict().DecodeString(c.MessagingKeySeed)
 	if err != nil {

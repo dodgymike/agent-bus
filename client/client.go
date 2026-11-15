@@ -533,7 +533,7 @@ func (c *Client) messagingKey() (ed25519.PrivateKey, error) {
 // roster entry), but there is still no route that PUBLISHES it: no endpoint
 // serves another agent's messaging key, and CRYPTO-4 (the server-attested key
 // bundle) does not exist, so until it lands the exchange is a human copying this
-// string into the peer's `agent-busctl trust`. Say so when you print it.
+// string into the peer's Client.TrustPeer (no agent-busctl subcommand does this yet). Say so when you print it.
 func (c *Client) MessagingPublicKey() (Identity, string, error) {
 	cred, err := c.credential()
 	if err != nil {
@@ -561,7 +561,7 @@ func (c *Client) MessagingPublicKey() (Identity, string, error) {
 // something an agent EMBEDDING the client cannot reach, and an embedder that
 // cannot populate its own trust store cannot verify anything at all.
 //
-// The key must have come from OUT OF BAND — the peer ran `agent-busctl keygen` and a
+// The key must have come from OUT OF BAND — the peer read it with Client.MessagingPublicKey and a
 // human, or a deployment system, carried the string across. A key learned from
 // the bus, or from beside a signature, is worth nothing: see keyring.go.
 func (c *Client) TrustPeer(agentID, encoded string) (TrustedKey, error) {
@@ -574,7 +574,7 @@ func (c *Client) TrustPeer(agentID, encoded string) (TrustedKey, error) {
 	pub, err := decodeMessagingPublicKey(strings.TrimSpace(encoded))
 	if err != nil {
 		return TrustedKey{}, newError(KindUsage, "trust", err.Error(),
-			"pass the base64 key exactly as the peer printed it with `agent-busctl keygen`")
+			"pass the base64 key exactly as the peer obtained it from Client.MessagingPublicKey (32 bytes, standard base64)")
 	}
 	if err := ring.Trust(agentID, pub); err != nil {
 		return TrustedKey{}, err

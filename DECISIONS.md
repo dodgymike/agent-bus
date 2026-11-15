@@ -11399,3 +11399,6 @@ identity becomes a per-worktree identity.
 **Still unverified.** Project-scope monitor loading (needs a marketplace install at project scope, which
 writes user/project config and was out of bounds), and `asyncRewake` re-arming after a long idle period with
 no turns.
+
+## 2026-11-15 — PLUGIN-32: remedies may only name registered agent-busctl subcommands
+`TestNoRemedyNamesMissingSubcommand` parses `name: "<cmd>"` entries in cmd/agent-busctl/*.go and fails if any client/*.go backtick- or quote-prefixed `agent-busctl <word>` names an unregistered command. Peer-key trust has no CLI subcommand; remedies point to Client.TrustPeer / Client.MessagingPublicKey until one is added.
