@@ -11364,3 +11364,38 @@ no-prompt guard (`noprompt_guard_test.go`, TUI-14) rejects a `"dev"` literal as 
 fragment, and the guard is not to be edited or evaded. The Dockerfile already stamps agent-busctl
 via `-X main.version=${VERSION}`; `scripts/fed-smoke.sh` builds it without the flag and reports
 `unversioned`.
+
+## 2026-11-02 — PLUGIN-9 spike: idle-wake mechanisms
+
+**Decision (D2): Phase 2 idle wake uses a plugin monitor.** `asyncRewake` is rejected as the primary
+mechanism. Channels are out of scope (D3 = no). Recorded under the user ruling of 2026-11-02 to accept
+the plan recommendations.
+
+Observed on Claude Code 2.1.316, model haiku, two runs: A = interactive session in tmux, B = `-p --worktree`.
+Stub plugin loaded with `--plugin-dir` (monitor plus SessionStart, SubagentStart and Stop/asyncRewake hooks).
+Debug-log excerpts (source: orchestrator session record, 2026-11-02; not stated in the spike note): The monitor-env capture files (monitor-env.*.txt) recorded the Claude Code messaging token and were deleted. The debug logs referenced only the variable name; they were in session scratch that was removed on 2026-11-15, so no excerpts are retained.
+
+| Mechanism or property | Observed result |
+|---|---|
+| Plugin monitor, idle interactive session | Wakes the session. Each stdout line is delivered as a task-notification and starts a turn with no user input. The first line (a startup banner) also started a turn. |
+| `asyncRewake` hook (on Stop), idle interactive session | Wakes the session on exit 2; fired twice from idle. A waiter armed 52 s earlier, across one intervening turn, still woke it. Re-arming relies on a turn ending (Stop) before the hook timeout. |
+| `asyncRewake` under `-p` | Not backgrounded. The Stop hook blocked process exit until its `timeout 120` killed it (status 1 after 116766 ms). A headless agent would hang, so `asyncRewake` is rejected. |
+| Teardown, interactive | Monitor and pending `asyncRewake` process both killed at `/exit`; no orphans. |
+| Monitor environment | `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` are not exported to monitors. Monitor cwd is the session cwd. |
+| `${CLAUDE_PROJECT_DIR}` in the monitor `command` | Substituted inline (as is `${CLAUDE_PLUGIN_ROOT}`). |
+| Monitor under `-p` | Does not run (per Claude Code docs; not separately observed in the spike). Headless sessions get no wake (Phase 1 behaviour). |
+| Subagent Bash and `CLAUDE_ENV_FILE` | Values written by SessionStart into `CLAUDE_ENV_FILE` are visible in both main and subagent Bash. |
+| SessionStart for subagents | Does not fire. SubagentStart fires and is given no `CLAUDE_ENV_FILE`. |
+| `CLAUDE_PROJECT_DIR` under `--worktree` | Equals the worktree path, not the original checkout. SessionStart cwd is the worktree too. |
+| Dev-flag channel (D3) | The dev-flag channel was not tested. The first spike dispatch included --dangerously-load-development-channels and was refused by the auto-mode permission classifier; the spike was re-dispatched without it (D3 = no). Source: orchestrator session record, 2026-11-02. |
+
+**Monitor design rules.** (1) Print nothing except a real wake event: every stdout line starts a turn and
+costs tokens. (2) Pass paths inline with `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` in `command`,
+since no plugin env is exported. (3) Expect no wake under `-p`.
+
+**D4 consequence.** Under `--worktree`, `CLAUDE_PROJECT_DIR` is the worktree path, so a per-project-directory
+identity becomes a per-worktree identity.
+
+**Still unverified.** Project-scope monitor loading (needs a marketplace install at project scope, which
+writes user/project config and was out of bounds), and `asyncRewake` re-arming after a long idle period with
+no turns.

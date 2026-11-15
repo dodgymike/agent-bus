@@ -10756,3 +10756,6 @@ PLUGIN-13 gates (final diff): reviewer COMPLETED PASS; security COMPLETED PASS (
 ## 2026-11-08 — spec-keeper: PLUGIN wave 1 close-out, mirror regeneration
 Regenerated `SPEC.md` and `SPEC/` with `bash scripts/gen-spec-mirror.sh` (full run, with relations). Backlog changes before the regen: PLUGIN-13 description corrected (default is "unversioned"), PLUGIN-12 status_note corrected, PLUGIN-40..43 filed (follow_up to PLUGIN-11 / PLUGIN-13), request note posted on PLUGIN-28 (PLUGIN-10 spill constraints). Reservation 39 in task-key-PLUGIN was consumed by a probe and is unused.
 Skipped tiers: reviewer and security are SKIPPED for `SPEC.md` and `SPEC/**`. These are a generated mirror of the Spec Server and contain no guard file and no control-plane file.
+
+## 2026-11-15 — PLUGIN-9 (feature-runner, docs-only)
+Added DECISIONS.md section "2026-11-02 — PLUGIN-9 spike: idle-wake mechanisms" from the spike note. Security tier SKIPPED under the docs/tests carve-out; paths covered: DECISIONS.md, AGENT_LOG.md. Neither is a guard or control-plane file. Two statements (log-deletion reason, refused dev-flag dispatch) are attributed to the orchestrator session record, 2026-11-02, per coordinator instruction; the reviewer (sonnet) re-reviewed the final text.
