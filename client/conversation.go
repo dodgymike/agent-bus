@@ -142,7 +142,7 @@ func (c *Client) CreateConversation(ctx context.Context, opts CreateConversation
 		CreatedAt:      body.CreatedAt,
 	})
 	if err != nil {
-		return ConversationResult{IdempotencyKey: key}, err
+		return ConversationResult{IdempotencyKey: key}, writeFailed(op, key, err)
 	}
 
 	return ConversationResult{

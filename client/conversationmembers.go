@@ -176,11 +176,11 @@ func (c *Client) ChangeConversationMembership(ctx context.Context, opts ChangeMe
 	for attempt := 0; attempt < maxMembershipChangedAttempts; attempt++ {
 		res, err := c.conversationMembersReserve(ctx, op, opts.ConversationID, opts.Recipients, key)
 		if err != nil {
-			return MembershipChangeResult{IdempotencyKey: key}, err
+			return MembershipChangeResult{IdempotencyKey: key}, writeFailed(op, key, err)
 		}
 		sig, timestampMS, err := c.signOutgoing(op, res.reservation, res.recipients, eventBody)
 		if err != nil {
-			return MembershipChangeResult{IdempotencyKey: key}, err
+			return MembershipChangeResult{IdempotencyKey: key}, writeFailed(op, key, err)
 		}
 
 		out = conversationMembersChangeResponseBody{}
@@ -221,7 +221,7 @@ func (c *Client) ChangeConversationMembership(ctx context.Context, opts ChangeMe
 	}
 	for _, sk := range out.Skipped {
 		if err := validateServerField(op, "skipped member id", sk); err != nil {
-			return MembershipChangeResult{IdempotencyKey: key}, err
+			return MembershipChangeResult{IdempotencyKey: key}, writeFailed(op, key, err)
 		}
 	}
 
@@ -232,7 +232,7 @@ func (c *Client) ChangeConversationMembership(ctx context.Context, opts ChangeMe
 		Creator:        out.Creator,
 		Recipients:     out.Recipients,
 	}); err != nil {
-		return MembershipChangeResult{IdempotencyKey: key}, err
+		return MembershipChangeResult{IdempotencyKey: key}, writeFailed(op, key, err)
 	}
 
 	return MembershipChangeResult{

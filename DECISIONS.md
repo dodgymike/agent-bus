@@ -11449,3 +11449,6 @@ new Kind or exit code would change that for all of them and would need a reserve
 code on a bounded watch; it reads the message (`REFUSING to talk to …`). An unbounded watch exits `5`
 only for a certificate failure. If a separate exit code is wanted later, it is a new task with a
 reserved number.
+
+## 2026-11-15 — PLUGIN-29: post-send refusals in conversation create/members carry the idempotency key
+Once a conversation write request has reached the bus, every client-side refusal (PLUGIN-6 field validation, the skipped-member check, mint-leg and signing errors) returns through `writeFailed`, so `IdempotencyKeyOf(err)` and the CLI `idempotency_key` error field (client/errors.go `NewErrorPayload`, already rendered by the CLI) hold the key. The bus may already have applied the write; the key is the handle for a retry that is the same write (invariant 10). Refusals before any request is sent (bad conversation id, key resolution) stay bare: nothing was applied. KindServer refusals therefore also gain the "may or may not have been applied; retry with --idempotency-key" remedy clause.

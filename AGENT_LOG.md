@@ -10789,3 +10789,6 @@ Proof: TestWatchPinMismatchIsFatal, RED before the fix (exit 0 after 20s with re
 lines), proof-check verdict=PASS after.
 PLUGIN-34 gates (final diff): reviewer COMPLETED PASS (opus); security COMPLETED PASS (opus; pin.go literal and AST guards unchanged, guards re-run PASS); documentation written by feature-runner (AGENT_PROTOCOL.md Watching section, CONTRACTS-CLI.md exit-code 5 bullet, watch --help, DECISIONS.md). Full suite `go test -race -timeout 30m ./cmd/agent-busctl ./client`: ok cmd/agent-busctl 1202.044s, ok client 183.766s. Skipped tiers: none.
 Follow-ups noted by gates (not filed): a server-side rejection of the client certificate (TLS alert) is not matched by isCertificateError and would still be retried, reachable only once the server REQUIRES client certs; no test drives a pin failure through a bounded watch or `liveness --watch` (covered by the shared watchShouldRetry).
+
+## 2026-11-15 — PLUGIN-29 conversation refusals carry idempotency key (feature-runner)
+Wrapped 5 return sites (client/conversation.go:145, client/conversationmembers.go:179,183,224,235) in writeFailed. Added client/conversationrefusalkey_test.go (RED 4/4 before, GREEN after; proof-check PASS). CLI needed no change: output.go renders NewErrorPayload, which already includes idempotency_key. No security skip: product code, idempotency (invariant 10).
