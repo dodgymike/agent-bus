@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 
@@ -40,6 +41,14 @@ EXIT CODES
   2 bad usage                   5 the bus is unreachable (--verify)
   3 no identity enrolled or selected
   8 nothing to report (--all found an empty store)
+
+STORE DIRECTORY
+  The resolved credential store directory is reported as store_dir in --json
+  and as a "store" line in human output. It is reported even when nothing is
+  enrolled: exit 3 still applies, and the --json failure object carries
+  store_dir alongside ok/error/kind/remedy/exit_code, so a hook can read the
+  path to export as ` + client.EnvIdentityDir + ` before the first enrolment.
+  Works with --project-scope <dir>.
 `,
 		run: runWhoami,
 	}
@@ -58,8 +67,50 @@ type whoamiResult struct {
 	// subcommand and a string in another makes `jq .current` unpredictable.
 	IsCurrent bool `json:"is_current"`
 
+	// StoreDir is the credential store directory this command resolved
+	// (--project-scope, --identity, AGENT_BUS_IDENTITY or the default). The
+	// plugin's SessionStart hook reads it to export AGENT_BUS_IDENTITY.
+	StoreDir string `json:"store_dir"`
+
 	// Session is present only with --verify.
 	Session *client.SessionInfo `json:"session,omitempty"`
+}
+
+// whoamiNoIdentity is the --json failure object when the resolved store has no
+// usable identity. It is client.ErrorPayload plus store_dir, so a caller that
+// needs the path before anything is enrolled can still read it. Exit code 3.
+type whoamiNoIdentity struct {
+	client.ErrorPayload
+	StoreDir string `json:"store_dir"`
+}
+
+// whoamiExit carries the exit code to root.go after whoami has already written
+// its own failure object (the ExitCode() mechanism `ack-status` uses), so root
+// renders nothing more.
+type whoamiExit struct{ code int }
+
+func (e whoamiExit) Error() string { return fmt.Sprintf("whoami: exit %d", e.code) }
+func (e whoamiExit) ExitCode() int { return e.code }
+
+// reportNoIdentity renders a "local config not ready" failure (exit 3) with the
+// store directory included, and returns the exit carrier. Any other error is
+// returned unchanged for root.go to render as usual.
+func reportNoIdentity(env *cliEnv, storeDir string, err error) error {
+	if client.ExitCode(err) != client.ExitConfig {
+		return err
+	}
+	if env.out.json {
+		payload := whoamiNoIdentity{ErrorPayload: client.NewErrorPayload(err), StoreDir: storeDir}
+		body, merr := json.Marshal(payload)
+		if merr != nil {
+			return err
+		}
+		fmt.Fprintf(env.out.stdout, "%s\n", body)
+		return whoamiExit{code: payload.ExitCode}
+	}
+	code := env.out.Fail(err)
+	fmt.Fprintf(env.out.stderr, "  store: %s\n", client.TerminalSafe(storeDir, false))
+	return whoamiExit{code: code}
 }
 
 // whoamiListResult is the JSON shape of `whoami --all`.
@@ -68,6 +119,9 @@ type whoamiListResult struct {
 
 	// CurrentAgentID is the stored selection, or "" when none is selected.
 	CurrentAgentID string `json:"current_agent_id"`
+
+	// StoreDir is the credential store directory that was listed.
+	StoreDir string `json:"store_dir"`
 
 	// Pending lists enrolments whose outcome is unknown — an attempt that was
 	// interrupted before the bus answered. Each carries the idempotency key
@@ -98,6 +152,8 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 		return err
 	}
 
+	storeDir := c.Store().Dir()
+
 	if *all {
 		if *verify {
 			return &client.Error{
@@ -107,12 +163,12 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 				Remedy:  "verify one identity at a time: `agent-busctl whoami --verify --as <agent-id>`",
 			}
 		}
-		return runWhoamiAll(env, c)
+		return runWhoamiAll(env, c, storeDir)
 	}
 
 	id, err := c.Identity()
 	if err != nil {
-		return err
+		return reportNoIdentity(env, storeDir, err)
 	}
 	// Ask the STORE which identity is selected. Deriving it from env.g.as was
 	// wrong in both directions: that field holds the --as FLAG only, so
@@ -123,7 +179,7 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 	if err != nil {
 		return err
 	}
-	res := whoamiResult{Identity: id, IsCurrent: id.AgentID == current}
+	res := whoamiResult{Identity: id, IsCurrent: id.AgentID == current, StoreDir: storeDir}
 
 	if *verify {
 		// VerifySession, NOT EnsureSession: --verify must hit the bus. See
@@ -141,6 +197,7 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 		writePinnedCerts(w, "  cert     ", res.BusFingerprints)
 		fmt.Fprintf(w, "  name     %s\n", client.TerminalSafe(res.Name, false))
 		fmt.Fprintf(w, "  enrolled %s\n", res.EnrolledAt)
+		fmt.Fprintf(w, "  store    %s\n", client.TerminalSafe(res.StoreDir, false))
 		if res.Session != nil {
 			fmt.Fprintf(w, "  session  verified, expires %s (refresh at %s)\n",
 				res.Session.ExpiresAt, res.Session.RefreshAt)
@@ -148,7 +205,7 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 	})
 }
 
-func runWhoamiAll(env *cliEnv, c *client.Client) error {
+func runWhoamiAll(env *cliEnv, c *client.Client, storeDir string) error {
 	ids, current, err := c.Identities()
 	if err != nil {
 		return err
@@ -167,7 +224,7 @@ func runWhoamiAll(env *cliEnv, c *client.Client) error {
 			Remedy:  "enrol with `agent-busctl enrol --bus <url> --name <name>`",
 		}
 	}
-	res := whoamiListResult{Identities: ids, CurrentAgentID: current, Pending: pending}
+	res := whoamiListResult{Identities: ids, CurrentAgentID: current, StoreDir: storeDir, Pending: pending}
 	return env.out.Emit(res, func(w io.Writer) {
 		for _, id := range ids {
 			marker := " "

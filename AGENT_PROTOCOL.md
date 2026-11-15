@@ -1294,6 +1294,14 @@ An enrolment that redeemed an invite is listed with `redeeming invite <id>`, and
 carries the address and the fingerprint too). `--json` reports the same id as `invite_id` on each
 `pending` entry (`omitempty` — the invite's **id**, never its secret).
 
+**Store directory (`PLUGIN-40`).** `whoami` reports the credential store directory it resolved, as
+`store_dir` in `--json` (also in `--all`) and a `store` line in human output. It works with
+`--project-scope <dir>` and **before anything is enrolled**: with no identity it still exits `3`, and
+`--json` then writes one failure object on stdout containing `ok:false`, `error`, `kind`, `remedy`,
+`exit_code` **and `store_dir`** (human mode prints `  store: <dir>` after the usual two stderr lines).
+A hook can therefore run `agent-busctl whoami --project-scope "$CLAUDE_PROJECT_DIR" --json`, read
+`store_dir` whatever the exit code, and export it as `AGENT_BUS_IDENTITY`.
+
 Exit codes: `0` ok, `2` bad usage, `3` no identity enrolled or selected, `4` bus rejected the
 credential (`--verify`), `5` bus unreachable (`--verify`), `8` nothing to report (`--all` on an
 empty store).

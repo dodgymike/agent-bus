@@ -11483,3 +11483,6 @@ Once a conversation write request has reached the bus, every client-side refusal
   SessionStart unread count are exact up to 64 ("64 or more" past that).
 - **Version skew** is reported at SessionStart only when both versions are known and differ; the
   client is `unversioned` unless built with `-X main.version`.
+
+## 2026-11-15 — PLUGIN-40: `whoami` reports `store_dir`, including when no identity exists
+`agent-busctl whoami` adds `store_dir` (the resolved credential store directory) to its `--json` result and to `whoami --all`, and a `store` line to human output (through `client.TerminalSafe`). With no identity the exit code stays 3. Because the generic failure object (`client.ErrorPayload`) has no store field and `root.go`/`client` were out of scope, `whoami` writes its own failure object in that case: the standard fields plus `store_dir`, then returns an exit-code carrier (the mechanism `ack-status` uses) so `root.go` renders nothing further. Only exit-3 (config) errors take this path; all other errors render as before. Rejected: exit 0 with an empty result, because it would change the documented exit-3 contract for no-identity.
