@@ -186,3 +186,7 @@ elastic-agent-spec-keeper-local.json
 # Local Spec Keeper workspace mapping (.spec-keeper/config -> projectSlug/credentialFile).
 # Runtime-local routing metadata; the directory can also hold a credential file. NEVER commit.
 /.spec-keeper/
+
+# Plugin release build output (scripts/build-plugin-release.sh): binaries are never tracked.
+/plugins/agent-bus/libexec/
+/dist/

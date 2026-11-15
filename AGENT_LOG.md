@@ -10765,3 +10765,6 @@ Replaced remedies/comments in client/{store,keyring,client,config,canonical,mess
 
 ## 2026-11-15 — feature-runner: PLUGIN-12-FU-CLAIM-MAX-AGE
 Added `ClaimSessionMaxAge` and `claimExpired` in `client/sessionclaim.go`; five `TestSessionClaimMaxAge*` tests in `client/sessionclaim_test.go` (RED first: build failed on undefined methods). Decision in DECISIONS.md. Documentation tier: no CONTRACTS/AGENT_PROTOCOL change, since no CLI or agent surface calls the new option; recorded in DECISIONS.md only.
+
+## 2026-11-15 — feature-runner: PLUGIN-17 plugin release build and shim
+Added `scripts/build-plugin-release.sh`, `plugins/agent-bus/bin/agent-busctl`, `.gitignore` entries (`/plugins/agent-bus/libexec/`, `/dist/`), allow-list entry in `tests/plugin/skill_test.go`, `CONTRACTS-AGENT.md` and `DECISIONS.md` sections. Proof `bash scripts/build-plugin-release.sh --check` was RED (exit 127, script absent) then PASS via `proof-check.sh`. `go test -race ./tests/plugin` ok; `claude plugin validate ./plugins/agent-bus --strict` passed.

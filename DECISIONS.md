@@ -11405,3 +11405,12 @@ no turns.
 
 ## 2026-11-15 — PLUGIN-12-FU-CLAIM-MAX-AGE: optional maximum session-claim age
 `Store.ClaimSessionMaxAge(sessionID, maxAge)` is a new opt-in entry point; `ClaimSession` is unchanged (maxAge 0, no age check). A claim held by another session is replaceable when its pid is dead OR `now - claimed_at > maxAge` OR `claimed_at` is in the future (age < 0). The future case is treated as stale rather than tolerated so a skewed or edited `claimed_at` cannot make a claim permanent; both clocks are the same host's, so a live holder is not expected to write a future time. `maxAge <= 0` disables the check. The claim stays advisory. A live session that outlives maxAge must re-claim to refresh `claimed_at`; no caller passes maxAge yet.
+
+## 2026-11-15 — PLUGIN-17: release archive built locally; no hosting, no tracked binaries
+The plugin ships a POSIX sh shim (`plugins/agent-bus/bin/agent-busctl`) that selects a prebuilt
+binary from `libexec/` by `uname`. Binaries are built by `scripts/build-plugin-release.sh`, are
+gitignored, and are not committed. Decision D6 (where the archive is hosted) stays open: the
+script writes an archive and a sha256 file locally and nothing references an archive URL. The
+shim chooses only among four fixed file names derived from `uname`; it does not read an
+environment variable or evaluate input to choose what to execute. The plugin file allow-list in
+`tests/plugin/skill_test.go` gained `bin/agent-busctl` only; `libexec/` remains disallowed.

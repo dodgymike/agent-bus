@@ -223,6 +223,9 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 		allowedFiles := map[string]bool{
 			".claude-plugin/plugin.json": true,
 			"skills/agent-bus/SKILL.md":  true,
+			// PLUGIN-17: the POSIX sh shim. Built binaries go under libexec/,
+			// which is gitignored and deliberately NOT allowed here.
+			"bin/agent-busctl": true,
 		}
 		pdir := filepath.Join(root, "plugins", "agent-bus")
 		seen := 0

@@ -1,0 +1,48 @@
+#!/bin/sh
+# agent-busctl shim: runs the prebuilt agent-busctl binary for this OS and CPU.
+# The binaries live in ../libexec/agent-busctl-<os>-<arch> (built by
+# scripts/build-plugin-release.sh; none is tracked in git). This file selects
+# one by uname and execs it with the caller's arguments unchanged. It reads no
+# environment variable to choose the binary and evaluates nothing.
+set -u
+
+case $0 in
+*/*) self=$0 ;;
+*) self=$(command -v -- "$0") || self= ;;
+esac
+if [ -z "$self" ]; then
+	echo "agent-busctl: cannot determine the shim's own location" >&2
+	exit 127
+fi
+dir=$(CDPATH= cd -P -- "$(dirname -- "$self")" 2>/dev/null && pwd -P) || {
+	echo "agent-busctl: cannot resolve the shim directory" >&2
+	exit 127
+}
+
+os=$(uname -s 2>/dev/null) || os=
+arch=$(uname -m 2>/dev/null) || arch=
+case $os in
+Linux) os=linux ;;
+Darwin) os=darwin ;;
+*) os=unsupported ;;
+esac
+case $arch in
+x86_64 | amd64) arch=amd64 ;;
+aarch64 | arm64) arch=arm64 ;;
+*) arch=unsupported ;;
+esac
+
+if [ "$os" = unsupported ] || [ "$arch" = unsupported ]; then
+	echo "agent-busctl: unsupported platform: $(uname -s 2>/dev/null) $(uname -m 2>/dev/null)." >&2
+	echo "agent-busctl: supported: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64." >&2
+	exit 1
+fi
+
+bin="$dir/../libexec/agent-busctl-$os-$arch"
+if [ ! -f "$bin" ] || [ ! -x "$bin" ]; then
+	echo "agent-busctl: no executable binary for $os/$arch at $bin" >&2
+	echo "agent-busctl: this plugin copy was not built with scripts/build-plugin-release.sh." >&2
+	exit 127
+fi
+
+exec "$bin" "$@"

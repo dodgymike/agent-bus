@@ -1309,3 +1309,28 @@ fingerprint, no file path and no listen address — only ids the bus already rec
 (`MessageID`, `Sender`, `Recipients`, `BusPath`). This package does not print them; a caller that
 prints them must pass them through `client.TerminalSafe` first, because the trail accepts any bytes
 there (`agent-bus operator audit` does).
+
+## Plugin release build — `scripts/build-plugin-release.sh` and `plugins/agent-bus/bin/agent-busctl` (`PLUGIN-17`, 2026-11-15)
+
+`bash scripts/build-plugin-release.sh [--out DIR]` builds `cmd/agent-busctl` for linux/amd64,
+linux/arm64, darwin/arm64 and darwin/amd64 (`CGO_ENABLED=0`, `-trimpath`,
+`-ldflags "-X main.version=<git describe --tags --always --dirty>"`), stages the git-tracked files of `plugins/agent-bus/` plus the binaries as
+`libexec/agent-busctl-<os>-<arch>` in a `mktemp -d` copy (the working tree is never written, and
+untracked files cannot ship), and writes
+`<DIR>/agent-bus-plugin-<version>.tar.gz` plus `.sha256` (default `DIR` is `dist/`; archive owner is 0/0 with GNU tar). `libexec/` and
+`dist/` are gitignored; no binary is tracked. Staging outside the tree keeps
+`tests/plugin` (which walks the filesystem) green after a build.
+
+`--check` does the same into a temp output dir, verifies the
+digest, unpacks the archive, checks the four binaries exist, runs `status --help` through the
+unpacked shim, and runs the shim with a stub `uname` printing `Plan9` to confirm it exits non-zero
+with an "unsupported platform" message. Exit 0 and `CHECK OK` on success; any failure prints
+`CHECK FAILED: <reason>` and exits 1.
+
+`plugins/agent-bus/bin/agent-busctl` is a POSIX sh shim. It resolves its own directory with
+`cd -P`, maps `uname -s` (Linux, Darwin) and `uname -m` (x86_64/amd64, aarch64/arm64) to the
+binary name, and `exec`s it with `"$@"`. No `eval`, no environment variable selects the binary.
+Unsupported platform: exit 1. Binary missing or not executable: exit 127. A symlinked shim is not
+followed to its target; only its directory is resolved physically.
+
+Nothing is uploaded and `marketplace.json` has no archive source: hosting decision D6 is open.
