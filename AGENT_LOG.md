@@ -10776,3 +10776,16 @@ Added `client/wakebudget.go` (`Store.ConsumeWake`, `Store.ConsumeReply`, `WakeLi
 symbols undefined) before the implementation, then `proof-check.sh` PASS, 9 tests. No CLI wiring (PLUGIN-23,
 PLUGIN-26 consume it). Documentation tier SKIPPED for CLI/AGENT_PROTOCOL/CONTRACTS: no CLI surface exists yet;
 DECISIONS.md entry added. Paths covered by the skip: CONTRACTS-CLI.md, AGENT_PROTOCOL.md.
+
+## 2026-11-15 — feature-runner: PLUGIN-34 (watch treats a pin mismatch as fatal)
+Task 24c7a6e0-2214-4545-8c57-01d1e5da14af. `watchShouldRetry` (`client/watch.go`) now returns false
+for certificate/pin failures, using the same `isPinError || isCertificateError` predicate as the
+transport's `isRetryable`. Covers unbounded and bounded `watch` and `liveness --watch`. Exit code
+unchanged (`5`, `KindNetwork`); see DECISIONS.md 2026-11-15 PLUGIN-34.
+Files: client/watch.go, cmd/agent-busctl/watch.go (help text), cmd/agent-busctl/watch_pinmismatch_plugin34_test.go (new),
+AGENT_PROTOCOL.md (Watching section), CONTRACTS-CLI.md (exit-code `5` bullet), DECISIONS.md, AGENT_LOG.md.
+client/pin.go, client/guard_test.go and cmd/agent-busctl/noprompt_guard_test.go not touched.
+Proof: TestWatchPinMismatchIsFatal, RED before the fix (exit 0 after 20s with repeated "retrying in"
+lines), proof-check verdict=PASS after.
+PLUGIN-34 gates (final diff): reviewer COMPLETED PASS (opus); security COMPLETED PASS (opus; pin.go literal and AST guards unchanged, guards re-run PASS); documentation written by feature-runner (AGENT_PROTOCOL.md Watching section, CONTRACTS-CLI.md exit-code 5 bullet, watch --help, DECISIONS.md). Full suite `go test -race -timeout 30m ./cmd/agent-busctl ./client`: ok cmd/agent-busctl 1202.044s, ok client 183.766s. Skipped tiers: none.
+Follow-ups noted by gates (not filed): a server-side rejection of the client certificate (TLS alert) is not matched by isCertificateError and would still be retried, reachable only once the server REQUIRES client certs; no test drives a pin failure through a bounded watch or `liveness --watch` (covered by the shared watchShouldRetry).

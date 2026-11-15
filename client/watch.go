@@ -133,6 +133,11 @@ type WatchStats struct {
 //     performs. None of those improve by being retried — a missing route
 //     (KindVersionSkew, 52930611) needs a bus upgrade, not another poll, and
 //     looping on an auth failure looks like credential guessing.
+//   - a bus certificate failure: a pinned-fingerprint mismatch, no
+//     certificate, an expired or unusable pinned certificate, or an x509
+//     verification error. These are KindNetwork but are NOT transient: the
+//     next attempt meets the same certificate (PLUGIN-34). See
+//     watchShouldRetry.
 //   - the cursor could not be persisted (see below)
 //
 // Does NOT stop it:
@@ -372,8 +377,20 @@ func batchLimit(limit, max, delivered int) int {
 // not durable, and a body that disagrees with its own size or content_sha256 is
 // a message no number of re-reads will repair. Those are precisely the
 // KindServers that must not be retried.
+//
+// A certificate failure is checked before the Kind switch for the same
+// reason: it is KindNetwork (pinError, networkError) and would otherwise be
+// retried for ever. A pinned-fingerprint mismatch, a bus that presented no
+// certificate, an expired or unusable pinned certificate, or an x509
+// verification failure will fail the same way on the next attempt, and
+// retrying it reports a bus this client has refused as a flaky connection
+// (PLUGIN-34). It is the same predicate isRetryable uses for the transport's
+// own retry loop, so the two loops cannot disagree about it.
 func watchShouldRetry(err error) bool {
 	if IsFatalUnavailable(err) {
+		return false
+	}
+	if isPinError(err) || isCertificateError(err) {
 		return false
 	}
 	switch KindOf(err) {

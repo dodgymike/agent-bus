@@ -2190,6 +2190,18 @@ by other agents after you enrolled — until stopped. Transient failures (a bus 
 blip) are retried with backoff, reported on stderr, and the stream continues; they never end the
 watch.
 
+**A certificate failure ends ANY watch at once with exit `5` (`PLUGIN-34`, 2026-11-15).** A bus
+certificate that does not match your pinned fingerprint, a bus that presents no certificate, a
+pinned certificate that is out of date or unusable, or one that fails x509 verification is never
+retried — the next attempt meets the same certificate. This holds for an unbounded watch too, and
+for `liveness --watch`, which uses the same retry rule. Under `--json` the error object has `kind`
+`"network"`; a pin mismatch's message starts `REFUSING to talk to` and names both the presented and
+the pinned fingerprint. Exit `5` alone does not separate this from an unreachable bus on a BOUNDED
+watch (see exit `5`/`6` below); an UNBOUNDED watch exits `5` only for a certificate failure, since it
+retries every other network fault. Do not loop on it: confirm the presented fingerprint out of band
+(the bus logs `bus_cert_fingerprint=…` at startup), then follow the remedy (`agent-busctl pin add`
+for a rotation). There is no flag that skips the check.
+
 **Output, three modes, chosen for you:** `--json` → NDJSON; no `--json` and stdout is a pipe →
 NDJSON (a pipe is a machine); no `--json` and stdout is a TTY → a readable live feed. NDJSON is one
 compact JSON object per line, flushed as each message arrives, no envelope, no `"ok"` field, no

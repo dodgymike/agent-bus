@@ -27,6 +27,8 @@ WHAT IT DOES
   messages, and broadcasts sent by other agents after you enrolled — until you
   stop it. It never gives up on a transient failure: a bus restart or a network
   blip is retried with backoff, reported on stderr, and the stream continues.
+  A bus certificate that does not match the pin is NOT transient and is never
+  retried: the watch stops at once with exit 5 (see STOPPING).
 
 OUTPUT — THREE MODES, chosen for you
   --json                      NDJSON.
@@ -111,6 +113,15 @@ STOPPING
   ends in exit 8; the outage shows as retry lines on stderr. A poll still
   parked, or a connect still hanging, when --for elapses is not a failure:
   that also exits 8.
+
+  A certificate failure stops ANY watch, bounded or not, at once with exit 5
+  and kind "network": a certificate that does not match the pinned
+  fingerprint, a bus that presented none, a pinned certificate that is out of
+  date or unusable, or one that failed x509 verification. It is not retried,
+  because the next attempt meets the same certificate. A pin mismatch's
+  message starts "REFUSING to talk to" and names the presented and pinned
+  fingerprints, and its remedy says how to confirm the new value out of band
+  and re-pin. There is no flag that skips the check.
 
 FLAGS
   --limit N            messages per batch, 1-256. Omit it and the bus chooses.

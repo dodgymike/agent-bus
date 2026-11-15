@@ -3714,6 +3714,18 @@ No code changes meaning; some commands give one a more specific sense:
   failure and also keeps `8`. Implemented in `cmd/agent-busctl/watch.go` (`neverPolledError`, fed
   by `WatchOptions.OnRetry`); `client.Watch`'s contract is unchanged — it still returns a nil error
   on a deadline stop. Proof: `TestBoundedWatchUnreachableExits5`.
+- `5` — **a certificate failure ends every `watch`, bounded or unbounded, at once (changed
+  2026-11-15, `PLUGIN-34`).** A pinned-fingerprint mismatch, no certificate presented, an expired or
+  unusable pinned certificate, or an x509 verification error is `KindNetwork` (`client/pin.go`
+  `pinError`, `client/transport.go` `networkError`) but is NOT retried: `client/watch.go`
+  `watchShouldRetry` returns false for `isPinError || isCertificateError`, the same predicate the
+  transport's `isRetryable` uses. Before this, an unbounded `watch` retried a pin mismatch for ever
+  and exited `0` when stopped. The same rule covers `client.WatchLiveness` (`liveness --watch`),
+  which shares `watchShouldRetry`. The code stays `5` rather than a new one: a pin failure is `5` on
+  every other command, and a new Kind/exit code would be a compatibility change across all of them.
+  An unbounded `watch` exits `5` only for a certificate failure; a bounded one can also exit `5` for
+  an unreachable bus (bullet above), and the message text tells them apart (`REFUSING to talk to …`).
+  Proof: `TestWatchPinMismatchIsFatal` (`cmd/agent-busctl/watch_pinmismatch_plugin34_test.go`).
 - `7` — a 409 idempotency-key conflict on `send`/`broadcast` (same key, different payload — the bus
   **rejects and logs it and does NOT disconnect**; invariant 10, narrowed 2026-08-08), and an unknown
   recipient on `send`.

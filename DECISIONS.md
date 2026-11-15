@@ -11428,3 +11428,24 @@ environment variable or evaluate input to choose what to execute. The plugin fil
 - Only fully-qualified sender ids (invariant 2, `splitQualifiedID`, no surrounding whitespace) are counted;
   anything else is denied and consumes nothing.
 - A window that starts more than one window in the future (clock moved back) is treated as expired.
+
+## 2026-11-15 — PLUGIN-34: a certificate failure ends a watch; the exit code stays 5
+
+`client.Watch` and `client.WatchLiveness` decide what to retry through `watchShouldRetry`
+(`client/watch.go`), which retried every `KindNetwork` failure. A pin mismatch is `KindNetwork`
+(`client/pin.go` `pinError`), so an unbounded `agent-busctl watch` retried a bus it had refused, for
+ever, and exited `0` when stopped. The transport's own loop (`isRetryable`, `client/transport.go`)
+already excluded certificate failures.
+
+Decision: `watchShouldRetry` returns false for `isPinError(err) || isCertificateError(err)`, the
+same predicate `isRetryable` uses. The fix is in that one function, so it covers the unbounded
+watch, the bounded watch (which then never reaches `neverPolledError` for a pin failure, because
+`Watch` returns the error directly) and `liveness --watch`. `client/pin.go` and
+`client/guard_test.go` are unchanged.
+
+The exit code stays `5` (`KindNetwork`). A pin failure is already `5` on every other command, and a
+new Kind or exit code would change that for all of them and would need a reserved number from
+`agentbusctl-exit-code`. The cost: a script cannot separate "pin mismatch" from "unreachable" by exit
+code on a bounded watch; it reads the message (`REFUSING to talk to …`). An unbounded watch exits `5`
+only for a certificate failure. If a separate exit code is wanted later, it is a new task with a
+reserved number.
