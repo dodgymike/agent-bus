@@ -10762,3 +10762,6 @@ Added DECISIONS.md section "2026-11-02 — PLUGIN-9 spike: idle-wake mechanisms"
 
 ## 2026-11-15 — PLUGIN-32 remedy strings naming nonexistent agent-busctl keygen/trust (feature-runner)
 Replaced remedies/comments in client/{store,keyring,client,config,canonical,messages,wedge_test}.go. Messaging key is minted at enrolment, so the store.go remedy says to re-enrol; trust is Client.TrustPeer (no CLI subcommand yet). Added client/remedy_commands_test.go (RED before: 11 hits; GREEN after). `agent-bus operator keygen` (server) untouched. No security skip: product code strings, security gate required.
+
+## 2026-11-15 — feature-runner: PLUGIN-12-FU-CLAIM-MAX-AGE
+Added `ClaimSessionMaxAge` and `claimExpired` in `client/sessionclaim.go`; five `TestSessionClaimMaxAge*` tests in `client/sessionclaim_test.go` (RED first: build failed on undefined methods). Decision in DECISIONS.md. Documentation tier: no CONTRACTS/AGENT_PROTOCOL change, since no CLI or agent surface calls the new option; recorded in DECISIONS.md only.

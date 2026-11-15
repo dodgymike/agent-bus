@@ -11402,3 +11402,6 @@ no turns.
 
 ## 2026-11-15 — PLUGIN-32: remedies may only name registered agent-busctl subcommands
 `TestNoRemedyNamesMissingSubcommand` parses `name: "<cmd>"` entries in cmd/agent-busctl/*.go and fails if any client/*.go backtick- or quote-prefixed `agent-busctl <word>` names an unregistered command. Peer-key trust has no CLI subcommand; remedies point to Client.TrustPeer / Client.MessagingPublicKey until one is added.
+
+## 2026-11-15 — PLUGIN-12-FU-CLAIM-MAX-AGE: optional maximum session-claim age
+`Store.ClaimSessionMaxAge(sessionID, maxAge)` is a new opt-in entry point; `ClaimSession` is unchanged (maxAge 0, no age check). A claim held by another session is replaceable when its pid is dead OR `now - claimed_at > maxAge` OR `claimed_at` is in the future (age < 0). The future case is treated as stale rather than tolerated so a skewed or edited `claimed_at` cannot make a claim permanent; both clocks are the same host's, so a live holder is not expected to write a future time. `maxAge <= 0` disables the check. The claim stays advisory. A live session that outlives maxAge must re-claim to refresh `claimed_at`; no caller passes maxAge yet.

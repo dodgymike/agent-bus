@@ -84,6 +84,30 @@ func (s *Store) ClaimSession(sessionID string) (ClaimResult, error) {
 }
 
 func (s *Store) claimSession(sessionID string, pid int) (ClaimResult, error) {
+	return s.claimSessionAge(sessionID, pid, 0)
+}
+
+// ClaimSessionMaxAge is ClaimSession with an opt-in maximum claim age. A claim
+// held by another session whose ClaimedAt is older than maxAge is treated as
+// stale and replaced even if its pid is alive (the pid may have been reused by
+// an unrelated process). A ClaimedAt in the future (clock skew or a tampered
+// file) is also treated as stale, so it cannot make a claim permanent.
+// maxAge <= 0 disables the check and behaves exactly like ClaimSession. A live
+// session that outlives maxAge must call this again to refresh ClaimedAt.
+func (s *Store) ClaimSessionMaxAge(sessionID string, maxAge time.Duration) (ClaimResult, error) {
+	return s.claimSessionAge(sessionID, os.Getpid(), maxAge)
+}
+
+// claimExpired reports whether c is stale by age. Disabled when maxAge <= 0.
+func claimExpired(c *SessionClaim, maxAge time.Duration, now time.Time) bool {
+	if maxAge <= 0 {
+		return false
+	}
+	age := now.Sub(c.ClaimedAt)
+	return age < 0 || age > maxAge
+}
+
+func (s *Store) claimSessionAge(sessionID string, pid int, maxAge time.Duration) (ClaimResult, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return ClaimResult{}, usagef("session-claim", "pass a non-empty session id", "empty session id")
 	}
@@ -98,7 +122,7 @@ func (s *Store) claimSession(sessionID string, pid int) (ClaimResult, error) {
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	if cur != nil && cur.SessionID != sessionID && pidAlive(cur.PID) {
+	if cur != nil && cur.SessionID != sessionID && pidAlive(cur.PID) && !claimExpired(cur, maxAge, time.Now()) {
 		return ClaimResult{Claimed: false, Holder: cur}, nil
 	}
 	mine := SessionClaim{SessionID: sessionID, PID: pid, ClaimedAt: time.Now().UTC()}

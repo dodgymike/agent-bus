@@ -175,3 +175,65 @@ func TestSessionClaimConcurrentOnlyOneWins(t *testing.T) {
 		t.Fatalf("wins=%d", wins)
 	}
 }
+
+// writeClaimAt stores a claim for session s1 / pid 111 with the given time.
+func writeClaimAt(t *testing.T, s *Store, at time.Time) {
+	t.Helper()
+	if err := s.saveJSON(sessionClaimFile, SessionClaim{SessionID: "s1", PID: 111, ClaimedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionClaimMaxAgeOldClaimWithLivePidIsReplaced(t *testing.T) {
+	s := claimStore(t)
+	setAlive(t, func(int) bool { return true })
+	writeClaimAt(t, s, time.Now().Add(-2*time.Hour))
+	r, err := s.claimSessionAge("s2", 222, time.Hour)
+	if err != nil || !r.Claimed || r.Holder.SessionID != "s2" {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
+
+func TestSessionClaimMaxAgeYoungClaimHolds(t *testing.T) {
+	s := claimStore(t)
+	setAlive(t, func(int) bool { return true })
+	writeClaimAt(t, s, time.Now().Add(-time.Minute))
+	r, err := s.claimSessionAge("s2", 222, time.Hour)
+	if err != nil || r.Claimed || r.Holder == nil || r.Holder.SessionID != "s1" {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
+
+func TestSessionClaimMaxAgeZeroKeepsOldBehaviour(t *testing.T) {
+	s := claimStore(t)
+	setAlive(t, func(int) bool { return true })
+	writeClaimAt(t, s, time.Now().Add(-1000*time.Hour))
+	r, err := s.ClaimSessionMaxAge("s2", 0)
+	if err != nil || r.Claimed || r.Holder.SessionID != "s1" {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	r, err = s.claimSessionAge("s2", 222, -time.Hour)
+	if err != nil || r.Claimed {
+		t.Fatalf("negative max age must be disabled: %+v %v", r, err)
+	}
+}
+
+func TestSessionClaimMaxAgeFutureClaimIsNotPermanent(t *testing.T) {
+	s := claimStore(t)
+	setAlive(t, func(int) bool { return true })
+	writeClaimAt(t, s, time.Now().Add(1000*time.Hour))
+	r, err := s.claimSessionAge("s2", 222, time.Hour)
+	if err != nil || !r.Claimed || r.Holder.SessionID != "s2" {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
+
+func TestSessionClaimMaxAgePublicWrapper(t *testing.T) {
+	s := claimStore(t)
+	setAlive(t, func(int) bool { return true })
+	writeClaimAt(t, s, time.Now().Add(-2*time.Hour))
+	r, err := s.ClaimSessionMaxAge("s2", time.Hour)
+	if err != nil || !r.Claimed || r.Holder.PID != os.Getpid() {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
