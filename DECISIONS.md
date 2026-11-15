@@ -11486,3 +11486,36 @@ Once a conversation write request has reached the bus, every client-side refusal
 
 ## 2026-11-15 — PLUGIN-40: `whoami` reports `store_dir`, including when no identity exists
 `agent-busctl whoami` adds `store_dir` (the resolved credential store directory) to its `--json` result and to `whoami --all`, and a `store` line to human output (through `client.TerminalSafe`). With no identity the exit code stays 3. Because the generic failure object (`client.ErrorPayload`) has no store field and `root.go`/`client` were out of scope, `whoami` writes its own failure object in that case: the standard fields plus `store_dir`, then returns an exit-code carrier (the mechanism `ack-status` uses) so `root.go` renders nothing further. Only exit-3 (config) errors take this path; all other errors render as before. Rejected: exit 0 with an empty result, because it would change the documented exit-3 contract for no-identity.
+
+## 2026-11-15 — PLUGIN-25: sender allowlist for wake (client half), CLI split to PLUGIN-44
+
+New `client/senderpolicy.go`. Decision D7 applies: every enrolled sender's messages are delivered,
+labelled with the sender, and the allowlist gates WAKE only. The policy is never consulted by Read,
+Watch or Inbox.
+
+- Off by default means an EMPTY list, and an empty list wakes nobody. There is no separate enabled
+  flag, because a flag would add a second state ("enabled with an empty list") with no use. Adding
+  the first sender turns wake on.
+- Entries are fully qualified `<bus-id>.<agent-id>` ids, checked with `serverIDPattern` and
+  `splitQualifiedID`, which are the read path's validators. A shortened or whitespace-padded id is
+  refused with `KindUsage`. It is never trimmed or completed (invariant 2). `Decide` matches by
+  exact bytes.
+- `Decide(Message)` returns a `SenderDecision` containing the sender, message id, verdict (`wake` or
+  `metadata-only`), and a stable reason (`allowed`, `allowlist-empty`, `not-allowed`,
+  `sender-malformed`). The decision has no body field, and a test asserts that.
+- The match is against `Message.From`, which the BUS asserts. Recipients cannot verify signatures
+  today, so this list trusts the enrolled bus, and any peer bus upstream of a relayed message, to
+  report senders honestly. The godoc says so. It is a wake filter, not sender authentication.
+- Storage is `sender-policy.json` in the identity store, written with `saveJSON` (0600, fsync,
+  rename, directory fsync) under its own `lockFile` lock. `sweepTempFiles` runs on every write. The
+  pattern follows `client/sessionclaim.go`. The list is per store, not per identity, which is
+  unambiguous because every entry names its bus.
+- A damaged file (unparseable, unknown field, trailing data, malformed or duplicate entry, over 1024
+  entries or 1 MiB) is a `KindConfig` error, not an empty list. Reading damage as empty would let
+  the next add overwrite the operator's list. The file has no format-version field, so no on-disk
+  number was needed.
+- Scope split: the task record listed `cmd/agent-busctl/inbox.go`, but PLUGIN-28 owns that file this
+  round. PLUGIN-25 ships the client half only. The CLI subcommands to manage the list, the
+  AGENT_PROTOCOL.md entry, the CONTRACTS rows, and wiring `Decide` into the wake path are PLUGIN-44
+  (`6050cf45-192d-4c37-ab7c-76da73077c1a`, follow_up to PLUGIN-25). Until PLUGIN-44 lands, the
+  capability has no CLI and is not complete under invariant 7.
