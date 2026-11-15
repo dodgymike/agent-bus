@@ -11551,3 +11551,27 @@ Added three user-invoked skills, `/agent-bus:join`, `/agent-bus:send` and `/agen
    `/agent-bus:send` could pre-approve that form.
 4. **Every command and flag a skill names is checked against the help of a CLI built from the tree.**
    `--hook-context` (PLUGIN-28) is not named in any skill because it is not on main.
+
+## 2026-11-15 — PLUGIN-18: hook fixture harness (tests/plugin/harness_test.go)
+- **Bus launch is restated, not shared.** The harness uses the launch sequence of
+  `tests/e2e/liveness_e2e_test.go` (`liveBus`): build `cmd/agent-bus`, start once so it mints its
+  identity, stop, `agent-bus invite mint` offline, start again, wait on `agent-bus healthcheck`.
+  `_test.go` helpers in package `e2e` cannot be imported from package `plugin`, and moving them to a
+  shared non-test package is a refactor outside this task.
+- **hooks.json source.** `plugins/agent-bus/hooks/hooks.json` when it exists (PLUGIN-15), else
+  `tests/plugin/fixtures/hooks.json`. The test log names the file used. The fixture follows plan
+  "Delivery, Phase 1": `command` + `args`, timeout 5, `--project-scope "${CLAUDE_PROJECT_DIR}"`.
+- **Substitution.** `${CLAUDE_PROJECT_DIR}` and `${CLAUDE_PLUGIN_ROOT}` are substituted in
+  `command`, `args` and the fixture stdin, and are also set in the hook's environment. Any other
+  variable reference fails the test. A hook without `args` is run with `/bin/sh -c`.
+- **Plugin root is a temp dir.** `bin/agent-busctl` is a copy of the plugin's shim and
+  `libexec/agent-busctl-<os>-<arch>` is the CLI built from the tree, so the shim is exercised; that
+  `bin/` is first on PATH so a bare `agent-busctl` resolves to the same binary. On a platform the
+  shim does not support, `bin/agent-busctl` is the built CLI itself.
+- **Hermetic environment.** Children get the ambient environment minus `AGENT_BUS_*`, `CLAUDE_*`,
+  `HOME`, `XDG_CONFIG_HOME`; HOME and XDG_CONFIG_HOME point into the test's temp dir, so the
+  `--project-scope` store is created there.
+- **Output parsing is strict.** stdout must be empty or one JSON object on one line, decoded with
+  `DisallowUnknownFields` against the Claude Code hook output fields; `hookEventName` must match
+  the event. Hooks for one event run sequentially (Claude Code runs them in parallel) and matchers
+  are not evaluated.
