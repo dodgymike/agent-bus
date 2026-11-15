@@ -10792,3 +10792,8 @@ Follow-ups noted by gates (not filed): a server-side rejection of the client cer
 
 ## 2026-11-15 — PLUGIN-29 conversation refusals carry idempotency key (feature-runner)
 Wrapped 5 return sites (client/conversation.go:145, client/conversationmembers.go:179,183,224,235) in writeFailed. Added client/conversationrefusalkey_test.go (RED 4/4 before, GREEN after; proof-check PASS). CLI needed no change: output.go renders NewErrorPayload, which already includes idempotency_key. No security skip: product code, idempotency (invariant 10).
+
+## 2026-11-15 — PLUGIN-28 (feature-runner): `inbox --hook-context`
+`agent-busctl inbox --hook-context <SessionStart|UserPromptSubmit>`: exit 0 on every path, stdout empty or one hook JSON object, no stdin, persist-session, 3s budget, renderer inside Admit, 0600 spill files under `<store>/inbox-spill/`, failure-streak marker `<store>/inbox-hook-failing`. Session claim left unwired (DECISIONS.md).
+Files: cmd/agent-busctl/inbox.go, cmd/agent-busctl/inbox_hook_test.go (new), AGENT_PROTOCOL.md (inbox section), CONTRACTS-CLI.md (inbox rows), DECISIONS.md.
+Proof: `go test -race -run "^TestInboxHookContextNeverExitsNonZero$" ./cmd/agent-busctl`, RED first (12 run, 12 failed, unknown flag), then PASS. Gates (opus): reviewer PASS; security PASS with one MEDIUM (a lasting failure such as a pin mismatch was shown once, then only on stderr), fixed by always reporting failures at SessionStart; reviewer and security re-verified the final code: PASS. Full suite on the final code: ok cmd/agent-busctl 1486.382s. Deferred LOWs: spill files not pruned; a spill I/O error blocks delivery until fixed. Documentation written by feature-runner. Skipped tiers: none.

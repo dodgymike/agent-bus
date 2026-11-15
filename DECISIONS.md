@@ -11452,3 +11452,34 @@ reserved number.
 
 ## 2026-11-15 — PLUGIN-29: post-send refusals in conversation create/members carry the idempotency key
 Once a conversation write request has reached the bus, every client-side refusal (PLUGIN-6 field validation, the skipped-member check, mint-leg and signing errors) returns through `writeFailed`, so `IdempotencyKeyOf(err)` and the CLI `idempotency_key` error field (client/errors.go `NewErrorPayload`, already rendered by the CLI) hold the key. The bus may already have applied the write; the key is the handle for a retry that is the same write (invariant 10). Refusals before any request is sent (bad conversation id, key resolution) stay bare: nothing was applied. KindServer refusals therefore also gain the "may or may not have been applied; retry with --idempotency-key" remedy clause.
+
+## 2026-11-15 — PLUGIN-28: `inbox --hook-context` (feature-runner)
+
+- **Hook mode is chosen before flag parsing.** `runInbox` scans its arguments for `-hook-context` /
+  `--hook-context` (with or without `=`). A match hands the whole invocation to `runInboxHook`, which
+  never returns an error, so a bad flag, an unsupported event or `-h` given with `--hook-context` still
+  exits 0 with empty stdout. Flags before the command name are parsed by `runWithTTY` and still exit 2;
+  the plugin's `hooks.json` puts every flag after `inbox`. `root.go` was not changed.
+- **The session claim is left unwired.** `Store.ClaimSession` needs a session id. Claude Code passes
+  `session_id` only in the hook's stdin JSON, and hook mode reads no stdin (the no-prompt guard
+  allow-lists the files that may touch the injected reader, and `inbox.go` is not one). No environment
+  variable carries it. A second reason: `ClaimSession` records `os.Getpid()`, and the hook process
+  exits within the call, so its claim would be stale at once. A claim needs a long-lived pid and a
+  stdin-free session id source; that is a follow-up.
+- **No identity creates nothing.** The store directory is stat'ed before `client.New`, which would
+  create it. A missing directory, or a store with no selected identity, gives no output and no stderr.
+- **Spill errors.** A spill that fails because the message id is not a safe file name leaves the body
+  out (renderer behaviour, size stated) and the message is delivered. Any other spill error
+  delivers nothing and moves nothing, so the body is not lost; it is reported as a failure.
+- **Spill file name.** `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` + `.body`, narrower than the server id
+  alphabet so `.` and `..` cannot be names. Written via `os.CreateTemp` + `Rename`.
+- **Failure streak.** Marker file `inbox-hook-failing` in the store, created with `O_CREATE|O_EXCL`;
+  creation is the "first failure" test. Removed by the next successful read. If it cannot be created
+  the systemMessage is shown every time, which is visible rather than silent.
+  SessionStart always reports a failure, streak or not (security gate finding, MEDIUM): otherwise a
+  lasting certificate-pin mismatch would be shown once and then only on stderr, which Claude Code
+  does not show for an exit-0 hook.
+- **Read limit 64.** One hook call reads up to `DefaultInboxLimit` messages so "N more waiting" and the
+  SessionStart unread count are exact up to 64 ("64 or more" past that).
+- **Version skew** is reported at SessionStart only when both versions are known and differ; the
+  client is `unversioned` unless built with `-X main.version`.

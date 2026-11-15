@@ -3090,6 +3090,7 @@ damaged.
 | `broadcast [body]` | **BROKEN as of 2026-08-07.** The subcommand is still registered and still builds a request; the bus answers **501** because a broadcast has no canonical audience under signing format v1. Surfaces as **exit 6** — see below. | yes — `POST /v1/mint` then `POST /v1/broadcast`, which refuses |
 | `watch` | Long-poll and stream messages addressed to you until stopped | yes — `GET /v1/messages`, `GET /v1/wait` |
 | `inbox [--json] [--peek] [--limit N]` | (`PLUGIN-2`, added 2026-11-02) Print the messages waiting for you now and return; never waits, never acks. Moves the `watch` cursor only after the output is written. Exit `8` on an empty inbox. See "`inbox`: output, cursor and seen-set contract" below. | yes — `GET /v1/messages` only (never `/v1/wait`) |
+| `inbox --hook-context <SessionStart\|UserPromptSubmit>` | (`PLUGIN-28`, added 2026-11-15) Claude Code hook mode. ALWAYS exits `0`; stdout is empty or one hook JSON object; reads no stdin; implies `--persist-session`; 3s network budget. See "`inbox --hook-context`: hook-mode contract" below. | yes — `GET /v1/messages`, and `GET /v1/info` at `SessionStart` |
 | `ack-status <correlation-key>` | (`ACK-9`, added 2026-08-16) Report the sender-visible delivery status of a message you sent — one row per recipient, `--wait <dur>` to park until it settles | yes — `GET /v1/ack/<correlation-key>` |
 | `ack <message-id>` | (`ACK-15`, added 2026-08-21) Acknowledge a message you RECEIVED: `delivered` by default, `--refuse <class>` for one of the three recipient classes. Signs the canonical acknowledgement bytes with the agent's **messaging** key. **Nothing else can move a row to `delivered`.** | yes — `POST /v1/ack` |
 | `conversation create --recipient <id> [--recipient <id> ...] [--name <label>] [--idempotency-key <key>]` | (`CONV-CREATE-CLI`, added 2026-08-30) Mint a server-tracked, multi-party conversation: the bus mints the id and records the CREATOR as the authenticated caller (invariant 1), never a value the client supplies. `--recipient` is repeatable, 1..64, each a fully-qualified `<bus-id>.<agent-id>` (invariant 2). Idempotent (invariant 10) — see `AGENT_PROTOCOL.md`'s conversations section for the retry contract. | yes — `POST /v1/conversations` |
@@ -4080,6 +4081,28 @@ duplicate the caller already has to tolerate.
 
 **Sender ids are asserted by the bus.** This client does not yet verify message signatures.
 
+### `inbox --hook-context`: hook-mode contract (PLUGIN-28, 2026-11-15)
+
+`agent-busctl inbox --hook-context <event> [--project-scope DIR]`, for a Claude Code `SessionStart`
+or `UserPromptSubmit` hook. Implemented in `cmd/agent-busctl/inbox.go` (`runInboxHook`) on top of
+`Client.Inbox`, `client.RenderHookContext` and `client.HookJSON`.
+
+| Property | Contract |
+| --- | --- |
+| Exit status | Always `0`, on every path: bus unreachable, certificate mismatch, `429`, bad response, no identity, bad flag, unsupported event, `-h`, a panic. Flags placed BEFORE the command name are parsed by the root and are outside this rule. |
+| stdout | Empty, or exactly one hook JSON object on one line: `{"systemMessage":"…","hookSpecificOutput":{"hookEventName":"<event>","additionalContext":"…"}}`, either key omitted when empty. Diagnostics go to stderr. |
+| stdin | Never read. Hook stdin carries `session_id`; it is not used (see DECISIONS.md, PLUGIN-28). |
+| Detection | Hook mode is chosen by scanning the arguments for `-hook-context`/`--hook-context` (with or without `=`) BEFORE flag parsing, so a parse failure is still handled by hook mode. |
+| Refused combinations | `--limit`, `--peek`, a positional argument, an event other than `SessionStart`/`UserPromptSubmit`: no output, stderr diagnostic, exit `0`. `--json` is accepted and has no effect. |
+| Session | Implies `--persist-session` for the process, so successive hooks reuse one cached session. |
+| Budget | A 3s context bounds all network calls; `--timeout` is lowered to 3s if unset or larger. Store lock waits are bounded separately (2s each). |
+| No identity | The store directory does not exist, or holds no selected identity: no output, no stderr, and the directory is NOT created. |
+| `UserPromptSubmit` | Reads up to 64 messages from the stored cursor (`Client.Inbox`, `GET /v1/messages`, never `/v1/wait`). `RenderHookContext` runs inside `Admit`: at most 10 messages, 2,000 characters per encoded body, 8,000 per block; the rest stay unread and the block ends with `N more waiting`. The cursor commits for exactly the admitted messages, and only after the stdout write returned. Seen-set duplicates are not shown. Never acks. `systemMessage` states how many were delivered, how many are waiting, spills and rejections — counts only. |
+| Spill | A body over 2,000 characters is written to `<identity-dir>/inbox-spill/<message_id>.body`, `0600`, directory `0700`. The file name is built ONLY from the message id, and only when it matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`; another id leaves the body out with its size stated and the message is still delivered. Written to a temp file and renamed over the target: a re-read overwrites, a planted symlink is replaced, not followed. A spill write error delivers nothing and moves nothing (treated as a failure). Spill files are not pruned. |
+| `SessionStart` | `Client.Inbox` with `Peek`: nothing moves, no bodies. `additionalContext` states the agent id, the unread count (`N or more` when the bus has more than 64), the bus version from `GET /v1/info` (`unknown` if that fails) and the client version, and says when they differ. `systemMessage` only when there are unread messages or the versions differ. |
+| Failure streak | Any error from the read: no context, cursor unchanged, error on stderr. A `systemMessage` is written when nothing was written to stdout yet and either `<identity-dir>/inbox-hook-failing` is newly created (`O_CREATE\|O_EXCL`, `0600`) or the event is `SessionStart` (always reported, so a lasting failure such as a certificate-pin mismatch is shown at every session start). The next successful read removes the file. If the file cannot be created, every failure shows the `systemMessage`. |
+| Session claim | `Store.ClaimSession` is NOT called (no session id is available without reading stdin). |
+
 ### Credential storage
 
 | Path | Mode | Contents |
@@ -4092,6 +4115,8 @@ duplicate the caller already has to tolerate.
 | `<identity-dir>/cursors.lock` | `0600` | A **separate** exclusive lock from `identities.lock` — a cursor advances far more often than a credential changes, and sharing one lock would put `watch` in needless contention with `enrol`/`use`/`logout`. |
 | `<identity-dir>/inbox-seen.json` | `0600` | (added 2026-11-02, `PLUGIN-1`) Format version `1` (its own schema version, separate from `cursors.json`; a file with any other version is ignored with a store warning). The message ids `inbox` has printed, per (`agent_id`, `bus_id`): `{"version":1,"records":[{"agent_id","bus_id","message_ids","updated_at"}]}`. At most 1024 ids per record (oldest dropped first), 64 records (least recently updated evicted), 256 bytes per id. Written through the store's atomic save. No key material, no bodies. **Fails open**: a missing file is empty; an unreadable, non-JSON or other-version file is treated as empty with a store warning. |
 | `<identity-dir>/inbox-seen.lock` | `0600` | A separate exclusive lock for `inbox-seen.json`, with its own file, like `cursors.lock` is for `cursors.json`. |
+| `<identity-dir>/inbox-spill/` | `0700` | (added 2026-11-15, `PLUGIN-28`) Over-long bodies from `inbox --hook-context`, one `<message_id>.body` file each, `0600`, raw body bytes. Named only from a validated message id. Not pruned. |
+| `<identity-dir>/inbox-hook-failing` | `0600` | (added 2026-11-15, `PLUGIN-28`) Present while `inbox --hook-context` is in a failure streak; holds the UTC time the streak began. Removed by the next successful read. |
 
 **The `identities.json` accept-set field is migrated, one-way, on load (`MTLS-ROTATE`, 2026-08-07).**
 A store written by the single-pin `MTLS-PIN` build carries a scalar `bus_fingerprint` per identity;

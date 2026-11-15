@@ -3,9 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/dodgymike/agent-bus/client"
 )
@@ -18,6 +24,7 @@ func inboxCommand() command {
 
 USAGE
   agent-busctl inbox [--json] [--peek] [--limit N]
+  agent-busctl inbox --hook-context <SessionStart|UserPromptSubmit> [--project-scope DIR]
 
 WHAT IT DOES
   Reads the messages addressed to you from your stored read position (the
@@ -50,6 +57,40 @@ FLAGS
               unread and the next run prints them.
   --peek      read and print, and move NOTHING: the cursor and the seen
               list are not written. The next run prints the same messages.
+  --hook-context <SessionStart|UserPromptSubmit>
+              Claude Code hook mode; see HOOK MODE. --limit and --peek do
+              not apply.
+
+HOOK MODE (--hook-context)
+  For a Claude Code hook. It ALWAYS exits 0, reads no stdin, and writes
+  either nothing or one hook JSON object on one line to stdout. Diagnostics
+  go to stderr. It never acks, and it implies --persist-session. Network
+  calls are bounded to 3s in total; a --timeout above that is lowered.
+
+  No identity in the store: no output. The store directory is not created.
+
+  UserPromptSubmit: reads from the stored cursor without waiting and returns
+  the messages as hookSpecificOutput.additionalContext, in the framed block
+  of client.RenderHookContext: at most 10 messages, 2000 characters per
+  body, 8000 in total. Messages over those caps stay unread and the block
+  ends with "N more waiting". A body over 2000 characters is written to
+  <store>/inbox-spill/<message_id>.body (mode 0600, named only from a
+  validated message id) and the block gives the path and size. The cursor
+  moves past the delivered messages only after stdout was written.
+  systemMessage tells the user how many were delivered.
+
+  SessionStart: reports the agent id, the unread count (no bodies; the
+  cursor does not move) and the bus and client versions.
+
+  A failure (bus unreachable, certificate mismatch, 429, a bad response):
+  no context, the cursor does not move. A systemMessage is shown for the
+  first failure of a streak and at every SessionStart; repeat failures on
+  UserPromptSubmit go to stderr only. The streak is recorded in
+  <store>/inbox-hook-failing and cleared by the next success.
+
+  A bad flag or an unsupported event: no output, a diagnostic on stderr,
+  exit 0. Flags placed BEFORE the command name are parsed by agent-busctl
+  itself and are outside this rule.
 
 OUTPUT
   Human: each message as ` + "`watch`" + ` prints it, then one summary line.
@@ -103,6 +144,12 @@ type inboxDoc struct {
 }
 
 func runInbox(ctx context.Context, env *cliEnv, args []string) error {
+	// Hook mode is decided BEFORE the flags are parsed, so a bad flag given
+	// with --hook-context still exits 0 (see runInboxHook).
+	if hookContextRequested(args) {
+		runInboxHook(ctx, env, args)
+		return nil
+	}
 	fs, diagnostics := newCommandFlagSet("inbox", env.g)
 	var (
 		limit = fs.Int("limit", 0, fmt.Sprintf("print at most this many messages, 1-%d (default %d)", client.MaxInboxLimit, client.DefaultInboxLimit))
@@ -248,4 +295,424 @@ func flagWasSet(fs *flag.FlagSet, name string) bool {
 		}
 	})
 	return set
+}
+
+// Hook mode (PLUGIN-28): `inbox --hook-context <event>` for a Claude Code
+// hook. The contract is in the HOOK MODE section of the help text above and in
+// AGENT_PROTOCOL.md. Every path returns without an error, so the process exits
+// 0, and stdout holds nothing or one hook JSON object.
+
+const (
+	// hookBudget bounds the network part of one hook call. The plugin's
+	// hooks.json gives the hook 5s, so the CLI finishes first.
+	hookBudget = 3 * time.Second
+
+	// hookReadLimit is how many messages one hook call reads. The renderer
+	// admits at most client.DefaultHookMaxMessages of them; reading more is
+	// what makes "N more waiting" and the SessionStart unread count exact up
+	// to this many.
+	hookReadLimit = client.DefaultInboxLimit
+
+	// hookSpillDirName is the directory, inside the credential store, that
+	// holds over-long bodies.
+	hookSpillDirName = "inbox-spill"
+
+	// hookStreakFileName exists while a failure streak is in progress.
+	// Creating it with O_EXCL is what decides that a failure is the first of
+	// its streak and gets a systemMessage.
+	hookStreakFileName = "inbox-hook-failing"
+
+	// hookMaxErrorRunes bounds the error text quoted in a systemMessage.
+	hookMaxErrorRunes = 200
+)
+
+// errHookSpillID is returned by writeHookSpill for a message id that cannot be
+// used as a file name. The renderer then leaves the body out with its size
+// stated, and the message is still delivered.
+var errHookSpillID = errors.New("the message id cannot be used as a file name")
+
+// hookSpillIDPattern is the server id alphabet narrowed so the id is a safe
+// file name on its own: it starts with a letter or digit (never "." or "..",
+// never a dotfile) and is at most 128 bytes.
+var hookSpillIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// hookPrintableID matches an id this mode prints in context: the server id
+// alphabet.
+var hookPrintableID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,256}$`)
+
+// hookContextRequested reports whether args name --hook-context in any form
+// the flag package accepts (-hook-context, --hook-context, either with =).
+// It runs before flag parsing so that a parse failure is still handled by hook
+// mode and exits 0.
+func hookContextRequested(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		name := strings.TrimLeft(a, "-")
+		if dashes := len(a) - len(name); dashes < 1 || dashes > 2 {
+			continue
+		}
+		if i := strings.IndexByte(name, '='); i >= 0 {
+			name = name[:i]
+		}
+		if name == "hook-context" {
+			return true
+		}
+	}
+	return false
+}
+
+// inboxHook is one hook-mode invocation.
+type inboxHook struct {
+	env    *cliEnv
+	c      *client.Client
+	event  string
+	streak string // path of the failure-streak marker
+	wrote  bool   // a write to stdout was attempted
+}
+
+func hookNote(env *cliEnv, format string, args ...interface{}) {
+	fmt.Fprintf(env.stderr, "agent-busctl: inbox --hook-context: "+format+"\n", args...)
+}
+
+// runInboxHook is hook mode. It never returns an error.
+func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
+	defer func() {
+		if r := recover(); r != nil {
+			hookNote(env, "internal error: %v", r)
+		}
+	}()
+
+	fset, diagnostics := newCommandFlagSet("inbox", env.g)
+	event := fset.String("hook-context", "", "Claude Code hook event: SessionStart or UserPromptSubmit")
+	fset.Int("limit", 0, "not used in hook mode")
+	fset.Bool("peek", false, "not used in hook mode")
+	if err := fset.Parse(args); err != nil {
+		if err == flagErrHelp {
+			hookNote(env, "help is not printed in hook mode; run `agent-busctl inbox --help`")
+			return
+		}
+		hookNote(env, "%v", flagError("agent-busctl inbox", diagnostics, err))
+		return
+	}
+	if flagWasSet(fset, "limit") || flagWasSet(fset, "peek") {
+		hookNote(env, "--limit and --peek do not apply with --hook-context; nothing was read")
+		return
+	}
+	if err := requireNoArgs("inbox", fset.Args()); err != nil {
+		hookNote(env, "%v", err)
+		return
+	}
+	if *event != "SessionStart" && *event != "UserPromptSubmit" {
+		hookNote(env, "unsupported hook event %q; use SessionStart or UserPromptSubmit", client.TerminalSafe(*event, false))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, hookBudget)
+	defer cancel()
+	if env.g.timeout <= 0 || env.g.timeout > hookBudget {
+		env.g.timeout = hookBudget
+	}
+	// One handshake per hook call would use up the bus's per-agent session
+	// cap within the hour; the cached token is reused across calls.
+	env.g.persistSession = true
+
+	// No store directory means no identity. Return before client.New would
+	// create the directory, so a project that never enrolled gets no store.
+	dir, err := env.resolveIdentityDir()
+	if err != nil {
+		hookNote(env, "%v", err)
+		return
+	}
+	if dir == "" {
+		if v, ok := env.lookupEnv(client.EnvIdentityDir); ok && strings.TrimSpace(v) != "" {
+			dir = v
+		} else if d, derr := client.DefaultIdentityDir(); derr == nil {
+			dir = d
+		}
+	}
+	if dir != "" {
+		if fi, serr := os.Stat(dir); serr != nil || !fi.IsDir() {
+			return
+		}
+	}
+
+	c, err := env.client()
+	if err != nil {
+		hookNote(env, "%v", err)
+		return
+	}
+	warned := len(c.Store().Warnings())
+	defer func() {
+		for _, w := range c.Store().Warnings()[warned:] {
+			fmt.Fprintf(env.stderr, "agent-busctl: WARNING: %s\n", w)
+		}
+	}()
+	ident, err := c.Identity()
+	if err != nil {
+		// No identity bound to this store: no output.
+		return
+	}
+
+	h := &inboxHook{env: env, c: c, event: *event, streak: filepath.Join(c.Store().Dir(), hookStreakFileName)}
+	if h.event == "SessionStart" {
+		h.sessionStart(ctx, ident)
+		return
+	}
+	h.prompt(ctx)
+}
+
+// prompt delivers waiting messages as context (UserPromptSubmit).
+func (h *inboxHook) prompt(ctx context.Context) {
+	var (
+		hc        client.HookContext
+		renderErr error
+		spillErr  error
+	)
+	spillDir := h.c.Store().Dir()
+	_, err := h.c.Inbox(ctx, client.InboxOptions{
+		Limit: hookReadLimit,
+		// The renderer runs here, before Deliver and the cursor save, so the
+		// cursor commits for exactly the messages the block carries. Spill
+		// files are written here too.
+		Admit: func(msgs []client.Message) int {
+			hc, renderErr = client.RenderHookContext(msgs, client.HookContextOptions{
+				Spill: func(m client.Message) (string, error) { return writeHookSpill(spillDir, m) },
+			})
+			if renderErr != nil {
+				return 0
+			}
+			for _, e := range hc.SpillErrors {
+				if e != errHookSpillID {
+					spillErr = e
+					return 0
+				}
+			}
+			return hc.Admitted
+		},
+		Deliver: func(r client.InboxResult) error {
+			switch {
+			case renderErr != nil:
+				return renderErr
+			case spillErr != nil:
+				// Not delivered, so the body is not lost: the cursor stays
+				// and the next prompt tries again.
+				return fmt.Errorf("could not save an over-long message body to a file: %w", spillErr)
+			case len(r.Messages) == 0 && len(r.Rejected) == 0:
+				return nil
+			}
+			return h.emit(hc.Text, hookDeliveryNotice(r, hc))
+		},
+	})
+	if err != nil {
+		h.fail(err)
+		return
+	}
+	h.ok()
+}
+
+// sessionStart reports identity, unread count and versions, and moves nothing.
+func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
+	res, err := h.c.Inbox(ctx, client.InboxOptions{Limit: hookReadLimit, Peek: true})
+	if err != nil {
+		h.fail(err)
+		return
+	}
+	h.ok()
+
+	busVersion := ""
+	if info, ierr := h.c.Info(ctx); ierr == nil {
+		busVersion = info.Version
+	}
+	agentID := "not printable"
+	if hookPrintableID.MatchString(ident.AgentID) {
+		agentID = ident.AgentID
+	}
+	unread := len(res.Messages)
+	count := hookUnreadCount(unread, res.More)
+
+	var text strings.Builder
+	text.WriteString("agent-bus status. This session's agent id is " + agentID + ". ")
+	if unread == 0 && !res.More {
+		text.WriteString("No unread messages. ")
+	} else {
+		text.WriteString(count + " waiting; they are delivered as context with the next prompt. ")
+	}
+	bv := "unknown"
+	if busVersion != "" {
+		bv = busVersion
+	}
+	cv := client.TerminalSafe(version, false)
+	text.WriteString("Bus version " + bv + ", client version " + cv + ".")
+	skew := busVersion != "" && version != "unversioned" && busVersion != version
+	if skew {
+		text.WriteString(" The bus and client versions differ.")
+	}
+
+	var sys string
+	if unread > 0 || res.More || skew {
+		sys = "agent-bus: " + agentID + ", " + count
+		if skew {
+			sys += "; bus version " + bv + " differs from client version " + cv
+		}
+	}
+	if err := h.emit(text.String(), sys); err != nil {
+		hookNote(h.env, "%v", err)
+	}
+}
+
+func hookUnreadCount(n int, more bool) string {
+	switch {
+	case more:
+		return strconv.Itoa(n) + " or more unread messages"
+	case n == 1:
+		return "1 unread message"
+	default:
+		return strconv.Itoa(n) + " unread messages"
+	}
+}
+
+// hookDeliveryNotice is the systemMessage that makes a delivery visible to the
+// user. It carries counts only, never message text.
+func hookDeliveryNotice(r client.InboxResult, hc client.HookContext) string {
+	var b strings.Builder
+	b.WriteString("agent-bus: ")
+	switch n := len(r.Messages); n {
+	case 0:
+		b.WriteString("no messages delivered")
+	case 1:
+		b.WriteString("1 message delivered to this session")
+	default:
+		b.WriteString(strconv.Itoa(n) + " messages delivered to this session")
+	}
+	switch {
+	case r.More:
+		b.WriteString("; more waiting")
+	case hc.Waiting > 0:
+		b.WriteString("; " + strconv.Itoa(hc.Waiting) + " more waiting")
+	}
+	if k := len(hc.Spilled); k == 1 {
+		b.WriteString("; 1 long body saved to a file")
+	} else if k > 1 {
+		b.WriteString("; " + strconv.Itoa(k) + " long bodies saved to a file")
+	}
+	if k := len(hc.SpillErrors); k > 0 {
+		b.WriteString("; " + strconv.Itoa(k) + " long body(ies) not shown")
+	}
+	if k := len(r.Rejected); k > 0 {
+		b.WriteString("; " + strconv.Itoa(k) + " rejected on read")
+	}
+	return b.String()
+}
+
+// emit writes one hook JSON object, or nothing when both parts are empty.
+func (h *inboxHook) emit(context, systemMessage string) error {
+	out, err := client.HookJSON(h.event, context, systemMessage)
+	if err != nil || out == nil {
+		return err
+	}
+	h.wrote = true
+	_, err = h.env.stdout.Write(append(out, '\n'))
+	return err
+}
+
+// fail reports err on stderr, and to the user as a systemMessage when nothing
+// has been written to stdout yet and either it starts a failure streak or the
+// event is SessionStart. SessionStart always reports, so a lasting failure (a
+// certificate-pin mismatch, a revoked credential) is shown at the start of
+// every session, not only once.
+func (h *inboxHook) fail(err error) {
+	hookNote(h.env, "%v", err)
+	first := h.startStreak()
+	if h.wrote || (!first && h.event != "SessionStart") {
+		return
+	}
+	kind := string(client.KindOf(err))
+	if kind == "" {
+		kind = "internal"
+	}
+	detail := err.Error()
+	var ce *client.Error
+	if errors.As(err, &ce) && ce.Message != "" {
+		detail = ce.Message
+	}
+	if r := []rune(detail); len(r) > hookMaxErrorRunes {
+		detail = string(r[:hookMaxErrorRunes]) + "..."
+	}
+	msg := "agent-bus: could not deliver messages (" + kind + ": " + detail + "). Messages stay unread and are delivered once a check succeeds. Until then this notice appears only at session start."
+	if werr := h.emit("", msg); werr != nil {
+		hookNote(h.env, "%v", werr)
+	}
+}
+
+// startStreak creates the streak marker. It reports true when this failure is
+// the first of its streak, or when the marker cannot be written (the user is
+// then told every time rather than never).
+func (h *inboxHook) startStreak() bool {
+	f, err := os.OpenFile(h.streak, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return false
+		}
+		hookNote(h.env, "cannot record the failure streak: %v", err)
+		return true
+	}
+	_, _ = f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n")
+	_ = f.Close()
+	return true
+}
+
+// ok ends a failure streak.
+func (h *inboxHook) ok() {
+	if err := os.Remove(h.streak); err != nil && !errors.Is(err, os.ErrNotExist) {
+		hookNote(h.env, "cannot clear the failure streak marker: %v", err)
+	}
+}
+
+// writeHookSpill writes m's raw body to <storeDir>/inbox-spill/<id>.body,
+// mode 0600, and returns the path. The file name comes ONLY from the message
+// id, and only after hookSpillIDPattern accepts it. The body goes to a fresh
+// temporary file that is renamed over the target, so a re-read overwrites the
+// earlier spill and a symlink planted at the target is replaced, not followed.
+func writeHookSpill(storeDir string, m client.Message) (string, error) {
+	if !hookSpillIDPattern.MatchString(m.MessageID) {
+		return "", errHookSpillID
+	}
+	dir := filepath.Join(storeDir, hookSpillDirName)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", dir)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	f, err := os.CreateTemp(dir, ".spill-*")
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	_, werr := f.Write(m.Body)
+	serr := f.Sync()
+	cerr := f.Close()
+	for _, e := range []error{werr, serr, cerr} {
+		if e != nil {
+			_ = os.Remove(tmp)
+			return "", e
+		}
+	}
+	final := filepath.Join(dir, m.MessageID+".body")
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return final, nil
 }
