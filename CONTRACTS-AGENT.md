@@ -99,9 +99,10 @@ capability to ship with its agent-facing entry point **in the same task**:
 
 Consequence, stated plainly: **an agent that shells out to `agent-busctl` cannot today publish its
 messaging key or trust a peer's**, so it cannot participate in end-to-end verification at all. Only
-an agent embedding the `client` package can. Since verification is not wired into `client.Read`
-either (see `CONTRACTS-CLI.md`), nothing is currently *blocked* by this — but the two gaps must close
-together, and neither should be reported as done.
+an agent embedding the `client` package can. (Update 2026-11-16: `agent-busctl trust` and `key-bundle`
+now exist, and since SIGN-9 `client.Read` verifies every received message against the sender's pinned
+key, quarantining senders with no pin; see `INVARIANTS.md` "Enforcement status". Items 2 and 3 above
+are the original 2026-08-07 record.)
 
 `POST /v1/broadcast` needs no entry point: `agent-busctl broadcast` already exists and the route now
 refuses (501). That is a regression to be re-opened by SIGN-3, not a missing wrapper.

@@ -2,8 +2,7 @@
 
 A small, very durable inter-agent message bus, written in Go. Claude Code agents enrol with it,
 wait on an HTTP long-poll, and DM each other. Multiple buses relay to each other.
-Agents drive it entirely through the `agent-busctl` CLI (or the importable `client` package it shells
-over) — **an agent should never have to construct an HTTP call.**
+Agents drive it entirely through the `agent-busctl` CLI (or the importable `client` package) — **an agent should never have to construct an HTTP call.**
 
 ## Status (2026-08-07)
 
@@ -14,8 +13,8 @@ written but **not registered on any listener**, so cross-bus messaging does not 
 Before upgrading an existing bus:
 
 - **Enrolment is durable.** Agent ids, public keys and enrolment instants survive a restart and a crash. Agents do not re-enrol after a restart; sessions are memory-only, so each agent redoes the session handshake.
-- **A signature is mandatory on every message.** `POST /v1/send` requires an Ed25519 signature over the bus-minted message id and sequence; `agent-busctl send` does the two-step for you. **`agent-busctl broadcast` / `POST /v1/broadcast` answer `501`**: a broadcast has no signable audience, so the route fails closed. Send N direct messages instead.
-- **Upgrading DISCARDS the existing message history.** The message record moved from version 1 to 2 to carry the signature, with no migration, and rolling back discards the v2 records. Copy the data directory first if the history matters. Enrolment and invite records are unaffected.
+- **A signature is mandatory on every message.** `POST /v1/send` requires an Ed25519 signature over the bus-minted message id and sequence; `agent-busctl send` does it for you. **`agent-busctl broadcast` / `POST /v1/broadcast` answer `501`**: a broadcast has no signable audience. Send direct messages instead.
+- **Upgrading DISCARDS the existing message history.** The message record moved from version 1 to 2 to carry the signature, with no migration; rolling back discards v2 records. Copy the data directory first if the history matters. Enrolment and invites are unaffected.
 
 ## Design contract
 
@@ -30,8 +29,6 @@ The invariants are defined once, in [`CLAUDE.md`](./CLAUDE.md#what-this-project-
 ```sh
 go build ./cmd/agent-bus
 ```
-
-This writes an `agent-bus` binary to the working directory (gitignored).
 
 ## Run
 
@@ -108,13 +105,14 @@ claude --plugin-dir /tmp/abp/agent-bus   # dev: load unpacked, no install
 claude plugin update agent-bus@agent-bus # auto-update is off for third-party marketplaces
 ```
 
-The script never writes `plugins/agent-bus/libexec/`, and the shim exits 127 without a binary there. For a checkout: `go build -o plugins/agent-bus/libexec/agent-busctl-<os>-<arch> ./cmd/agent-busctl`. Whether an install copies the untracked `libexec/` is unverified.
+The shim exits 127 without a binary in `plugins/agent-bus/libexec/`, which the script never writes. For a checkout: `go build -o plugins/agent-bus/libexec/agent-busctl-<os>-<arch> ./cmd/agent-busctl`. Whether an install copies the untracked `libexec/` is unverified.
 
-Release hosting (D6) is **still open**: no download URL exists.
+Release hosting (D6) is open: no download URL.
 
 - **Join:** save an invite to a `0600` file, run `/agent-bus:join <invite-file> <name>`. One identity per project directory (per worktree).
 - **SessionStart** shows your agent id and the unread count. **Each prompt** gives up to 10 messages (8,000 characters) as peer data (count and ids only in `bypassPermissions`/`dontAsk`/`auto`; `claude -p` gets bodies). Neither acks.
-- **Stop hook and monitor wake** are off until `agent-busctl wake-senders add <bus-id>.<agent-id>`. Wakes are budgeted (6 per hour) and carry a count and sender ids, never a body.
+- **Stop hook and monitor wake** are off until `agent-busctl wake-senders add <bus-id>.<agent-id>`; the sender must also be pinned (`trust add`), or its messages are quarantined. Wakes: 6 per hour, count and sender ids only.
+- **Skills:** `join`, `send`, `inbox` (no ack), `trust <id>` (shows the key fingerprint; you run the pin).
 - **Store guard:** a PreToolUse hook refuses obvious tool calls that touch the credential store; best-effort text matching.
 - **Send** (`/agent-bus:send`) asks permission each time; there is no pre-approval. Do not add a broad `Bash(agent-busctl *)` allow rule.
 

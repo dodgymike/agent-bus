@@ -18,7 +18,7 @@ change that weakens one needs an explicit decision recorded in `DECISIONS.md`.
 
 > **These state what MUST be true, not what IS true today.** Several are only partly enforced in
 > code: the server REQUESTS but never REQUIRES a client certificate
-> (`ClientAuth: tls.RequestClientCert`, `a97f854`), recipients CANNOT verify message signatures,
+> (`ClientAuth: tls.RequestClientCert`, `a97f854`), recipients verify only pinned keys (SIGN-9),
 > and enrol idempotency is in-memory only. Enrolment IS invite-gated as of `3cedcb7` —
 > `enrolmentInviteRequired = true`, `cmd/agent-bus/main.go:67`. Do not build on a guarantee without
 > checking it holds — `INVARIANTS.md` "Enforcement status" carries the per-item evidence.

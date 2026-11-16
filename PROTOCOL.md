@@ -1563,7 +1563,7 @@ copies in the body.
 
 **What the digest is.** A content digest that detects truncation and corruption. It is not a MAC and
 authenticates nothing; anyone able to change the content can recompute it. Authenticity is the
-message signature, which recipients cannot yet verify (`INVARIANTS.md` "Enforcement status").
+message signature, which `Client.Read` verifies against the sender's pinned key since SIGN-9 (`INVARIANTS.md` "Enforcement status"; messages from unpinned senders are quarantined).
 Content is plaintext to every bus on the path and at rest; transport is mTLS only.
 
 ### 15.1 Git patch and bundle artifacts (`client/artifact/gitadapter`, `ART-14`, 2026-10-01)

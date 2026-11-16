@@ -152,8 +152,8 @@ the bus — the session token remains the only thing proving who the caller is; 
 signed but the bus checks the signature's SHAPE only and does **not** verify it against the sender's
 key — **by design, not a gap awaiting a release** ("the bus enforces shape, the recipient enforces
 authenticity"; a bus that verified would move the trust boundary onto itself), and the recipient
-cannot verify either today because nothing distributes messaging public keys, so every message must
-be treated as UNAUTHENTICATED; (3) no end-to-end encryption — bodies are held, **persisted to disk
+verifies against a key the user pinned (SIGN-9, `INVARIANTS.md` "Enforcement status"), so a message from an
+unpinned sender is quarantined rather than delivered; (3) no end-to-end encryption — bodies are held, **persisted to disk
 unencrypted** and served in the clear, so anyone who can read the data directory can read every
 stored body (only the append-only audit log omits bodies; the message store does not);
 (4) `POST /v1/broadcast` answers 501; (5) single bus only — cross-bus relay is not served yet, a
@@ -323,9 +323,10 @@ MALFORMED `correlation_key` is refused — no bytes, no substituted sequence —
 predating the field) stays on the local arm, where the origin binding refuses a relayed message rather
 than verifying it against a guessed origin id.
 
-**Nothing verifies signatures on the read path today** (see the enforcement note in `INVARIANTS.md`)
-— `signingMessage` has no production caller yet. The field selection above is now correct for the
-verifier that turns it on; it is not itself that verifier.
+**Recipients verify signatures on the read path as of SIGN-9** (see the enforcement note in
+`INVARIANTS.md`): `Client.Read` checks each message against the sender's pinned key, and a sender with
+no pin is quarantined. The field selection above is what that verifier signs over; it is not itself
+that verifier.
 
 `HealthResponse` / `InfoResponse` / `ErrorResponse` types live in `internal/httpapi/server.go`. `EnrolRequestBody` / `EnrolResponseBody` / `SessionBeginRequestBody` / `SessionBeginResponseBody` / `SessionCompleteRequestBody` / `SessionCompleteResponseBody` live in `internal/httpapi/auth.go`. `AgentsResponseBody` / `MintRequestBody` / `MintResponseBody` / `BroadcastRequestBody` / `SendRequestBody` / `SendResponseBody` / `WireMessage` / `BatchResponseBody` live in `internal/httpapi/messages.go`. (`BroadcastRequestBody` is still declared but is **never decoded** — the route refuses before reading the body.)
 
