@@ -11238,3 +11238,27 @@ delivered twice. Design and the seen-set write-after-delivery residual:
 - Not done here: a Spec Server note on this task (from the PLUGIN-70 security gate, L2) asks for a
   check that the reader is among the signed recipients in Read. It is a separate defect, tracked in
   `PLUGIN-70-FU-GUARD-WAKE-SENDERS` (7e27c713-27a5-4ae3-b14c-30af85803b48), and outside this task's brief.
+
+## 2026-11-16 — PLUGIN-66 (feature-runner)
+
+Protocol skill gets a "Sender trust" section: report new senders and key changes to the user with the
+bus-asserted fingerprint, point to `/agent-bus:trust`, never run `trust add`, `trust remove` or
+`wake-senders add`. Files: `plugins/agent-bus/skills/agent-bus/SKILL.md`,
+`tests/plugin/skill_trust_test.go` (new), `AGENT_PROTOCOL.md`, `DECISIONS.md`, `AGENT_LOG.md`.
+
+Proof: `go test -race -run "^TestPluginSkillSenderTrust$" ./tests/plugin`. Through
+`scripts/proof-check.sh` it was RED before the fix (verdict=FAIL class=test exit=1 tests_run=6
+failed=3) and PASS after (verdict=PASS class=test exit=0 tests_run=6 top_level=1 skipped=0 failed=0),
+including in a clean overlay of HEAD 82f4518 using the overlay's own `proof-check.sh`. 12 mutants,
+all RED. `go test -race -count=1 ./tests/plugin` ok (73.670s). `claude plugin validate
+./plugins/agent-bus --strict` passed. go vet clean; `gofmt -l` output empty.
+
+Full suite `go test -race ./...` on the working tree at 82f4518, before the security fixes: all
+packages ok except `cmd/agent-bus` and `cmd/agent-busctl`, which hit the default 10m timeout under
+load average ~23 on 8 cores. Re-run with `-timeout 40m`: ok 700.290s, ok 1051.377s. After the fixes
+only SKILL.md and the test changed; only `tests/plugin` reads them, and it was re-run.
+
+Gates: reviewer (opus) PASS, 2 minor points fixed, re-check PASS. Security (opus) CHANGES-REQUIRED
+(1 MEDIUM: the `!` fallback could carry the bus fingerprint into a pin command; 2 LOW: notice
+recognition, test regex bypass; 1 INFO: store-guard does not block `wake-senders add`). MEDIUM and
+both LOWs fixed; re-verification PASS. Documentation (sonnet) ran. No tier skipped.

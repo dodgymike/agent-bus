@@ -4246,6 +4246,9 @@ What the plugin runs, and where each part is documented:
   type yourself with the `!` prefix. It never runs `trust add`: the store guard refuses a model-run
   `trust add`, and approving a key is the user's act. The fingerprint in the printed command is your
   second argument, or a placeholder; never the bus's value.
+  The protocol skill (`PLUGIN-66`) tells the model to report a new sender or a key change to you with the
+  bus-asserted fingerprint, to ask whether you trust the sender, to send you to `/agent-bus:trust`, and
+  never to run `trust add`, `trust remove` or `wake-senders add` itself.
 
 Limits, stated plainly:
 
