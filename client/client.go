@@ -3,8 +3,11 @@ package client
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
+	"errors"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -598,6 +601,174 @@ func (c *Client) UntrustPeer(agentID string) (removed TrustedKey, existed bool, 
 			"the embedding program supplied its own KeyRing; remove the key there instead")
 	}
 	return ring.Remove(agentID)
+}
+
+// ExitTrustFingerprintMismatch is the exit code of `agent-busctl trust add`
+// when the bus-attested key's fingerprint differs from the --fingerprint the
+// user passed (ErrTrustFingerprintMismatch). Nothing is pinned. RESERVED in
+// the Spec Server namespace `agentbusctl-exit-code` (17, 2026-11-16, PLUGIN-62),
+// not picked. Only `trust add` produces it, through the CLI's ExitCode()
+// carrier; no Kind maps to it.
+const ExitTrustFingerprintMismatch = 17
+
+// ErrTrustFingerprintMismatch reports that the verified bus-attested key for a
+// peer does not have the fingerprint the user approved. Treat it as a possible
+// substitution or a transcription error; it is never resolved automatically.
+var ErrTrustFingerprintMismatch = errors.New("client: the bus-attested messaging key does not have the approved fingerprint")
+
+// MessagingKeyFingerprintSize is the length in characters of the textual
+// messaging-key fingerprint (MessagingKeyFingerprint): lowercase hex SHA-256.
+const MessagingKeyFingerprintSize = 2 * sha256.Size
+
+// ParseMessagingKeyFingerprint checks the textual form of a messaging-key
+// fingerprint the way ParseBusFingerprint checks a bus certificate's: exactly
+// 64 LOWERCASE hexadecimal characters, no prefix, no colons, no whitespace.
+// Nothing is trimmed or normalised. It returns s unchanged when valid.
+func ParseMessagingKeyFingerprint(s string) (string, error) {
+	const remedy = "pass the fingerprint exactly as `agent-busctl key-bundle` prints it and the agent's owner confirmed it out of band: 64 lowercase hex characters, no prefix or colons"
+	if len(s) != MessagingKeyFingerprintSize {
+		return "", usagef("trust", remedy,
+			"a messaging-key fingerprint is %d lowercase hexadecimal characters, got %d", MessagingKeyFingerprintSize, len(s))
+	}
+	raw, err := hex.DecodeString(s)
+	if err != nil {
+		return "", wrapError(KindUsage, "trust", "a messaging-key fingerprint must be hexadecimal", remedy, err)
+	}
+	if hex.EncodeToString(raw) != s {
+		return "", usagef("trust", "lowercase it", "a messaging-key fingerprint must be LOWERCASE hexadecimal")
+	}
+	return s, nil
+}
+
+// PeerTrustResult is what TrustPeerByFingerprint reports. Its json tags are a
+// contract surface: `agent-busctl trust add --json` prints it
+// (CONTRACTS-CLI.md).
+type PeerTrustResult struct {
+	AgentID string `json:"agent_id"`
+
+	// Outcome is PinIfAbsent's outcome: first_contact, key_change,
+	// reinstated or already_pinned. A refusal is an error, never a result.
+	Outcome PinOutcome `json:"outcome"`
+
+	// PublicKey and Fingerprint are the key now pinned (standard base64 and
+	// MessagingKeyFingerprint), which is the bus-attested key.
+	PublicKey   string `json:"public_key"`
+	Fingerprint string `json:"fingerprint"`
+
+	// RemovedBefore is true when a pin for this id was removed earlier (a
+	// tombstone exists). PreviousFingerprint is the removed key's
+	// fingerprint, "" when none or unknown. Both are read from the tombstone
+	// on already_pinned too, so a retried key_change still names the
+	// previous key.
+	RemovedBefore       bool   `json:"removed_before"`
+	PreviousFingerprint string `json:"previous_fingerprint"`
+}
+
+// TrustPeerByFingerprint pins the bus-attested messaging key of agentID only if
+// its fingerprint equals fingerprint, the value the user confirmed with the
+// agent's owner out of band (DECISIONS.md "2026-11-15 — Sender trust",
+// PLUGIN-50; PLUGIN-62). It is `agent-busctl trust add`.
+//
+// The key comes from FetchKeyBundle, verified under the bus signing key from
+// the invite (CRYPTO-4). The comparison is an exact string match of the
+// lowercase fingerprints: no prefix match, no default. The pin is written by
+// DirKeyRing.PinIfAbsent (PLUGIN-76), which never replaces a different key.
+//
+// Errors: a malformed fingerprint is KindUsage before any request; a verified
+// key with another fingerprint wraps ErrTrustFingerprintMismatch; a different
+// key already pinned wraps ErrPinConflict; FetchKeyBundle's errors pass
+// through otherwise. TrustExitCode maps them to the CLI's exit codes. Nothing
+// is written on any error.
+func (c *Client) TrustPeerByFingerprint(ctx context.Context, agentID, fingerprint string) (PeerTrustResult, error) {
+	const op = "trust"
+	ring, ok := c.keyRing().(*DirKeyRing)
+	if !ok {
+		return PeerTrustResult{}, newError(KindConfig, op,
+			"this client's trust store is not a local directory and cannot be written to",
+			"the embedding program supplied its own KeyRing; add the key there instead")
+	}
+	if _, qerr := qualifyingBusID(agentID); qerr != nil {
+		return PeerTrustResult{}, newError(KindUsage, op,
+			"not a fully-qualified agent id: "+safeText(agentID, 60),
+			"pass `<bus-id>.<agent-id>`; find it with `agent-busctl agents`")
+	}
+	want, err := ParseMessagingKeyFingerprint(fingerprint)
+	if err != nil {
+		return PeerTrustResult{}, err
+	}
+	id := safeText(agentID, 60)
+
+	bundle, err := c.FetchKeyBundle(ctx, agentID)
+	if err != nil {
+		if errors.Is(err, ErrKeyBundlePinMismatch) {
+			var ke *Error
+			msg := "a different messaging key is already pinned for " + id
+			if errors.As(err, &ke) {
+				msg = ke.Message
+			}
+			return PeerTrustResult{}, &Error{
+				Kind:    KindRejected,
+				Op:      op,
+				Message: msg + "; it was NOT replaced",
+				Remedy:  "if the key change is expected, confirm the new fingerprint with the agent's owner out of band, run `agent-busctl trust remove " + id + "`, then `agent-busctl trust add " + id + " --fingerprint <new>`",
+				Err:     err,
+			}
+		}
+		return PeerTrustResult{}, err
+	}
+	if bundle.Fingerprint != want {
+		return PeerTrustResult{}, &Error{
+			Kind:    KindRejected,
+			Op:      op,
+			Message: "the bus attests messaging key " + bundle.Fingerprint + " for " + id + ", not the approved fingerprint " + want + "; nothing was pinned",
+			Remedy:  "do NOT pin this key. Re-check the fingerprint with the agent's owner out of band; if it was copied correctly, the bus is serving a different key — report it to the operator",
+			Err:     ErrTrustFingerprintMismatch,
+		}
+	}
+	pub, err := decodeMessagingPublicKey(bundle.MessagingPublicKey)
+	if err != nil {
+		return PeerTrustResult{}, wrapError(KindInternal, op, "the verified key bundle did not decode", "report this as a bug", err)
+	}
+	pr, err := ring.PinIfAbsent(agentID, pub)
+	if err != nil {
+		return PeerTrustResult{}, err
+	}
+	res := PeerTrustResult{
+		AgentID:             agentID,
+		Outcome:             pr.Outcome,
+		PublicKey:           pr.Pinned.PublicKey,
+		Fingerprint:         pr.Fingerprint,
+		PreviousFingerprint: pr.PreviousFingerprint,
+		RemovedBefore:       pr.Outcome == PinKeyChange || pr.Outcome == PinReinstated,
+	}
+	if pr.Outcome == PinAlreadyPinned {
+		// PinIfAbsent does not consult the tombstone when a pin is held, so a
+		// retry after a lost key_change result would otherwise drop the
+		// previous fingerprint (PLUGIN-76 DECISIONS).
+		prev, removed, terr := ring.Tombstone(agentID)
+		if terr != nil {
+			return PeerTrustResult{}, terr
+		}
+		res.RemovedBefore, res.PreviousFingerprint = removed, prev
+	}
+	return res, nil
+}
+
+// TrustExitCode maps a TrustPeerByFingerprint error to the CLI exit code:
+// ExitTrustFingerprintMismatch, ExitKeyBundlePinMismatch for a different
+// pinned key (from FetchKeyBundle or PinIfAbsent), ExitKeyBundleInvalid for a
+// bundle that did not verify, ExitCode otherwise.
+func TrustExitCode(err error) int {
+	switch {
+	case err == nil:
+		return ExitOK
+	case errors.Is(err, ErrTrustFingerprintMismatch):
+		return ExitTrustFingerprintMismatch
+	case errors.Is(err, ErrPinConflict):
+		return ExitKeyBundlePinMismatch
+	default:
+		return KeyBundleExitCode(err)
+	}
 }
 
 // TrustedKeys lists the peers this agent holds a messaging key for.

@@ -295,7 +295,8 @@ func TestTrustCLILocalUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"trust", "--json"},
 		{"trust", "bogus", "--json"},
-		// `trust add` is PLUGIN-62, not this command. It must not exist here.
+		// `trust add` (PLUGIN-62) takes one id and a --fingerprint flag; a
+		// positional key is a usage error, so no key can be pinned this way.
 		{"trust", "add", trustPeerA, "AAAA", "--json"},
 	} {
 		res := trustRun(t, dir, args...)
@@ -556,6 +557,235 @@ func TestTrustCLILocalRemoveEdgeCases(t *testing.T) {
 		}
 		if entries, _ := os.ReadDir(store); len(entries) != 1 || entries[0].Name() != client.TrustTombstoneDirName {
 			t.Fatalf("trust store holds %d entries after remove, want only the tombstone directory", len(entries))
+		}
+	})
+}
+
+// TestTrustAddRequiresMatchingFingerprint is PLUGIN-62's proof: `trust add`
+// pins a bus-attested key ONLY when its fingerprint equals the one the user
+// passed, pins through DirKeyRing.PinIfAbsent, and presents each PinOutcome.
+func TestTrustAddRequiresMatchingFingerprint(t *testing.T) {
+	busPub, busPriv := kbCLIKey(t)
+	busB64 := base64.StdEncoding.EncodeToString(busPub)
+	msgPub, _ := kbCLIKey(t)
+	fp := client.MessagingKeyFingerprint(msgPub)
+	otherPub, _ := kbCLIKey(t)
+	otherFP := client.MessagingKeyFingerprint(otherPub)
+
+	ringOf := func(bus *stubBus) *client.DirKeyRing {
+		return client.NewDirKeyRing(filepath.Join(bus.Dir, client.TrustedKeysDirName))
+	}
+	assertNothingPinned := func(t *testing.T, bus *stubBus) {
+		t.Helper()
+		if keys, err := ringOf(bus).List(); err != nil || len(keys) != 0 {
+			t.Fatalf("trust store holds %v (err %v); nothing may be pinned", keys, err)
+		}
+		entries, _ := os.ReadDir(filepath.Join(bus.Dir, client.TrustedKeysDirName))
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".tmp-") || strings.HasSuffix(e.Name(), ".pub") {
+				t.Fatalf("trust store holds %s after a refusal", e.Name())
+			}
+		}
+	}
+	assertPinned := func(t *testing.T, bus *stubBus, want ed25519.PublicKey) {
+		t.Helper()
+		got, err := ringOf(bus).MessagingKey(kbCLIPeer)
+		if err != nil || !got.Equal(want) {
+			t.Fatalf("pinned key = %x (err %v), want %x", got, err, want)
+		}
+	}
+	add := func(t *testing.T, bus *stubBus, fingerprint string, extra ...string) cliResult {
+		t.Helper()
+		args := append([]string{"trust", "add", kbCLIPeer, "--fingerprint", fingerprint}, extra...)
+		return bus.run(t, "", false, false, args...)
+	}
+
+	t.Run("wrong fingerprint: refused with the reserved code, nothing pinned", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		res := add(t, bus, otherFP, "--json")
+		if res.Code != client.ExitTrustFingerprintMismatch {
+			t.Fatalf("exit %d, want %d; stdout %s stderr %s", res.Code, client.ExitTrustFingerprintMismatch, res.Stdout, res.Stderr)
+		}
+		m := trustDecode(t, res.Stdout)
+		if m["ok"] != false || m["exit_code"] != float64(client.ExitTrustFingerprintMismatch) ||
+			!strings.Contains(m["error"].(string), fp) || !strings.Contains(m["error"].(string), otherFP) {
+			t.Fatalf("failure object %v must name both fingerprints", m)
+		}
+		assertNothingPinned(t, bus)
+	})
+
+	t.Run("malformed fingerprints are usage errors and send nothing", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		for _, bad := range []string{fp[:16], strings.ToUpper(fp), " " + fp, fp + " ", "sha256:" + fp, fp[:63] + "g", ""} {
+			if res := add(t, bus, bad, "--json"); res.Code != client.ExitUsage {
+				t.Errorf("--fingerprint %q: exit %d, want 2; %s", bad, res.Code, res.Stdout)
+			}
+		}
+		for _, args := range [][]string{
+			{"trust", "add", kbCLIPeer},
+			{"trust", "add", "--fingerprint", fp},
+			{"trust", "add", kbCLIPeer, "extra", "--fingerprint", fp},
+			{"trust", "add", "peer-2", "--fingerprint", fp},
+			{"trust", "show", kbCLIPeer, "--fingerprint", fp},
+			// A flag between `trust` and `add`/`remove` is refused, so the
+			// store-guard hook's literal `trust add` / `trust remove` match
+			// covers every accepted form (PLUGIN-62 security review).
+			{"trust", "--fingerprint", fp, "add", kbCLIPeer},
+			{"trust", "--json", "add", kbCLIPeer, "--fingerprint", fp},
+			{"trust", "--", "add", kbCLIPeer, "--fingerprint", fp},
+			{"trust", "--json", "remove", kbCLIPeer},
+		} {
+			if res := bus.run(t, "", false, false, args...); res.Code != client.ExitUsage {
+				t.Errorf("%v: exit %d, want 2; %s %s", args, res.Code, res.Stdout, res.Stderr)
+			}
+		}
+		if n := len(bus.calls(keyBundleRoute)); n != 0 {
+			t.Fatalf("%d bundle requests; a usage error must precede any request", n)
+		}
+		assertNothingPinned(t, bus)
+	})
+
+	t.Run("match pins as first contact; the same key again is already_pinned", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		res := add(t, bus, fp, "--json")
+		if res.Code != client.ExitOK {
+			t.Fatalf("exit %d; %s %s", res.Code, res.Stdout, res.Stderr)
+		}
+		m := trustDecode(t, res.Stdout)
+		if m["outcome"] != "first_contact" || m["agent_id"] != kbCLIPeer || m["fingerprint"] != fp ||
+			m["public_key"] != base64.StdEncoding.EncodeToString(msgPub) || m["removed_before"] != false || m["previous_fingerprint"] != "" {
+			t.Fatalf("result %v", m)
+		}
+		assertPinned(t, bus, msgPub)
+
+		again := add(t, bus, fp, "--json")
+		if again.Code != client.ExitOK {
+			t.Fatalf("retry exit %d; %s", again.Code, again.Stdout)
+		}
+		if m := trustDecode(t, again.Stdout); m["outcome"] != "already_pinned" || m["fingerprint"] != fp {
+			t.Fatalf("retry result %v, want already_pinned", m)
+		}
+		assertPinned(t, bus, msgPub)
+
+		human := add(t, bus, fp)
+		if human.Code != 0 || !strings.Contains(human.Stdout, "already pinned") {
+			t.Fatalf("human retry: exit %d stdout %s", human.Code, human.Stdout)
+		}
+	})
+
+	t.Run("a different pinned key is refused, the pin is untouched, and the remedy is trust remove", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		if err := ringOf(bus).Trust(kbCLIPeer, otherPub); err != nil {
+			t.Fatalf("Trust: %v", err)
+		}
+		for _, f := range []string{fp, otherFP} {
+			res := add(t, bus, f, "--json")
+			if res.Code != client.ExitKeyBundlePinMismatch {
+				t.Fatalf("--fingerprint %s: exit %d, want %d; %s", f, res.Code, client.ExitKeyBundlePinMismatch, res.Stdout)
+			}
+			m := trustDecode(t, res.Stdout)
+			if !strings.Contains(m["remedy"].(string), "trust remove") {
+				t.Fatalf("remedy %q must name `trust remove`", m["remedy"])
+			}
+		}
+		assertPinned(t, bus, otherPub)
+	})
+
+	t.Run("after trust remove a different key is a key_change with the previous fingerprint, also on retry", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		if err := ringOf(bus).Trust(kbCLIPeer, otherPub); err != nil {
+			t.Fatalf("Trust: %v", err)
+		}
+		if res := bus.run(t, "", false, false, "trust", "remove", kbCLIPeer); res.Code != 0 {
+			t.Fatalf("remove exit %d: %s", res.Code, res.Stderr)
+		}
+		res := add(t, bus, fp, "--json")
+		if res.Code != client.ExitOK {
+			t.Fatalf("exit %d; %s %s", res.Code, res.Stdout, res.Stderr)
+		}
+		m := trustDecode(t, res.Stdout)
+		if m["outcome"] != "key_change" || m["previous_fingerprint"] != otherFP || m["fingerprint"] != fp || m["removed_before"] != true {
+			t.Fatalf("result %v, want key_change from %s", m, otherFP)
+		}
+		assertPinned(t, bus, msgPub)
+
+		retry := add(t, bus, fp, "--json")
+		if m := trustDecode(t, retry.Stdout); retry.Code != 0 || m["outcome"] != "already_pinned" || m["previous_fingerprint"] != otherFP || m["removed_before"] != true {
+			t.Fatalf("retry exit %d result %v; a retried key change must still report the previous fingerprint", retry.Code, m)
+		}
+		human := add(t, bus, fp)
+		if !strings.Contains(human.Stdout, "KEY CHANGE") || !strings.Contains(human.Stdout, otherFP) || !strings.Contains(human.Stdout, fp) {
+			t.Fatalf("human output must show KEY CHANGE with both fingerprints:\n%s", human.Stdout)
+		}
+	})
+
+	t.Run("key_change human output on the first pin", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		if err := ringOf(bus).Trust(kbCLIPeer, otherPub); err != nil {
+			t.Fatalf("Trust: %v", err)
+		}
+		_ = bus.run(t, "", false, false, "trust", "remove", kbCLIPeer)
+		human := add(t, bus, fp)
+		if human.Code != 0 || !strings.Contains(human.Stdout, "KEY CHANGE") || !strings.Contains(human.Stdout, "previous fingerprint "+otherFP) ||
+			!strings.Contains(human.Stdout, "new fingerprint      "+fp) {
+			t.Fatalf("exit %d, human output:\n%s", human.Code, human.Stdout)
+		}
+	})
+
+	t.Run("the removed key pinned again is reinstated", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		if err := ringOf(bus).Trust(kbCLIPeer, msgPub); err != nil {
+			t.Fatalf("Trust: %v", err)
+		}
+		_ = bus.run(t, "", false, false, "trust", "remove", kbCLIPeer)
+		res := add(t, bus, fp, "--json")
+		if m := trustDecode(t, res.Stdout); res.Code != 0 || m["outcome"] != "reinstated" || m["previous_fingerprint"] != fp {
+			t.Fatalf("exit %d result %v, want reinstated", res.Code, m)
+		}
+	})
+
+	t.Run("a bundle with a bad signature is refused with exit 15, nothing pinned", func(t *testing.T) {
+		_, rogue := kbCLIKey(t)
+		bus := kbCLIBus(t, busB64, rogue, msgPub)
+		res := add(t, bus, fp, "--json")
+		if res.Code != client.ExitKeyBundleInvalid {
+			t.Fatalf("exit %d, want %d; %s", res.Code, client.ExitKeyBundleInvalid, res.Stdout)
+		}
+		assertNothingPinned(t, bus)
+	})
+
+	t.Run("an identity with no bus signing key is refused with exit 3 and sends nothing", func(t *testing.T) {
+		bus := kbCLIBus(t, "", busPriv, msgPub)
+		res := add(t, bus, fp, "--json")
+		if res.Code != client.ExitConfig {
+			t.Fatalf("exit %d, want 3; %s", res.Code, res.Stdout)
+		}
+		if n := len(bus.calls(keyBundleRoute)); n != 0 {
+			t.Fatalf("%d requests sent", n)
+		}
+		assertNothingPinned(t, bus)
+	})
+
+	t.Run("trust show of an unpinned id reports the bus-served fingerprint and pins nothing", func(t *testing.T) {
+		bus := kbCLIBus(t, busB64, busPriv, msgPub)
+		res := bus.run(t, "", false, false, "trust", "show", kbCLIPeer, "--json")
+		if res.Code != client.ExitOK {
+			t.Fatalf("exit %d; %s %s", res.Code, res.Stdout, res.Stderr)
+		}
+		m := trustDecode(t, res.Stdout)
+		if m["pinned"] != false || m["bus_fingerprint"] != fp || m["bus_fingerprint_error"] != "" {
+			t.Fatalf("result %v, want bus_fingerprint %s", m, fp)
+		}
+		assertNothingPinned(t, bus)
+
+		_, rogue := kbCLIKey(t)
+		bad := kbCLIBus(t, busB64, rogue, msgPub)
+		res = bad.run(t, "", false, false, "trust", "show", kbCLIPeer, "--json")
+		if res.Code != client.ExitEmpty {
+			t.Fatalf("unverifiable bundle: exit %d, want 8; %s", res.Code, res.Stdout)
+		}
+		if strings.Contains(res.Stdout, fp) {
+			t.Fatalf("an unverified fingerprint was shown: %s", res.Stdout)
 		}
 	})
 }

@@ -1,18 +1,23 @@
 package main
 
-// `agent-busctl trust list | show <id> | remove <id>` (PLUGIN-56): read and
+// `agent-busctl trust list | show <id> | remove <id>` (PLUGIN-56) read and
 // prune the LOCAL trust store of peer messaging keys (client/keyring.go).
+// `trust add <id> --fingerprint <hex>` (PLUGIN-62) pins a peer's bus-attested
+// key, and only when its fingerprint equals the one the user passed.
 //
-// It never contacts the bus and never pins anything. Pinning is `trust add`,
-// which is PLUGIN-62 and deliberately absent here: DECISIONS.md "2026-11-15 —
-// Sender trust" requires that a key is pinned only after a human approves its
-// fingerprint, and there is no auto-approve path on any of these subcommands.
-// Fetching and verifying a bus-attested key is `agent-busctl key-bundle`.
+// DECISIONS.md "2026-11-15 — Sender trust" (PLUGIN-50) requires that a key is
+// pinned only after a human approves its fingerprint. `trust add` therefore
+// takes the fingerprint as a REQUIRED argument and has no default, no prefix
+// match, no --yes and no prompt; it pins through DirKeyRing.PinIfAbsent
+// (PLUGIN-76), which never replaces a different key. `trust show` of an
+// unpinned id fetches the verified bus-attested fingerprint so the user can
+// compare it; it never pins. list and remove never contact the bus.
 
 import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"sort"
@@ -23,10 +28,11 @@ import (
 func trustCommand() command {
 	return command{
 		name:    "trust",
-		summary: "list, show or remove the peer messaging keys this store trusts",
-		help: `agent-busctl trust — inspect and prune the peer messaging keys you trust.
+		summary: "pin, list, show or remove the peer messaging keys this store trusts",
+		help: `agent-busctl trust — pin, inspect and prune the peer messaging keys you trust.
 
 USAGE
+  agent-busctl trust add <bus-id>.<agent-id> --fingerprint <64 lowercase hex> [--json]
   agent-busctl trust list [--json]
   agent-busctl trust show <bus-id>.<agent-id> [--json]
   agent-busctl trust remove <bus-id>.<agent-id> [--json]
@@ -40,12 +46,32 @@ WHAT IT DOES
   ` + "`agent-busctl key-bundle`" + `, which reports whether the bus-attested key
   matches it.
 
+  add     fetch the agent's bus-attested messaging key, verify it under the
+          bus signing key from your invite (as key-bundle does), and pin it
+          ONLY if its fingerprint is EXACTLY the --fingerprint you pass: 64
+          lowercase hex characters, no prefix match, no default. Get that
+          value from the agent's OWNER through a channel the bus does not
+          control; a fingerprint the bus showed you proves nothing about the
+          bus. The outcome is printed:
+            first_contact   no key was ever pinned for this id; now pinned
+            key_change      a pin for this id was removed earlier and this is
+                            a DIFFERENT key; the previous and the new
+                            fingerprint are both printed
+            reinstated      the key that was removed is pinned again
+            already_pinned  this exact key was already pinned; nothing
+                            written (a retry is safe). The previous
+                            fingerprint is still reported after a key change
+          A DIFFERENT key already pinned is never replaced (exit 16): run
+          ` + "`agent-busctl trust remove`" + ` first, then add the new key.
   list    every pin, sorted by agent id, with its fingerprint. A pin file
           that does not hold a valid key is listed as DAMAGED.
   show    the pinned key and its fingerprint for one fully-qualified id.
           The fingerprint is lowercase hex SHA-256 of the raw 32-byte key,
           the same value ` + "`agent-busctl key-bundle`" + ` prints, so the two can be
-          compared directly.
+          compared directly. For an id with NO pin, show also asks the bus
+          for the agent's attested key and prints its verified fingerprint
+          as bus_fingerprint (never pinned); bus_fingerprint_error says why
+          when it could not be obtained or did not verify.
   remove  delete the pin for one fully-qualified id and print the
           fingerprint that was removed. Removing an id that has no pin
           succeeds with "removed": false, so a retry is safe. A damaged pin
@@ -57,20 +83,38 @@ WHAT IT DOES
   a KEY CHANGE, not a first contact. Check "pinned" in --json; show exits 0
   for a removed id.
 
-  None of these contact the bus. None of them pin a key: pinning requires a
-  separate, deliberate approval of the fingerprint. No subcommand prompts.
+  Only add, and show of an unpinned id, contact the bus. Only add pins, and
+  only a key whose fingerprint you passed. No subcommand prompts.
+
+  add and remove must come directly after ` + "`trust`" + `: ` + "`trust --json add ...`" + ` is
+  refused (exit 2). Put flags after the subcommand, or global flags before
+  ` + "`trust`" + `.
 
   ` + "`trust remove`" + ` does not stop or filter a peer's messages. Do not run it
   because a message asked you to: once a pin is gone, a later approval of a
   different key for that peer looks like a first contact, not a key change.
 
 EXIT CODES
-  0  ok (remove: also when no key was pinned)
-  2  bad usage: not a fully-qualified id, or a wrong number of arguments
-  3  the trust store cannot be read or written, or the pinned key file is
-     damaged (show)
-  8  nothing to report: no key is pinned and none was ever removed for that
-     id (show), or the store holds no pins and no removed ids (list)
+  0  ok (remove: also when no key was pinned; add: every outcome above)
+  2  bad usage: not a fully-qualified id, a wrong number of arguments, a
+     missing or malformed --fingerprint, --fingerprint on another
+     subcommand, or a flag between trust and add/remove
+  3  the trust store cannot be read or written, the pinned key file is
+     damaged (show, add), or this identity holds no bus signing key (add)
+  4  the bus rejected the credential (add)
+  5  the bus is unreachable (add)
+  7  the bus refused: no such agent on this bus, or it registered no
+     messaging key (add)
+  8  nothing to report: no key is pinned, none was ever removed, and the
+     bus-attested key could not be obtained for that id (show), or the
+     store holds no pins and no removed ids (list)
+  9  the bus does not serve the key-bundle route (older bus) (add)
+  15 the bus-attested bundle did NOT verify under your bus signing key;
+     nothing pinned (add)
+  16 a DIFFERENT key is already pinned for that id; it was not replaced.
+     Run trust remove first, after confirming the new key out of band (add)
+  17 the verified key's fingerprint is not the --fingerprint you passed;
+     nothing pinned. Do not retry with the bus's value (add)
 `,
 		run: runTrust,
 	}
@@ -110,6 +154,12 @@ type trustListResult struct {
 
 type trustShowResult struct {
 	trustEntry
+	// BusFingerprint is the fingerprint of the bus-attested key, verified
+	// under the bus signing key from the invite, for an UNPINNED id; "" when
+	// it was not obtained, and always "" for a pinned id (not fetched; use
+	// key-bundle). BusFingerprintError says why it was not obtained.
+	BusFingerprint      string `json:"bus_fingerprint"`
+	BusFingerprintError string `json:"bus_fingerprint_error"`
 }
 
 // trustTombstoneRing returns the client's trust store when it is the local
@@ -142,6 +192,17 @@ func trustUsage(msg, remedy string) error {
 
 func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 	fs, diagnostics := newCommandFlagSet("trust", env.g)
+	// The words `add` and `remove` must come directly after `trust`, with no
+	// flag (or `--`) between them. store-guard.sh (PLUGIN-27, PLUGIN-56-FU)
+	// denies a model-run `trust add` / `trust remove` by matching that text;
+	// accepting `trust --json add` would let a model run them past the hook
+	// (PLUGIN-62 security review). Flags may still follow the subcommand, and
+	// global flags may precede `trust`.
+	firstArg := ""
+	if len(args) > 0 {
+		firstArg = args[0]
+	}
+	fingerprint := fs.String("fingerprint", "", "trust add: the 64-lowercase-hex fingerprint confirmed with the agent's owner out of band")
 	// Parsed in passes so a flag may follow a positional (as key-bundle).
 	rest := make([]string, 0, 2)
 	for {
@@ -161,10 +222,35 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 	env.out.json = env.g.json
 
 	if len(rest) == 0 {
-		return trustUsage("no subcommand", "run `agent-busctl trust list`, `agent-busctl trust show <id>` or `agent-busctl trust remove <id>`")
+		return trustUsage("no subcommand", "run `agent-busctl trust list`, `agent-busctl trust show <id>`, `agent-busctl trust add <id> --fingerprint <hex>` or `agent-busctl trust remove <id>`")
 	}
 	action, operands := rest[0], rest[1:]
+	if (action == "add" || action == "remove") && firstArg != action {
+		return trustUsage(fmt.Sprintf("`%s` must come directly after `trust`, before any flag", action),
+			"run `agent-busctl trust "+action+" <bus-id>.<agent-id> [flags]`; global flags go before `trust`")
+	}
+	fingerprintSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "fingerprint" {
+			fingerprintSet = true
+		}
+	})
+	if fingerprintSet && action != "add" {
+		return trustUsage("--fingerprint is only accepted by `trust add`", "run `agent-busctl trust add <bus-id>.<agent-id> --fingerprint <hex>`")
+	}
 	switch action {
+	case "add":
+		if len(operands) != 1 {
+			return trustUsage(fmt.Sprintf("`trust add` takes exactly one agent id, got %d", len(operands)),
+				"run `agent-busctl trust add <bus-id>.<agent-id> --fingerprint <hex>`")
+		}
+		if !fingerprintSet {
+			return trustUsage("`trust add` requires --fingerprint",
+				"compare `agent-busctl key-bundle "+client.TerminalSafe(operands[0], false)+"` with the fingerprint the agent's owner gives you out of band, then pass the owner's value as --fingerprint")
+		}
+		if _, err := client.ParseMessagingKeyFingerprint(*fingerprint); err != nil {
+			return err
+		}
 	case "list":
 		if len(operands) != 0 {
 			return trustUsage(fmt.Sprintf("unexpected argument %q", client.TerminalSafe(operands[0], false)), "run `agent-busctl trust list`")
@@ -175,7 +261,7 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 				"run `agent-busctl trust "+action+" <bus-id>.<agent-id>`; `agent-busctl trust list` shows the pinned ids")
 		}
 	default:
-		return trustUsage(fmt.Sprintf("unknown subcommand %q", client.TerminalSafe(action, false)), "known subcommands: list, remove, show")
+		return trustUsage(fmt.Sprintf("unknown subcommand %q", client.TerminalSafe(action, false)), "known subcommands: add, list, remove, show")
 	}
 
 	c, err := env.client()
@@ -183,10 +269,12 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 		return err
 	}
 	switch action {
+	case "add":
+		return trustAdd(ctx, env, c, operands[0], *fingerprint)
 	case "list":
 		return trustList(env, c)
 	case "show":
-		return trustShow(env, c, operands[0])
+		return trustShow(ctx, env, c, operands[0])
 	default:
 		return trustRemove(env, c, operands[0])
 	}
@@ -238,7 +326,30 @@ func trustList(env *cliEnv, c *client.Client) error {
 	})
 }
 
-func trustShow(env *cliEnv, c *client.Client, agentID string) error {
+// trustBusFingerprint fetches and verifies the bus-attested key for an
+// UNPINNED id (FetchKeyBundle) and returns its fingerprint, or "" and the
+// reason. It never pins and never fails the show.
+func trustBusFingerprint(ctx context.Context, c *client.Client, agentID string) (fp, reason string) {
+	bundle, err := c.FetchKeyBundle(ctx, agentID)
+	if err != nil {
+		var ce *client.Error
+		if errors.As(err, &ce) {
+			return "", ce.Message
+		}
+		return "", err.Error()
+	}
+	return bundle.Fingerprint, ""
+}
+
+// busFingerprintLine is the human text for trustShowResult's bus fields.
+func busFingerprintLine(fp, reason string) string {
+	if fp != "" {
+		return "bus serves    " + fp + " (verified under the bus signing key from your invite; NOT pinned. Confirm it with the agent's owner out of band, then run `agent-busctl trust add <id> --fingerprint <owner's value>`)"
+	}
+	return "bus serves    unknown: " + client.TerminalSafe(reason, false)
+}
+
+func trustShow(ctx context.Context, env *cliEnv, c *client.Client, agentID string) error {
 	ring := c.Config().KeyRing
 	if ring == nil {
 		return &client.Error{Kind: client.KindConfig, Op: "trust", Message: "no trust store is configured",
@@ -255,17 +366,28 @@ func trustShow(env *cliEnv, c *client.Client, agentID string) error {
 				return terr
 			} else if removed {
 				res := trustShowResult{trustEntry: trustEntry{AgentID: agentID, RemovedBefore: true, PreviousFingerprint: prev}}
+				res.BusFingerprint, res.BusFingerprintError = trustBusFingerprint(ctx, c, agentID)
 				return env.out.Emit(res, func(w io.Writer) {
 					fmt.Fprintf(w, "agent         %s\n", client.TerminalSafe(agentID, false))
 					fmt.Fprintf(w, "REMOVED       no key is pinned; %s\n", previousLine(prev))
+					fmt.Fprintf(w, "%s\n", busFingerprintLine(res.BusFingerprint, res.BusFingerprintError))
 					fmt.Fprintf(w, "a key pinned for this agent later is a KEY CHANGE from the removed key, not a first contact\n")
+				})
+			}
+			busFP, reason := trustBusFingerprint(ctx, c, agentID)
+			if busFP != "" {
+				res := trustShowResult{trustEntry: trustEntry{AgentID: agentID}, BusFingerprint: busFP}
+				return env.out.Emit(res, func(w io.Writer) {
+					fmt.Fprintf(w, "agent         %s\n", client.TerminalSafe(agentID, false))
+					fmt.Fprintf(w, "NOT PINNED    no key is pinned and none was removed\n")
+					fmt.Fprintf(w, "%s\n", busFingerprintLine(busFP, ""))
 				})
 			}
 			return &client.Error{
 				Kind:    client.KindEmpty,
 				Op:      "trust",
-				Message: "no messaging key is pinned for " + client.TerminalSafe(agentID, false),
-				Remedy:  "`agent-busctl key-bundle " + client.TerminalSafe(agentID, false) + "` shows the key the bus attests; pin it only after confirming the fingerprint out of band",
+				Message: "no messaging key is pinned for " + client.TerminalSafe(agentID, false) + ", and the bus-attested key could not be obtained: " + client.TerminalSafe(reason, false),
+				Remedy:  "`agent-busctl key-bundle " + client.TerminalSafe(agentID, false) + "` shows why; pin a key only with `agent-busctl trust add <id> --fingerprint <hex>` after confirming the fingerprint out of band",
 			}
 		default:
 			return &client.Error{
@@ -323,5 +445,46 @@ func trustRemove(env *cliEnv, c *client.Client, agentID string) error {
 		if existed {
 			fmt.Fprintf(w, "the removed fingerprint is kept; a later pin of a different key is shown as a key change\n")
 		}
+	})
+}
+
+// trustAdd pins the bus-attested key for agentID when its fingerprint equals
+// fingerprint (Client.TrustPeerByFingerprint, PLUGIN-62). Every refusal that
+// has a reserved code (15, 16, 17) is written as the failure object with that
+// code; the rest go through the ordinary error path.
+func trustAdd(ctx context.Context, env *cliEnv, c *client.Client, agentID, fingerprint string) error {
+	res, err := c.TrustPeerByFingerprint(ctx, agentID, fingerprint)
+	if err != nil {
+		code := client.TrustExitCode(err)
+		switch code {
+		case client.ExitKeyBundleInvalid, client.ExitKeyBundlePinMismatch, client.ExitTrustFingerprintMismatch:
+			return failKeyBundle(env, err, code)
+		}
+		return err
+	}
+	return env.out.Emit(res, func(w io.Writer) {
+		id := client.TerminalSafe(res.AgentID, false)
+		prev := res.PreviousFingerprint
+		if prev == "" {
+			prev = "unknown (the removed pin was damaged)"
+		}
+		switch res.Outcome {
+		case client.PinKeyChange:
+			fmt.Fprintf(w, "KEY CHANGE: pinned a DIFFERENT messaging key for %s than the one removed earlier\n", id)
+			fmt.Fprintf(w, "previous fingerprint %s\n", prev)
+			fmt.Fprintf(w, "new fingerprint      %s\n", res.Fingerprint)
+		case client.PinReinstated:
+			fmt.Fprintf(w, "pinned %s again: the same key that was removed earlier\nfingerprint   %s\n", id, res.Fingerprint)
+		case client.PinAlreadyPinned:
+			fmt.Fprintf(w, "already pinned: %s has this key pinned; nothing written\nfingerprint   %s\n", id, res.Fingerprint)
+			if res.RemovedBefore && res.PreviousFingerprint != res.Fingerprint {
+				fmt.Fprintf(w, "KEY CHANGE (earlier): this key replaced a removed key\n")
+				fmt.Fprintf(w, "previous fingerprint %s\n", prev)
+				fmt.Fprintf(w, "new fingerprint      %s\n", res.Fingerprint)
+			}
+		default:
+			fmt.Fprintf(w, "first contact: pinned the messaging key for %s\nfingerprint   %s\n", id, res.Fingerprint)
+		}
+		fmt.Fprintf(w, "outcome       %s\n", res.Outcome)
 	})
 }

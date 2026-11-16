@@ -12320,3 +12320,66 @@ code the plugin runs, so the substitution gives it nothing new. A user home dire
 because the monitor's cwd is the session cwd, not the plugin root.
 
 Invariants read: 3, 7.
+
+## 2026-11-16 — PLUGIN-62: `trust add <id> --fingerprint <hex>` (user-approved TOFU for peer messaging keys)
+
+Task PLUGIN-62 (feb6590b-171f-4ee3-883e-55e6da961700). Implements the 2026-11-15 "Sender trust"
+decision (PLUGIN-50, user consent (b)). Invariants read in full: 2, 3, 7, 9, 10, 11.
+
+- **S1 is resolved.** CRYPTO-4 never pins; the bus signing key comes only from the invite (user
+  decision 2026-11-16). `trust add` is the only CLI path that pins a peer messaging key.
+- **Exact match, nothing else.** `--fingerprint` is required and parsed like `ParseBusFingerprint`:
+  64 lowercase hex characters, no trim, no prefix, no colons (`client.ParseMessagingKeyFingerprint`).
+  The key is fetched with `Client.FetchKeyBundle` (verified under the invite's bus signing key), its
+  `MessagingKeyFingerprint` is compared with the parsed value by string equality, and only on equality
+  is it pinned. No default, no prefix match, no `--yes`, no prompt, no environment variable or
+  setting that supplies the fingerprint. A malformed or missing `--fingerprint` is exit `2` before any
+  request.
+- **Pinning is `DirKeyRing.PinIfAbsent`, never `Trust`** (PLUGIN-76). The four non-error outcomes are
+  printed; `key_change` prints the previous and the new fingerprint under a `KEY CHANGE` heading.
+  `already_pinned` reads `Tombstone`, so a retry after a lost `key_change` result still reports
+  `removed_before` and `previous_fingerprint` (the PLUGIN-76 follow-up note).
+- **Exit codes.** `17` (`client.ExitTrustFingerprintMismatch`) was RESERVED in namespace
+  `agentbusctl-exit-code` (value returned 17, 2026-11-16) for "verified key, wrong fingerprint;
+  nothing pinned". It is separate from `16` because the remedies differ: `16` (reused,
+  `ExitKeyBundlePinMismatch`) means a different key is already pinned and the user must `trust remove`
+  first; `17` means do not pin at all and re-check with the owner. An agent that read a single code
+  for both could run `trust remove` on a wrong-fingerprint refusal. A `PinIfAbsent` refusal
+  (`ErrPinConflict`, a pin that appeared after the fetch) also exits `16`. `15` is reused for a bundle
+  that does not verify; `3` for a credential with no bus signing key (no request is sent).
+  `client.TrustExitCode` maps the errors. `trust` is added to `versionSkewCommands` because `add`
+  calls `GET /v1/keys/bundle` and an uncoded 404 there is exit `9`.
+- **`trust show` of an unpinned id contacts the bus.** This amends CRYPTO-4 decision 8 ("keep the
+  `trust` group local-only"); the PLUGIN-62 task asked for it. Only an UNPINNED id is fetched; a
+  pinned id is still read locally (`key-bundle` compares). New show-only fields `bus_fingerprint`
+  (verified) and `bus_fingerprint_error`. Exit codes keep their PLUGIN-56-FU meaning where possible:
+  a removed id is `0`; a never-pinned, never-removed id is `0` with `pinned:false` when a verified
+  fingerprint was obtained (there is now something to report), and `8` otherwise. A bad bundle never
+  fails `show` and its fingerprint is never shown. Agents read `pinned`, not the exit code.
+- **`client/keyring.go` file comment** "DO NOT INVENT A FALLBACK" is replaced with the consented rule,
+  citing PLUGIN-50: the bus may supply a first key, a human approves it by exact fingerprint, a
+  different pinned key is never replaced in one step, and there is still no verification-optional
+  switch. The bus TLS certificate rule (invariant 11) is unchanged.
+- **store-guard.** PLUGIN-27's `store-guard.sh` denies a model-run `trust add` in the final syntax.
+  Checked by running the script on: `agent-busctl trust add <id> --fingerprint <hex>`,
+  `agent-busctl --json trust add <id> --fingerprint ab`, `agent-busctl trust add --fingerprint ab <id>`,
+  and `"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" --identity /tmp/x trust add <id> --fingerprint ab --json`
+  (all exit 2); `trust show` and `key-bundle` exit 0. The script is unchanged and still best-effort.
+- **CORRECTED after security review (MEDIUM): `add` and `remove` must come directly after `trust`.**
+  `runTrust` parses flags in passes, so `agent-busctl trust --fingerprint <hex> add <id>`,
+  `trust --json add <id> ...` and `trust --json remove <id>` were accepted by the CLI and not matched
+  by store-guard's literal `trust add` / `trust remove` (the `remove` form predates this task).
+  Fix in `cmd/agent-busctl/trust.go`, not in the hook: when the subcommand is `add` or `remove`, the
+  first argument after `trust` must be that word; any flag or `--` before it is exit `2` before any
+  request. Flags after the subcommand and global flags before `trust` are unaffected. Every
+  accepted `add`/`remove` form therefore contains the literal text the hook matches. The remaining
+  gaps are the ones PLUGIN-27 already records (a quoted subcommand such as `trust "add"`, a variable,
+  a script file). Tests: four rows in `TestTrustAddRequiresMatchingFingerprint`.
+- **Invariant 9.** No crypto added: verification is CRYPTO-4's `verifyAttestation`
+  (`crypto/ed25519.Verify`), the fingerprint is `MessagingKeyFingerprint` (`crypto/sha256`), the
+  comparison is of public values. **Invariant 11.** No TLS change; `client/pin.go` and
+  `client/guard_test.go` untouched. **Invariant 10.** Same key retry returns `already_pinned`, writes
+  nothing, exits 0.
+- **Residual risk (unchanged from PLUGIN-50).** A user who copies the fingerprint from `key-bundle` or
+  `bus_fingerprint` instead of from the owner gets no protection against the bus. The help text,
+  `AGENT_PROTOCOL.md` and the remedy text say so.

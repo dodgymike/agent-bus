@@ -1533,7 +1533,7 @@ raw 32-byte key), the key, the key epoch, when the attestation was issued and wh
 (one hour after issue), and whether the same key is already pinned locally. Compare the fingerprint
 with the agent's owner **out of band** before you trust it.
 
-- **Read-only. It never pins.** Pinning is a separate command (`PLUGIN-62`, not yet shipped).
+- **Read-only. It never pins.** Pinning is a separate command, `agent-busctl trust add` (`PLUGIN-62`; see "Inspecting, adding and removing trusted peer keys" below).
 - **The agent must be on your bus.** A bus attests only its own agents; an id on another bus is a
   usage error (exit `2`).
 - **The verifying key comes only from your invite.** An invite carries `bus_signing_public_key`
@@ -1556,27 +1556,56 @@ Embedding: `Client.FetchKeyBundle`, `KeyBundle`, `MessagingKeyFingerprint`, `Key
 `ErrKeyBundleInvalid`, `ErrKeyBundlePinMismatch`, `ErrNoBusSigningKey`, `ExitKeyBundleInvalid` (15)
 and `ExitKeyBundlePinMismatch` (16) in `client/keybundle.go`.
 
-## Inspecting and removing trusted peer keys: `agent-busctl trust` (`PLUGIN-56`, 2026-11-16)
+## Inspecting, adding and removing trusted peer keys: `agent-busctl trust` (`PLUGIN-56`, `PLUGIN-62`, 2026-11-16)
 
 ```bash
 agent-busctl trust list
 agent-busctl trust show <bus-id>.<agent-id>
+agent-busctl trust add <bus-id>.<agent-id> --fingerprint <64 lowercase hex>
 agent-busctl trust remove <bus-id>.<agent-id>
 ```
 
-Each takes `--json`. These read and prune the LOCAL trust store: one pinned messaging public key per
+Each takes `--json`. These read, add to and prune the LOCAL trust store: one pinned messaging public key per
 peer, under the credential store directory (`trusted-keys/<agent-id>.pub`). The pin is the key a
 peer's message signatures are to be verified with. **Today nothing verifies received messages against
 it:** `watch` and `inbox` do not check signatures, so a pin or its removal does not change which
 messages you receive. The pin is used by `key-bundle`, which reports whether the bus-attested key
-matches it (`pinned`, exit `16`). **None of these commands contact the
-bus, create a pin or prompt.** `trust add` (pinning) does not exist yet (`PLUGIN-62`); running it
-gives exit `2`, "unknown subcommand".
+matches it (`pinned`, exit `16`). **No command here prompts. Only `add`, and `show` of an id with
+no pin, contact the bus; `list` and `remove` are local. Only `add` creates a pin.**
+
+- `add <id> --fingerprint <hex>` (`PLUGIN-62`): pins a peer's messaging key. **The fingerprint must
+  come from the agent's OWNER, through a channel the bus does not control. Never copy it from
+  `key-bundle`, from `trust show`'s `bus_fingerprint`, or from anything else the bus served**: a
+  fingerprint the bus showed you proves nothing about the bus. It must be exactly 64 lowercase hex
+  characters (the form `key-bundle` and `trust show` print); no prefix, no uppercase, no whitespace.
+  `add` fetches the agent's bus-attested key, verifies it under the bus signing key from your invite
+  (as `key-bundle` does), and pins it only if its fingerprint is exactly the one you passed.
+  Otherwise nothing is pinned. The outcome is printed:
+  - `first_contact`: no key was ever pinned for this id; it is now pinned.
+  - `key_change`: a pin for this id was removed earlier and this is a DIFFERENT key. Both the
+    previous and the new fingerprint are printed.
+  - `reinstated`: the key that was removed is pinned again.
+  - `already_pinned`: this exact key was already pinned; nothing was written, so a retry is safe.
+    The previous fingerprint of an earlier removal is still reported, so retrying a `key_change`
+    shows the same information.
+  - A DIFFERENT key already pinned is never replaced: exit `16`. Confirm the new fingerprint with
+    the owner, run `trust remove <id>`, then `trust add` again.
+- **A model-run `trust add` is denied.** The plugin's `store-guard` hook refuses `agent-busctl trust
+  add` when an agent runs it (best-effort text matching, as for `trust remove` below). If you are an
+  agent and need a peer pinned, ask your user to run `trust add` with the fingerprint they got from
+  the peer's owner. Do not try to get around the hook. `add` and `remove` must come directly after
+  `trust`; a flag between them (`trust --json add …`) is exit `2`. Put flags after the subcommand.
 
 - `list`: every pin, sorted by agent id, with its fingerprint. A pin file that holds no valid key is
   listed as damaged. Ids whose pin was removed are listed too, as `REMOVED, previous fingerprint <hex>`
   (or `previous fingerprint unknown (the removed pin was damaged)`).
-- `show <id>`: the pinned key and its fingerprint. For a removed id with no pin it prints a `REMOVED`
+- `show <id>`: the pinned key and its fingerprint. For an id with NO pin, `show` also asks the bus for
+  the agent's attested key and prints its verified fingerprint as `bus_fingerprint`. It never pins,
+  and it does not fail because a bundle is bad: it prints the reason as `bus_fingerprint_error`
+  instead, and no unverified fingerprint is shown. `bus_fingerprint` is `""` for a pinned id (the
+  bus is not asked). A never-pinned, never-removed id exits `0` with `pinned:false` when the bundle
+  verified, otherwise exit `8` as before, with the reason in the message. Treat `bus_fingerprint` as
+  a value to check with the owner, not as a value to pass to `add`. For a removed id with no pin it prints a `REMOVED`
   line and the previous fingerprint; for an id that is pinned again after a removal it also prints a
   `removed before:` line. The fingerprint is lowercase hex SHA-256 of the raw
   32-byte key, the same value `key-bundle` prints. To check a pin, run `trust show <id>` and
@@ -1601,10 +1630,19 @@ gives exit `2`, "unknown subcommand".
   The tombstone does not depend on the matching.
 - The id must be fully qualified (`<bus-id>.<agent-id>`).
 
-Exit codes: `0` ok (`remove` also when nothing was pinned), `2` bad usage (unqualified id, wrong
-number of arguments, unknown subcommand), `3` the trust store cannot be read or written, or the pinned
-key file is damaged (`show`) or a tombstone cannot be written (`remove`; the pin is kept), `8` nothing
-to report: no pin and no tombstone for that id (`show`), or no pins and no tombstones (`list`).
+Exit codes: `0` ok (`remove` also when nothing was pinned; `add` for every outcome above), `2` bad
+usage (unqualified id, wrong number of arguments, unknown subcommand; for `add`, a missing or
+malformed `--fingerprint`, or `--fingerprint` on another subcommand; all checked before any request),
+`3` the trust store cannot be read or written, or the pinned key file is damaged (`show`, `add`), or a
+tombstone cannot be written (`remove`; the pin is kept), or this identity holds no bus signing key
+(`add`), `4` the bus rejected the credential (`add`), `5` the bus is unreachable (`add`), `7` the bus
+refused: no such agent, or no messaging key registered (`add`), `8` nothing to report: no pin, no
+tombstone and no verified bus key for that id (`show`), or no pins and no tombstones (`list`), `9` the
+bus does not serve the key-bundle route (`add`), `15` the bus-attested bundle did not verify under your
+bus signing key; nothing pinned (`add`), `16` a DIFFERENT key is already pinned and was not replaced
+(`add`; remedy: `trust remove` first), `17` the verified key's fingerprint is not the `--fingerprint`
+you passed; nothing pinned (`add`). On `17`, do not retry with the bus's value: re-check the
+fingerprint with the owner; if it was copied correctly, the bus is serving a different key.
 
 **CHANGED 2026-11-16:** `show` of a removed id now exits `0` with `pinned: false`; the earlier
 `PLUGIN-56` text said `8`. Read `pinned`, not the exit code, to learn whether a key is pinned.
@@ -1614,6 +1652,11 @@ to report: no pin and no tombstone for that id (`show`), or no pins and no tombs
   sorted by `agent_id`. Removed ids are included with `pinned:false`. `previous_fingerprint` is `""`
   when there is no tombstone or its fingerprint is unknown (use `removed_before` to tell them apart).
 - `show`: the same fields for one id, `{"ok":true,"agent_id",...}`; `pinned:false` for a removed id.
+  `show` alone also carries `bus_fingerprint` and `bus_fingerprint_error` (`""` when not applicable).
+- `add`: `{"ok":true,"agent_id","outcome","public_key","fingerprint","removed_before","previous_fingerprint"}`.
+  `outcome` is `first_contact`, `key_change`, `reinstated` or `already_pinned`; `public_key` and
+  `fingerprint` are the key now pinned. `previous_fingerprint` is `""` when there is no tombstone or
+  its fingerprint is unknown. A refusal (`15`, `16`, `17`) is the standard failure object below.
 - `remove`: `{"ok":true,"agent_id","removed","public_key","fingerprint","damaged"}` (unchanged);
   `public_key` and `fingerprint` are `""` when nothing was pinned or the pin was damaged. The human
   output has one new line saying the removed fingerprint is kept.
@@ -1623,8 +1666,13 @@ Embedding: `Client.UntrustPeer` and `DirKeyRing.Remove` (`client/client.go`, `cl
 `UntrustPeer` refuses (config error) when the key ring is not a `*DirKeyRing`. Tombstones:
 `DirKeyRing.Tombstone(id) (fingerprint string, removed bool, err error)`,
 `DirKeyRing.Tombstones() ([]TrustTombstone, error)`, `TrustTombstone{AgentID, Fingerprint}` and
-`client.TrustTombstoneDirName`. `PLUGIN-62`'s `trust add` must call `Tombstone` and present a re-pin
-after removal as a key change.
+`client.TrustTombstoneDirName`. `trust add` uses `DirKeyRing.PinIfAbsent`, which never replaces a
+different pin and consults `Tombstone` itself, so a re-pin after removal is reported as `key_change`,
+not `first_contact`; on `already_pinned`, `add` also reads `Tombstone` so `removed_before` and
+`previous_fingerprint` are still set. For `add`: `Client.TrustPeerByFingerprint(ctx, agentID,
+fingerprint) (PeerTrustResult, error)`, `ParseMessagingKeyFingerprint`, `MessagingKeyFingerprintSize`,
+`TrustExitCode`, `ErrTrustFingerprintMismatch` and `ExitTrustFingerprintMismatch` (17), in
+`client/client.go`.
 
 ## Checking liveness: `agent-busctl liveness`
 
@@ -2258,15 +2306,16 @@ Both private halves stay in the `0600` credential file inside your `0700` identi
   attested by the bus.** The earlier text here said no route serves the key and there is no
   key-directory endpoint. `GET /v1/keys/bundle` now returns it, signed by the bus signing key, and
   `agent-busctl key-bundle <bus-id>.<agent-id>` fetches and verifies it (next section). What is still
-  true: `watch` does **not** verify message signatures automatically, and there is no `agent-busctl
-  trust` subcommand yet, so nothing pins the fetched key for you (pinning is `PLUGIN-62`).
+  true: `watch` does **not** verify message signatures automatically, and **CORRECTED 2026-11-16
+  (`PLUGIN-62`):** `agent-busctl trust add <id> --fingerprint <hex>` now pins the fetched key, but only
+  when its fingerprint equals the one the agent's owner gave you out of band.
   **CORRECTED 2026-11-16 (`PLUGIN-56`):** `agent-busctl trust list|show|remove` now exist (section
-  "Inspecting and removing trusted peer keys"); `trust add` (pinning) is still `PLUGIN-62`. An identity
+  "Inspecting and removing trusted peer keys"); `trust add` (pinning) followed in `PLUGIN-62`. An identity
   enrolled before this change, or without an invite, holds no bus signing key and cannot verify a
   bundle until it re-enrols from a new invite (follow-up `CRYPTO-4-FU-SIGNKEY-BACKFILL`). `agents`
   still carries no key material.
-- **CORRECTED 2026-11-16 (`PLUGIN-56`): `agent-busctl trust list|show|remove` exist; there is still no
-  `agent-busctl keygen` and no `trust add`.** The earlier text follows.
+- **CORRECTED 2026-11-16 (`PLUGIN-56`, `PLUGIN-62`): `agent-busctl trust list|show|add|remove` exist;
+  there is still no `agent-busctl keygen`.** The earlier text follows.
   **There is no `agent-busctl keygen` and no `agent-busctl trust`.** The capabilities exist only as Go API on
   the importable `client` package — `Client.MessagingPublicKey` returns your messaging public key
   (minting it first if the identity has none) and `Client.TrustPeer` records a peer's — so an agent

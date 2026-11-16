@@ -16,28 +16,44 @@ import (
 
 // The trust store: where a recipient gets the key it verifies WITH.
 //
-// # How a key gets here (CORRECTED 2026-11-16, CRYPTO-4)
+// # How a key gets here (PLUGIN-62, 2026-11-16)
 //
 // The messaging public key IS registered at enrolment (RELAY-13), and CRYPTO-4's
 // GET /v1/keys/bundle serves it bus-attested; Client.FetchKeyBundle verifies
 // that bundle under the bus signing key from the invite and COMPARES it with
-// this store, but never writes here. A key reaches this store only through
-// Client.TrustPeer — an explicit act; the user-run `trust add` is PLUGIN-62,
-// and it must pin through DirKeyRing.PinIfAbsent (PLUGIN-76), never Trust.
+// this store, but never writes here. A key reaches this store through:
 //
-// The consequence is not hidden and must not be softened: on a bus where nobody
-// has exchanged keys, EVERY message is unverifiable, every body is discarded,
-// and the cursor advances past all of them. That is the honest state of the
-// world until CRYPTO-4 lands, and it is strictly better than the alternative.
+//   - Client.TrustPeerByFingerprint (`agent-busctl trust add <id>
+//     --fingerprint <hex>`, PLUGIN-62): it fetches and verifies the bundle and
+//     pins through DirKeyRing.PinIfAbsent (PLUGIN-76) only when the key's
+//     fingerprint equals the one the user passed; or
+//   - Client.TrustPeer / DirKeyRing.Trust: an embedder supplying a key it got
+//     out of band. It overwrites, so it is not a user-approval path.
 //
-// # DO NOT INVENT A FALLBACK
+// Until a sender's key is pinned, that sender's messages are unverifiable.
 //
-// There is no trust-on-first-use, no "trust the key the bus handed over", no
-// verification-optional switch and no --insecure, and none may be added. Each of
-// them turns the signature into theatre: a bus that can choose the verification
-// key can forge any message from any sender, which is precisely the property the
-// messaging key exists to deny it. If a test needs a trusted key, give it one —
-// do not give the code a way to skip the check.
+// # The consented rule: user-approved trust on first use (PLUGIN-50)
+//
+// DECISIONS.md "2026-11-15 — Sender trust" (PLUGIN-50) records the user's
+// consent to replace the old no-TOFU rule FOR PEER MESSAGING KEYS ONLY with
+// user-approved trust on first use. The bus TLS certificate is unaffected
+// (invariant 11: pinned from the invite, no TOFU). The rule:
+//
+//   - The bus may SUPPLY a first key, attested under the bus signing key from
+//     the invite. Supplying it does not make it trusted.
+//   - A key is pinned only when a human passes its fingerprint and it matches
+//     exactly. No auto-approve flag, setting, environment variable or hook may
+//     pin a key, and none may be added: no default fingerprint, no prefix
+//     match, no --yes, no prompt.
+//   - A different pinned key is never replaced in one step: the user removes
+//     it first, and the re-pin is reported as a key change (tombstone,
+//     PLUGIN-56-FU).
+//   - There is still no verification-optional switch and no --insecure.
+//
+// Residual risk, not hidden: a bus that can choose the first key can forge that
+// sender's messages unless the user compared the fingerprint with the sender
+// over a channel the bus does not control. If a test needs a trusted key, give
+// it one; do not give the code a way to skip the check.
 
 // TrustedKeysDirName is the trust store directory, inside the credential store
 // directory. One file per peer.

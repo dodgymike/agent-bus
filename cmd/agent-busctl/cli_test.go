@@ -308,6 +308,9 @@ func validExitCodes() map[int]string {
 		// Spec Server namespace agentbusctl-exit-code (15, 16).
 		client.ExitKeyBundleInvalid:     "client.ExitKeyBundleInvalid",
 		client.ExitKeyBundlePinMismatch: "client.ExitKeyBundlePinMismatch",
+		// PLUGIN-62: produced only by `agent-busctl trust add`. Reserved in the
+		// Spec Server namespace agentbusctl-exit-code (17).
+		client.ExitTrustFingerprintMismatch: "client.ExitTrustFingerprintMismatch",
 	}
 }
 
@@ -352,11 +355,13 @@ func validExitCodes() map[int]string {
 //	             routes, so a 404 is version skew (ADMIN-2)
 //	inbox        GET /v1/messages — a fixed route, so a 404 is
 //	             version skew (PLUGIN-30)
+//	trust        GET /v1/keys/bundle (`trust add`, PLUGIN-62) — an uncoded
+//	             404 is version skew (classifyKeyBundleError)
 //
 // wake-senders is ABSENT on purpose: it only edits a local file and makes no
 // HTTP call, so it cannot produce exit 9. `watch --signal` is covered by the
 // existing "watch" entry (same command, same table).
-var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact", "status", "inbox"}
+var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact", "status", "inbox", "trust"}
 
 // TestEveryVersionSkewCommandDocumentsExitNine is the OTHER direction of the
 // help-table check, and the reviewer gate proved it was missing: deleting the

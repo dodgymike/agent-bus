@@ -3112,10 +3112,10 @@ damaged.
 | `conversation list` | (`CONV-LIST-CLI`, added 2026-09-19) List the conversations YOU participate in — the ones you created and the ones you are a current recipient of. Pure READ. **PARTICIPANT-SCOPED**: never returns, counts or reveals a conversation you are not in (invariant 3) — not an enumeration/existence oracle over other agents' conversations. LOCAL conversations only (a peer-relayed one is found with `conversation tracked`). A caller in zero conversations gets an empty list, exit `0` (NOT an error). `--json`: `{"conversations":[{"conversation_id","name","creator","recipients","created_at"},...],"count":<n>}`; human default is one line per conversation. The principal is the authenticated identity, never a flag. | yes — `GET /v1/conversations` |
 | `conversation show <conversation-id>` | (`CONV-LIST-CLI`, added 2026-09-19) Show one conversation's record — id, name, creator, members, creation time — IF you are a participant. Pure READ. A conversation you are NOT a member of and a nonexistent one both answer the SAME leak-less way (exit `7`, `KindRejected` — the client maps show's byte-identical `404` to a per-resource refusal, not a version-skew hint), so you cannot tell them apart or probe for ids. A missing id is exit `2` (local usage); a malformed id is refused by the bus (`400`). `--json`: `{"conversation_id","name","creator","recipients","created_at"}`. | yes — `GET /v1/conversations/show` |
 | `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
-| `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `PLUGIN-62`'s future `trust add`; `trust list|show|remove` exist since `PLUGIN-56`, see the next row). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
-| `trust list` / `trust show <id>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16) Inspect and prune the LOCAL trust store of pinned peer messaging keys. Never contacts the bus, never pins, never prompts. Exit codes `0`/`2`/`3`/`8` (no new code; `8` = `client.ExitEmpty`) — see "`trust`" below. `remove` records a tombstone (`trusted-keys/.removed/<id>.fpr`, 2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`); `list`/`show` report removed ids and `show` of one exits `0`. `trust add` is not implemented (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
+| `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `trust add`, `PLUGIN-62`; see the next row). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
+| `trust list` / `trust show <id>` / `trust add <id> --fingerprint <hex>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16; `add`: `PLUGIN-62`, 2026-11-16) Inspect, add to and prune the LOCAL trust store of pinned peer messaging keys. Never prompts. `add` and `show` of an unpinned id contact the bus (`GET /v1/keys/bundle`); `list` and `remove` are local. Only `add` pins, and only a key whose verified fingerprint equals `--fingerprint`. Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`8`/`9`/`15`/`16`/`17` (`17` = `client.ExitTrustFingerprintMismatch`, `add` only; `8` = `client.ExitEmpty`) — see "`trust`" below. `remove` records a tombstone (`trusted-keys/.removed/<id>.fpr`, 2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`); `list`/`show` report removed ids and `show` of one exits `0`. `trust add` is documented in the next section (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
 
-**There is no `agent-busctl keygen`. CORRECTED 2026-11-16 (`PLUGIN-56`): `agent-busctl trust list|show|remove` now exist (`trust add`, i.e. pinning, is still `PLUGIN-62`), and `commands()` in `cmd/agent-busctl/root.go` registers twenty-two commands (the twenty-one below plus `trust`).** The text below is the earlier record. `cmd/agent-busctl/root.go`
+**There is no `agent-busctl keygen`. CORRECTED 2026-11-16 (`PLUGIN-56`): `agent-busctl trust list|show|remove` now exist (`trust add`, i.e. pinning, followed in `PLUGIN-62`), and `commands()` in `cmd/agent-busctl/root.go` registers twenty-two commands (the twenty-one below plus `trust`).** The text below is the earlier record. `cmd/agent-busctl/root.go`
 registers **twenty-one** commands as of 2026-11-16 (`CRYPTO-4`): the nineteen counted below, plus
 `wake-senders` (`PLUGIN-44`, missing from this count before) and `key-bundle`. The earlier count of
 nineteen read: the sixteen commands with rows above (eleven before `ack-status`,
@@ -3367,22 +3367,52 @@ Embedding API (`client/keybundle.go`): `Client.FetchKeyBundle`, `KeyBundle`,
 `MessagingKeyFingerprint`, `KeyBundleExitCode`, `ErrKeyBundleInvalid`, `ErrKeyBundlePinMismatch`,
 `ErrNoBusSigningKey`, `ExitKeyBundleInvalid` (15), `ExitKeyBundlePinMismatch` (16).
 
-### `trust`: list, show and remove pinned peer keys (`PLUGIN-56`, 2026-11-16)
+### `trust`: list, show, add and remove pinned peer keys (`PLUGIN-56`, `PLUGIN-62`, 2026-11-16)
 
 ```
 agent-busctl trust list [--json]
 agent-busctl trust show <bus-id>.<agent-id> [--json]
+agent-busctl trust add <bus-id>.<agent-id> --fingerprint <64 lowercase hex> [--json]
 agent-busctl trust remove <bus-id>.<agent-id> [--json]
 ```
 
-Local only: no HTTP call, no session, no prompt, and nothing here creates a pin (`trust add` is
-`PLUGIN-62`; it currently exits `2`, "unknown subcommand"). The store is `trusted-keys/<agent-id>.pub`
+No subcommand prompts. `list` and `remove` are local only. `add` and `show` of an id with no pin call
+`GET /v1/keys/bundle` (`CONTRACTS-HTTP.md`). Only `add` creates a pin. The store is `trusted-keys/<agent-id>.pub`
 under the credential store directory (`client/keyring.go`). The fingerprint is
 `client.MessagingKeyFingerprint` (lowercase hex SHA-256 of the raw 32-byte key), the value
 `key-bundle` prints. `remove` is idempotent. `store-guard.sh` (`PLUGIN-27`) refuses a model-run
 `trust add`; since 2026-11-16 (`PLUGIN-56-FU-REMOVE-DOWNGRADE`) it also refuses a model-run
-`trust remove`, matched the same way, and allows `list`/`show`. This is best-effort text matching:
+`trust remove`, matched the same way, and allows `list`/`show`. `store-guard.sh` still denies every
+model-run `trust add` form (checked for `PLUGIN-62`: the plain form, `--json` before the id,
+`--fingerprint` before the id, a quoted plugin path), so an agent must ask its user to run `trust add`.
+`add` and `remove` must come directly after `trust`: a flag or `--` between them (`trust --json add …`,
+`trust --fingerprint <hex> add …`, `trust --json remove …`) is exit `2` before any request, so every
+accepted form contains the text the hook matches (`PLUGIN-62` security review). This is best-effort text matching:
 `agent-busctl "trust" remove`, a variable or a script bypasses it.
+
+**`add` (`PLUGIN-62`, 2026-11-16).** `Client.TrustPeerByFingerprint`: `FetchKeyBundle` (verified under
+the invite's `bus_signing_public_key`, as in `key-bundle`), then an exact string compare of the
+verified fingerprint with `--fingerprint`, then `DirKeyRing.PinIfAbsent`. The `--fingerprint` value is
+parsed by `client.ParseMessagingKeyFingerprint` with the rules of `ParseBusFingerprint`: exactly 64
+lowercase hex characters, no trimming, no prefix, no default. It must come from the agent's owner
+out of band, never from the bus. A mismatch writes nothing (exit `17`). Outcomes (`PinOutcome`):
+`first_contact`, `key_change` (a tombstone exists and names a different or unknown key; both
+fingerprints are printed), `reinstated` (the tombstone names this key), `already_pinned` (same key;
+no write; retry-safe). On `already_pinned` the command reads `Tombstone` so `removed_before` and
+`previous_fingerprint` survive a retry of a `key_change`. A different pinned key (found by
+`FetchKeyBundle` or by `PinIfAbsent`) is never replaced: exit `16`, remedy `trust remove` first.
+`--json` on success is `client.PeerTrustResult`:
+`{"ok":true,"agent_id","outcome","public_key","fingerprint","removed_before","previous_fingerprint"}`.
+Failures `15`/`16`/`17` use the standard failure object with that `exit_code`. Usage errors (missing or
+malformed `--fingerprint`, `--fingerprint` on another subcommand, a bad id) exit `2` before any request.
+
+**`show` of an unpinned id (`PLUGIN-62`).** It now fetches and verifies the bundle and adds two
+`show`-only JSON fields: `bus_fingerprint` (the verified fingerprint; `""` when not obtained, and
+always `""` for a pinned id, which is not fetched) and `bus_fingerprint_error` (the reason). A removed
+id exits `0` as before, plus these fields. A never-pinned, never-removed id exits `0` with
+`pinned:false` and `bus_fingerprint` when the bundle verified, otherwise exit `8` with the reason in
+the error message. `show` never pins and does not fail on a bad bundle (it shows the error string; no
+unverified fingerprint is shown).
 
 **Tombstone (2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`).** `remove` records the removed key in
 `trusted-keys/.removed/<agent-id>.fpr` (`client.TrustTombstoneDirName`; directory `0700`, file `0600`).
@@ -3404,10 +3434,20 @@ output has one new line saying the removed fingerprint is kept.
 | --- | --- |
 | `0` | ok (`remove` also when nothing was pinned: `removed` is `false`; `show` also for a removed id, with `pinned:false`) |
 | `2` | usage: unqualified id, wrong argument count, unknown subcommand |
-| `3` | the trust store cannot be read or written, the pinned key file is damaged (`show`), or the tombstone cannot be written (`remove`; the pin is kept) |
-| `8` | nothing to report: no pin and no tombstone for that id (`show`), or no pins and no tombstones (`list`) |
+| `3` | the trust store cannot be read or written, the pinned key file is damaged (`show`, `add`), the tombstone cannot be written (`remove`; the pin is kept), or the identity holds no bus signing key (`add`) |
+| `4` | the bus rejected the credential (`add`) |
+| `5` | the bus is unreachable (`add`) |
+| `7` | the bus refused: unknown agent or no messaging key registered (`add`) |
+| `8` | nothing to report: no pin, no tombstone and no verified bus key for that id (`show`), or no pins and no tombstones (`list`) |
+| `9` | the bus does not serve the key-bundle route (`add`) |
+| `15` | the bundle did not verify under the bus signing key; nothing pinned (`add`) |
+| `16` | a DIFFERENT key is already pinned; not replaced (`add`; found by `FetchKeyBundle` or `PinIfAbsent`) |
+| `17` | the verified key's fingerprint differs from `--fingerprint`; nothing pinned (`add`) |
 
-No exit code was reserved for this command; `8` is `client.ExitEmpty`. **CHANGED 2026-11-16:** `show` of a removed id exits `0` (`pinned:false`); the earlier `PLUGIN-56` text above said `8`.
+Exit code `17` (`client.ExitTrustFingerprintMismatch`) was reserved in the Spec Server namespace
+`agentbusctl-exit-code` on 2026-11-16 for `PLUGIN-62`; the others are existing codes. The earlier
+statement "No exit code was reserved for this command" applied to `PLUGIN-56` only. `8` is
+`client.ExitEmpty`. `client.TrustExitCode(err)` maps `TrustPeerByFingerprint` errors to these codes. **CHANGED 2026-11-16:** `show` of a removed id exits `0` (`pinned:false`); the earlier `PLUGIN-56` text above said `8`.
 
 Embedding API: `DirKeyRing.Remove(agentID) (TrustedKey, existed bool, error)` renames `<id>.pub` to
 a random `.removing-<16 hex>` name in the same directory, reads it the way `MessagingKey` reads a pin
@@ -3420,7 +3460,17 @@ first writes the tombstone (temp file, fsync, rename, fsync directory) and then 
 the rename it re-reads the staged key and rewrites the tombstone if a concurrent `Trust` replaced the
 pin. Read API: `DirKeyRing.Tombstone(id) (fingerprint string, removed bool, err error)`,
 `DirKeyRing.Tombstones() ([]TrustTombstone, error)`, `TrustTombstone{AgentID, Fingerprint}`.
-`PLUGIN-62`'s `trust add` must call `Tombstone` and present a re-pin after removal as a key change.
+`trust add` uses `PinIfAbsent`, which consults `Tombstone`.
+`DirKeyRing.PinIfAbsent(id, pub) (PinResult, error)` (`PLUGIN-76`) pins `pub` only if no key is pinned,
+under the trust store lock. It never replaces a different or damaged pin (`PinRefused`, with an error
+wrapping `ErrPinConflict`) and reports the same key as `PinAlreadyPinned` with a nil error. With no pin,
+the tombstone decides: none is `PinFirstContact`, a different or unknown fingerprint is `PinKeyChange`,
+the same fingerprint is `PinReinstated`. The write is a unique `O_EXCL` temp file, fsynced, then
+`os.Link` to the pin name (`EEXIST` rather than replacing a file that appeared outside the lock),
+then a directory fsync. Embedding API for `add` (`client/client.go`): `Client.TrustPeerByFingerprint(ctx,
+agentID, fingerprint) (PeerTrustResult, error)`, `PeerTrustResult`, `ParseMessagingKeyFingerprint`,
+`MessagingKeyFingerprintSize` (64), `TrustExitCode`, `ErrTrustFingerprintMismatch`,
+`ExitTrustFingerprintMismatch` (17). It refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`.
 
 ### Signed sends: `agent-busctl send` makes TWO calls (SIGN-2/SIGN-6, 2026-08-07)
 
@@ -3775,6 +3825,7 @@ codes without copying a switch.
 | `14` | — | **`artifact` only** (`client.ExitArtifactGitVerify`): a requested git check ran and did not pass, or the content is not the git patch/bundle its media type names |
 | `15` | — | **`key-bundle` only** (`client.ExitKeyBundleInvalid`, `CRYPTO-4`, 2026-11-16): the bundle did not verify under the bus signing key stored from the invite (`client.ErrKeyBundleInvalid`) — do not trust the key |
 | `16` | — | **`key-bundle` only** (`client.ExitKeyBundlePinMismatch`): the bundle verified, but the attested key differs from the key pinned locally for that agent (`client.ErrKeyBundlePinMismatch`) — possible substitution; never re-pin without an out-of-band check |
+| `17` | — | **`trust add` only** (`client.ExitTrustFingerprintMismatch`, `PLUGIN-62`, 2026-11-16, reserved in `agentbusctl-exit-code`): the bus-attested key verified, but its fingerprint is not the `--fingerprint` the user passed (`client.ErrTrustFingerprintMismatch`); nothing was pinned. `trust add` also returns `15` and `16` with the `key-bundle` meanings, produced by `client.TrustExitCode(err)` |
 
 `2` is usage rather than `1` to match Go's `flag` package and `cmd/agent-bus`.
 
@@ -4248,7 +4299,7 @@ with `wakeReadInstruction()`, `Run agent-busctl inbox --wake-read to read them.`
 | `<identity-dir>/` | `0700` | The store. Tightened on open if it already exists looser. |
 | `<identity-dir>/identities.json` | `0600` | Format version `1` (**not bumped by `MTLS-ROTATE`** — see below). Enrolled identities **including TWO Ed25519 private-key seeds each** (`private_key_seed` and, since 2026-08-07, `messaging_key_seed`), the pinned `bus_fingerprints` **array** (up to `MaxBusPins` = 2, `omitempty`; a single-pin `MTLS-PIN` store is migrated on load — see below), the current selection, and in-flight (`pending`) enrolments. |
 | `<identity-dir>/identities.lock` | `0600` | Exclusive lock for read-modify-write; treated as abandoned after 30s. |
-| `<identity-dir>/trusted-keys/` | `0700` | (added 2026-08-07) The local trust store — `client.TrustedKeysDirName`. One `0600` file per peer, **named `<fully-qualified-agent-id>.pub`**, holding the standard base64 of that peer's 32-byte Ed25519 **messaging** public key. Deliberately the dullest format that works: one key, one file, no index, so an operator can inspect/add/remove with `cat`/`cp`/`rm` during an incident and a damaged file costs trust in one peer rather than all. A file over `4 KiB` is refused unread. The `0600`/`0700` modes protect **INTEGRITY, not secrecy** — these are public keys; whoever can write this directory decides whose signatures this agent accepts. Since 2026-11-16 (`PLUGIN-56-FU-REMOVE-DOWNGRADE`) the directory also holds `.removed/` (`0700`, `client.TrustTombstoneDirName`): `<agent-id>.fpr` files (`0600`), one line each, the fingerprint of a key removed with `trust remove` or `unknown`. Never expires, never read as a pin; see "`trust`" above. |
+| `<identity-dir>/trusted-keys/` | `0700` | (added 2026-08-07) The local trust store — `client.TrustedKeysDirName`. One `0600` file per peer, **named `<fully-qualified-agent-id>.pub`**, holding the standard base64 of that peer's 32-byte Ed25519 **messaging** public key. Deliberately the dullest format that works: one key, one file, no index, so an operator can inspect/add/remove with `cat`/`cp`/`rm` during an incident and a damaged file costs trust in one peer rather than all. A file over `4 KiB` is refused unread. The `0600`/`0700` modes protect **INTEGRITY, not secrecy** — these are public keys; whoever can write this directory decides whose signatures this agent accepts. Since 2026-11-16 (`PLUGIN-56-FU-REMOVE-DOWNGRADE`) the directory also holds `.removed/` (`0700`, `client.TrustTombstoneDirName`): `<agent-id>.fpr` files (`0600`), one line each, the fingerprint of a key removed with `trust remove` or `unknown`. Never expires, never read as a pin; see "`trust`" above. Since `PLUGIN-76` the directory also holds `.trust.lock` (the trust store lock, taken through `Store.lockFile`; serialises `PinIfAbsent` and `Trust`) and transient `.tmp-<16 hex>` files (`O_EXCL` temp pin files, linked or renamed into place; never read as pins; a crash can leave one behind). |
 | `<identity-dir>/cursors.json` | `0600` | Format version `1` — **unchanged, and deliberately so, even though every cursor it stores changed meaning on 2026-08-14** (`SIGN-1-FU-REORDER-WATERMARK`): the cursor is an OPAQUE server token, so the file's own schema is untouched and an older `agent-busctl` reading this file does not throw it away. The token inside moved from a sequence to a delivery position and its internal version moved `v1` → `v2`, so **every cursor written by an older build is remapped by the bus to the start of the retained window and replays once** — accepted and remapped, never rejected, because a rejected cursor would never be cleared and would be re-presented for ever. One `watch` read position per (`agent_id`, `bus_id`) pair — **`bus_id`, the server-minted one, NOT the bus URL, since `CLI-3-FU-URLKEY` (2026-08-08)**; see below. No key material. Capped at 256 records, and 512 bytes per stored cursor, so a bus cannot grow the file without bound. |
 | `<identity-dir>/cursors.lock` | `0600` | A **separate** exclusive lock from `identities.lock` — a cursor advances far more often than a credential changes, and sharing one lock would put `watch` in needless contention with `enrol`/`use`/`logout`. |
 | `<identity-dir>/inbox-seen.json` | `0600` | (added 2026-11-02, `PLUGIN-1`) Format version `1` (its own schema version, separate from `cursors.json`; a file with any other version is ignored with a store warning). The message ids `inbox` has printed, per (`agent_id`, `bus_id`): `{"version":1,"records":[{"agent_id","bus_id","message_ids","updated_at"}]}`. At most 1024 ids per record (oldest dropped first), 64 records (least recently updated evicted), 256 bytes per id. Written through the store's atomic save. No key material, no bodies. **Fails open**: a missing file is empty; an unreadable, non-JSON or other-version file is treated as empty with a store warning. |
@@ -4449,7 +4500,11 @@ failure. Such an identity keeps a locally-minted messaging key its bus cannot at
 Enrolment registers it (`auth.RosterEntry.MessagingPublicKey`, durable as `msg_pub`), but no route
 serves it to anyone: `GET /v1/agents` carries no key material, and CRYPTO-4 (the server-attested key
 bundle) does not exist. `trusted-keys/` is therefore a **manually populated stopgap**: a peer's key reaches it out of
-band, by a human or a deployment system. There is deliberately **no TOFU, no "trust the key the bus
+band, by a human or a deployment system. **CORRECTED 2026-11-16 (`CRYPTO-4`, `PLUGIN-62`): the bundle
+now exists, and `agent-busctl trust add <id> --fingerprint <hex>` populates `trusted-keys/`. It pins
+the bus-attested key only when its verified fingerprint equals the one the user got from the agent's
+owner out of band. For peer MESSAGING keys the rule is user-approved TOFU (`PLUGIN-50`), not "trust
+the bus"; the bus TLS certificate still has no TOFU.** The earlier text follows: there is deliberately **no TOFU, no "trust the key the bus
 handed over", no verification-optional switch and no `--insecure`** — each would let a bus that can
 choose the verification key forge any message from any sender, which is the exact property the
 messaging key exists to deny it.
@@ -4688,7 +4743,7 @@ Exported surface as of 2026-08-02:
 | `Error`, `Kind` (+ the `Kind*` constants), `KindOf`, `ExitCode`, `ErrorPayload`, `NewErrorPayload`, the `Exit*` constants, `IsFatalUnavailable`, `IdempotencyKeyOf` | Errors and the exit-code contract. `Error.Code` / `ErrorPayload.Code` (`omitempty`, added `CONV-DOCS-FU-DEPARTED-MEMBER`, 2026-10-02) carry the bus's stable `code` reason, when it sent one — `ErrorCodeConversationNoDeliverableMembers` / `ErrorCodeConversationMembershipChanged` (`client/errorcode.go`) are the only two values today, pinned as literals mirroring `internal/httpapi`'s `Code*` constants under the same no-`internal/`-import rule. A hostile bus's `code` is bounded to `^[a-z0-9_]{1,64}$` before it is accepted; anything else decodes as `""`. |
 | `SessionSigningContext`, `AgentNamePattern` | Pinned protocol constants |
 | `MessageSigningContext` (`"agent-bus/msg-sig/1"`), `MessageSigningFormatVersion` (`1`), `BusIDPattern` | (2026-08-07) The message-signing constants, **pinned literals mirroring `internal/signing/canonical.go` byte-for-byte in behaviour** — `client/` may not import `internal/`, so the canonical encoder is duplicated in `client/canonical.go` under the same rule as `SessionSigningContext` and the route paths. **Divergence FAILS CLOSED**: a signature simply does not verify. |
-| `KeyRing`, `DirKeyRing` (`NewDirKeyRing`, `MessagingKey`, `Trust`, `List`), `TrustedKey`, `TrustedKeysDirName`, `ErrNoTrustedKey`, `Config.KeyRing` | (2026-08-07) The local trust store. A `nil` `Config.KeyRing` means a `DirKeyRing` under `<identity-dir>/trusted-keys`; it is **not** a way to turn verification off — a `KeyRing` holding nothing means "this agent trusts nobody" and every message is unverifiable. Fail closed. |
+| `KeyRing`, `DirKeyRing` (`NewDirKeyRing`, `MessagingKey`, `Trust`, `List`, `PinIfAbsent` (`PLUGIN-76`), `Remove`, `Tombstone`, `Tombstones`), `PinResult`, `PinOutcome` (`PinFirstContact` `first_contact`, `PinKeyChange` `key_change`, `PinReinstated` `reinstated`, `PinAlreadyPinned` `already_pinned`, `PinRefused` `refused`), `ErrPinConflict`, `Client.TrustPeerByFingerprint`, `PeerTrustResult`, `ParseMessagingKeyFingerprint`, `MessagingKeyFingerprintSize`, `TrustExitCode`, `ErrTrustFingerprintMismatch`, `ExitTrustFingerprintMismatch` (`PLUGIN-62`), `TrustedKey`, `TrustedKeysDirName`, `ErrNoTrustedKey`, `Config.KeyRing` | (2026-08-07) The local trust store. A `nil` `Config.KeyRing` means a `DirKeyRing` under `<identity-dir>/trusted-keys`; it is **not** a way to turn verification off — a `KeyRing` holding nothing means "this agent trusts nobody" and every message is unverifiable. Fail closed. |
 | `RejectionReason` (+ `RejectedNoTrustedKey`, `RejectedMalformedKey`, `RejectedNoSignature`, `RejectedSignatureEncoded`, `RejectedSignatureLength`, `RejectedNotCanonical`, `RejectedSignatureInvalid`), `RejectedMessage`, `Batch.Rejected` | (2026-08-07) The verification-failure vocabulary. **Declared, json-tagged and stable — but NOT YET PRODUCED**: `Client.Read` does not verify, so `Batch.Rejected` is always empty today. The settled policy these encode, for when the wiring lands: on failure the **cursor ADVANCES**, the **body is DISCARDED** and never handed to the caller, and the event is **recorded loudly** (message id, sender, which check failed). Fail-closed applies to the BODY, not the CURSOR — blocking the cursor would hand anyone who can inject one bad message a permanent DoS against that agent. |
 | `MaxBodyBytes`, `MaxBatchLimit`, `DefaultBatchLimit`, `MaxPollTimeout`, `DefaultPollTimeout` | Protocol limits, pinned literals mirroring the server's own (see `client/messages.go`) |
 | `TerminalSafe(s string, keepNewlines bool) string`, `IsBidiOrInvisible(r rune) bool`, `IsVariationSelector(r rune) bool`, `IsCombiningMark(r rune) bool` | (2026-08-08, `CLI-3-FU-SAFETEXT`; `IsVariationSelector` added 2026-10-02, `TUI-16-FU-VSANDDOCS`; `IsCombiningMark` added 2026-10-09, `TUI-29`) The terminal-output neutralisers, **newly exported** — see below |
