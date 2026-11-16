@@ -23,6 +23,18 @@ func senderPolicyStore(t *testing.T) *Store {
 	return s
 }
 
+// pinFor pins id's stub messaging key in s's trust store, as `trust add`
+// would. Since PLUGIN-70 a wake-senders entry cannot be added without a pin.
+func pinFor(t *testing.T, s *Store, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		pub, _ := stubSenderKey(id)
+		if _, err := NewDirKeyRing(filepath.Join(s.Dir(), TrustedKeysDirName)).PinIfAbsent(id, pub); err != nil {
+			t.Fatalf("pin %s: %v", id, err)
+		}
+	}
+}
+
 func wantKind(t *testing.T, err error, kind Kind) {
 	t.Helper()
 	var e *Error
@@ -60,16 +72,17 @@ func TestSenderPolicyDefaultWakesNobody(t *testing.T) {
 
 func TestSenderPolicyAddListRemove(t *testing.T) {
 	s := senderPolicyStore(t)
+	pinFor(t, s, "bus2.zed", "bus1.alice")
 	p, added, err := s.AddAllowedSender("bus2.zed")
-	if err != nil || !added {
+	if err != nil || added.Outcome != SenderAddAdded {
 		t.Fatalf("add: %v %v", added, err)
 	}
-	if _, added, err = s.AddAllowedSender("bus1.alice"); err != nil || !added {
+	if _, added, err = s.AddAllowedSender("bus1.alice"); err != nil || added.Outcome != SenderAddAdded {
 		t.Fatalf("add 2: %v %v", added, err)
 	}
-	// Re-adding is idempotent and reports added=false.
+	// Re-adding with the same pin is idempotent and reports unchanged.
 	p, added, err = s.AddAllowedSender("bus1.alice")
-	if err != nil || added {
+	if err != nil || added.Changed() {
 		t.Fatalf("re-add: %v %v", added, err)
 	}
 	if want := []string{"bus1.alice", "bus2.zed"}; !reflect.DeepEqual(p.Allowed(), want) {
@@ -139,7 +152,9 @@ func TestSenderPolicyRefusesMalformedIDs(t *testing.T) {
 
 func TestSenderPolicyDecide(t *testing.T) {
 	s := senderPolicyStore(t)
-	p, _, err := s.AddAllowedSender("bus1.alice")
+	const alice = "bus-x.alice-1"
+	pinFor(t, s, alice)
+	p, _, err := s.AddAllowedSender(alice)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,17 +163,19 @@ func TestSenderPolicyDecide(t *testing.T) {
 		wake   bool
 		reason SenderReason
 	}{
-		{"bus1.alice", true, SenderReasonAllowed},
-		{"bus1.bob", false, SenderReasonNotAllowed},
-		{"bus2.alice", false, SenderReasonNotAllowed}, // same name, other bus
-		{"alice", false, SenderReasonSenderMalformed},
-		{" bus1.alice", false, SenderReasonSenderMalformed},
-		{"bus1.alice ", false, SenderReasonSenderMalformed},
-		{"BUS1.alice", false, SenderReasonNotAllowed}, // exact match, no case folding
+		{alice, true, SenderReasonAllowed},
+		{"bus-x.bob-2", false, SenderReasonNotAllowed},
+		{"bus-y.alice-1", false, SenderReasonNotAllowed}, // same name, other bus
+		{"alice-1", false, SenderReasonSenderMalformed},
+		{" " + alice, false, SenderReasonSenderMalformed},
+		{alice + " ", false, SenderReasonSenderMalformed},
+		{"BUS-X.alice-1", false, SenderReasonNotAllowed}, // exact match, no case folding
 		{"", false, SenderReasonSenderMalformed},
 	}
 	for _, c := range cases {
-		d := p.Decide(Message{From: c.from, MessageID: "bus1-7", Body: []byte("secret")})
+		m := stubMessage(7, alice, "secret")
+		m.From = c.from // only the allowed case keeps a valid signature
+		d := p.Decide(m)
 		if d.Wake != c.wake || d.Reason != c.reason || d.Sender != c.from {
 			t.Errorf("Decide(%q) = %+v, want wake=%v reason=%q", c.from, d, c.wake, c.reason)
 		}
@@ -170,7 +187,7 @@ func TestSenderPolicyDecide(t *testing.T) {
 			t.Errorf("Decide(%q) verdict %q, want %q", c.from, d.Verdict, wantVerdict)
 		}
 	}
-	if !p.Allows("bus1.alice") || p.Allows("alice") || p.Allows(" bus1.alice") {
+	if !p.Allows(alice) || p.Allows("alice-1") || p.Allows(" "+alice) {
 		t.Fatal("Allows disagrees with Decide")
 	}
 }
@@ -212,6 +229,7 @@ func TestSenderPolicyDecisionHasNoBody(t *testing.T) {
 // Allowed returns a copy: a caller cannot mutate the policy through it.
 func TestSenderPolicyAllowedIsACopy(t *testing.T) {
 	s := senderPolicyStore(t)
+	pinFor(t, s, "bus1.alice")
 	p, _, err := s.AddAllowedSender("bus1.alice")
 	if err != nil {
 		t.Fatal(err)
@@ -263,6 +281,7 @@ func TestSenderPolicyCap(t *testing.T) {
 	if err := s.saveJSON(senderPolicyFile, senderPolicyDoc{Allowed: ids}); err != nil {
 		t.Fatal(err)
 	}
+	pinFor(t, s, "bus1.one-too-many")
 	_, _, err := s.AddAllowedSender("bus1.one-too-many")
 	wantKind(t, err, KindUsage)
 	// Removing still works at the cap.
@@ -284,6 +303,7 @@ func TestSenderPolicySweepsTempFiles(t *testing.T) {
 	if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	pinFor(t, s, "bus1.alice")
 	if _, _, err := s.AddAllowedSender("bus1.alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +319,13 @@ func TestSenderPolicyConcurrentAdds(t *testing.T) {
 	// Kept small: each save fsyncs, and every writer must get the lock within
 	// lockAcquireTimeout (2s) on a slow disk under -race.
 	const n = 4
+	ps, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < n; i++ {
+		pinFor(t, ps, fmt.Sprintf("bus1.a%02d", i))
+	}
 	var wg sync.WaitGroup
 	errs := make(chan error, n)
 	for i := 0; i < n; i++ {
@@ -331,6 +358,7 @@ func TestSenderPolicyConcurrentAdds(t *testing.T) {
 // treated as "no change".
 func TestSenderPolicyRemoveLastTurnsWakeOff(t *testing.T) {
 	s := senderPolicyStore(t)
+	pinFor(t, s, "bus1.alice")
 	if _, _, err := s.AddAllowedSender("bus1.alice"); err != nil {
 		t.Fatal(err)
 	}

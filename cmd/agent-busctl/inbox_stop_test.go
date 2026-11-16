@@ -134,6 +134,9 @@ func stopRun(t *testing.T, b *stubBus, stdin io.Reader, stdinIsTTY bool) cliResu
 
 func allowSender(t *testing.T, b *stubBus, id string) {
 	t.Helper()
+	// PLUGIN-70: an entry is bound to the sender's pinned key, so pin the
+	// stub key first, as `trust add` would.
+	pinStubSender(t, b.Dir, id)
 	s, err := client.OpenStore(b.Dir)
 	if err != nil {
 		t.Fatal(err)

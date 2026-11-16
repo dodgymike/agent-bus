@@ -168,7 +168,11 @@ WAKE SIGNAL (--signal)
   read prints only allowlisted senders' messages (see ` + "`inbox --help`" + `).
   Messages from senders not on the allowlist never wake. An empty or missing
   allowlist means nothing ever wakes; an allowlist that cannot be read means
-  nothing wakes (reported on stderr).
+  nothing wakes (reported on stderr). An allowlist entry is bound to the
+  sender's pinned messaging key (see ` + "`wake-senders --help`" + `): a message wakes
+  only if it verifies under the key pinned now and that key is the one the
+  entry was added for. A pin removed or changed since, or an older entry with
+  no key, does not wake and is reported on stderr.
 
   When the budget is spent it prints ONE line saying so, then nothing until
   the budget window resets. A wake budget file that cannot be trusted means
@@ -837,6 +841,9 @@ func (w *wakeSignal) onBatch(b client.Batch) {
 	for _, m := range b.Messages {
 		d := policy.Decide(m)
 		if !d.Wake {
+			if note, ok := wakeKeyNote(d); ok {
+				fmt.Fprintf(w.stderr, "agent-busctl watch: %s\n", note)
+			}
 			continue
 		}
 		count++

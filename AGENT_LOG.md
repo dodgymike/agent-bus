@@ -11172,3 +11172,23 @@ suite re-run after the fix: `go test -race -timeout 45m ./...` on working-tree @
 tests_run=22, skipped=0, failed=0. Security LOW left open: `TrustPeerByFingerprint`
 (`client/client.go`) still compares the bus ids exactly, so a mixed-case own-bus id gets a remedy
 naming `--public-key`, which then refuses it too. Both paths refuse and nothing is pinned.
+
+## 2026-11-16 — PLUGIN-70 documentation (documentation)
+
+Documented that wake-senders entries are bound to the pinned messaging key (task `ac4900b9-d953-4253-8f5e-4801becbb116`).
+Files changed: `AGENT_PROTOCOL.md` (wake-senders section, `watch --signal` "Who can wake", wake-read trust bullet, Stop hook text, plugin section sender-id bullet), `CONTRACTS-CLI.md` (`wake-senders` row, `--wake-read` Selection row, `Stop` row, `sender-policy.json` row), `AGENT_LOG.md`. Invariants checked: 3, 10 (no disconnect claimed), 7 (CLI and protocol entry together). Known gap documented as not enforced: store-guard does not deny model-run `wake-senders add` (`PLUGIN-70-FU-GUARD-WAKE-SENDERS`).
+
+## 2026-11-16 — PLUGIN-70: wake allowlist keyed to the pinned messaging key (feature-runner)
+Task ac4900b9-d953-4253-8f5e-4801becbb116. Invariants read: 2, 3, 10 (and 9). wake-senders entries
+record the fingerprint of the key pinned when added; `add` without a pin exits 3; Decide wakes only
+when the current pin's fingerprint equals the entry's and the signature verifies under it; older
+unkeyed entries never wake and are listed as needs-re-add. Files: client/senderpolicy.go,
+client/senderpolicy_test.go, client/senderpolicy_keyed_test.go (new), cmd/agent-busctl/wakesenders.go,
+cmd/agent-busctl/wakesenders_test.go, cmd/agent-busctl/watch.go (onBatch log hunk + help),
+cmd/agent-busctl/inbox.go (3-line hunk in stop()), cmd/agent-busctl/inbox_stop_test.go and
+watch_signal_plugin23_test.go (helpers pin first), DECISIONS.md, AGENT_PROTOCOL.md, CONTRACTS-CLI.md.
+Proof `go test -race -run "^TestSenderPolicyKeyedToTrustedKey$" ./client`: RED first (verdict=FAIL,
+build), then proof-check verdict=PASS tests_run=7. Gates: reviewer (opus) PASS with 3 LOW (damaged pin
+reported as not-verified: fixed with reason pin-unreadable); security (opus) PASS with M1/L1/L2/Info,
+M1 and L1 fixed in docs, re-verify PASS; follow-up PLUGIN-70-FU-GUARD-WAKE-SENDERS
+(7e27c713-27a5-4ae3-b14c-30af85803b48). documentation (sonnet) ran. No tier skipped.

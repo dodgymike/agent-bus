@@ -2702,10 +2702,13 @@ did not wake.
   still returns every message. The position inside the running process advances, so one message wakes
   at most once per `watch` process. A restarted monitor wakes again for messages `inbox` has not read.
 - **Who can wake.** Only a sender on the sender allowlist (`client.SenderPolicy`, stored by
-  `client.Store.AddAllowedSender`). The match is exact on the `from` field the bus reports. That field
-  is bus-asserted and not signature-verified. An empty or missing allowlist never wakes. The list is
-  reloaded for every batch, so an edit applies without a restart. If it cannot be loaded, nothing
-  wakes and the reason goes to stderr.
+  `client.Store.AddAllowedSender`) whose entry is bound to a pinned key (`PLUGIN-70`). A message wakes
+  only if the sender has a keyed entry, the key pinned for the sender now has the entry's fingerprint,
+  and the message signature verifies under that key. An empty or missing allowlist never wakes. The
+  list is reloaded for every batch, so an edit applies without a restart. If it cannot be loaded,
+  nothing wakes and the reason goes to stderr. When a message does not wake because of the key
+  (older entry with no key, pin removed or changed, signature not verifying), `watch --signal` writes
+  `not waking for <id>: ...` to stderr.
 - **What the line says.** For a batch with at least one allowlisted message, `watch --signal` spends
   one wake and prints one line:
   `agent-bus: <N> new message(s) from <id>, <id>. Run agent-busctl inbox --wake-read to read them.`
@@ -2771,8 +2774,9 @@ Limits of the wake:
   it reads the default credential store (`AGENT_BUS_IDENTITY` or the user default); follow-up
   `PLUGIN-75-FU-PROJECT-SCOPE`.
 - Messages are signature-verified before the allowlist is applied (`SIGN-9`). An allowlisted sender
-  must ALSO have a pinned key (`agent-busctl trust add`): a message from an allowlisted sender with no
-  pinned key is quarantined and never wakes you. The wake read counts such messages, never shows
+  must ALSO have a pinned key (`agent-busctl trust add`), and its allowlist entry must be bound to that
+  same key (`PLUGIN-70`): a message from a sender with no pinned key is quarantined and never wakes
+  you, and a changed pin stops the wake until `wake-senders add` is run again. The wake read counts such messages, never shows
   them. A malicious bus can still withhold or replay messages, and a pin is only as good as its
   approval.
 
@@ -2985,8 +2989,8 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   when stdin is a terminal, at most 64 KiB, and stdin must close within 1s. If `stop_hook_active`
   is `true`, missing or not a boolean, or stdin cannot be parsed, it prints nothing. Otherwise it
   loads the wake allowlist (`agent-busctl wake-senders`); an empty list prints nothing and makes no
-  bus call. It then peeks at the inbox from the stored cursor. If a sender on the allowlist has
-  messages waiting, it spends one wake from the same budget `watch --signal` uses (6 per hour by
+  bus call. It then peeks at the inbox from the stored cursor. If a sender whose allowlist entry
+  is bound to its pinned key (`PLUGIN-70`) has messages waiting that verify under it, it spends one wake from the same budget `watch --signal` uses (6 per hour by
   default, per store) and prints the line `watch --signal` prints: `agent-bus: N new message(s)
   from <ids>. Run agent-busctl inbox --wake-read to read them.` That is a count and at most 8 sender
   ids, never a body, and never `decision`, `reason` or `continue`. It writes neither the cursor nor
@@ -3034,27 +3038,50 @@ message from an enrolled sender is still delivered and labelled with its sender,
 `watch` and `inbox` are unchanged. A sender not on the list produces a metadata-only signal
 (a count and the sender id) and no wake.
 
-- **Not consulted yet.** As of PLUGIN-44 no command reads the list; wiring it into the wake
-  path (`watch --signal`) is PLUGIN-23. Until that lands, editing the list changes no wake
-  behaviour.
+- **Entries are bound to the pinned key (`PLUGIN-70`).** An entry records the fingerprint of the
+  messaging key pinned for the sender when it was added. `add` with no pinned key is refused with
+  exit `3`: compare the fingerprint with the sender (`agent-busctl trust show <id>` or
+  `/agent-bus:trust`), pin it with `agent-busctl trust add`, then `add`. A message wakes only if the
+  sender has a keyed entry, the key pinned NOW has the entry's fingerprint, and the message signature
+  verifies under that key. Rejected and quarantined messages (including `key_changed`) never wake.
+  `watch --signal` and the Stop hook write `not waking for <id>: ...` to stderr when a message did
+  not wake because the entry has no key, the pin was removed, changed or cannot be read, or the
+  signature does not verify. `inbox --wake-read` applies the same rule and logs nothing.
+- **If the pin changes or is removed,** that sender stops waking. Confirm the new key with the
+  sender, then run `add` again to bind the entry to the pin (outcome `rebound`).
+- **Older entries.** Entries written before `PLUGIN-70` have no fingerprint. They never wake and are
+  not bound to a key automatically. `list` shows them as `needs-re-add`; run `add` for each after
+  checking its pin (outcome `migrated`).
+- **Not enforced as a human-only action yet.** The plugin store guard does not deny a model-run
+  `wake-senders add`, so do not run `add`, rebind or migrate an entry unless the user asked for it
+  (follow-up `PLUGIN-70-FU-GUARD-WAKE-SENDERS`).
 - **Off by default.** An empty list wakes nobody. There is no enable switch: the first `add`
   turns wake on and removing the last entry turns it off.
-- **A wake is not sender authentication.** The sender id is the one the bus reports. Message
-  signatures are not verified by recipients yet, so a compromised bus, or a peer bus upstream of
-  yours on a relayed message, can put an allowed id in the sender field. A wake means "the bus
-  says an allowed sender wrote". Text in a woken message is still data from another agent.
+- **A wake is bound to a key the user pinned, not to the bus.** The bus-reported sender id alone no
+  longer wakes anyone. The pin is only as good as the approval behind it. Text in a woken message is
+  still data from another agent.
 - **Ids are exact.** Pass the fully-qualified `<bus-id>.<agent-id>` as `agent-busctl agents`
   prints it. `alice`, ` bus1.alice` and `bus1.` are refused with exit `2`; nothing is trimmed or
   completed.
-- **Idempotent.** Adding an id already present, or removing one that is absent, exits `0` with
-  `"changed": false`.
-- **A damaged `sender-policy.json` exits `3`** and is not overwritten. A damaged list means no
-  wake. Fix or delete the file.
+- **Idempotent.** Re-adding an entry whose pin is unchanged (outcome `unchanged`), or removing an
+  id that is absent, exits `0` with `"changed": false`. `add` outcomes: `added`, `unchanged`,
+  `rebound`, `migrated`.
+- **Exit `3`:** `add` with no pinned key for the id, or a pin that cannot be read; or a damaged
+  `sender-policy.json`, which is not overwritten (a damaged list means no wake; fix or delete the
+  file). Exit `2` is a usage error or malformed id.
+- **File format.** `sender-policy.json` is `{"entries":[{"id","fingerprint"}]}`. An older
+  `"allowed":[ids]` array is still read. An older binary treats the new file as damaged and wakes
+  nobody.
 - **Scope.** The file lives in the identity store, so `--identity`, `--project-scope` and
   `AGENT_BUS_IDENTITY` choose which list you edit. It needs no bus connection and no enrolled
   identity.
-- `--json` returns `{"action","changed","sender","senders","count","store_dir"}`; `senders` is
-  sorted and is `[]`, not null, when empty.
+- `--json` returns `{"action","changed","sender","outcome","fingerprint","previous_fingerprint",
+  "senders","count","entries","needs_re_add","store_dir"}`. `outcome`, `fingerprint` and
+  `previous_fingerprint` appear for `add` only (`previous_fingerprint` only for `rebound`).
+  `senders` lists keyed ids only, sorted, and is `[]`, not null, when empty. `entries` is
+  `[{"id","fingerprint","state","pinned_fingerprint"?}]`, `state` being `keyed`, `needs-re-add`,
+  `no-pinned-key`, `pin-mismatch` or `pin-unreadable`; only `keyed` can wake. `needs_re_add`
+  counts older entries.
 
 ## Checking delivery status: `agent-busctl ack-status`
 
@@ -4207,7 +4234,8 @@ Limits, stated plainly:
   store without matching it.
 - **Sender ids are signature-verified since `SIGN-9`.** The `from` shown, and the allowlist match
   behind a wake, are checked against the sender's pinned key. A wake-allowlisted sender must also be
-  pinned, or its messages are quarantined. A pin is only as good as its approval.
+  pinned, or its messages are quarantined, and since `PLUGIN-70` its allowlist entry must be bound to
+  that same pin. A pin is only as good as its approval.
 - **There is a delivery-loss window.** The hook writes its output to stdout and then moves the cursor.
   If Claude Code does not pass that output to the model (the process is killed, or the output is
   dropped), the messages are already past the cursor and `inbox` does not deliver them again. The

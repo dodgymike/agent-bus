@@ -20,45 +20,62 @@ USAGE
   agent-busctl wake-senders remove <bus-id>.<agent-id> [--json]
 
 WHAT IT GATES
-  Only whether a message may WAKE an idle session. Every message from an
-  enrolled sender is still delivered and labelled with its sender; this list
-  never filters read, watch or inbox. A sender that is not on the list yields a
-  metadata-only signal (count and sender id) and no wake.
+  Only whether a message may WAKE an idle session (watch --signal, the Stop
+  hook, inbox --wake-read). Every message is still delivered and labelled with
+  its sender; this list never filters read, watch or inbox. A sender that is
+  not on the list yields a metadata-only signal and no wake.
 
-NOT CONSULTED YET
-  As of PLUGIN-44 nothing reads this list: wiring it into the wake path
-  (watch --signal) is PLUGIN-23. Until that lands, editing the list changes no
-  wake behaviour.
+KEYED TO THE PINNED KEY (PLUGIN-70)
+  An entry records the fingerprint of the sender's messaging key pinned in
+  this store's trust store when the entry was added. add with no pinned key
+  is REFUSED (exit 3); pin it first with ` + "`agent-busctl trust add`" + ` (or
+  /agent-bus:trust), after comparing the fingerprint with the sender. A
+  message wakes only if its signature verifies under the key pinned now AND
+  that key's fingerprint equals the entry's. If the pin is removed or changed
+  after the add, the sender no longer wakes and a line is written to stderr;
+  run add again to bind the entry to the new pin (outcome "rebound").
+  Rejected and quarantined messages, including key_changed, never wake.
+
+OLDER ENTRIES
+  Entries written before PLUGIN-70 have no fingerprint. They never wake and
+  are never bound to a key automatically. list shows them with state
+  needs-re-add; run add for each after checking its pin (outcome "migrated").
 
 OFF BY DEFAULT
   An empty list, the default, wakes nobody. There is no enabled switch: adding
   the first sender turns wake on, removing the last turns it off.
 
-A WAKE IS NOT SENDER AUTHENTICATION
-  The sender id is the one the BUS reports. Recipients cannot verify message
-  signatures yet, so this list trusts the bus you enrolled with (and any peer
-  bus upstream on a relayed message) to report senders honestly. A wake means
-  "the bus says an allowed sender wrote", never proof of who wrote.
-
 IDS
   Fully qualified <bus-id>.<agent-id>, exactly as ` + "`agent-busctl agents`" + ` prints it.
   A short, padded or otherwise malformed id is REFUSED (exit 2), never trimmed
-  or completed. Adding a present id and removing an absent id both succeed with
-  "changed": false.
+  or completed. Re-adding an entry with an unchanged pin and removing an
+  absent id both succeed with "changed": false.
 
 WHERE IT LIVES
   sender-policy.json in the identity store (--identity, --project-scope or
-  AGENT_BUS_IDENTITY select the store). The list is per store, not per identity.
-  This command needs no bus connection and no enrolled identity.
+  AGENT_BUS_IDENTITY select the store); the pins are in trusted-keys/ beside
+  it. The list is per store, not per identity. This command needs no bus
+  connection and no enrolled identity.
 
 OUTPUT
-  --json: {"action":"list|add|remove","changed":bool,"sender":"<id>" (add and
-           remove only),"senders":[…sorted…],"count":N,"store_dir":"…"}
+  --json: {"action":"list|add|remove","changed":bool,
+           "sender":"<id>" (add and remove only),
+           "outcome":"added|unchanged|rebound|migrated" (add only),
+           "fingerprint":"<hex>" (add only: the key the entry is bound to),
+           "previous_fingerprint":"<hex>" (add, rebound only),
+           "senders":[ids of keyed entries, sorted],"count":N,
+           "entries":[{"id","fingerprint","state","pinned_fingerprint"?}],
+           "needs_re_add":N,"store_dir":"..."}
+  state is one of keyed | needs-re-add | no-pinned-key | pin-mismatch |
+  pin-unreadable; only keyed entries can wake.
 
 EXIT CODES
-  0 ok                          3 the policy file is damaged (never overwritten,
-  1 internal error                and a damaged list means no wake)
+  0 ok
+  1 internal error
   2 bad usage or a malformed id
+  3 add: no messaging key is pinned for the id, or the pin cannot be read;
+    any action: the policy file is damaged (never overwritten, and a
+    damaged list means no wake)
 `,
 		run: runWakeSenders,
 	}
@@ -67,12 +84,17 @@ EXIT CODES
 // wakeSendersResult is the JSON shape of every wake-senders subcommand. It
 // reports the full resulting list rather than a diff.
 type wakeSendersResult struct {
-	Action   string   `json:"action"`
-	Changed  bool     `json:"changed"`
-	Sender   string   `json:"sender,omitempty"`
-	Senders  []string `json:"senders"`
-	Count    int      `json:"count"`
-	StoreDir string   `json:"store_dir"`
+	Action              string                     `json:"action"`
+	Changed             bool                       `json:"changed"`
+	Sender              string                     `json:"sender,omitempty"`
+	Outcome             string                     `json:"outcome,omitempty"`
+	Fingerprint         string                     `json:"fingerprint,omitempty"`
+	PreviousFingerprint string                     `json:"previous_fingerprint,omitempty"`
+	Senders             []string                   `json:"senders"`
+	Count               int                        `json:"count"`
+	Entries             []client.SenderPolicyEntry `json:"entries"`
+	NeedsReAdd          int                        `json:"needs_re_add"`
+	StoreDir            string                     `json:"store_dir"`
 }
 
 func wakeSendersUsage(message, remedy string) error {
@@ -144,7 +166,10 @@ func runWakeSenders(_ context.Context, env *cliEnv, args []string) error {
 		p, err = store.LoadSenderPolicy()
 	case "add":
 		res.Sender = operands[0]
-		p, res.Changed, err = store.AddAllowedSender(operands[0])
+		var ar client.SenderAddResult
+		p, ar, err = store.AddAllowedSender(operands[0])
+		res.Changed, res.Outcome = ar.Changed(), string(ar.Outcome)
+		res.Fingerprint, res.PreviousFingerprint = ar.Fingerprint, ar.PreviousFingerprint
 	case "remove":
 		res.Sender = operands[0]
 		p, res.Changed, err = store.RemoveAllowedSender(operands[0])
@@ -157,15 +182,26 @@ func runWakeSenders(_ context.Context, env *cliEnv, args []string) error {
 		res.Senders = []string{}
 	}
 	res.Count = len(res.Senders)
+	res.Entries = p.Entries()
+	for _, e := range res.Entries {
+		if e.State == client.SenderEntryNeedsReAdd {
+			res.NeedsReAdd++
+		}
+	}
 
 	return env.out.Emit(res, func(w io.Writer) {
 		sender := client.TerminalSafe(res.Sender, false)
 		switch action {
 		case "add":
-			if res.Changed {
-				fmt.Fprintf(w, "%s may now wake this identity\n", sender)
-			} else {
-				fmt.Fprintf(w, "%s was already allowed (no change)\n", sender)
+			switch client.SenderAddOutcome(res.Outcome) {
+			case client.SenderAddAdded:
+				fmt.Fprintf(w, "%s may now wake this identity, bound to key %s\n", sender, res.Fingerprint)
+			case client.SenderAddMigrated:
+				fmt.Fprintf(w, "%s (an older entry with no key) is now bound to key %s\n", sender, res.Fingerprint)
+			case client.SenderAddRebound:
+				fmt.Fprintf(w, "%s rebound from key %s to the key pinned now, %s\n", sender, res.PreviousFingerprint, res.Fingerprint)
+			default:
+				fmt.Fprintf(w, "%s was already allowed with key %s (no change)\n", sender, res.Fingerprint)
 			}
 		case "remove":
 			if res.Changed {
@@ -174,13 +210,56 @@ func runWakeSenders(_ context.Context, env *cliEnv, args []string) error {
 				fmt.Fprintf(w, "%s was not on the list (no change)\n", sender)
 			}
 		}
-		if res.Count == 0 {
+		if len(res.Entries) == 0 {
 			fmt.Fprintf(w, "no senders allowed: nothing wakes this identity\n")
 			return
 		}
-		fmt.Fprintf(w, "senders allowed to wake (%d):\n", res.Count)
-		for _, s := range res.Senders {
-			fmt.Fprintf(w, "  %s\n", client.TerminalSafe(s, false))
+		fmt.Fprintf(w, "wake allowlist (%d):\n", len(res.Entries))
+		for _, e := range res.Entries {
+			fmt.Fprintf(w, "  %s  %s\n", client.TerminalSafe(e.ID, false), wakeEntryStateText(e))
+		}
+		if res.NeedsReAdd > 0 {
+			fmt.Fprintf(w, "%d older entries have no key and do not wake: check each pin with `agent-busctl trust show <id>`, then run `agent-busctl wake-senders add <id>`\n", res.NeedsReAdd)
 		}
 	})
+}
+
+// wakeEntryStateText is the human form of one entry's state. Fingerprints are
+// hex this program computed or validated, so they are safe to print.
+func wakeEntryStateText(e client.SenderPolicyEntry) string {
+	switch e.State {
+	case client.SenderEntryKeyed:
+		return "key " + e.Fingerprint
+	case client.SenderEntryNeedsReAdd:
+		return "NO KEY (older entry; does not wake until re-added)"
+	case client.SenderEntryNoPinnedKey:
+		return "key " + e.Fingerprint + "  PIN REMOVED since added; does not wake"
+	case client.SenderEntryPinMismatch:
+		return "key " + e.Fingerprint + "  PIN CHANGED to " + e.PinnedFingerprint + " since added; does not wake until re-added"
+	default:
+		return "key " + e.Fingerprint + "  PIN UNREADABLE; does not wake"
+	}
+}
+
+// wakeKeyNote is the stderr line for a decision that did not wake because of
+// the entry's key binding (PLUGIN-70): an older unkeyed entry, a pin removed
+// or changed since the entry was added, or a message that does not verify
+// under the pin. ok is false for every other reason, which is not logged. The
+// sender id is an entry on the operator's own list; it is still passed
+// through TerminalSafe.
+func wakeKeyNote(d client.SenderDecision) (line string, ok bool) {
+	id := client.TerminalSafe(d.Sender, false)
+	switch d.Reason {
+	case client.SenderReasonEntryUnkeyed:
+		return fmt.Sprintf("not waking for %s: its wake-senders entry is from an older version and has no key; check the pin, then run `agent-busctl wake-senders add %s`", id, id), true
+	case client.SenderReasonNoPinnedKey:
+		return fmt.Sprintf("not waking for %s: no messaging key is pinned for it now (removed since its wake-senders entry was added)", id), true
+	case client.SenderReasonPinMismatch:
+		return fmt.Sprintf("not waking for %s: the pinned key changed since its wake-senders entry was added (entry %s, pinned %s); confirm the new key with the sender, then run `agent-busctl wake-senders add %s`", id, d.EntryFingerprint, d.PinnedFingerprint, id), true
+	case client.SenderReasonPinUnreadable:
+		return fmt.Sprintf("not waking for %s: the messaging key pinned for it cannot be read; run `agent-busctl trust show %s`", id, id), true
+	case client.SenderReasonNotVerified:
+		return fmt.Sprintf("not waking for message %s from %s: it does not verify under the pinned key", client.TerminalSafe(d.MessageID, false), id), true
+	}
+	return "", false
 }

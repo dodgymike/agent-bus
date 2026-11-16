@@ -1138,6 +1138,9 @@ func (h *inboxHook) stop(ctx context.Context) {
 	for _, m := range res.Messages {
 		d := policy.Decide(m)
 		if !d.Wake {
+			if note, ok := wakeKeyNote(d); ok {
+				hookNote(h.env, "Stop: %s", note)
+			}
 			continue
 		}
 		count++

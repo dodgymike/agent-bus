@@ -12800,3 +12800,59 @@ relayed message from that sender is verified through the `SIGN-9` path and deliv
   sender (outside this task's boundary).
 - (c) `trust show` of an unpinned cross-bus id still reports that the bus fingerprint is unavailable.
 - (d) `SESSION_REPORT.md` was not updated in this task.
+
+## 2026-11-16 — PLUGIN-70: wake allowlist entries are bound to the pinned messaging key (feature-runner)
+
+Task PLUGIN-70 (`ac4900b9-d953-4253-8f5e-4801becbb116`). Invariants read in full: 2, 3, 10 (and 9 for
+the "no new crypto" check). Builds on PLUGIN-25/44 (allowlist and CLI), PLUGIN-54 (fingerprints),
+SIGN-9 (verify on read) and PLUGIN-60 (key_changed).
+
+- **On-disk shape.** `sender-policy.json` gains `"entries":[{"id","fingerprint"}]`, the fingerprint
+  being `MessagingKeyFingerprint` (lowercase hex SHA-256 of the raw key) of the key pinned for the id
+  in the store's `trusted-keys/` when the entry was added. The old `"allowed":[ids]` array is still
+  read. The two lists are disjoint; an id in both, or an entry whose fingerprint is not 64 lowercase
+  hex characters, is a damaged file (`KindConfig`, exit 3, never overwritten). No format-version field
+  was added and no number reserved: the file is told apart by its field names. An older binary
+  refuses a file containing `entries` as damaged (`DisallowUnknownFields`), so it wakes nobody and
+  does not overwrite it.
+- **`add` needs a pin.** `wake-senders add <id>` with no key pinned for `<id>` is refused with
+  `KindConfig` (exit 3, an existing code), and nothing is written. The remedy names `trust show`,
+  `/agent-bus:trust` and `trust add`. A damaged pin is refused the same way. Exit 3 was chosen over
+  2 because the invocation is well formed and the local trust store is what is not ready.
+- **Decide.** Wakes only when (1) the sender has a keyed entry, (2) the key pinned for the sender NOW
+  has the entry's fingerprint, and (3) the message's signature verifies under that key
+  (`verifySignedMessage`, the SIGN-9 check, run again on the key just compared). Messages in
+  `Batch.Messages` already passed (3) at Read; repeating it closes the window where a pin is replaced
+  between Read and Decide, and means a quarantined message, or one whose signature failed on Read
+  (`key_changed` included), still never wakes if handed to Decide. Decide does NOT repeat Read's
+  other refusals (the own-bus correlation-key replay check), so callers must pass only
+  `Batch.Messages`; every current caller does (security gate L1). New stable reasons:
+  `entry-unkeyed`, `no-pinned-key`, `pin-mismatch`, `pin-unreadable`, `not-verified`. Decide reads the trust store on every call and never writes or
+  pins.
+- **Which trust store.** `Store.LoadSenderPolicy` binds the store's own `trusted-keys/` DirKeyRing,
+  which is what the CLI's Read uses (`Config.KeyRing` is never set by the CLI). `Client.LoadSenderPolicy`
+  binds `Config.KeyRing` for embedders; `SenderPolicy.WithKeyRing` and
+  `Store.AddAllowedSenderKeyRing` cover an embedder with its own ring. A nil ring trusts nobody.
+- **Migration of older entries.** An `allowed` id with no fingerprint never wakes (`entry-unkeyed`)
+  and is never bound to whatever key is pinned now. `wake-senders list` shows it with state
+  `needs-re-add` and counts it in `needs_re_add`; it is not in `senders`. `add` of such an id binds
+  it to the current pin (outcome `migrated`) and moves it to `entries`; `remove` deletes it. Rejected
+  alternative: binding older entries to the current pin on load. That would turn a list approved as
+  "bus-asserted ids" into "whatever key the trust store holds now", including a pin approved later
+  for a different reason, without an act by the user.
+- **Pin changed or removed.** No wake, and the hook point logs it: `watch --signal` writes
+  `agent-busctl watch: not waking for <id>: ...` to stderr and the Stop hook writes a `hookNote`.
+  `inbox --wake-read` filters with the same Decide and does not log. Re-running `add` after the user
+  has approved the new pin rebinds the entry (outcome `rebound`, `previous_fingerprint` reported).
+  **Correction (security gate M1, same day):** this is NOT enforced as a human act. The plugin's
+  `store-guard.sh` denies model-run `trust add`/`trust remove` but not `wake-senders add`, so an
+  unattended model can add, migrate or rebind an entry. The impact is bounded: an entry can only be
+  bound to a key a human already pinned, which is no weaker than the id-only list before PLUGIN-70.
+  Whether store-guard should deny model-run `wake-senders add` is follow-up
+  `PLUGIN-70-FU-GUARD-WAKE-SENDERS`.
+- **Hunks outside the wake-senders files.** `cmd/agent-busctl/watch.go` `onBatch`: three lines to log
+  non-wake key reasons, plus four help lines. `cmd/agent-busctl/inbox.go` `stop`: three lines, same
+  purpose. No other `inbox.go` change (PLUGIN-64 owns that file this round).
+- **Invariant 9.** No crypto added: callers of `verifySignedMessage` and `MessagingKeyFingerprint`
+  only. Fingerprints are public and compared with `==`.
+- **Invariant 10.** Nothing disconnects; a non-waking decision is not a protocol event.

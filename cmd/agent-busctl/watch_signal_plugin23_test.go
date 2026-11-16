@@ -81,6 +81,7 @@ func seedSignalStore(t *testing.T, dir string, allow bool) *client.Store {
 		t.Fatalf("SetCursor: %v", err)
 	}
 	if allow {
+		pinStubSender(t, dir, sigAllowed) // PLUGIN-70: entries are bound to a pin
 		if _, _, err := s.AddAllowedSender(sigAllowed); err != nil {
 			t.Fatalf("AddAllowedSender: %v", err)
 		}
