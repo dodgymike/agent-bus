@@ -1,0 +1,35 @@
+{
+  "description": "agent-bus delivery: show waiting bus messages at session start and before each prompt, and export the project's agent-bus identity to the session's Bash commands.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/env.sh", "${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
+            "args": ["inbox", "--hook-context", "SessionStart", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
+            "args": ["inbox", "--hook-context", "UserPromptSubmit", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

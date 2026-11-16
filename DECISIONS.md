@@ -11593,3 +11593,19 @@ Decision: canonicalStoreDir walks the path component by component. Existing comp
 ## 2026-11-15 — PLUGIN-46: bounded clock-skew tolerance in ClaimSessionMaxAge
 
 `claimExpired` (client/sessionclaim.go) treated any `ClaimedAt` in the future as stale. A small backwards step of the wall clock (for example an NTP correction) therefore made a live holder's claim replaceable. A claim dated up to `claimSkewTolerance` (5 seconds) in the future now holds. A claim dated further ahead is still stale, so a badly skewed clock or a tampered file cannot make a claim permanent. The 5 seconds is a fixed constant, not a flag or environment variable. `maxAge <= 0` is unchanged: the check stays disabled. Side effect: a claim up to 5 seconds in the future is also not aged out until the clock passes it, which is bounded by the same constant.
+
+## 2026-11-15 — PLUGIN-15: plugin hooks and env.sh
+**Hooks (`plugins/agent-bus/hooks/hooks.json`).** Both hooks use the exec form: `command` plus `args`, no shell, `timeout` 5 seconds. The CLI's own internal budget for `inbox --hook-context` is 3 seconds. There is no Stop hook (PLUGIN-26 owns it), no `async`, no `asyncRewake` and no `matcher`, so SessionStart fires for startup, resume, clear and compact. The schema was confirmed against the Claude Code docs and the installed 2.1.325 binary (the brief said 2.1.316). **Open residual risk (plan risk 8):** substitution of `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` inside `args` is documented but has NOT been observed in a hook that actually ran. The PLUGIN-18 harness that would show it (`tests/plugin/harness_test.go`) is not on main yet.
+
+**Session persistence is on for plugin sessions.** `env.sh` exports `AGENT_BUS_PERSIST_SESSION=1` to every Bash command in a session whose project has an identity, and the inbox hook already implies `--persist-session`. For plugin users only, this changes the default-off ruling in DECISIONS.md "2026-08-16 — AUTH-9: a session token MAY be written to disk, opt-in, default off" (line 6280). It does not narrow invariant 3: sessions are still opaque server-side handles, last at most one hour, and are stored `0600` in the project's own store.
+
+**`plugins/agent-bus/hooks/env.sh` design.**
+- It runs as `/bin/sh <plugin>/hooks/env.sh <project dir>`, so it does not need the exec bit.
+- It parses the `  store    <dir>` line (written through `client.TerminalSafe`) of human `whoami --project-scope` output, not JSON: there is no `jq` and the task allows no new CLI flag. It requires exactly one such line, an absolute path and an existing directory.
+- It confirms the path by running `whoami` again with `AGENT_BUS_IDENTITY=<parsed>`; `resolveIdentityDir` in `cmd/agent-busctl/root.go` exits 2 if that names a different store.
+- It writes `export AGENT_BUS_IDENTITY='<single-quote-escaped>'` and `export AGENT_BUS_PERSIST_SESSION=1`, because `CLAUDE_ENV_FILE` is sourced as shell.
+- It is idempotent across repeated SessionStarts (checks both lines with `grep -qxF`).
+- It writes nothing when `CLAUDE_ENV_FILE` is unset or not a regular file, when no project dir is given, or when there is no identity.
+- It always exits 0, with stdin, stdout and stderr on `/dev/null` (SessionStart stdout becomes model context).
+
+**Known gap (security L1, Low).** `agent-busctl whoami` opens the store, so it creates an empty 0700 `<config>/agent-bus/projects/<sha256>` directory for every project the plugin opens, even with no identity. Fixing it needs a CLI change, which is out of scope here; filed as a follow-up.

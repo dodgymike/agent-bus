@@ -231,6 +231,9 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			"skills/join/SKILL.md":  true,
 			"skills/send/SKILL.md":  true,
 			"skills/inbox/SKILL.md": true,
+			// PLUGIN-15: hooks, pinned by hooks_test.go.
+			"hooks/hooks.json": true,
+			"hooks/env.sh":     true,
 		}
 		pdir := filepath.Join(root, "plugins", "agent-bus")
 		seen := 0

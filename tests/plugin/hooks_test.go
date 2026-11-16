@@ -1,0 +1,470 @@
+package plugin
+
+// PLUGIN-15 — the agent-bus plugin's hooks.
+//
+// plugins/agent-bus/hooks/hooks.json runs code on every session start and on
+// every prompt, and hooks/env.sh writes the file that every Bash command in
+// the session sources. This test pins both:
+//
+//  1. hooks.json has only SessionStart and UserPromptSubmit, every hook is the
+//     exec form (command + args, no shell) with a 5-second timeout, no hook is
+//     async or asyncRewake, and there is no Stop hook (PLUGIN-26 owns Stop).
+//  2. The inbox hooks run the bundled agent-busctl with exactly the expected
+//     argument vector, and every --flag in it is in the help of a binary built
+//     from this tree.
+//  3. env.sh exits 0 and prints nothing in every case, writes nothing when
+//     CLAUDE_ENV_FILE is unset or not a regular file or no identity is
+//     enrolled, and with an identity appends exactly two lines that, when
+//     sourced, export AGENT_BUS_IDENTITY=<store_dir> and
+//     AGENT_BUS_PERSIST_SESSION=1.
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dodgymike/agent-bus/client"
+)
+
+const (
+	hooksRel  = "plugins/agent-bus/hooks/hooks.json"
+	envShRel  = "plugins/agent-bus/hooks/env.sh"
+	ctlInPlug = "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl"
+	envShPlug = "${CLAUDE_PLUGIN_ROOT}/hooks/env.sh"
+)
+
+type hookEntry struct {
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	Timeout *int     `json:"timeout"`
+	raw     map[string]json.RawMessage
+}
+
+type hookGroup struct {
+	Matcher *string     `json:"matcher"`
+	Hooks   []hookEntry `json:"hooks"`
+}
+
+func TestPluginHooksShape(t *testing.T) {
+	root := repoRoot(t)
+
+	raw, err := os.ReadFile(filepath.Join(root, hooksRel))
+	if err != nil {
+		t.Fatalf("read %s: %v", hooksRel, err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("%s: %v", hooksRel, err)
+	}
+	for k := range top {
+		if k != "description" && k != "hooks" {
+			t.Errorf("%s has top-level key %q; only description and hooks are allowed", hooksRel, k)
+		}
+	}
+	var events map[string][]hookGroup
+	if err := json.Unmarshal(top["hooks"], &events); err != nil {
+		t.Fatalf("%s: hooks: %v", hooksRel, err)
+	}
+	// Keep each hook's raw keys so unknown fields (asyncRewake, async, shell)
+	// are caught even though hookEntry does not model them.
+	var rawEvents map[string][]struct {
+		Hooks []map[string]json.RawMessage `json:"hooks"`
+	}
+	if err := json.Unmarshal(top["hooks"], &rawEvents); err != nil {
+		t.Fatal(err)
+	}
+	for ev, groups := range rawEvents {
+		for gi, g := range groups {
+			for hi := range g.Hooks {
+				events[ev][gi].Hooks[hi].raw = g.Hooks[hi]
+			}
+		}
+	}
+
+	wantEvents := []string{"SessionStart", "UserPromptSubmit"}
+	var gotEvents []string
+	for ev := range events {
+		gotEvents = append(gotEvents, ev)
+	}
+	if len(gotEvents) != len(wantEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil {
+		t.Errorf("hook events = %v, want exactly %v", gotEvents, wantEvents)
+	}
+
+	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true}
+	var inboxSeen = map[string]int{}
+	envShSeen := 0
+	for ev, groups := range events {
+		if ev == "Stop" || ev == "SubagentStop" {
+			t.Errorf("%s has a %s hook; PLUGIN-26 owns Stop", hooksRel, ev)
+		}
+		for _, g := range groups {
+			if g.Matcher != nil {
+				t.Errorf("%s: matcher %q; SessionStart must fire for every source and UserPromptSubmit ignores matchers", ev, *g.Matcher)
+			}
+			if len(g.Hooks) == 0 {
+				t.Errorf("%s: a hook group with no hooks", ev)
+			}
+			for _, h := range g.Hooks {
+				for k := range h.raw {
+					if !allowedHookKeys[k] {
+						t.Errorf("%s: hook %q has key %q; allowed: type, command, args, timeout", ev, h.Command, k)
+					}
+				}
+				if _, ok := h.raw["asyncRewake"]; ok {
+					t.Errorf("%s: hook %q has asyncRewake", ev, h.Command)
+				}
+				if h.Type != "command" {
+					t.Errorf("%s: hook type %q, want command", ev, h.Type)
+				}
+				if h.Timeout == nil {
+					t.Errorf("%s: hook %q has no timeout", ev, h.Command)
+				} else if *h.Timeout != 5 {
+					t.Errorf("%s: hook %q timeout %d, want 5 (seconds; the CLI's own budget is 3s)", ev, h.Command, *h.Timeout)
+				}
+				if h.Args == nil {
+					t.Errorf("%s: hook %q has no args; the exec form (no shell) is required", ev, h.Command)
+				}
+				switch h.Command {
+				case ctlInPlug:
+					want := []string{"inbox", "--hook-context", ev, "--project-scope", "${CLAUDE_PROJECT_DIR}"}
+					if !reflect.DeepEqual(h.Args, want) {
+						t.Errorf("%s: agent-busctl args = %q, want %q", ev, h.Args, want)
+					}
+					inboxSeen[ev]++
+				case "/bin/sh":
+					want := []string{envShPlug, "${CLAUDE_PROJECT_DIR}"}
+					if !reflect.DeepEqual(h.Args, want) {
+						t.Errorf("%s: /bin/sh args = %q, want %q", ev, h.Args, want)
+					}
+					if ev != "SessionStart" {
+						t.Errorf("env.sh runs on %s; CLAUDE_ENV_FILE is given to SessionStart only", ev)
+					}
+					envShSeen++
+				default:
+					t.Errorf("%s: unexpected hook command %q", ev, h.Command)
+				}
+			}
+		}
+	}
+	for _, ev := range wantEvents {
+		if inboxSeen[ev] != 1 {
+			t.Errorf("%s: %d agent-busctl inbox hooks, want 1", ev, inboxSeen[ev])
+		}
+	}
+	if envShSeen != 1 {
+		t.Errorf("%d env.sh hooks, want 1 (SessionStart)", envShSeen)
+	}
+
+	bin := buildCtl(t, root)
+
+	t.Run("flags exist", func(t *testing.T) {
+		rootHelp := helpText(t, bin, "--help")
+		inboxHelp := helpText(t, bin, "inbox", "--help")
+		if !strings.Contains(inboxHelp, "HOOK MODE") {
+			t.Fatalf("`agent-busctl inbox --help` has no HOOK MODE section; parsed nothing:\n%s", inboxHelp)
+		}
+		help := inboxHelp + rootHelp
+		n := 0
+		for _, ev := range wantEvents {
+			for _, g := range events[ev] {
+				for _, h := range g.Hooks {
+					if h.Command != ctlInPlug {
+						continue
+					}
+					for _, a := range h.Args {
+						fl := flagTok.FindString(a)
+						if fl == "" {
+							continue
+						}
+						n++
+						if !regexp.MustCompile(regexp.QuoteMeta(fl) + `([^a-z0-9-]|$)`).MatchString(help) {
+							t.Errorf("%s: flag %s is not in `agent-busctl inbox --help` or the global flags", ev, fl)
+						}
+					}
+				}
+			}
+		}
+		if n == 0 {
+			t.Fatal("no flags found in the inbox hooks; the check is vacuous")
+		}
+		// The event names passed to --hook-context must be ones the CLI accepts.
+		for _, ev := range wantEvents {
+			if !strings.Contains(inboxHelp, ev) {
+				t.Errorf("`agent-busctl inbox --help` does not name %s as a --hook-context value", ev)
+			}
+		}
+	})
+
+	t.Run("env.sh", func(t *testing.T) { testEnvSh(t, root, bin) })
+}
+
+// pluginCopy lays out a plugin root in a temp dir the way an install does:
+// the bin/agent-busctl shim, the binary under libexec/ for this platform, and
+// hooks/env.sh.
+func pluginCopy(t *testing.T, root, bin string) string {
+	t.Helper()
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64":
+	default:
+		t.Skipf("the plugin shim does not support %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	p := t.TempDir()
+	cp := func(src, dst string, mode os.FileMode) {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, b, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cp(filepath.Join(root, "plugins/agent-bus/bin/agent-busctl"), filepath.Join(p, "bin/agent-busctl"), 0o755)
+	cp(filepath.Join(root, envShRel), filepath.Join(p, "hooks/env.sh"), 0o644)
+	cp(bin, filepath.Join(p, "libexec", "agent-busctl-"+runtime.GOOS+"-"+runtime.GOARCH), 0o755)
+	return p
+}
+
+type envShRun struct {
+	code   int
+	stdout string
+}
+
+// runEnvSh runs env.sh the way hooks.json does: /bin/sh <plugin>/hooks/env.sh
+// <project dir>, with a minimal environment and stdin that fails the test if
+// the script reads it.
+func runEnvSh(t *testing.T, plug, proj string, env []string) envShRun {
+	t.Helper()
+	cmd := exec.Command("/bin/sh", filepath.Join(plug, "hooks/env.sh"), proj)
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin"}, env...)
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// stdin is a pipe with data and an open write end: a script that reads
+	// stdin would block and hit the deadline below.
+	if _, err := pw.Write([]byte("{\"hook_event_name\":\"SessionStart\"}\n")); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdin = pr
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pr.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var werr error
+	select {
+	case werr = <-done:
+	case <-time.After(10 * time.Second):
+		// Close stdin first so a child still reading it (and holding the
+		// stdout pipe) exits, then kill the shell.
+		pw.Close()
+		_ = cmd.Process.Kill()
+		<-done
+		t.Fatalf("env.sh did not finish in 10s (does it read stdin?)")
+	}
+	pw.Close()
+	code := 0
+	if ee, ok := werr.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if werr != nil {
+		t.Fatal(werr)
+	}
+	if errb.Len() > 0 {
+		t.Logf("env.sh stderr: %s", errb.String())
+	}
+	return envShRun{code: code, stdout: out.String()}
+}
+
+func testEnvSh(t *testing.T, root, bin string) {
+	plug := pluginCopy(t, root, bin)
+	base := t.TempDir()
+	// A quote and a space in the config path, so the value written to the env
+	// file has to be quoted correctly to round-trip through sh.
+	cfg := filepath.Join(base, "it's a cfg $HOME")
+	proj := filepath.Join(base, "proj")
+	for _, d := range []string{cfg, proj} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := filepath.Join(base, "home")
+	common := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + cfg}
+
+	mustClean := func(t *testing.T, r envShRun) {
+		t.Helper()
+		if r.code != 0 {
+			t.Errorf("env.sh exit %d, want 0", r.code)
+		}
+		if r.stdout != "" {
+			t.Errorf("env.sh wrote to stdout (SessionStart stdout becomes model context): %q", r.stdout)
+		}
+	}
+	newEnvFile := func(t *testing.T) string {
+		f := filepath.Join(t.TempDir(), "env")
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	readFile := func(t *testing.T, f string) string {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	t.Run("CLAUDE_ENV_FILE unset", func(t *testing.T) {
+		mustClean(t, runEnvSh(t, plug, proj, common))
+	})
+
+	t.Run("CLAUDE_ENV_FILE is a directory", func(t *testing.T) {
+		d := t.TempDir()
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+d)))
+		ents, _ := os.ReadDir(d)
+		if len(ents) != 0 {
+			t.Errorf("env.sh created %d entries in the directory", len(ents))
+		}
+	})
+
+	t.Run("CLAUDE_ENV_FILE does not exist", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "absent")
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("env.sh created %s", f)
+		}
+	})
+
+	t.Run("no project dir", func(t *testing.T) {
+		f := newEnvFile(t)
+		mustClean(t, runEnvSh(t, plug, "", append(common, "CLAUDE_ENV_FILE="+f)))
+		if got := readFile(t, f); got != "" {
+			t.Errorf("env file = %q, want empty", got)
+		}
+	})
+
+	t.Run("no identity", func(t *testing.T) {
+		f := newEnvFile(t)
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if got := readFile(t, f); got != "" {
+			t.Errorf("env file = %q, want empty with no identity enrolled", got)
+		}
+	})
+
+	// Find the project's store directory from the CLI itself, then enrol a
+	// stored identity there.
+	storeDir := projectStoreDir(t, bin, proj, common)
+	seedIdentity(t, storeDir)
+
+	t.Run("with identity", func(t *testing.T) {
+		f := newEnvFile(t)
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		got := readFile(t, f)
+		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+		if !strings.HasSuffix(got, "\n") || len(lines) != 2 {
+			t.Fatalf("env file has %d lines (want exactly 2, newline-terminated):\n%s", len(lines), got)
+		}
+		if !strings.HasPrefix(lines[0], "export AGENT_BUS_IDENTITY=") || lines[1] != "export AGENT_BUS_PERSIST_SESSION=1" {
+			t.Errorf("env file lines = %q", lines)
+		}
+		assertSourced(t, f, storeDir)
+
+		// SessionStart fires again on resume/clear/compact: no duplicate lines.
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if again := readFile(t, f); again != got {
+			t.Errorf("second run changed the env file:\n%s", again)
+		}
+	})
+
+	t.Run("appends after existing content", func(t *testing.T) {
+		f := newEnvFile(t)
+		if err := os.WriteFile(f, []byte("export OTHER=1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		got := readFile(t, f)
+		if !strings.HasPrefix(got, "export OTHER=1\nexport AGENT_BUS_IDENTITY=") {
+			t.Errorf("existing content not preserved on its own line:\n%s", got)
+		}
+		assertSourced(t, f, storeDir)
+	})
+
+	t.Run("conflicting AGENT_BUS_IDENTITY", func(t *testing.T) {
+		f := newEnvFile(t)
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f, "AGENT_BUS_IDENTITY="+t.TempDir())))
+		if got := readFile(t, f); got != "" {
+			t.Errorf("env file = %q, want empty when AGENT_BUS_IDENTITY names another store", got)
+		}
+	})
+}
+
+// assertSourced sources the env file in a clean sh and checks the two values.
+func assertSourced(t *testing.T, f, storeDir string) {
+	t.Helper()
+	cmd := exec.Command("/bin/sh", "-c", `. "$1" && printf '%s\n%s' "$AGENT_BUS_IDENTITY" "$AGENT_BUS_PERSIST_SESSION"`, "sh", f)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sourcing the env file: %v\n%s", err, out)
+	}
+	want := storeDir + "\n1"
+	if string(out) != want {
+		t.Errorf("sourced values = %q, want %q", out, want)
+	}
+}
+
+// projectStoreDir asks the built CLI for the project's store directory. With
+// nothing enrolled, whoami --json exits 3 and still reports store_dir.
+func projectStoreDir(t *testing.T, bin, proj string, env []string) string {
+	t.Helper()
+	cmd := exec.Command(bin, "whoami", "--project-scope", proj, "--json")
+	cmd.Env = env
+	out, _ := cmd.Output()
+	var v struct {
+		StoreDir string `json:"store_dir"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &v); err != nil || v.StoreDir == "" {
+		t.Fatalf("whoami --json gave no store_dir: %v\n%s", err, out)
+	}
+	return v.StoreDir
+}
+
+// seedIdentity stores one current identity in dir through the exported
+// client.Store API, as cmd/agent-busctl's tests do. No bus is contacted.
+func seedIdentity(t *testing.T, dir string) {
+	t.Helper()
+	s, err := client.OpenStore(dir)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	cred := client.Credential{
+		Identity: client.Identity{
+			AgentID:    "bus-x.agent-1",
+			BusID:      "bus-x",
+			Name:       "agent",
+			BusURL:     "https://127.0.0.1:1",
+			PublicKey:  "cHVi",
+			EnrolledAt: "2026-08-02T00:00:00Z",
+		},
+		PrivateKeySeed: "c2VlZA==",
+	}
+	if err := s.PromotePending("", cred, true); err != nil {
+		t.Fatalf("PromotePending: %v", err)
+	}
+}

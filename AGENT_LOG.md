@@ -10847,3 +10847,11 @@ Gate update (PLUGIN-41, final code working-tree @ 589743e): reviewer re-run APPR
 
 ## 2026-11-15 — feature-runner: PLUGIN-46 claim skew tolerance
 Added `claimSkewTolerance` (5s) and changed `claimExpired` to `age < -claimSkewTolerance || age > maxAge` in `client/sessionclaim.go`; added `TestSessionClaimMaxAgeSkewTolerance` in `client/sessionclaim_test.go` (RED first: 1s-ahead and inside-tolerance cases failed). Decision in DECISIONS.md. Documentation tier: no CONTRACTS/AGENT_PROTOCOL change; no CLI or agent surface exposes the option, recorded in DECISIONS.md only.
+
+## 2026-11-15 — PLUGIN-15 (feature-runner)
+Files: `plugins/agent-bus/hooks/hooks.json`, `plugins/agent-bus/hooks/env.sh`, `tests/plugin/hooks_test.go` (new), `tests/plugin/skill_test.go`, `DECISIONS.md`, `AGENT_LOG.md`.
+Proof: RED first, proof-check verdict=FAIL, tests_run=1 failed=1. After the change: "proof-check: PASS — 11 test(s) ran (1 top-level), 9 passed, 0 skipped", also in a clean HEAD overlay. `go test -race ./tests/plugin` ok. `claude plugin validate ./plugins/agent-bus --strict` and `claude plugin validate . --strict` both "Validation passed".
+Gates (opus): reviewer COMPLETED PASS; security COMPLETED PASS, with L1 (`whoami` creates an empty store directory per project) and L2 low/informational, no fix required in this task.
+Harness: `tests/plugin/harness_test.go` (PLUGIN-18) is not on main, so `TestHookHarnessSmoke` was not run; hook arg substitution is unobserved (see DECISIONS.md).
+Full suite: `go test -race ./...` @ 564b444 + staged gave 22 packages ok; cmd/agent-bus and cmd/agent-busctl hit the 10m timeout under load average about 17. Re-run `go test -race -count=1 -timeout 45m ./cmd/agent-bus ./cmd/agent-busctl`: both ok (1015.6s, 1159.5s), exit 0. The 10m failures were timeouts under load, not test failures.
+Skipped chain steps: none.
