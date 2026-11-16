@@ -10860,3 +10860,27 @@ Skipped chain steps: none.
 New `cmd/agent-busctl/wakesenders.go` (+ `wakesenders_test.go`), registered in `root.go`: `wake-senders list|add|remove`, `--json`, exit 0/2/3, ids refused unless fully qualified, TerminalSafe on human output, works with `--project-scope`. Docs: AGENT_PROTOCOL.md section, CONTRACTS-CLI.md command row and `sender-policy.json`/`.lock` Credential-storage rows, DECISIONS.md. Not done here: wiring Decide into watch (PLUGIN-23 owns watch.go).
 Gates: reviewer (opus) first round CHANGES-REQUIRED (docs implied wake gating live; spec scope): docs and help text fixed, PLUGIN-44 description corrected, wiring requirements posted to PLUGIN-23; reviewer re-run on the final diff (verdict recorded in the task notes). Security (opus) PASS, 3 lows. Suite: go test -race ./cmd/agent-busctl ok (1213s) on working-tree @ a81ed68, before the final help/docs-only edit.
 Skipped tiers: none.
+
+## 2026-11-15 — PLUGIN-23 (feature-runner)
+Task 144d50a0-71e3-4238-baa6-0d9c9d3de1c9. `agent-busctl watch --signal` and the plugin monitor.
+Files changed: `cmd/agent-busctl/watch.go`, `cmd/agent-busctl/watch_signal_plugin23_test.go` (new),
+`plugins/agent-bus/monitors/monitors.json` (new), `tests/plugin/skill_test.go`, `AGENT_PROTOCOL.md`
+(subsection under "Watching"), `CONTRACTS-CLI.md` (watch rows), `DECISIONS.md`, `AGENT_LOG.md`.
+Chain: implementer = feature-runner; tests in `watch_signal_plugin23_test.go`; documentation done.
+Gates (final diff, HEAD a81ed68 + staged files):
+- Reviewer (opus), pass 1 on the earlier diff: it returned late, after the handback. Verdict PASS. Its low 1
+  (the `--json` refusal on stdout) was fixed before pass 2. It also ran `-run "^TestBusctlNeverPrompts"
+  -timeout 40m`: 9/9 PASS in 726s.
+- Reviewer (opus), pass 2 on the final diff: re-dispatched before pass 1 returned. It returned
+  PASS with 3 non-blocking nits: the `--signal` USAGE line omits `--no-cursor`; `ndjson` is computed but
+  unused in signal mode; this log line should record verdicts (done here).
+- Security (opus), pass 1: PASS with 2 lows and 2 info. Low 1: the monitor command is shell text;
+  monitors have no exec form; documented in AGENT_PROTOCOL.md and DECISIONS.md, follow-up PLUGIN-71
+  (`89db2a42-36b0-4ea2-a03d-8ba71b659256`, P3). Low 2: the `--signal --json` refusal wrote to stdout;
+  fixed in `runWatch` (checked before `--json` is honoured, `g.json` cleared), with a test.
+- Security (opus), pass 2 on the final diff: PASS. Info: a flag-parse error, an extra argument or `-h`
+  given together with `--json` can still reach stdout before the `--signal` check runs. The shipped
+  monitor passes none of these.
+Skipped tiers: none.
+Proof: `go test -race -run "^TestWatchSignalNoBodyNoCursor$" ./cmd/agent-busctl`. RED on a HEAD overlay
+(proof-check verdict=FAIL, tests_run=1). After the fix: proof-check verdict=PASS, tests_run=1.

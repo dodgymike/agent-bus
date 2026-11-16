@@ -11628,3 +11628,53 @@ Decision: canonicalStoreDir walks the path component by component. Existing comp
   no wake, shown to the operator" and the BusPath-origin check from the PLUGIN-25 security review,
   is NOT done here. `watch.go` is owned by PLUGIN-23 this round, which carries that wiring. The three requirements were posted to PLUGIN-23 (144d50a0-71e3-4238-baa6-0d9c9d3de1c9) as a `kind=request` note by spec-keeper, created_at 2026-11-15T23:57:52Z, and PLUGIN-44's description carries a dated correction saying so.
   Until PLUGIN-23 lands, the list can be managed but nothing consults it.
+
+## 2026-11-15 — PLUGIN-23: idle wake through `watch --signal` and a plugin monitor
+
+Context: the PLUGIN-9 spike (2026-11-02, "idle-wake mechanisms") found that a plugin monitor's stdout
+lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as `agent-busctl watch
+--signal` plus `plugins/agent-bus/monitors/monitors.json`.
+
+- **Wake per batch.** The wake logic runs in the `WatchOptions.OnPoll` hook, before the batch's messages
+  are handed to the normal handler. A batch with at least one allowlisted message spends one wake and
+  prints one line, however many messages it holds.
+- **Budget key per credential store.** The key is the constant `watch-signal`. A monitor receives no
+  session id and no plugin environment variables (PLUGIN-9), so a per-session key cannot be built. With
+  `--project-scope` the store is per project directory, so the budget is per worktree under `claude
+  --worktree`. Two sessions sharing one store share one budget. That can make waking rarer, never more
+  frequent.
+- **Allowlist reloaded per batch.** An edit applies without restarting the monitor. A load error
+  means no wake, with the reason on stderr. An empty or missing allowlist never wakes. Matching is exact
+  on the bus-asserted `from`, which is not signature-verified (see `SenderPolicy` godoc, PLUGIN-25).
+- **Refused flags (exit 2).** `--json`: a failure object on stdout would start a turn. The refusal itself
+  is written to stderr as text: `runWatch` checks `--signal` before it honours `--json` and clears
+  `g.json`, because `run()` re-reads `g.json` when it renders an error. `--replay` and
+  `--cursor`: they would wake for messages `inbox` already returned. `--count`: it counts delivered
+  messages including ones that did not wake.
+- **Cursor.** `--signal` reads the stored cursor and never writes it or acks. `inbox` stays
+  authoritative. One message wakes at most once per process; a restarted monitor can wake again for
+  messages `inbox` has not read.
+- **Spent line once per window per process.** When the budget is spent, one line is printed and then
+  nothing until `ResetsAt` changes. The announced `ResetsAt` is held in memory, so a restarted process
+  can print the line once more in the same window. The alternative, persisting it, adds a state file for
+  a line that is already harmless.
+- **Failure closed.** A corrupt or full budget file, or a `ConsumeWake` error, means no wake, reason on
+  stderr.
+- **Monitor schema.** Taken from code.claude.com/docs/en/plugins/manifest-reference.md:
+  `monitors/monitors.json`, a top-level array, strict entries `name`, `command`, `description`, `when`.
+  `${...}` variables are substituted in `command`. Monitors do not run under `claude -p`. The entry uses
+  `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` inline.
+- **Known limitation: the monitor command is shell text.** A monitor `command` is always shell form;
+  monitors have no `args` (exec) form, unlike hooks (code.claude.com/docs/en/plugins-reference.md,
+  "Fields that run through a shell"; hooks.md "Exec form and shell form"; checked 2026-11-16). The
+  variables are substituted into the text before the shell parses it, and the double quotes only keep a
+  path with spaces as one word. A project or plugin path containing `"`, `$` or a backtick is
+  interpreted by the shell and can run commands with the user's permissions. Accepted for now, because
+  the user chooses the path and there is no shell-free form; documented in AGENT_PROTOCOL.md.
+  Follow-up: PLUGIN-71 (`89db2a42-36b0-4ea2-a03d-8ba71b659256`, P3).
+- **Single delivery slot.** `watch --signal` holds the identity's one `/v1/wait` slot, so a second
+  `agent-busctl watch` on the same identity is refused (exit 7). `inbox` does not use `/v1/wait`.
+- **Permissions.** An unattended permission prompt pauses the session, so a wake with no allow rule for
+  `agent-busctl inbox` stalls and does not act. The user opts in with a narrow `agent-busctl inbox`
+  allow rule. Who can wake is limited to the sender allowlist; its CLI is PLUGIN-44.
+- Invariants read: 3, 7.

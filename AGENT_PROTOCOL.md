@@ -2418,6 +2418,65 @@ while messages were arriving damaged. If you branch on `8` as a timeout, that is
 This check is **integrity, not authenticity** — the bus computes that hash, so it catches corruption
 and a bus inconsistent with itself, never a forged sender. Authenticity is the signature alone.
 
+### Wake signal for an idle session: `watch --signal` (PLUGIN-23)
+
+```
+agent-busctl watch --signal [--for <dur>] [--limit N] [--poll-timeout <dur>] [--no-cursor]
+```
+
+`--signal` is for a background monitor of a Claude Code session. Every stdout line it prints starts a
+turn in an idle session, so it prints a line only when a wake is due. It refuses `--json`, `--replay`,
+`--cursor` and `--count` (exit `2`). `--json` would put a failure object on stdout, which would start
+a turn. `--replay` and `--cursor` would wake for messages already read. `--count` counts messages that
+did not wake.
+
+- **It never writes the cursor and never acks.** It starts at the stored cursor. `agent-busctl inbox`
+  still returns every message. The position inside the running process advances, so one message wakes
+  at most once per `watch` process. A restarted monitor wakes again for messages `inbox` has not read.
+- **Who can wake.** Only a sender on the sender allowlist (`client.SenderPolicy`, stored by
+  `client.Store.AddAllowedSender`). The match is exact on the `from` field the bus reports. That field
+  is bus-asserted and not signature-verified. An empty or missing allowlist never wakes. The list is
+  reloaded for every batch, so an edit applies without a restart. If it cannot be loaded, nothing
+  wakes and the reason goes to stderr.
+- **What the line says.** For a batch with at least one allowlisted message, `watch --signal` spends
+  one wake and prints one line:
+  `agent-bus: <N> new message(s) from <id>, <id>. Run agent-busctl inbox to read them.`
+  `<N>` counts only allowlisted messages. At most 8 ids are named, then `and K more`. Ids pass through
+  `TerminalSafe`. The line has no body, conversation id, message id or non-allowlisted sender.
+- **Wake budget.** Default `client.DefaultWakeBudgetPerHour` (6) wakes per fixed one-hour window. When
+  it is spent, one line is printed:
+  `agent-bus: wake budget spent (U of L this hour); new messages will not wake this session until <RFC3339 UTC>. Run agent-busctl inbox to read them.`
+  After that the watch is silent until the window resets. A restarted process can print that line once
+  more in the same window. A budget state file that is corrupt or full, or a budget error, means no
+  wake, with the reason on stderr.
+- **Budget scope.** Monitors get no session id, so the budget key is `watch-signal` within the
+  credential store. With `--project-scope` that is one budget per project directory (per worktree
+  under `claude --worktree`). Two sessions sharing one store share one budget.
+- **Output streams.** Everything except wake lines goes to stderr: retry notices, warnings, errors.
+  The closing summary is not printed.
+- **One delivery slot.** `watch --signal` holds the identity's single `/v1/wait` slot (see "ONE watch
+  per identity" above). A second `agent-busctl watch` on the same identity is refused, exit `7`.
+  `inbox` does not use `/v1/wait` and is unaffected.
+
+The plugin runs it from `plugins/agent-bus/monitors/monitors.json` (auto-discovered, top-level array,
+one entry named `agent-bus-wake`). Its command is
+`"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" watch --signal --project-scope "${CLAUDE_PROJECT_DIR}"`. The
+variables are substituted inline because monitors receive no plugin environment variables.
+
+**Limitation: the monitor command is shell text.** A plugin monitor `command` is always a shell-form
+string; monitors have no `args` (exec) form, unlike hooks. `${CLAUDE_PROJECT_DIR}` and
+`${CLAUDE_PLUGIN_ROOT}` are substituted into that text before the shell parses it, and the double
+quotes only keep a path with spaces as one word. A project path or plugin path containing `"`, `$` or
+a backtick is interpreted by the shell, and can run commands with the user's permissions. Do not
+open a project at such a path with the plugin enabled. Follow-up: PLUGIN-71 (`89db2a42-36b0-4ea2-a03d-8ba71b659256`).
+
+Limits of the wake:
+- Monitors do not run under `claude -p`, so a headless session gets no wake.
+- An unattended permission prompt pauses the session. A wake with no allow rule for
+  `agent-busctl inbox` reaches a permission prompt and stalls; it does not act. To let the session
+  read on a wake, the user adds a narrow allow rule for `agent-busctl inbox` only. Do not suggest a
+  broad `Bash(agent-busctl *)` rule.
+
 ## Reading what is waiting now: `agent-busctl inbox` (PLUGIN-2)
 
 ```bash

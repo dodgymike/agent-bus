@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ func watchCommand() command {
 USAGE
   agent-busctl watch [--json] [--replay] [--cursor <c>] [--limit N]
                [--poll-timeout <dur>] [--count N] [--for <dur>] [--no-cursor]
+  agent-busctl watch --signal [--for <dur>] [--limit N] [--poll-timeout <dur>]
 
 WHAT IT DOES
   Long-polls the bus and prints every message addressed to you — direct
@@ -123,6 +125,26 @@ STOPPING
   fingerprints, and its remedy says how to confirm the new value out of band
   and re-pin. There is no flag that skips the check.
 
+WAKE SIGNAL (--signal)
+  For a background monitor whose every stdout line starts a turn in an idle
+  session. It never prints a message body, a conversation id or any text a
+  sender chose. It reads the stored cursor and NEVER writes it, and it never
+  acks, so ` + "`agent-busctl inbox`" + ` still returns every message.
+
+  When a batch arrives with at least one message from a sender on the wake
+  allowlist, it spends one wake from the wake budget (default ` + fmt.Sprint(client.DefaultWakeBudgetPerHour) + ` per hour)
+  and prints ONE line: the count of those messages and their sender ids.
+  Messages from senders not on the allowlist never wake. An empty or missing
+  allowlist means nothing ever wakes; an allowlist that cannot be read means
+  nothing wakes (reported on stderr).
+
+  When the budget is spent it prints ONE line saying so, then nothing until
+  the budget window resets. A wake budget file that cannot be trusted means
+  no wake (reported on stderr).
+
+  Everything else, including retry notices and errors, goes to stderr.
+  --signal refuses --json, --replay, --cursor and --count.
+
 FLAGS
   --limit N            messages per batch, 1-256. Omit it and the bus chooses.
   --poll-timeout <dur> how long each poll parks, default ` + client.DefaultPollTimeout.String() + `, ceiling ` + client.MaxPollTimeout.String() + `.
@@ -157,6 +179,7 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		count       = fs.Int("count", 0, "stop after this many messages")
 		forDur      = fs.Duration("for", 0, "stop after this much wall-clock time")
 		noCursor    = fs.Bool("no-cursor", false, "do not persist the read position")
+		signal      = fs.Bool("signal", false, "print one metadata-only line per wake; never write the cursor")
 	)
 	if err := fs.Parse(args); err != nil {
 		if err == flagErrHelp {
@@ -166,6 +189,18 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	}
 	if err := requireNoArgs("watch", fs.Args()); err != nil {
 		return err
+	}
+
+	// --signal is checked before anything else, and before --json is honoured.
+	// A refusal must not land on stdout: a monitor delivers every stdout line
+	// to the session. run() re-reads env.g.json when it renders an error, so
+	// --json is cleared there too, which sends the refusal to stderr as text.
+	if *signal {
+		if err := checkSignalFlags(env.g.json, *replay, *cursor != "", *count > 0); err != nil {
+			env.g.json = false
+			env.out.json = false
+			return err
+		}
 	}
 	env.out.json = env.g.json
 
@@ -256,8 +291,18 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	// feed frozen into a text file.
 	ndjson := env.g.json || !env.stdoutIsTTY
 
+	var wake *wakeSignal
+	if *signal {
+		wake = newWakeSignal(c.Store(), env.stdout, env.stderr, time.Now)
+	}
+
 	handle := func(m client.Message) error {
 		drainClientWarnings()
+		if wake != nil {
+			// Nothing about a message is printed here. onBatch has already
+			// written the one wake line for this batch, before handle ran.
+			return wake.err
+		}
 		if ndjson {
 			if werr := env.out.Stream(newWatchRecord(m)); werr != nil {
 				// Returning it stops the watch WITHOUT advancing the cursor, so
@@ -287,7 +332,7 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	// client (and client.Read gives a long poll its own, longer deadline), so
 	// wrapping a deadline around the whole watch here would kill a perfectly
 	// healthy tail after 30 seconds.
-	stats, werr := c.Watch(ctx, client.WatchOptions{
+	opts := client.WatchOptions{
 		Cursor:      *cursor,
 		Replay:      *replay,
 		Limit:       *limit,
@@ -303,7 +348,15 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		},
 		// No OnPoll. A heartbeat printed on every timed-out poll would be noise
 		// in a human feed and a foreign record in a machine stream.
-	}, handle)
+	}
+	if wake != nil {
+		// Read the stored cursor (Cursor empty, Replay false), never write it.
+		// The in-memory position still advances, so one message wakes once
+		// per watch process.
+		opts.Persist = false
+		opts.OnPoll = wake.onBatch
+	}
+	stats, werr := c.Watch(ctx, opts, handle)
 	if werr != nil {
 		return werr
 	}
@@ -329,7 +382,7 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	// "0 message(s) over 0 poll(s)" beside the failure.
 	neverPolled := bounded && stats.Delivered == 0 && stats.Polls == 0 && lastFailure != nil
 
-	if !ndjson {
+	if !ndjson && wake == nil {
 		// The resume clause is omitted when there is no position to resume
 		// FROM: a watch that never received anything leaves stats.Cursor empty,
 		// and "resume with --cursor " (with nothing after it) is an instruction
@@ -614,4 +667,157 @@ func humanTime(sentAt string) string {
 		return client.TerminalSafe(sentAt, false)
 	}
 	return t.Local().Format("15:04:05")
+}
+
+// signalSessionKey is the wake-budget key `watch --signal` spends from.
+//
+// A plugin monitor receives no Claude Code session id (DECISIONS.md, PLUGIN-9
+// spike: no plugin env is exported to monitors), so the budget is keyed per
+// credential STORE. With --project-scope that is one store per project
+// directory (per worktree under --worktree). Two sessions sharing one store
+// share one budget, which can only make waking rarer, never more frequent.
+const signalSessionKey = "watch-signal"
+
+// maxSignalSenders bounds how many sender ids one wake line names. The rest
+// are counted, so the line stays short whatever the batch holds.
+const maxSignalSenders = 8
+
+// checkSignalFlags refuses the flags --signal cannot honour.
+//
+//   - --json: the wake line is the whole output, and a JSON failure object on
+//     stdout would start a turn of its own.
+//   - --replay, --cursor: --signal starts at the STORED cursor, so it wakes
+//     only for messages `inbox` has not yet returned.
+//   - --count: it counts delivered messages, including ones that did not wake.
+func checkSignalFlags(jsonOut, replay, cursor, count bool) error {
+	var bad []string
+	if jsonOut {
+		bad = append(bad, "--json")
+	}
+	if replay {
+		bad = append(bad, "--replay")
+	}
+	if cursor {
+		bad = append(bad, "--cursor")
+	}
+	if count {
+		bad = append(bad, "--count")
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return &client.Error{
+		Kind:    client.KindUsage,
+		Op:      "agent-busctl watch",
+		Message: "--signal cannot be combined with " + strings.Join(bad, ", "),
+		Remedy:  "run `agent-busctl watch --signal` with at most --for, --limit, --poll-timeout and --no-cursor",
+	}
+}
+
+// wakeSignal turns batches into wake lines for `watch --signal`.
+//
+// Each stdout line it writes starts a turn in an idle Claude Code session, so
+// it writes a line ONLY for a wake, or once when the wake budget is spent.
+// Every line is metadata: a count and sender ids. The ids printed are only
+// those on the allowlist (exact match against validated fully-qualified ids),
+// and they are passed through TerminalSafe as well. Nothing else is written to
+// stdout.
+type wakeSignal struct {
+	store  *client.Store
+	stdout io.Writer
+	stderr io.Writer
+	now    func() time.Time
+
+	// exhaustedUntil is the ResetsAt of the spent window this process has
+	// already announced. While it matches, a spent budget prints nothing.
+	exhaustedUntil time.Time
+
+	// err is a stdout write failure. handle returns it, which stops the watch.
+	err error
+}
+
+func newWakeSignal(store *client.Store, stdout, stderr io.Writer, now func() time.Time) *wakeSignal {
+	return &wakeSignal{store: store, stdout: stdout, stderr: stderr, now: now}
+}
+
+// onBatch is the WatchOptions.OnPoll hook. It runs before the batch's messages
+// are handed to handle.
+func (w *wakeSignal) onBatch(b client.Batch) {
+	if w.err != nil || len(b.Messages) == 0 {
+		return
+	}
+	// Loaded per batch, so an allowlist edit applies without a restart.
+	policy, err := w.store.LoadSenderPolicy()
+	if err != nil {
+		// No wake. The reason goes to stderr, never stdout.
+		fmt.Fprintf(w.stderr, "agent-busctl watch: not waking: %s\n", err)
+		return
+	}
+	count := 0
+	seen := map[string]bool{}
+	var senders []string
+	for _, m := range b.Messages {
+		d := policy.Decide(m)
+		if !d.Wake {
+			continue
+		}
+		count++
+		if !seen[d.Sender] {
+			seen[d.Sender] = true
+			senders = append(senders, d.Sender)
+		}
+	}
+	if count == 0 {
+		return
+	}
+
+	r, err := w.store.ConsumeWake(signalSessionKey, client.WakeLimits{}, w.now())
+	if err != nil {
+		fmt.Fprintf(w.stderr, "agent-busctl watch: not waking: %s\n", err)
+		return
+	}
+	if !r.Allowed {
+		if r.Code != client.BudgetWakeExhausted {
+			// A state file that cannot be trusted fails closed: no wake, and
+			// the reason on stderr.
+			fmt.Fprintf(w.stderr, "agent-busctl watch: not waking: %s\n", r.Reason)
+			return
+		}
+		if r.ResetsAt.Equal(w.exhaustedUntil) {
+			return
+		}
+		w.exhaustedUntil = r.ResetsAt
+		w.writeLine(fmt.Sprintf("agent-bus: wake budget spent (%d of %d this hour); new messages will not wake this session until %s. Run agent-busctl inbox to read them.",
+			r.Used, r.Limit, r.ResetsAt.UTC().Format(time.RFC3339)))
+		return
+	}
+
+	sort.Strings(senders)
+	shown := senders
+	more := 0
+	if len(shown) > maxSignalSenders {
+		more = len(shown) - maxSignalSenders
+		shown = shown[:maxSignalSenders]
+	}
+	safe := make([]string, len(shown))
+	for i, s := range shown {
+		safe[i] = client.TerminalSafe(s, false)
+	}
+	list := strings.Join(safe, ", ")
+	if more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	w.writeLine(fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox to read them.", count, list))
+}
+
+func (w *wakeSignal) writeLine(line string) {
+	if _, err := fmt.Fprintln(w.stdout, line); err != nil {
+		w.err = &client.Error{
+			Kind:    client.KindInternal,
+			Op:      "watch",
+			Message: "could not write the wake line to stdout: " + err.Error(),
+			Remedy:  "the consumer of this stream closed it",
+			Err:     err,
+		}
+	}
 }
