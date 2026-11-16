@@ -3456,7 +3456,8 @@ a random `.removing-<16 hex>` name in the same directory, reads it the way `Mess
 removed, not its target), then fsyncs the trust-store directory. A crash between rename and delete
 leaves a `.removing-*` file that is never read as a pin. An absent pin returns `existed=false` and a nil
 error; an unqualified or traversal id returns `KindUsage` and touches nothing. `Client.UntrustPeer`
-wraps it and refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`. Since 2026-11-16 `Remove`
+wraps it, runs `CheckTrustPeerIDCase(id, false)` first (usage error on a case variant), and refuses
+(`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`. Since 2026-11-16 `Remove`
 first writes the tombstone (temp file, fsync, rename, fsync directory) and then renames the pin; after
 the rename it re-reads the staged key and rewrites the tombstone if a concurrent `Trust` replaced the
 pin. Read API: `DirKeyRing.Tombstone(id) (fingerprint string, removed bool, err error)`,
@@ -3479,8 +3480,12 @@ agentID, fingerprint) (PeerTrustResult, error)`, `PeerTrustResult`, `ParseMessag
 `show` and `remove` call the check once, before any pin read or write or request (`pinning` is true
 for `add`). It refuses an id whose bus half is this identity's bus in another case (`show`/`remove`
 accept it only if the store holds that exact spelling) and an id the store holds only under another
-case; the error contains `did you mean <id>?` and is exit `2`. Embedders calling `UntrustPeer` or
-`DirKeyRing` directly do not run it. No wire, on-disk, exit-code or JSON change. Reasoning:
+case; the error contains `did you mean <id>?` and is exit `2`. `trust show` calls the check directly;
+`add` and `remove` get it through the client methods (task `3620e131`, 2026-11-16): `TrustPeer`,
+`TrustPeerByKey` and `TrustPeerByFingerprint` call it with `pinning=true` before writing or requesting
+anything, and `UntrustPeer` calls it with `pinning=false`. `DirKeyRing` methods (`Trust`, `PinIfAbsent`,
+`Remove`, `Tombstone`) do NOT check case; an embedder calling them directly must call
+`CheckTrustPeerIDCase` itself. No wire, on-disk, exit-code or JSON change. Reasoning:
 `DECISIONS.md` 2026-11-16.
 
 **`add --public-key` (`SIGN-9-FU-XBUS-PIN`, 2026-11-16).** `Client.TrustPeerByKey(agentID, publicKey,

@@ -13469,3 +13469,44 @@ Invariants read in full: 2, 6, 9, 10.
   warning was suppressed), RED with the dedupe block disabled (11 lines, bus-x-5 twice; reviewer
   finding: the first version of the test served its repeats only after the cap and passed without
   dedupe), PASS after.
+
+## 2026-11-16 - Embedder trust APIs run the letter-case refusal (task 3620e131, security LOW-2 on d6e00da) (feature-runner)
+
+Task UUID: 3620e131-fb19-4482-af70-b3875d1cf572. Invariants read: 2, 7.
+
+**Problem.** `CheckTrustPeerIDCase` (SIGN-9-FU-OWNBUS-CASE-REFUSAL) was called only in `runTrust`. An
+embedding program calling `Client.TrustPeer`, `TrustPeerByKey` or `UntrustPeer` could pin or remove a
+pin under a spelling that differs only in letter case from this identity's bus or from a held id.
+`TrustPeerByFingerprint` refused a wrong-case own bus (through `FetchKeyBundle`) but not a held variant
+of the agent half, and it made the key-bundle request first.
+
+**Decision: the check is inside each Client trust method; `runTrust` calls it only for `show`.**
+- `TrustPeer`, `TrustPeerByKey`, `TrustPeerByFingerprint` call `c.CheckTrustPeerIDCase(agentID, true)`;
+  `UntrustPeer` calls it with `false`. Each call comes after the id, fingerprint and key are validated
+  and before any credential read, pin write or bus request.
+- `runTrust` no longer calls it for `add` and `remove`, because the methods those call now do; it still
+  calls it for `show`, which has no Client method. One call per CLI command, no second directory scan.
+  CLI behaviour is unchanged: the CLI validates the fingerprint and key before calling the method, so
+  the case refusal is still the first error for the same inputs. `TestTrustOwnBusIDCaseRefusedEverywhere`
+  still passes.
+- Not in `DirKeyRing.path()`, for the reason already recorded: `MessagingKey` calls `path()` on every
+  message read, and the check needs the credential and a directory scan.
+- **`DirKeyRing` methods stay low-level and do no case check** (`Trust`, `PinIfAbsent`, `Remove`,
+  `Tombstone`). Documented on the type. A program calling them directly must call
+  `CheckTrustPeerIDCase` itself. `DirKeyRing` does not know this identity's bus.
+
+**Unchanged.** No wire, on-disk, exit-code or JSON-field change. Refusals stay `KindUsage` (exit `2`)
+with "did you mean `<id>`?". The existing `TrustPeerByKey` same-bus `EqualFold` refusal remains, after
+the case check. For an embedder, one message changes: `TrustPeerByKey` given this identity's bus in
+another case (`BUS-X.peer-2`) now returns the case refusal ("... in a different letter case", "did you
+mean bus-x.peer-2?") instead of "--public-key is accepted only for an agent on another bus". Both are
+exit `2` and pin nothing. The CLI already printed the case refusal. The `EqualFold` branch is still
+reached by an exact own-bus id. `TestCrossBusPinOutcomes`'s subtest for these ids was updated to
+assert the case refusal. Because that subtest no longer reaches the `EqualFold` comparison with
+mixed case (security LOW on this task), the comparison moved into `sameBusIgnoringCase`
+(`client/trustkey.go`) with its own table test `TestSameBusIgnoringCase`
+(`client/trustkey_samebus_test.go`). Observed RED with `EqualFold` replaced by `==`.
+
+**Proof.** `go test -race -count=1 -run "^TestEmbedderTrustAPIsRefuseCaseVariant$" ./client`
+(`client/trust_embedder_case_test.go`). RED before the fix: 9 of 11 subtests failed. After:
+proof-check `verdict=PASS tests_run=12 skipped=0 failed=0`.

@@ -309,12 +309,14 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 	if err != nil {
 		return err
 	}
-	if action != "list" {
-		// One check for every user-entered id, before any pin is read,
-		// anything is written or a request is made: an id that differs from
-		// a known spelling only in letter case is refused with the correct
-		// one (SIGN-9-FU-OWNBUS-CASE-REFUSAL).
-		if err := c.CheckTrustPeerIDCase(operands[0], action == "add"); err != nil {
+	if action == "show" {
+		// An id that differs from a known spelling only in letter case is
+		// refused with the correct one before any pin is read or a request
+		// is made (SIGN-9-FU-OWNBUS-CASE-REFUSAL). `add` and `remove` get the
+		// same check inside the Client methods they call (TrustPeerByKey,
+		// TrustPeerByFingerprint, UntrustPeer), before anything is written or
+		// requested; `show` has no Client method, so it is called here.
+		if err := c.CheckTrustPeerIDCase(operands[0], false); err != nil {
 			return err
 		}
 	}

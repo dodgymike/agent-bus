@@ -65,6 +65,8 @@ func ParseMessagingPublicKey(s string) ([]byte, error) {
 //
 // Errors, in order, and nothing is written on any of them:
 //   - not a fully-qualified id, a malformed fingerprint or key: KindUsage;
+//   - an id that differs only in letter case from this identity's bus or from
+//     an id the store holds: KindUsage (CheckTrustPeerIDCase, pinning true);
 //   - no usable credential: the credential error (KindConfig);
 //   - agentID on THIS identity's bus: KindUsage. A same-bus agent is pinned
 //     only through the bus-attested path (TrustPeerByFingerprint); this
@@ -95,17 +97,18 @@ func (c *Client) TrustPeerByKey(agentID, publicKey, fingerprint string) (PeerTru
 	if err != nil {
 		return PeerTrustResult{}, err
 	}
+	if err := c.CheckTrustPeerIDCase(agentID, true); err != nil {
+		return PeerTrustResult{}, err
+	}
 	cred, err := c.credential()
 	if err != nil {
 		return PeerTrustResult{}, err
 	}
 	id := safeText(agentID, 60)
-	// Case-insensitive: BusIDPattern admits A-Z, and on a case-insensitive
-	// file system (macOS, Windows defaults) the pin file for
-	// "BUS-X.peer-1" is the pin file for "bus-x.peer-1". An exact compare
-	// would let --public-key pin a same-bus agent without bus attestation
-	// (SIGN-9-FU-XBUS-PIN security review, MEDIUM).
-	if strings.EqualFold(subjectBus, cred.BusID) {
+	// CheckTrustPeerIDCase above already refuses a wrong-case own bus when
+	// the credential is readable; this is the refusal for the exact own bus,
+	// and stays case-insensitive as a second check (sameBusIgnoringCase).
+	if sameBusIgnoringCase(subjectBus, cred.BusID) {
 		return PeerTrustResult{}, newError(KindUsage, op,
 			"--public-key is accepted only for an agent on another bus; "+id+" is on "+cred.BusID+", the bus this identity is enrolled on",
 			"pin a same-bus agent with the bus-attested key: `agent-busctl trust add "+id+" --fingerprint <hex>` (no --public-key), using the fingerprint the agent's owner gave you")
@@ -125,6 +128,17 @@ func (c *Client) TrustPeerByKey(agentID, publicKey, fingerprint string) (PeerTru
 		return PeerTrustResult{}, err
 	}
 	return peerTrustResult(ring, agentID, TrustSourceUserSupplied, pr)
+}
+
+// sameBusIgnoringCase reports whether subjectBus is ownBus when letter case
+// is ignored. It must stay case-insensitive: BusIDPattern admits A-Z, and on a
+// case-insensitive file system (macOS, Windows defaults) the pin file for
+// "BUS-X.peer-1" is the pin file for "bus-x.peer-1". An exact compare would
+// let --public-key pin a same-bus agent without bus attestation
+// (SIGN-9-FU-XBUS-PIN security review, MEDIUM). TestSameBusIgnoringCase
+// asserts it.
+func sameBusIgnoringCase(subjectBus, ownBus string) bool {
+	return strings.EqualFold(subjectBus, ownBus)
 }
 
 // peerTrustResult builds the PeerTrustResult for a successful PinIfAbsent.

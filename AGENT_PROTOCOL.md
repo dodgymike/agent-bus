@@ -1707,7 +1707,12 @@ fingerprint with the owner; if it was copied correctly, the bus is serving a dif
 - Failures use the standard `{"ok":false,...,"kind","exit_code"}` object.
 
 Embedding: `Client.UntrustPeer` and `DirKeyRing.Remove` (`client/client.go`, `client/keyring.go`);
-`UntrustPeer` refuses (config error) when the key ring is not a `*DirKeyRing`. Tombstones:
+`UntrustPeer` refuses (config error) when the key ring is not a `*DirKeyRing`. `UntrustPeer`,
+`TrustPeer`, `TrustPeerByKey` and `TrustPeerByFingerprint` call `Client.CheckTrustPeerIDCase` first and refuse
+(usage error, exit 2, `did you mean <id>?`) an id that differs only in letter case from this
+identity's bus or from an id in the trust store. `DirKeyRing.Remove`, `Trust`, `PinIfAbsent` and
+`Tombstone` do NOT check case; an embedder that calls them directly must call
+`CheckTrustPeerIDCase` itself. Tombstones:
 `DirKeyRing.Tombstone(id) (fingerprint string, removed bool, err error)`,
 `DirKeyRing.Tombstones() ([]TrustTombstone, error)`, `TrustTombstone{AgentID, Fingerprint}` and
 `client.TrustTombstoneDirName`. `trust add` uses `DirKeyRing.PinIfAbsent`, which never replaces a

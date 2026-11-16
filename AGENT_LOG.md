@@ -11493,3 +11493,23 @@ reviewer PASS on re-verify. Security PASS. INFO: the same id from a different se
 `key_changed` warnings keyed on the bus-attested fingerprint can still exhaust the shared quarantine cap, and
 `AttestedFingerprint` is not passed through `safeText`. Follow-up proposed.
 Nothing skipped in the chain.
+
+## 2026-11-16 - feature-runner - 3620e131 embedder trust APIs run the case refusal
+- `Client.TrustPeer`, `TrustPeerByKey` and `TrustPeerByFingerprint` now call
+  `CheckTrustPeerIDCase(id, true)`; `UntrustPeer` calls it with `false`. `trust show` still calls it
+  directly. `DirKeyRing` methods do no case check. CLI behaviour is unchanged.
+- Files changed: client/client.go, client/trustkey.go, client/keybundle.go and client/keyring.go (doc
+  comments), client/trustkey_test.go, client/trust_embedder_case_test.go (new),
+  cmd/agent-busctl/trust.go, DECISIONS.md, AGENT_PROTOCOL.md, CONTRACTS-CLI.md, AGENT_LOG.md.
+- Proof: `go test -race -count=1 -run "^TestEmbedderTrustAPIsRefuseCaseVariant$" ./client`: RED before
+  (9 of 11 subtests failed); proof-check verdict=PASS tests_run=12 skipped=0 failed=0.
+- `go test -race -timeout 45m ./client` ok 125.821s; cmd/agent-busctl "Trust|CrossBus|KeyBundle|Case" ok.
+- Chain: spec-keeper, implementer (feature-runner), reviewer (opus), security (opus, required: library
+  trust API), documentation. No step skipped.
+- Gate findings, first pass: reviewer PASS and security PASS, each with one LOW: no test reached the
+  same-bus `EqualFold` with mixed case any more. Fixed: `sameBusIgnoringCase` helper in
+  client/trustkey.go plus new client/trustkey_samebus_test.go (`TestSameBusIgnoringCase`, RED with
+  `==`). The reviewer's minor point was also addressed: the legacy subtest now asserts the exact
+  refusal. So was its doc point: AGENT_PROTOCOL.md now names `TrustPeer`. Re-run after the fix:
+  `go test -race -timeout 45m ./client` ok 131.541s; cmd/agent-busctl ok 6.151s; proof-check PASS
+  tests_run=12. Reviewer and security re-verified the delta.

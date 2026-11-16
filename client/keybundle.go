@@ -264,10 +264,12 @@ func (c *Client) fetchAttestedKey(ctx context.Context, agentID string) (KeyBundl
 
 // CheckTrustPeerIDCase refuses, with a KindUsage error that names the correct
 // spelling, a user-entered peer id that differs from a known spelling only in
-// letter case (SIGN-9-FU-OWNBUS-CASE-REFUSAL). `agent-busctl trust add`,
-// `trust show` and `trust remove` call it once, before they read a pin, write
-// anything or make a request; pinning is true for `trust add`. Two spellings
-// are known:
+// letter case (SIGN-9-FU-OWNBUS-CASE-REFUSAL). The Client trust methods call
+// it before they write anything or make a request: TrustPeer, TrustPeerByKey
+// and TrustPeerByFingerprint with pinning true, UntrustPeer with pinning
+// false. `agent-busctl trust show`, which has no Client method, calls it
+// directly with pinning false. DirKeyRing methods do not call it. Two
+// spellings are known:
 //
 //   - this identity's bus, from the credential (server-minted). An id whose
 //     bus half equals it only when case is ignored is refused with

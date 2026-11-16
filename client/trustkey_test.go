@@ -100,13 +100,21 @@ func TestCrossBusPinOutcomes(t *testing.T) {
 		xbusAssertNothingPinned(t, ring)
 	})
 
-	t.Run("an own-bus id in another letter case is refused as same-bus", func(t *testing.T) {
+	// Since task 3620e131 the letter-case check (CheckTrustPeerIDCase) runs
+	// first and refuses these with the correct spelling, as `trust add` did
+	// already; the same-bus refusal below it is still reached by an exact
+	// own-bus id (previous subtest). Either way: exit 2, nothing pinned.
+	// The case-insensitive same-bus comparison itself is asserted by
+	// TestSameBusIgnoringCase.
+	t.Run("an own-bus id in another letter case is refused, naming the bus spelling", func(t *testing.T) {
 		_, c, ring := xbusClient(t, nil)
 		for _, id := range []string{"BUS-X.peer-2", "Bus-X.peer-2", "bus-X.peer-2"} {
 			_, err := c.TrustPeerByKey(id, b64, fp)
 			var ce *Error
-			if ExitCode(err) != ExitUsage || !errors.As(err, &ce) || !strings.Contains(ce.Message, "only for an agent on another bus") {
-				t.Fatalf("%s: err %v, want the same-bus usage refusal", id, err)
+			if ExitCode(err) != ExitUsage || !errors.As(err, &ce) ||
+				!strings.Contains(ce.Message, "this identity's bus bus-x in a different letter case") ||
+				!strings.Contains(ce.Remedy, "did you mean bus-x.peer-2?") {
+				t.Fatalf("%s: err %v, want the own-bus letter-case usage refusal", id, err)
 			}
 		}
 		xbusAssertNothingPinned(t, ring)

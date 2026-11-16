@@ -580,6 +580,10 @@ func (c *Client) MessagingPublicKey() (Identity, string, error) {
 // The key must have come from OUT OF BAND — the peer read it with Client.MessagingPublicKey and a
 // human, or a deployment system, carried the string across. A key learned from
 // the bus, or from beside a signature, is worth nothing: see keyring.go.
+//
+// An id that differs only in letter case from this identity's bus or from an
+// id the store already holds is refused (KindUsage, CheckTrustPeerIDCase with
+// pinning true) before anything is written.
 func (c *Client) TrustPeer(agentID, encoded string) (TrustedKey, error) {
 	ring, ok := c.keyRing().(*DirKeyRing)
 	if !ok {
@@ -591,6 +595,9 @@ func (c *Client) TrustPeer(agentID, encoded string) (TrustedKey, error) {
 	if err != nil {
 		return TrustedKey{}, newError(KindUsage, "trust", err.Error(),
 			"pass the base64 key exactly as the peer obtained it from Client.MessagingPublicKey (32 bytes, standard base64)")
+	}
+	if err := c.CheckTrustPeerIDCase(agentID, true); err != nil {
+		return TrustedKey{}, err
 	}
 	if err := ring.Trust(agentID, pub); err != nil {
 		return TrustedKey{}, err
@@ -605,6 +612,11 @@ func (c *Client) TrustPeer(agentID, encoded string) (TrustedKey, error) {
 // retry is safe. removed.PublicKey is "" when the pin file was damaged. An
 // unqualified agent id is refused (KindUsage) and nothing is touched.
 //
+// An id that differs only in letter case from this identity's bus or from an
+// id the store holds is refused (KindUsage, CheckTrustPeerIDCase with pinning
+// false) and nothing is touched; an entry held under exactly the given
+// spelling, including a legacy wrong-case own-bus one, is removed.
+//
 // It never contacts the bus and never pins anything.
 func (c *Client) UntrustPeer(agentID string) (removed TrustedKey, existed bool, err error) {
 	ring, ok := c.keyRing().(*DirKeyRing)
@@ -612,6 +624,9 @@ func (c *Client) UntrustPeer(agentID string) (removed TrustedKey, existed bool, 
 		return TrustedKey{}, false, newError(KindConfig, "trust",
 			"this client's trust store is not a local directory and cannot be written to",
 			"the embedding program supplied its own KeyRing; remove the key there instead")
+	}
+	if err := c.CheckTrustPeerIDCase(agentID, false); err != nil {
+		return TrustedKey{}, false, err
 	}
 	return ring.Remove(agentID)
 }
@@ -693,7 +708,9 @@ type PeerTrustResult struct {
 // lowercase fingerprints: no prefix match, no default. The pin is written by
 // DirKeyRing.PinIfAbsent (PLUGIN-76), which never replaces a different key.
 //
-// Errors: a malformed fingerprint is KindUsage before any request; a verified
+// Errors: a malformed fingerprint is KindUsage before any request; so is an
+// id that differs only in letter case from this identity's bus or from an id
+// the store holds (CheckTrustPeerIDCase, pinning true); a verified
 // key with another fingerprint wraps ErrTrustFingerprintMismatch; a different
 // key already pinned wraps ErrPinConflict; FetchKeyBundle's errors pass
 // through otherwise. TrustExitCode maps them to the CLI's exit codes. Nothing
@@ -714,6 +731,9 @@ func (c *Client) TrustPeerByFingerprint(ctx context.Context, agentID, fingerprin
 	}
 	want, err := ParseMessagingKeyFingerprint(fingerprint)
 	if err != nil {
+		return PeerTrustResult{}, err
+	}
+	if err := c.CheckTrustPeerIDCase(agentID, true); err != nil {
 		return PeerTrustResult{}, err
 	}
 	id := safeText(agentID, 60)

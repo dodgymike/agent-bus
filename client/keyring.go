@@ -136,6 +136,16 @@ type TrustedKey struct {
 // inspect, add and remove entries with `cat`, `cp` and `rm` during an incident,
 // and because a corrupt index would take out trust in every peer at once
 // whereas a corrupt file takes out one.
+//
+// Its methods are low-level and do NO letter-case check: Trust, PinIfAbsent,
+// Remove and Tombstone act on exactly the id given, so an id that differs only
+// in case from this identity's bus or from a held id names a separate file (or,
+// on a case-insensitive file system, the same one). The case refusal is
+// Client.CheckTrustPeerIDCase, which the Client trust methods (TrustPeer,
+// TrustPeerByKey, TrustPeerByFingerprint, UntrustPeer) call before acting. A
+// program that calls these methods directly must call it itself. It is not in
+// path(): MessagingKey calls path() for every message read, and the check
+// needs the credential and a directory scan.
 type DirKeyRing struct {
 	dir string
 }
