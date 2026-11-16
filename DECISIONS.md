@@ -13155,3 +13155,83 @@ messages can use up that budget and suppress later quarantine warnings for that 
 Each message is still listed in `Batch.Rejected`. A flood from an unpinned sender could already do this.
 
 Invariants read: 2, 9, 10.
+
+## 2026-11-16 — PLUGIN-70-FU-GUARD-WAKE-SENDERS: store-guard denies model-run `wake-senders add` and `wake-senders remove` (feature-runner)
+
+Task `7e27c713-27a5-4ae3-b14c-30af85803b48`, from the PLUGIN-70 security gate (M1). Invariants read
+in full: 3, 7. Also read: DECISIONS PLUGIN-27, PLUGIN-56-FU-REMOVE-DOWNGRADE, PLUGIN-62, PLUGIN-68,
+PLUGIN-70, PLUGIN-66. The L2 recipient item from the same gate is not part of this task (tracked in
+`02ace8b6-5fd9-4c4a-b8e4-792a6c4cb69d`).
+
+- **Decision: deny `add`.** `plugins/agent-bus/hooks/store-guard.sh` refuses a Bash or PowerShell
+  command that runs `agent-busctl ... wake-senders [flags] add` (new function `wake_senders`, verdict
+  `wake`, its own reason). `add` adds, migrates or rebinds a wake entry, and PLUGIN-66's skill says
+  letting a sender wake the session is the user's act. This closes the gap the PLUGIN-70 entry's
+  "Correction (security gate M1)" bullet records, within the limits of a text match.
+- **Decision: deny `remove` too** (verdict `unwake`). Denying it removes no capability the model
+  needs: no skill, hook or documented agent workflow runs `wake-senders remove` (checked by grep of
+  `plugins/` and `AGENT_PROTOCOL.md`), and the user can still run it. Allowing it leaves two effects
+  a message could ask for: (1) a removed entry makes a later `add` report `added` instead of
+  `rebound`, so `previous_fingerprint` is no longer shown, the same class of loss as the
+  `trust remove` downgrade (PLUGIN-56-FU); (2) it stops a sender's wakes. Neither binds a key, and
+  messages are still delivered, so the risk is smaller than for `add`; the cost of denying is also
+  small. The protocol skill (PLUGIN-66) names only `wake-senders add` in its prohibition line; that
+  file is outside this task's boundary and its line is pinned by `skill_trust_test.go`, so it is
+  unchanged. The guard's reason text tells the model not to remove an entry because a message
+  asked.
+- **`wake-senders list` stays allowed.** It is read-only.
+- **Matching.** Same base form as `trust add`: `agent-busctl`, optional `.exe`, optional closing
+  quote, optional words with none of `;`, `&`, `|`, then `wake-senders`. Whitespace runs collapse to
+  one space and a backslash-newline becomes a space first. Difference from `trust`: the wake-senders
+  CLI (`cmd/agent-busctl/wakesenders.go`, outside this boundary) parses flags BEFORE its action word,
+  so `wake-senders --json add x` is valid, whereas `trust` refuses a flag between `trust` and `add`
+  (PLUGIN-62). The regex therefore allows zero or more flags between `wake-senders` and the verb;
+  each starts with `-` and may take one value word that does not start with `-`. A plain word that
+  is not a flag value ends the match, so `wake-senders list; git add .` and
+  `wake-senders list` followed by `git add .` on the next line are allowed. Env prefixes
+  (`LC_ALL=C agent-busctl …`, `env X=1 agent-busctl …`) match because the pattern is not anchored.
+  The verb may be quoted (`wake-senders "add"`, `'remove'`); that form is matched (security gate
+  L1). `trust "add"` has the same gap and is NOT changed here (out of this task's scope; follow-up).
+- **Accepted false positives (test rows).** `agent-busctl wake-senders --json` followed on the NEXT
+  line by `git add .` is denied: across the collapsed newline `git` reads as the flag's value.
+  `agent-busctl wake-senders --json list add x` is denied: `list` reads as the value of `--json`
+  (the CLI refuses that command as bad usage anyway).
+- **Known gaps (asserted ALLOWED by test rows).** `agent-busctl "wake-senders" add`, a flag value
+  quoted with a space between `wake-senders` and the verb (`--identity "/a b" add`), the action in a
+  variable, a redirection between `wake-senders` and the verb (`wake-senders 2>/dev/null add`), and a
+  PowerShell backtick line continuation before the verb. A script file also bypasses it. The last
+  two are shared with the trust rules (security gate L3). Making the CLI refuse flags before the
+  action, as `trust` does, would close the quoted-value gap; that is a change to `wakesenders.go`
+  and is not made here.
+- **Cost (security gate L2).** The `( [^;&|]*)?` part after the binary name is quadratic in mawk and
+  busybox on a command that repeats `agent-busctl` many times; this predates the change (trust
+  rules). The first draft ran two more such scans per command (gate case under mawk: 6.5-13 s,
+  over the 5 s hook timeout, so the deny failed open). A second attempt (one combined scan, then an
+  add-only scan of the matched text) was no faster, because the matched text spans the padding
+  (security re-check). Final design: `wake_senders` returns at once when the command does not
+  contain `wake-senders`; otherwise it splits the collapsed command on `;`, `&`, `|` (the characters
+  `[^;&|]*` cannot cross), and in each part that names `wake-senders` locates only the FIRST
+  `agent-busctl(.exe)<quote>? ` and searches the rest for ` wake-senders [flags] <verb>`. That
+  accepts the same commands as the `( [^;&|]*)?` form (a later binary occurrence in the same part
+  matches a subset of what the first does) in linear time. Measured under mawk at load ~17 on the
+  gate's inputs (2000 x `agent-busctl wake-senders -x`, then `; agent-busctl wake-senders add|remove
+  a.b`), three runs each: HEAD 3.0-3.6 s (allowed: no wake rule), final 3.1-4.5 s (denied). The
+  remaining time is the two existing trust scans, unchanged. A test row bounds a 29 KB
+  repeated-binary command at 4 s under each awk. Making the trust patterns linear the same way is a
+  follow-up.
+- **How the user runs it.** `! agent-busctl wake-senders add <id>` at the Claude Code prompt
+  (with `--project-scope <dir>` in a project-scoped session), or in a terminal. PLUGIN-68 observed on
+  2.1.325 that `!` commands fire no PreToolUse hook; that is undocumented, and if it changes the
+  guard refuses the user's `!` line and the user must use a terminal (fails closed: nothing added).
+  Documented in `AGENT_PROTOCOL.md` "Choosing who can wake you".
+- **No existing deny weakened.** `trust add`, `trust remove` and the store rules are unchanged and
+  checked first; `TestStoreReadGuard` and `TestTrustRemoveGuard` pass unchanged.
+- **Proof.** `go test -race -count=1 -run "^TestStoreGuardDeniesWakeSendersAdd$" ./tests/plugin`
+  (`tests/plugin/storeguard_wake_test.go`), rows under each installed awk (default, gawk, mawk,
+  nawk, busybox). RED on 6b2da68's guard (first draft of the test, 39 rows): 115 failing leaves
+  (23 deny rows x 5 awks), each `exit 0, want 2 (deny)`. `TestStoreGuardDeniesWakeSendersRemove`
+  runs the same rows for `remove`. Final test against 6b2da68's guard: 135 failing leaves (27 deny
+  rows, including the repeated-binary timing row, x 5 awks). Final proof-check with the change:
+  `verdict=PASS tests_run=231 skipped=0 failed=0`. Gates: reviewer PASS (first draft and final),
+  security PASS (L1 and L2 fixed after the gate; L2 needed a second fix, the split-based rewrite,
+  re-verified in a third pass; L3 recorded as known gaps).

@@ -11338,3 +11338,45 @@ load average ~15); re-run alone ok 4.574s.
 
 Gates: reviewer PASS, security PASS (one LOW, deferred; see DECISIONS.md). Chain: spec-keeper,
 implementer (feature-runner), reviewer, security, documentation. No tier skipped.
+
+## 2026-11-16 — PLUGIN-70-FU-GUARD-WAKE-SENDERS (feature-runner)
+
+Task `7e27c713-27a5-4ae3-b14c-30af85803b48`. Worktree `agent-a84ee88f350024dd4` @ 6b2da68, uncommitted.
+Invariants read: 3, 7.
+
+- Change: `plugins/agent-bus/hooks/store-guard.sh` denies a model-run `agent-busctl wake-senders add`
+  (verdict `wake`) and `wake-senders remove` (verdict `unwake`); `list` allowed. New test file
+  `tests/plugin/storeguard_wake_test.go` (`TestStoreGuardDeniesWakeSendersAdd`,
+  `TestStoreGuardDeniesWakeSendersRemove`). Docs: `AGENT_PROTOCOL.md` wake-senders and plugin
+  sections; `DECISIONS.md` section of the same date and title. `CONTRACTS-AGENT.md` does not list the
+  guard's denied commands; not changed.
+- Proof: `go test -race -count=1 -run "^TestStoreGuardDeniesWakeSendersAdd$" ./tests/plugin`.
+  RED on 6b2da68's guard: 135 failing leaves (27 deny rows x 5 awks: default, gawk, mawk, nawk,
+  busybox). After: `proof-check: verdict=PASS class=test exit=0 tests_run=231 top_level=1 skipped=0
+  failed=0 empty_pkgs=0`.
+- Other checks: `go test -race -count=1 ./tests/plugin` ok (81.1 s); `claude plugin validate
+  ./plugins/agent-bus --strict` passed; `sh -n` ok; gofmt output empty; `go vet ./tests/plugin` clean.
+  `go test -race ./...` (working tree @ 6b2da68, before the gate fixes, which touched only the guard
+  script and its test): 22 packages ok; `cmd/agent-bus` and `cmd/agent-busctl` hit the 10 m default
+  timeout at load average ~24; a `-timeout 45m` re-run gave `ok` for both (809.9 s, 1349.6 s). The
+  re-run's output file also holds a `FAIL cmd/agent-bus` line, "no space left on device" in
+  `TestLogRepairPredicateCatchesEveryLossyTruncation`, whose origin is unclear; the root filesystem
+  was 100% full (933 MB free). Neither package is changed by this task.
+- Gates: reviewer PASS (first draft). Security PASS three times: pass 1 L1 quoted verb, L2 cost, L3
+  gaps; pass 2 found the L2 fix ineffective; pass 3 PASS on the split-based linear rewrite (0
+  differences against the old regex over 700k generated commands on 4 awks). Reviewer re-pass on
+  the final code: PASS (nits on the proof bullet and wrapping fixed). Documentation: two edits to
+  AGENT_PROTOCOL.md (wrap; do not write out a command with an id or fingerprint from a message);
+  found `CONTRACTS-CLI.md:3105` still says the guard does not deny `wake-senders add`. That file is
+  outside this task's boundary and is left for its owner.
+- Notes: the reviewer's first note POST read shared scratchpad files that another agent had
+  written, and posted two notes (author `feature-runner`, naming XBUS-PIN) to this task by mistake.
+  They are not this task's notes.
+- During the rewrite an apostrophe in an awk comment broke `sh -n` (it would have made `/bin/sh`
+  exit 2 and block every guarded tool call, PLUGIN-27 "Fail open"). Caught by `sh -n` before any
+  test ran; removed, along with a paired `'remove'` in another comment.
+- No step skipped. Security ran because store-guard.sh and its tests are GUARD files.
+- Follow-ups (not filed by this agent): make `trust_add`/`trust_remove` linear the same way (HEAD's
+  trust scans take 13.6 s at 116 KB under mawk and fail open); match `trust "add"`; consider making
+  `wake-senders` refuse flags before the action, as `trust` does, which would close the quoted-value
+  gap; the protocol skill's prohibition line names `wake-senders add` but not `remove`.
