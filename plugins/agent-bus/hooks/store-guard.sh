@@ -24,7 +24,8 @@
 #     names the store (identities.json, .config/agent-bus, Application
 #     Support/agent-bus, agent-bus/projects, $AGENT_BUS_IDENTITY,
 #     $XDG_CONFIG_HOME/agent-bus) or runs `agent-busctl ... trust add`,
-#     `agent-busctl ... trust remove` (matched the same way), or
+#     `agent-busctl ... trust remove` (matched the same way; the verb may be
+#     quoted), or
 #     `agent-busctl ... wake-senders [flags] add|remove` (the CLI accepts
 #     flags between `wake-senders` and the action, so the match does too).
 #     `wake-senders list` is allowed.
@@ -142,20 +143,39 @@ function joinparts(   i, j, n) {
 	}
 	return part[1]
 }
-function trust_add(c) {
+# trust_verb: `agent-busctl ... trust <verb>`, verb "add" (PLUGIN-27) or
+# "remove" (PLUGIN-56-FU-REMOVE-DOWNGRADE; a removed pin turns a later key
+# change into what looks like a first contact). Whitespace runs collapse to
+# one space first. A command matches when it has `agent-busctl`, an optional
+# .exe, an optional closing quote of either kind, a space, then text with
+# none of ; & | and ` trust <verb>`, followed by the end or a character that
+# is not a letter, digit, _ or -. The verb may be quoted with either quote
+# character (PLUGIN-70-FU-GUARD-TRUST-LINEAR). A single quote cannot appear
+# in this single-quoted program, so it is built with sprintf.
+#
+# Cost. The earlier single regex with `( [^;&|]*)?` after the binary name was
+# quadratic in mawk and busybox on a command that repeats `agent-busctl`
+# (13.6 s at 116 KB under mawk), and a guard that times out fails open. This
+# is the same linear method as wake_senders below: split on ; & | (the
+# characters that form could not cross), and in each part that names `trust`
+# locate only the FIRST binary name; the text from there on is searched for
+# ` trust <verb>`. A later binary name in the same part would match a subset.
+function trust_verb(c, verb,   q, re, n, i, s, seg) {
+	if (index(c, "trust") == 0) return 0
 	gsub(/[[:space:]]+/, " ", c)
-	# The binary name may be followed by a closing quote of either kind. A
-	# single quote cannot appear in this single-quoted program, so it is
-	# built with sprintf.
-	return c ~ ("agent-busctl(\\.exe)?[\"" sprintf("%c", 39) "]?( [^;&|]*)? trust add([^A-Za-z0-9_-]|$)")
+	q = "[\"" sprintf("%c", 39) "]?"
+	re = " trust " q verb q "([^A-Za-z0-9_-]|$)"
+	n = split(c, seg, /[;&|]/)
+	for (i = 1; i <= n; i++) {
+		s = seg[i]
+		if (index(s, "trust") == 0 || index(s, verb) == 0) continue
+		if (!match(s, "agent-busctl(\\.exe)?" q " ")) continue
+		if (substr(s, RSTART) ~ re) return 1
+	}
+	return 0
 }
-# trust_remove: the same forms as trust_add, for `trust remove`
-# (PLUGIN-56-FU-REMOVE-DOWNGRADE). A removed pin turns a later key change into
-# what looks like a first contact.
-function trust_remove(c) {
-	gsub(/[[:space:]]+/, " ", c)
-	return c ~ ("agent-busctl(\\.exe)?[\"" sprintf("%c", 39) "]?( [^;&|]*)? trust remove([^A-Za-z0-9_-]|$)")
-}
+function trust_add(c) { return trust_verb(c, "add") }
+function trust_remove(c) { return trust_verb(c, "remove") }
 # wake_senders: `agent-busctl ... wake-senders <verb>` in the same forms as
 # trust_add (PLUGIN-70-FU-GUARD-WAKE-SENDERS). Unlike `trust`, the
 # wake-senders command parses flags before its action word, so zero or more
@@ -167,7 +187,7 @@ function trust_remove(c) {
 # shell line continuation) is treated as a space first. The verb may be
 # quoted with either quote character. Returns "wake" (add), "unwake" (remove) or "".
 #
-# Cost. The `agent-busctl...( [^;&|]*)? trust add` form of the trust rules is
+# Cost. A single `agent-busctl...( [^;&|]*)? wake-senders ...` regex is
 # quadratic in mawk and busybox on a command that repeats `agent-busctl` many
 # times, and a guard that times out fails open. This function gets the same
 # result in linear time: the command is split on ; & | (the characters

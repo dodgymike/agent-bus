@@ -11426,3 +11426,31 @@ then PASS on re-check. Proof `go test -race -count=1 -run "^TestTrustOwnBusIDCas
 ./cmd/agent-busctl` via proof-check.sh in a clean HEAD overlay: verdict=PASS tests_run=27 failed=0
 skipped=0. Suites: `go test -race -timeout 45m ./client` ok 139.321s; `-run "Trust|CrossBus|KeyBundle"
 ./cmd/agent-busctl` ok 6.659s. No tier skipped.
+
+## 2026-11-16 — PLUGIN-70-FU-GUARD-TRUST-LINEAR (feature-runner, opus)
+
+- Task `53ef6883-ee23-4721-803e-eb415336c9e9`: store-guard `trust add` / `trust remove` matching made
+  linear with the wake_senders split method; a quoted verb (`trust "add"`, `trust 'remove'`) is now
+  denied. Invariants read: 3, 7. Base 0bd9890.
+- Paths: `plugins/agent-bus/hooks/store-guard.sh` (new `trust_verb`; `trust_add`/`trust_remove`
+  call it; header and wake_senders cost comments updated), `tests/plugin/storeguard_trust_test.go`
+  (new, `TestStoreGuardTrustMatchIsLinear`), `AGENT_PROTOCOL.md` (two guard lines), `DECISIONS.md`
+  (section of the same date and title).
+- Equivalence: 800,000 generated commands under gawk, mawk, nawk, busybox. HEAD and new functions
+  each equal a Python `re` reference (HEAD regex; HEAD regex with optional verb quotes) on every
+  command; HEAD/new differ on 35,390 commands, all HEAD-allow to new-deny (quoted verb). 0 commands
+  HEAD denied are allowed. Timing at ~116 KB: HEAD mawk 9.0-20.8 s, busybox 1.6-3.3 s; new under
+  0.1 s on all four.
+- Proof: `go test -race -count=1 -run "^TestStoreGuardTrustMatchIsLinear$" ./tests/plugin`. RED on
+  HEAD guard: `verdict=FAIL class=test exit=1 tests_run=176 top_level=1 skipped=0 failed=93`. With the
+  change: `verdict=PASS class=test exit=0 tests_run=176 top_level=1 skipped=0 failed=0 empty_pkgs=0`.
+- Other checks: `go test -race -count=1 ./tests/plugin` ok (171 s); vet clean; gofmt output empty;
+  `sh -n` ok; `claude plugin validate ./plugins/agent-bus --strict` passed. Full suite
+  `go test -race -timeout 60m ./...` (overlay of 0bd9890 + change): 23 packages ok; FAIL
+  `cmd/agent-busctl` in `TestInboxHookContextSessionStartReportsWithoutMoving` and
+  `TestInboxHookPromptMetadataOnly/bypassPermissions` ("timed out talking to the bus", 3 s hook
+  budget, load average ~33); both re-run alone at load ~14: ok. That package is not changed here.
+- Gates: reviewer PASS (nit: the comment figure 13.6 s and DECISIONS 9.0-20.8 s are different
+  measurements; left). Security PASS (14 more crafted ~116 KB shapes, slowest 0.89 s busybox on 116K
+  semicolons; Low/info only). Documentation ran. No step skipped; security ran because store-guard.sh
+  and its tests are GUARD files.

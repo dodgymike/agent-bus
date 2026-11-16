@@ -13363,3 +13363,45 @@ observed RED before the fix: `show` exit `8`, `remove` exit `0`, `add --public-k
 mean", cross-bus variant pinned as a second file) and `TestDirKeyRingCaseVariants`
 (`client/keyring_case_test.go`). The proof includes `trust show` of a REMOVED own-bus id given in another
 case, and a legacy wrong-case own-bus pin and tombstone.
+
+## 2026-11-16 — PLUGIN-70-FU-GUARD-TRUST-LINEAR: store-guard `trust add` / `trust remove` matching is linear; a quoted verb is denied (feature-runner)
+
+Task `53ef6883-ee23-4721-803e-eb415336c9e9`, follow-up from PLUGIN-70-FU-GUARD-WAKE-SENDERS. Invariants
+read: 3, 7. Also read: DECISIONS PLUGIN-27, PLUGIN-62, PLUGIN-70-FU-GUARD-WAKE-SENDERS.
+
+- **Problem.** `trust_add` and `trust_remove` in `plugins/agent-bus/hooks/store-guard.sh` were one
+  regex each, `agent-busctl(\.exe)?["']?( [^;&|]*)? trust add([^A-Za-z0-9_-]|$)`. On a command that
+  repeats `agent-busctl`, mawk and busybox retry the `[^;&|]*` scan from every occurrence. Measured at
+  ~116 KB on HEAD 0bd9890: mawk 9.0-20.8 s, busybox 1.6-3.3 s (gawk and nawk under 0.1 s). The hook
+  timeout is 5 s and a timeout fails open, so a model could bypass the deny with a padded command.
+- **Decision: the wake_senders method.** New `trust_verb(c, verb)`; `trust_add` and `trust_remove`
+  call it. It returns early when the command has no `trust`, collapses whitespace runs as before,
+  splits on `;`, `&`, `|` (the characters `[^;&|]*` cannot cross), and in each part that names
+  `trust` and the verb, locates only the FIRST `agent-busctl(.exe)<quote>? ` and tests the text from
+  there for ` trust <q>verb<q><boundary>`. A later binary name in the same part matches a subset of
+  what the first does, and a boundary character that is `;`, `&` or `|` becomes the end of the part,
+  which `$` matches. The same ~116 KB inputs now take under 0.1 s on every awk.
+- **Decision: a quoted verb is denied.** `<q>` is an optional `"` or `'` on each side of the verb, the
+  same as `wake_senders` (its security gate L1). `trust "add"` and `trust 'remove'` were allowed. An
+  accepted false positive follows from the optional closing quote: `trust "add"x` (shell word `addx`)
+  is denied; the CLI has no such subcommand. `agent-busctl "trust" add` (quoted subcommand) stays a
+  known gap, asserted ALLOWED in `TestStoreReadGuard` and `TestTrustRemoveGuard`.
+- **Nothing else changed.** No backslash-newline rewrite was added (wake_senders has one; the trust
+  rule never did, and `agent-busctl \<newline> trust add` was and is denied through the `[^;&|]*`
+  part). The trust checks still run first, before wake-senders and the store rules. Verdicts and
+  reasons are unchanged.
+- **Equivalence evidence.** 800,000 generated commands (tokens: binary-name variants, quoted and
+  unquoted `trust`/`add`/`remove`, near-miss words, flags, `;`/`&&`/`|`/`&`, quotes, backslashes,
+  backslash-newline; joined with space, nothing, tab, newline, CR, VT, FF), run through HEAD's and
+  the new trust functions under gawk, mawk, nawk and busybox awk with `LC_ALL=C`, and compared with a
+  Python `re` reference of HEAD's regex and of HEAD's regex with the optional verb quotes. On all four
+  awks: HEAD = reference-HEAD on every command, new = reference-new on every command, and HEAD and
+  new differ on 35,390 commands, each one HEAD-allow and new-deny. By construction those are the
+  commands that only the quoted-verb form matches. No command HEAD denied is allowed.
+- **Proof.** `go test -race -count=1 -run "^TestStoreGuardTrustMatchIsLinear$" ./tests/plugin`
+  (`tests/plugin/storeguard_trust_test.go`): quoted-verb deny rows, unquoted regression rows, allow
+  rows, and four crafted ~116 KB commands bounded at 2 s, under each installed awk (default, gawk,
+  mawk, nawk, busybox). RED on HEAD 0bd9890's guard: `verdict=FAIL tests_run=176 failed=93` (the
+  quoted-verb rows on every awk; the crafted rows under mawk hit the test's 10 s kill or took 9.4 s,
+  and under busybox took 2.1-3.2 s). With the change: `verdict=PASS tests_run=176 skipped=0
+  failed=0`.
