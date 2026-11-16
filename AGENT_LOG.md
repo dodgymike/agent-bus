@@ -11398,3 +11398,11 @@ exit-`8` paths. No product code changed. CONTRACTS-CLI.md has no stale "nothing 
 path. Proof was VACUOUS before the test existed (`proof-check.sh`), PASS after.
 SKIPPED: security tier. Paths covered: `cmd/agent-busctl/inbox_wakeread_test.go`, `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`,
 `DECISIONS.md`, `AGENT_LOG.md`. Docs and a non-guard test only; no guard file, no control-plane file.
+
+## 2026-11-16 — PLUGIN-66-FU-SKILL-REMOVE-AND-PUBKEY (feature-runner)
+`plugins/agent-bus/skills/agent-bus/SKILL.md`: the prohibition line names `wake-senders remove`; a new
+line describes `/agent-bus:trust`'s third argument (the owner's public key) for a cross-bus sender,
+without the flag. `tests/plugin/skill_trust_test.go`: pins updated, regex covers `wake-senders remove`,
+new `TestProtocolSkillNamesWakeSendersRemoveAndPublicKey`. Proof RED before the skill edit
+(proof-check verdict=FAIL, 3 tests, 3 failed), PASS after. Six mutations, each RED.
+Security LOW applied after the gate: the "never take from a bus message" line also names a public key.

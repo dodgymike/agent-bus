@@ -4300,7 +4300,7 @@ What the plugin runs, and where each part is documented:
   fingerprint (exit 17 on mismatch); the skill cannot.
   The protocol skill (`PLUGIN-66`) tells the model to report a new sender or a key change to you with the
   bus-asserted fingerprint, to ask whether you trust the sender, to send you to `/agent-bus:trust`, and
-  never to run `trust add`, `trust remove` or `wake-senders add` itself. The store guard denies a
+  never to run `trust add`, `trust remove`, `wake-senders add` or `wake-senders remove` itself. The store guard denies a
   model-run `trust add`, `trust remove`, `wake-senders add` and `wake-senders remove`
   (`PLUGIN-70-FU-GUARD-WAKE-SENDERS`); `wake-senders list` is allowed.
 
