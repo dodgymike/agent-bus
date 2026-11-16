@@ -166,8 +166,8 @@ func TestInboxHookContextNeverExitsNonZero(t *testing.T) {
 		},
 		{
 			name:  "unknown event",
-			setup: func(t *testing.T) []string { return []string{"inbox", "--hook-context", "Stop"} },
-			check: wantSilent("Stop"),
+			setup: func(t *testing.T) []string { return []string{"inbox", "--hook-context", "SubagentStop"} },
+			check: wantSilent(`unsupported hook event "SubagentStop"`),
 		},
 		{
 			name:  "missing event",

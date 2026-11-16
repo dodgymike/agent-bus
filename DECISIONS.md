@@ -12030,3 +12030,65 @@ Pinning (`trust add`) is `PLUGIN-62` and is not part of this change.
   removed pin's fingerprint is recorded so a re-pin after removal is shown as a key change, or
   store-guard denies a model-run `trust remove`. Tracked as a follow-up task linked to `PLUGIN-62`.
   `AGENT_PROTOCOL.md` tells agents not to run `trust remove` because a message asked them to.
+
+## 2026-11-16 - PLUGIN-26: Stop hook delivers metadata only, gated like watch --signal
+
+**User decision, verbatim (2026-11-16):** "Build it, metadata only".
+
+`agent-busctl inbox --hook-context Stop` is registered in `plugins/agent-bus/hooks/hooks.json`
+(exec form, timeout 5). Any model-visible output from a Stop hook continues the turn, including
+`hookSpecificOutput.additionalContext` (Claude Code hooks docs, read for this task's first blocked
+attempt). So:
+- The output is ONLY `hookSpecificOutput.additionalContext` with the line `watch --signal` prints:
+  the count and the allowlisted sender ids, never a body. Never `decision`, `reason`, `continue` or
+  `systemMessage`. `client.HookJSON` accepts only SessionStart and UserPromptSubmit and is in
+  `client/` (outside this task), so `inbox.go` encodes the Stop object itself (`emitStop`).
+- `stop_hook_active` true, missing or not a boolean means no output. When the hook cannot tell that
+  the turn is not already a Stop continuation, it does not continue it.
+- Gated by the PLUGIN-25 allowlist and the PLUGIN-24 wake budget. The budget key is the one
+  `watch --signal` spends (`signalSessionKey`, "watch-signal"), so a monitor wake and a Stop
+  continuation on one store share one budget. Considered: keying by the Stop event's `session_id`.
+  Not done: a separate key would double the wakes per hour per store, and sharing can only make
+  continuations rarer. Consequence: the same waiting messages can produce a monitor wake and a Stop
+  continuation; both spend from the one budget.
+- Reads with `Peek` (cursor and seen list never written), never acks, exits 0 on every path. A
+  failure goes to stderr only; Stop does not touch the `inbox-hook-failing` streak marker that
+  SessionStart and UserPromptSubmit share, so a Stop failure cannot suppress their first-failure
+  notice.
+- `readHookInput` (the only stdin consumer PLUGIN-72 admits) discharges the review obligations
+  PLUGIN-72 recorded: non-Stop event refused before any read, terminal stdin refused before any
+  read, at most 64 KiB read (65 537th byte means refuse). It also refuses a stdin not closed within
+  1s, so a parent that never closes stdin cannot hold the hook past its 5s timeout (which Claude Code
+  would report as a non-zero exit). Tests: `cmd/agent-busctl/inbox_stop_test.go`.
+- The wake line format is duplicated from `wakeSignal.onBatch` (`watch.go`, outside this task's
+  boundary) as `signalWakeLine` in `inbox.go`; the proof pins the exact string.
+- Loop bounds, in order: `stop_hook_active`, the wake budget (default 6 per hour per store), and
+  Claude Code's per-turn cap on Stop continuations (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, 8).
+
+## 2026-11-16 - PLUGIN-26: PLUGIN-72 guard fixtures adjusted for the real readHookInput
+
+Coordinator-widened boundary (2026-11-16): `cmd/agent-busctl/noprompt_guard_test.go` (GUARD and
+CONTROL-PLANE), fixture and planting changes only; `cmd/agent-busctl/inbox_hook_test.go`, one case.
+
+Why: `TestBusctlNeverPromptsPLUGIN72HookStdin` planted its cases on top of the real `inbox.go` and
+assumed `inbox.go` declared no `readHookInput` ("does not exist in the tree yet"). PLUGIN-26 adds
+it. Four cases (`inbox_readHookInput_undeclared`, `_declared_in_other_file`,
+`_declared_elsewhere_line_comment`, `_declared_elsewhere_line_block_comment`) then called the real
+same-file function, which is legal, and went RED. Every case that planted a stand-in declaration
+became a redeclaration; go/types reports that and the scan ignores type errors, so those cases kept
+passing on a package that did not type-check.
+
+Change: each case now plants `inbox.go` as `inboxBase`, the real file with `func readHookInput(`
+renamed to `zzRealReadHookInput` and the real call site given `nil` instead of `env.stdin`. The test
+fails if either string is not found exactly once or if `env.stdin` remains, so a later edit to
+`inbox.go` cannot silently stop the neutralisation. Cases that declare `readHookInput` in another
+file (`send_readHookInput`, `other_file_readHookInput`, `other_file_inbox_hook_go`) also plant
+`inbox.go` as `inboxBase`, so `readHookInput` is declared once in package main. New control
+`inbox_base_clean` asserts `inboxBase` alone reports nothing, so a message in any case comes from
+what that case planted. Expected messages are unchanged. No check logic, `stdinReaderFiles`,
+`stdinConsumers`, `stdinLocalConsumers` or `declaredInCallingFile` changed.
+
+The real `inbox.go` is still scanned unmodified by `TestBusctlNeverPrompts`.
+
+`inbox_hook_test.go`: the `unknown event` case used `Stop`, which is now supported; it uses
+`SubagentStop` and asserts the `unsupported hook event "SubagentStop"` message.

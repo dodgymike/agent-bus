@@ -6,10 +6,12 @@ package plugin
 // every prompt, and hooks/env.sh writes the file that every Bash command in
 // the session sources. This test pins both:
 //
-//  1. hooks.json has only SessionStart, UserPromptSubmit and (PLUGIN-27)
-//     PreToolUse, every hook is the
+//  1. hooks.json has only SessionStart, UserPromptSubmit, (PLUGIN-26) Stop
+//     and (PLUGIN-27) PreToolUse, every hook is the
 //     exec form (command + args, no shell) with a 5-second timeout, no hook is
-//     async or asyncRewake, and there is no Stop hook (PLUGIN-26 owns Stop).
+//     async or asyncRewake, there is no SubagentStop hook, the Stop event runs
+//     only the inbox hook, and the file never mentions "decision" (a Stop
+//     hook must never block; its output is pinned by TestStopHookNoLoop).
 //  2. The inbox hooks run the bundled agent-busctl with exactly the expected
 //     argument vector, and every --flag in it is in the help of a binary built
 //     from this tree.
@@ -91,16 +93,21 @@ func TestPluginHooksShape(t *testing.T) {
 		}
 	}
 
-	// wantEvents are the events with an inbox hook. PLUGIN-27 adds
-	// PreToolUse, which runs only the store guard (storeguard_test.go).
-	wantEvents := []string{"SessionStart", "UserPromptSubmit"}
+	// wantEvents are the events with an inbox hook. PLUGIN-26 adds Stop
+	// (metadata only, stophook_test.go). PLUGIN-27 adds PreToolUse, which
+	// runs only the store guard (storeguard_test.go).
+	wantEvents := []string{"SessionStart", "UserPromptSubmit", "Stop"}
 	allEvents := append(append([]string(nil), wantEvents...), "PreToolUse")
 	var gotEvents []string
 	for ev := range events {
 		gotEvents = append(gotEvents, ev)
 	}
-	if len(gotEvents) != len(allEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil || events["PreToolUse"] == nil {
+	if len(gotEvents) != len(allEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil || events["Stop"] == nil || events["PreToolUse"] == nil {
 		t.Errorf("hook events = %v, want exactly %v", gotEvents, allEvents)
+	}
+
+	if strings.Contains(string(raw), "decision") {
+		t.Errorf("%s mentions \"decision\"; no hook may block (PLUGIN-26)", hooksRel)
 	}
 
 	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true}
@@ -108,8 +115,11 @@ func TestPluginHooksShape(t *testing.T) {
 	envShSeen := 0
 	storeGuardSeen := 0
 	for ev, groups := range events {
-		if ev == "Stop" || ev == "SubagentStop" {
-			t.Errorf("%s has a %s hook; PLUGIN-26 owns Stop", hooksRel, ev)
+		if ev == "SubagentStop" {
+			t.Errorf("%s has a %s hook; only the main session's Stop is delivered to (PLUGIN-26)", hooksRel, ev)
+		}
+		if ev == "Stop" && (len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != ctlInPlug) {
+			t.Errorf("%s: Stop must have exactly one hook, the bundled agent-busctl inbox hook", hooksRel)
 		}
 		for _, g := range groups {
 			if ev == "PreToolUse" {

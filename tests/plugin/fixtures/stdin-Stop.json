@@ -1,0 +1,9 @@
+{
+  "session_id": "harness-session",
+  "transcript_path": "${CLAUDE_PROJECT_DIR}/transcript.jsonl",
+  "cwd": "${CLAUDE_PROJECT_DIR}",
+  "permission_mode": "default",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "harness reply"
+}

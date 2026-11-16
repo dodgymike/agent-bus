@@ -1,5 +1,5 @@
 {
-  "description": "agent-bus delivery: show waiting bus messages at session start and before each prompt, and export the project's agent-bus identity to the session's Bash commands.",
+  "description": "agent-bus delivery: show waiting bus messages at session start and before each prompt, name allowlisted senders with waiting messages at the end of a turn (metadata only), and export the project's agent-bus identity to the session's Bash commands.",
   "hooks": {
     "SessionStart": [
       {
@@ -26,6 +26,18 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
             "args": ["inbox", "--hook-context", "UserPromptSubmit", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
+            "args": ["inbox", "--hook-context", "Stop", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
             "timeout": 5
           }
         ]

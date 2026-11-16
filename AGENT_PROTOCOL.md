@@ -2660,13 +2660,15 @@ identity; `4` credential rejected; `5` bus unreachable; `6` the bus reported an 
 ```bash
 agent-busctl inbox --hook-context SessionStart     --project-scope "$CLAUDE_PROJECT_DIR"
 agent-busctl inbox --hook-context UserPromptSubmit --project-scope "$CLAUDE_PROJECT_DIR"
+agent-busctl inbox --hook-context Stop             --project-scope "$CLAUDE_PROJECT_DIR"   # PLUGIN-26
 ```
 
 This is the form the Claude Code plugin's hooks call. You do not normally run it yourself.
 
 - **It always exits `0`.** A down bus, a certificate mismatch, a `429`, no identity, a bad flag or
   an unsupported event all exit `0`. stdout is empty or one hook JSON object on one line; anything
-  else goes to stderr. It reads no stdin.
+  else goes to stderr. `SessionStart` and `UserPromptSubmit` read no stdin; `Stop` reads the Stop
+  event from stdin (see below).
 - **No identity, no output.** If the store does not exist or has no identity, it prints nothing
   and does not create the store. It never enrols.
 - **`UserPromptSubmit`** delivers waiting messages as `additionalContext`, in a framed block:
@@ -2675,6 +2677,22 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   delivered messages only after the output was written. It never acks: ack a message with
   `agent-busctl ack <message-id>` after you have acted on it. A `systemMessage` tells the user how
   many messages were delivered.
+- **`Stop`** (PLUGIN-26) can continue a turn that would otherwise end, so it is gated like
+  `watch --signal` and carries metadata only. It reads the Stop event JSON from stdin: refused
+  when stdin is a terminal, at most 64 KiB, and stdin must close within 1s. If `stop_hook_active`
+  is `true`, missing or not a boolean, or stdin cannot be parsed, it prints nothing. Otherwise it
+  loads the wake allowlist (`agent-busctl wake-senders`); an empty list prints nothing and makes no
+  bus call. It then peeks at the inbox from the stored cursor. If a sender on the allowlist has
+  messages waiting, it spends one wake from the same budget `watch --signal` uses (6 per hour by
+  default, per store) and prints the line `watch --signal` prints: `agent-bus: N new message(s)
+  from <ids>. Run agent-busctl inbox to read them.` That is a count and at most 8 sender ids,
+  never a body, and never `decision`, `reason` or `continue`. It writes neither the cursor nor the
+  seen list and never acks; run `agent-busctl inbox` to read the messages. A spent or untrusted
+  budget, an unreadable allowlist or a bus failure prints nothing and writes a note to stderr.
+  Any output continues the turn. Loops are bounded by `stop_hook_active`, the wake budget and
+  Claude Code's own cap on Stop continuations per turn (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, 8). A
+  monitor wake and a Stop continuation share one budget, so the same waiting messages can produce
+  both, up to the budget.
 - **Long bodies** are written to `<store>/inbox-spill/<message_id>.body` (mode `0600`) and the
   block gives the path and size. Read the file if you need the body.
 - **`SessionStart`** reports your agent id, how many messages are unread, and the bus and client

@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +27,7 @@ func inboxCommand() command {
 
 USAGE
   agent-busctl inbox [--json] [--peek] [--limit N]
-  agent-busctl inbox --hook-context <SessionStart|UserPromptSubmit> [--project-scope DIR]
+  agent-busctl inbox --hook-context <SessionStart|UserPromptSubmit|Stop> [--project-scope DIR]
 
 WHAT IT DOES
   Reads the messages addressed to you from your stored read position (the
@@ -57,12 +60,13 @@ FLAGS
               unread and the next run prints them.
   --peek      read and print, and move NOTHING: the cursor and the seen
               list are not written. The next run prints the same messages.
-  --hook-context <SessionStart|UserPromptSubmit>
+  --hook-context <SessionStart|UserPromptSubmit|Stop>
               Claude Code hook mode; see HOOK MODE. --limit and --peek do
               not apply.
 
 HOOK MODE (--hook-context)
-  For a Claude Code hook. It ALWAYS exits 0, reads no stdin, and writes
+  For a Claude Code hook. It ALWAYS exits 0, reads no stdin except for Stop
+  (below), and writes
   either nothing or one hook JSON object on one line to stdout. Diagnostics
   go to stderr. It never acks, and it implies --persist-session. Network
   calls are bounded to 3s in total; a --timeout above that is lowered.
@@ -87,6 +91,20 @@ HOOK MODE (--hook-context)
 
   SessionStart: reports the agent id, the unread count (no bodies; the
   cursor does not move) and the bus and client versions.
+
+  Stop: METADATA ONLY, and gated like ` + "`watch --signal`" + `, because any
+  output from a Stop hook continues the turn. It reads the Stop event from
+  stdin (refused when stdin is a terminal; at most 64 KiB; stdin must close
+  within 1s). stop_hook_active true, or missing: no output. Otherwise, when
+  a sender on the wake allowlist (` + "`agent-busctl wake-senders`" + `) has
+  messages waiting from the stored cursor, it spends one wake from the
+  budget ` + "`watch --signal`" + ` uses and writes
+  hookSpecificOutput.additionalContext with the line ` + "`watch --signal`" + `
+  prints: the count and the sender ids, no body. Never decision:block. An
+  empty or unreadable allowlist, a spent or untrusted wake budget, or a
+  failure: no output, a note on stderr. The cursor and the seen list are
+  not written. Claude Code also caps Stop continuations per turn
+  (CLAUDE_CODE_STOP_HOOK_BLOCK_CAP, default 8).
 
   A failure (bus unreachable, certificate mismatch, 429, a bad response):
   no context, the cursor does not move. A systemMessage is shown for the
@@ -391,7 +409,7 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 	}()
 
 	fset, diagnostics := newCommandFlagSet("inbox", env.g)
-	event := fset.String("hook-context", "", "Claude Code hook event: SessionStart or UserPromptSubmit")
+	event := fset.String("hook-context", "", "Claude Code hook event: SessionStart, UserPromptSubmit or Stop")
 	fset.Int("limit", 0, "not used in hook mode")
 	fset.Bool("peek", false, "not used in hook mode")
 	if err := fset.Parse(args); err != nil {
@@ -410,9 +428,27 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 		hookNote(env, "%v", err)
 		return
 	}
-	if *event != "SessionStart" && *event != "UserPromptSubmit" {
-		hookNote(env, "unsupported hook event %q; use SessionStart or UserPromptSubmit", client.TerminalSafe(*event, false))
+	if *event != "SessionStart" && *event != "UserPromptSubmit" && *event != "Stop" {
+		hookNote(env, "unsupported hook event %q; use SessionStart, UserPromptSubmit or Stop", client.TerminalSafe(*event, false))
 		return
+	}
+	if *event == "Stop" {
+		// The Stop event is read before anything else, and only here: any
+		// output from a Stop hook continues the turn, so a turn that is
+		// already a Stop continuation must get nothing (no loop).
+		in, err := readHookInput(env.stdin, env.stdinIsTTY, *event)
+		if err != nil {
+			hookNote(env, "Stop: %v; nothing was read from the bus", err)
+			return
+		}
+		active, err := parseStopHookActive(in)
+		if err != nil {
+			hookNote(env, "Stop: %v; nothing was read from the bus", err)
+			return
+		}
+		if active {
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, hookBudget)
@@ -462,11 +498,196 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 	}
 
 	h := &inboxHook{env: env, c: c, event: *event, streak: filepath.Join(c.Store().Dir(), hookStreakFileName)}
-	if h.event == "SessionStart" {
+	switch h.event {
+	case "SessionStart":
 		h.sessionStart(ctx, ident)
+	case "Stop":
+		h.stop(ctx)
+	default:
+		h.prompt(ctx)
+	}
+}
+
+// Stop hook mode (PLUGIN-26).
+const (
+	// hookInputMaxBytes caps the Stop event read from stdin. The event is a
+	// small JSON object; the cap bounds what a misbehaving parent can make
+	// this process buffer.
+	hookInputMaxBytes = 64 << 10
+
+	// hookInputWait bounds the stdin read, so a parent that never closes
+	// stdin cannot hold the hook until Claude Code kills it (exit non-zero).
+	hookInputWait = time.Second
+)
+
+var (
+	errHookInputNotStop = errors.New("the hook event is read from stdin only for --hook-context Stop")
+	errHookInputTTY     = errors.New("stdin is a terminal; the Stop hook event is read only from a pipe or file, never from a terminal")
+	errHookInputSize    = fmt.Errorf("the hook event on stdin is over %d bytes", hookInputMaxBytes)
+	errHookInputSlow    = fmt.Errorf("stdin was not closed within %s", hookInputWait)
+)
+
+// readHookInput is the ONLY place `inbox` reads stdin (never-prompt guard,
+// noprompt_guard_test.go check 5, PLUGIN-72). It returns the Stop hook event.
+//
+// The guard confines where the reader goes; these three rules are this
+// function's and are tested in inbox_stop_test.go:
+//   - any event other than Stop: refused before anything is read;
+//   - stdin is a terminal: refused before anything is read (never prompt);
+//   - at most hookInputMaxBytes are read; more is refused, and a stdin not
+//     closed within hookInputWait is refused.
+func readHookInput(r io.Reader, isTTY bool, event string) ([]byte, error) {
+	if event != "Stop" {
+		return nil, errHookInputNotStop
+	}
+	if isTTY {
+		return nil, errHookInputTTY
+	}
+	type result struct {
+		b   []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		b, err := io.ReadAll(io.LimitReader(r, hookInputMaxBytes+1))
+		done <- result{b, err}
+	}()
+	timer := time.NewTimer(hookInputWait)
+	defer timer.Stop()
+	var res result
+	select {
+	case res = <-done:
+	case <-timer.C:
+		return nil, errHookInputSlow
+	}
+	if res.err != nil {
+		return nil, fmt.Errorf("reading the hook event from stdin: %w", res.err)
+	}
+	if len(res.b) > hookInputMaxBytes {
+		return nil, errHookInputSize
+	}
+	return res.b, nil
+}
+
+// parseStopHookActive returns the event's stop_hook_active. A missing or
+// non-boolean field is an error, which the caller treats as "no output": when
+// it cannot tell that this turn is not already a Stop continuation, it must
+// not continue it.
+func parseStopHookActive(in []byte) (bool, error) {
+	var ev struct {
+		StopHookActive *bool `json:"stop_hook_active"`
+	}
+	if err := json.Unmarshal(in, &ev); err != nil {
+		return false, errors.New("the hook event on stdin is not a JSON object")
+	}
+	if ev.StopHookActive == nil {
+		return false, errors.New("the hook event on stdin has no boolean stop_hook_active")
+	}
+	return *ev.StopHookActive, nil
+}
+
+// stop is the Stop hook (PLUGIN-26). It writes either nothing or one
+// hookSpecificOutput.additionalContext with the line `watch --signal` prints:
+// a count and the allowlisted sender ids, never a body. Any output continues
+// the turn, so it is gated like watch --signal: an empty or unreadable
+// allowlist, no allowlisted sender waiting, or a wake budget that is spent or
+// cannot be trusted means no output. It reads from the stored cursor with
+// Peek, so the cursor and the seen list are never written, and it never acks.
+// It does not touch the failure streak that SessionStart and
+// UserPromptSubmit share: a failure here goes to stderr only.
+func (h *inboxHook) stop(ctx context.Context) {
+	store := h.c.Store()
+	policy, err := store.LoadSenderPolicy()
+	if err != nil {
+		hookNote(h.env, "Stop: not waking: %v", err)
 		return
 	}
-	h.prompt(ctx)
+	if len(policy.Allowed()) == 0 {
+		// Off by default: nothing wakes, and the bus is not contacted.
+		return
+	}
+	res, err := h.c.Inbox(ctx, client.InboxOptions{Limit: hookReadLimit, Peek: true})
+	if err != nil {
+		hookNote(h.env, "Stop: %v", err)
+		return
+	}
+	count := 0
+	seen := map[string]bool{}
+	var senders []string
+	for _, m := range res.Messages {
+		d := policy.Decide(m)
+		if !d.Wake {
+			continue
+		}
+		count++
+		if !seen[d.Sender] {
+			seen[d.Sender] = true
+			senders = append(senders, d.Sender)
+		}
+	}
+	if count == 0 {
+		return
+	}
+	// The same budget key as watch --signal: a monitor wake and a Stop
+	// continuation on one store spend from one budget.
+	r, err := store.ConsumeWake(signalSessionKey, client.WakeLimits{}, time.Now())
+	if err != nil {
+		hookNote(h.env, "Stop: not waking: %v", err)
+		return
+	}
+	if !r.Allowed {
+		hookNote(h.env, "Stop: not waking: %s", r.Reason)
+		return
+	}
+	if err := h.emitStop(signalWakeLine(count, senders)); err != nil {
+		hookNote(h.env, "%v", err)
+	}
+}
+
+// signalWakeLine is the metadata-only wake line, in the shape
+// wakeSignal.onBatch (watch.go) prints: the count and the sorted sender ids,
+// at most maxSignalSenders of them named.
+func signalWakeLine(count int, senders []string) string {
+	senders = append([]string(nil), senders...)
+	sort.Strings(senders)
+	shown := senders
+	more := 0
+	if len(shown) > maxSignalSenders {
+		more = len(shown) - maxSignalSenders
+		shown = shown[:maxSignalSenders]
+	}
+	safe := make([]string, len(shown))
+	for i, s := range shown {
+		safe[i] = client.TerminalSafe(s, false)
+	}
+	list := strings.Join(safe, ", ")
+	if more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	return fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox to read them.", count, list)
+}
+
+// emitStop writes the Stop hook's one JSON object: hookSpecificOutput with
+// additionalContext and nothing else. It never writes decision, reason,
+// continue or systemMessage. client.HookJSON is not used because it accepts
+// only SessionStart and UserPromptSubmit.
+func (h *inboxHook) emitStop(context string) error {
+	type specific struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	}
+	out := struct {
+		HookSpecificOutput specific `json:"hookSpecificOutput"`
+	}{specific{HookEventName: "Stop", AdditionalContext: context}}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(out); err != nil {
+		return fmt.Errorf("Stop: encode: %w", err)
+	}
+	h.wrote = true
+	_, err := h.env.stdout.Write(buf.Bytes())
+	return err
 }
 
 // prompt delivers waiting messages as context (UserPromptSubmit).

@@ -2120,19 +2120,42 @@ func scanPlantedFiles(t *testing.T, p noPromptPlanter, planted map[string]string
 // directly to readHookInput, a package-level function declared in inbox.go.
 // The consumers are per file, so readHookInput is not a consumer anywhere
 // else and inbox.go may not use readBodyStream or ParseInvite. A terminal
-// branch never reads. readHookInput does not exist in the tree yet
-// (PLUGIN-26 writes it); each case plants a stand-in.
+// branch never reads.
+//
+// PLUGIN-26 added the real readHookInput to inbox.go. Every case therefore
+// plants inbox.go WITHOUT it (inboxBase: the real declaration renamed, the
+// real call site given nil instead of env.stdin), so that a case declares
+// readHookInput at most once in package main, where it chooses. Without
+// this, the undeclared and declared-elsewhere cases resolve to the real
+// same-file function and are legal, and the cases that plant a stand-in
+// declaration are redeclarations that go/types reports and the scan ignores.
+// The inbox_base_clean control shows the base itself reports nothing, so a
+// message in any other case comes from what that case planted.
 func TestBusctlNeverPromptsPLUGIN72HookStdin(t *testing.T) {
-	inboxSrc, err := os.ReadFile("inbox.go")
+	inboxReal, err := os.ReadFile("inbox.go")
 	if err != nil {
 		t.Fatalf("reading inbox.go: %v", err)
 	}
+	inboxSrc := string(inboxReal)
+	for _, r := range []struct{ old, new string }{
+		{"func readHookInput(", "func zzRealReadHookInput("},
+		{"readHookInput(env.stdin, env.stdinIsTTY, *event)", "zzRealReadHookInput(nil, false, *event)"},
+	} {
+		if n := strings.Count(inboxSrc, r.old); n != 1 {
+			t.Fatalf("inbox.go has %d occurrence(s) of %q, want 1; update inboxBase in this test to match inbox.go", n, r.old)
+		}
+		inboxSrc = strings.Replace(inboxSrc, r.old, r.new, 1)
+	}
+	if strings.Contains(inboxSrc, "env.stdin") {
+		t.Fatalf("inboxBase still references env.stdin; update this test to neutralise every real read in inbox.go")
+	}
+	inboxBase := inboxSrc
 	sendSrc, err := os.ReadFile("send.go")
 	if err != nil {
 		t.Fatalf("reading send.go: %v", err)
 	}
 	const decl = "func readHookInput(r interface{ Read([]byte) (int, error) }) ([]byte, error) { return nil, nil }\n"
-	inbox := func(extra string) string { return string(inboxSrc) + "\n" + extra + "\n" }
+	inbox := func(extra string) string { return inboxBase + "\n" + extra + "\n" }
 	send := func(extra string) string { return string(sendSrc) + "\n" + extra + "\n" }
 	uses := func(path string) string { return path + " uses .stdin other than as a direct argument" }
 	tty := func(path string) string { return path + ": a branch taken on stdinIsTTY reads stdin" }
@@ -2143,7 +2166,9 @@ func TestBusctlNeverPromptsPLUGIN72HookStdin(t *testing.T) {
 		planted map[string]string
 		want    string // "" = legal control: nothing may be reported
 	}{
-		// Legal: the sanctioned route, plain and after a terminal refusal.
+		// Legal: the base with no readHookInput at all, and the sanctioned
+		// route, plain and after a terminal refusal.
+		{"inbox_base_clean", map[string]string{"inbox.go": inboxBase}, ""},
 		{"inbox_readHookInput_allowed", map[string]string{"inbox.go": inbox(decl +
 			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`)}, ""},
 		{"inbox_refuse_tty_then_read_allowed", map[string]string{"inbox.go": inbox(decl +
@@ -2181,7 +2206,7 @@ func TestBusctlNeverPromptsPLUGIN72HookStdin(t *testing.T) {
 		}, uses("inbox.go")},
 
 		// readHookInput is a consumer in inbox.go only.
-		{"send_readHookInput", map[string]string{"send.go": send(decl +
+		{"send_readHookInput", map[string]string{"inbox.go": inboxBase, "send.go": send(decl +
 			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`)}, uses("send.go")},
 		{"send_ParseInvite_now_per_file", map[string]string{"send.go": send(
 			`func zzProbe(env *cliEnv) { _, _ = client.ParseInvite(env.stdin) }`)}, uses("send.go")},
@@ -2191,9 +2216,9 @@ func TestBusctlNeverPromptsPLUGIN72HookStdin(t *testing.T) {
 		// is in package main, which client/ cannot import, so a .stdin
 		// selector there cannot be the injected reader. client/ reaching
 		// the process stdin itself is check 4's os.Stdin rule, below.)
-		{"other_file_readHookInput", map[string]string{"zz_probe.go": "package main\n\n" + decl +
+		{"other_file_readHookInput", map[string]string{"inbox.go": inboxBase, "zz_probe.go": "package main\n\n" + decl +
 			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`}, "zz_probe.go references .stdin."},
-		{"other_file_inbox_hook_go", map[string]string{"inbox_hook.go": "package main\n\n" + decl +
+		{"other_file_inbox_hook_go", map[string]string{"inbox.go": inboxBase, "inbox_hook.go": "package main\n\n" + decl +
 			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`}, "inbox_hook.go references .stdin."},
 		{"client_file_os_stdin", map[string]string{clientProbe: "package client\n\nimport \"os\"\n\n" + decl +
 			`func zzProbe() { _, _ = readHookInput(os.Stdin) }`}, clientProbe + " references os.Stdin."},
@@ -2213,7 +2238,7 @@ func TestBusctlNeverPromptsPLUGIN72HookStdin(t *testing.T) {
 				t.Fatalf("planted violation was not reported by check 5/6 (PLUGIN-72); want a message starting %q, got %q", tc.want, msgs)
 			}
 			if tc.want == "" && len(msgs) != 0 {
-				t.Fatalf("planted sanctioned hook read should be legal (control), got %q", msgs)
+				t.Fatalf("planted control should be legal, got %q", msgs)
 			}
 		})
 	}
