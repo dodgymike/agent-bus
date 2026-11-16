@@ -3112,9 +3112,10 @@ damaged.
 | `conversation list` | (`CONV-LIST-CLI`, added 2026-09-19) List the conversations YOU participate in — the ones you created and the ones you are a current recipient of. Pure READ. **PARTICIPANT-SCOPED**: never returns, counts or reveals a conversation you are not in (invariant 3) — not an enumeration/existence oracle over other agents' conversations. LOCAL conversations only (a peer-relayed one is found with `conversation tracked`). A caller in zero conversations gets an empty list, exit `0` (NOT an error). `--json`: `{"conversations":[{"conversation_id","name","creator","recipients","created_at"},...],"count":<n>}`; human default is one line per conversation. The principal is the authenticated identity, never a flag. | yes — `GET /v1/conversations` |
 | `conversation show <conversation-id>` | (`CONV-LIST-CLI`, added 2026-09-19) Show one conversation's record — id, name, creator, members, creation time — IF you are a participant. Pure READ. A conversation you are NOT a member of and a nonexistent one both answer the SAME leak-less way (exit `7`, `KindRejected` — the client maps show's byte-identical `404` to a per-resource refusal, not a version-skew hint), so you cannot tell them apart or probe for ids. A missing id is exit `2` (local usage); a malformed id is refused by the bus (`400`). `--json`: `{"conversation_id","name","creator","recipients","created_at"}`. | yes — `GET /v1/conversations/show` |
 | `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
-| `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `PLUGIN-62`'s future `trust add`). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
+| `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `PLUGIN-62`'s future `trust add`; `trust list|show|remove` exist since `PLUGIN-56`, see the next row). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
+| `trust list` / `trust show <id>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16) Inspect and prune the LOCAL trust store of pinned peer messaging keys. Never contacts the bus, never pins, never prompts. Exit codes `0`/`2`/`3`/`8` (no new code; `8` = `client.ExitEmpty`) — see "`trust`" below. `trust add` is not implemented (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
 
-**There is no `agent-busctl keygen` and no `agent-busctl trust` subcommand.** `cmd/agent-busctl/root.go`
+**There is no `agent-busctl keygen`. CORRECTED 2026-11-16 (`PLUGIN-56`): `agent-busctl trust list|show|remove` now exist (`trust add`, i.e. pinning, is still `PLUGIN-62`), and `commands()` in `cmd/agent-busctl/root.go` registers twenty-two commands (the twenty-one below plus `trust`).** The text below is the earlier record. `cmd/agent-busctl/root.go`
 registers **twenty-one** commands as of 2026-11-16 (`CRYPTO-4`): the nineteen counted below, plus
 `wake-senders` (`PLUGIN-44`, missing from this count before) and `key-bundle`. The earlier count of
 nineteen read: the sixteen commands with rows above (eleven before `ack-status`,
@@ -3365,6 +3366,38 @@ is never fetched from the bus.
 Embedding API (`client/keybundle.go`): `Client.FetchKeyBundle`, `KeyBundle`,
 `MessagingKeyFingerprint`, `KeyBundleExitCode`, `ErrKeyBundleInvalid`, `ErrKeyBundlePinMismatch`,
 `ErrNoBusSigningKey`, `ExitKeyBundleInvalid` (15), `ExitKeyBundlePinMismatch` (16).
+
+### `trust`: list, show and remove pinned peer keys (`PLUGIN-56`, 2026-11-16)
+
+```
+agent-busctl trust list [--json]
+agent-busctl trust show <bus-id>.<agent-id> [--json]
+agent-busctl trust remove <bus-id>.<agent-id> [--json]
+```
+
+Local only: no HTTP call, no session, no prompt, and nothing here creates a pin (`trust add` is
+`PLUGIN-62`; it currently exits `2`, "unknown subcommand"). The store is `trusted-keys/<agent-id>.pub`
+under the credential store directory (`client/keyring.go`). The fingerprint is
+`client.MessagingKeyFingerprint` (lowercase hex SHA-256 of the raw 32-byte key), the value
+`key-bundle` prints. `remove` is idempotent. `store-guard.sh` (`PLUGIN-27`) refuses a model-run
+`trust add` and allows `list`/`show`/`remove`.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | ok (`remove` also when nothing was pinned: `removed` is `false`) |
+| `2` | usage: unqualified id, wrong argument count, unknown subcommand |
+| `3` | the trust store cannot be read or written, or the pinned key file is damaged (`show`) |
+| `8` | nothing to report: no pin for that id (`show`) or no pins at all (`list`) |
+
+No exit code was reserved for this command; `8` is `client.ExitEmpty`.
+
+Embedding API: `DirKeyRing.Remove(agentID) (TrustedKey, existed bool, error)` renames `<id>.pub` to
+a random `.removing-<16 hex>` name in the same directory, reads it the way `MessagingKey` reads a pin
+(follows a symlink, regular file, at most 4 KiB) to report the removed key, deletes it (a symlink is
+removed, not its target), then fsyncs the trust-store directory. A crash between rename and delete
+leaves a `.removing-*` file that is never read as a pin. An absent pin returns `existed=false` and a nil
+error; an unqualified or traversal id returns `KindUsage` and touches nothing. `Client.UntrustPeer`
+wraps it and refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`.
 
 ### Signed sends: `agent-busctl send` makes TWO calls (SIGN-2/SIGN-6, 2026-08-07)
 
@@ -3897,6 +3930,7 @@ No code changes meaning; some commands give one a more specific sense:
 | `leave` | (added 2026-08-22, `AUTH-4`) `agent_id`, `server_notified` (always `true` — the opposite of `logout`'s), `already_left`, `sessions_dropped`, `locally_removed` (array of agent ids), `current_agent_id` |
 | `pin` (`list`/`add`/`remove`) | `agent_id`, `bus_url`, `bus_fingerprints` (array, **never null** — an empty accept-set prints `[]`), `max_bus_fingerprints` (int, `client.MaxBusPins`). See "Certificate pinning" above. |
 | `key-bundle` | (`CRYPTO-4`, 2026-11-16) `ok`, `agent_id`, `messaging_public_key` (base64), `fingerprint` (lowercase hex SHA-256 of the raw 32-byte key), `key_epoch` (enrolment epoch, Unix ms), `issued_at`, `not_after`, `pinned` (bool: the same key is already pinned locally). Failures 15/16 write the standard `{"ok":false,"error","remedy","exit_code"}` object to stdout with `exit_code` 15 or 16. |
+| `trust` | (`PLUGIN-56`, 2026-11-16) `list`: `{"ok":true,"trusted":[{"agent_id","public_key","fingerprint","damaged"}]}` sorted by `agent_id`. `show`: `{"ok":true,"agent_id","public_key","fingerprint","damaged":false,"pinned":true}`. `remove`: `{"ok":true,"agent_id","removed","public_key","fingerprint","damaged"}` (`public_key`/`fingerprint` are `""` when nothing was pinned or the pin was damaged). Failures use the standard `{"ok":false,...,"kind","exit_code"}` object. |
 | `pin bootstrap` | Same fields as `pin`, plus `client_cert_fingerprint`, `bound_at`, `already_bound`, `idempotency_key`. |
 | `agents` | `agents` (array of `agent_id`/`bus_id`/`name`/`enrolled_at`), `count`, `ok` |
 | `send`, `broadcast` | `message_id`, `seq`, `from`, `broadcast`, `to`, `sent_at`, `content_sha256`, `replayed`, `idempotency_key`, `ok` |
@@ -4334,7 +4368,7 @@ Both private halves live in the same `0600` `identities.json` inside the `0700` 
 Splitting them is invariant 3's separation of concerns, not bookkeeping: the bus must be able to
 authenticate an agent without being able to speak as it. **Both public keys are now registered with
 the bus at enrolment** (`RELAY-13`, 2026-08-08) — only the private halves stay local — and the
-remaining gap was that nothing served the MESSAGING one back. **CORRECTED 2026-11-16 (`CRYPTO-4`):** `GET /v1/keys/bundle` and `agent-busctl key-bundle` now serve it, attested by the bus signing key. Still true: nothing verifies message signatures automatically and there is no `trust` subcommand.
+remaining gap was that nothing served the MESSAGING one back. **CORRECTED 2026-11-16 (`CRYPTO-4`):** `GET /v1/keys/bundle` and `agent-busctl key-bundle` now serve it, attested by the bus signing key. Still true: nothing verifies message signatures automatically and there is no `trust add` (pinning). **CORRECTED 2026-11-16 (`PLUGIN-56`):** `agent-busctl trust list|show|remove` now exist; pinning (`trust add`) is still `PLUGIN-62`.
 
 **Which field goes where.** The seed and the wire field are different values and are easy to
 conflate:

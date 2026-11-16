@@ -261,6 +261,7 @@ func commands() []command {
 		ackCommand(),
 		artifactCommand(),
 		keyBundleCommand(),
+		trustCommand(),
 	}
 }
 

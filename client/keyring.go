@@ -2,7 +2,9 @@ package client
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -258,6 +260,89 @@ func (r *DirKeyRing) List() ([]TrustedKey, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].AgentID < out[j].AgentID })
 	return out, nil
+}
+
+// Remove deletes the pin for agentID and reports what was pinned (PLUGIN-56).
+//
+// existed is false, with a nil error, when no pin was held: removing an absent
+// pin is the same end state, so a retry is not an error. removed.PublicKey is
+// "" when the file existed but did not hold a decodable key; it is removed
+// anyway, because a damaged pin cannot be used and removing it is the
+// remedy.
+//
+// The file is first RENAMED to a random, short, dot-prefixed name in the same
+// directory (".removing-<16 hex>"), outside the ".pub" namespace, and only then
+// read and deleted. The rename is atomic and the name is unique per call, so
+// the key reported is the key this call actually removed, even if a concurrent
+// Trust or Remove runs between the steps. The short name also means any pin
+// that Trust could create can be removed (a suffix on a long id could exceed
+// the 255-byte filename limit). A crash between rename and delete leaves a
+// ".removing-*" file that is never read as a pin. The directory is fsynced
+// after the delete so a crash cannot bring a revoked pin back.
+//
+// The staged file is read by following a symlink, as MessagingKey does, so
+// `trust remove` reports the same fingerprint `trust show` printed. It is
+// stricter than MessagingKey: only a regular file of at most
+// maxTrustedKeyFileBytes is read; anything else is reported as damaged.
+// os.Remove deletes only the link.
+//
+// agentID is validated by path() first; an unqualified or traversal id is a
+// usage error and nothing is touched.
+func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, err error) {
+	if r == nil || r.dir == "" {
+		return TrustedKey{}, false, newError(KindConfig, "trust", "no trust store directory", "pass --identity <dir> or set "+EnvIdentityDir)
+	}
+	path, err := r.path(agentID)
+	if err != nil {
+		return TrustedKey{}, false, err
+	}
+	removed = TrustedKey{AgentID: agentID}
+	var nonce [8]byte
+	if _, rerr := rand.Read(nonce[:]); rerr != nil {
+		return TrustedKey{}, false, wrapError(KindInternal, "trust", "cannot generate a staging name", "re-run the command", rerr)
+	}
+	staging := filepath.Join(r.dir, ".removing-"+hex.EncodeToString(nonce[:]))
+	if rerr := os.Rename(path, staging); rerr != nil {
+		if errors.Is(rerr, fs.ErrNotExist) {
+			return removed, false, nil
+		}
+		return TrustedKey{}, false, wrapError(KindConfig, "trust", "cannot remove the trust store entry for "+safeText(agentID, 60),
+			"check the trust store directory is writable", rerr)
+	}
+	// Read as MessagingKey does: follow a symlink, regular file only, size
+	// bounded. Anything else is reported as damaged and deleted.
+	if info, lerr := os.Stat(staging); lerr == nil && info.Mode().IsRegular() && info.Size() <= maxTrustedKeyFileBytes {
+		if raw, rerr := os.ReadFile(staging); rerr == nil {
+			if pub, derr := decodeMessagingPublicKey(strings.TrimSpace(string(raw))); derr == nil {
+				removed.PublicKey = base64.StdEncoding.EncodeToString(pub)
+			}
+		}
+	}
+	if derr := os.Remove(staging); derr != nil && !errors.Is(derr, fs.ErrNotExist) {
+		return TrustedKey{}, false, wrapError(KindConfig, "trust", "the trust store entry for "+safeText(agentID, 60)+" was moved aside but could not be deleted: "+staging,
+			"delete that file by hand; it is no longer read as a pin", derr)
+	}
+	if serr := syncTrustDir(r.dir); serr != nil {
+		return TrustedKey{}, false, wrapError(KindConfig, "trust", "removed the trust store entry for "+safeText(agentID, 60)+" but could not flush the directory",
+			"check for a full or read-only filesystem, then re-run; removal is idempotent", serr)
+	}
+	return removed, true, nil
+}
+
+// syncTrustDir fsyncs a directory so a rename or unlink in it is durable. It
+// is separate from clientcert.go's syncDir because that one labels its errors
+// as client-cert failures.
+func syncTrustDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	serr := d.Sync()
+	cerr := d.Close()
+	if serr != nil {
+		return serr
+	}
+	return cerr
 }
 
 // path maps a fully-qualified agent id to its file, refusing anything that is

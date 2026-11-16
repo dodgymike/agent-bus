@@ -11984,3 +11984,49 @@ PLUGIN-72 for the old-guard RED run and the new-guard GREEN run.
 ## 2026-11-16 — PLUGIN-54: whoami reads the stored messaging key, never mints one
 
 `whoami` reports `messaging_key_fingerprint` by reading the credential via `Store.Resolve` and `Credential.MessagingPublicKey` (read-only), then `client.MessagingKeyFingerprint` from `client/keybundle.go` (CRYPTO-4). `Client.MessagingPublicKey` and `Store.EnsureMessagingKey` mint on first use and are not called. No new fingerprint implementation and no change under `client/`. A credential with no key yields `""` (JSON) / `none` (human). Invariants 2, 7, 9 read; no new crypto.
+
+## 2026-11-16 — PLUGIN-56: `trust list|show|remove`
+
+Context: `agent-busctl trust list | show <id> | remove <id>` inspect and prune the local trust store.
+Pinning (`trust add`) is `PLUGIN-62` and is not part of this change.
+
+- **Exit 8 is reused, no code reserved.** `show` of an unpinned id and `list` of an empty store exit
+  `8` (`client.ExitEmpty`, "succeeded with nothing to report"), consistent with `agents` and
+  `whoami --all`. `trust show` for an unpinned id is therefore distinguishable from a damaged store
+  (exit `3`).
+- **`remove` is idempotent.** An absent pin exits `0` with `removed: false`, so a retry after a crash
+  or a lost response is safe.
+- **Rename, then read, then delete.** `DirKeyRing.Remove` renames `<id>.pub` to a random
+  `.removing-<16 hex>` name in the same directory (CORRECTED after security review: a fixed
+  `<id>.pub.removing` suffix exceeded the 255-byte filename limit for ids of 243-251 bytes, and two
+  concurrent removes could share it),
+  reads that file, then deletes it. The fingerprint reported is therefore the key that was actually
+  removed, even if a concurrent `Trust` replaces the pin between the read and the delete. The
+  trust-store directory is fsynced after the delete so a crash cannot bring back a revoked pin.
+- **Damaged pins are listed and removable.** A pin file with no valid key is shown as `damaged` in
+  `list` and can be removed, so a corrupt file does not block revoking or re-pinning.
+- **`show` reads through `Client.Config().KeyRing`.** No new client getter was added.
+- **No auto-approve path.** None of these subcommands creates a pin or prompts, consistent with the
+  2026-11-15 "Sender trust" constraint that a key is pinned only after a human approves its
+  fingerprint.
+- **A symlinked pin is read the way `MessagingKey` reads it.** `Remove` follows the link to report
+  the fingerprint (bounded to 4 KiB, regular file only), so `trust remove` reports the same
+  fingerprint `trust show` printed; `os.Remove` deletes the link, never its target.
+- **A pin is not enforced on received messages today.** The read path does not call
+  `verifySignedMessage` (`client/messages.go`, `Batch.Messages`), so `trust remove` does not stop or
+  filter a peer's messages. The help text and `AGENT_PROTOCOL.md` say so, so that an agent does not
+  run `trust remove` expecting it to block a sender.
+
+### Residual risk (added after security review)
+
+- **A model can run `trust remove`, and that weakens the key-change safeguard.** PLUGIN-27's
+  `store-guard.sh` denies only a model-run `trust add`. Text injected through a message could lead a
+  model to remove a peer's pin. With the pin gone, a later human approval of that peer is presented as
+  a first contact, not a key change, which bypasses two 2026-11-15 safeguards ("`trust add` never
+  replaces a different pinned key"; "a key change is shown to the user differently from a first
+  contact") if a malicious bus then serves a different key. It does not let anything pin a key:
+  pinning still needs the user-run `trust add`, which does not exist yet. Accepted for this change
+  because `trust add` is not shipped. Before `PLUGIN-62` ships, one or both of these must hold: the
+  removed pin's fingerprint is recorded so a re-pin after removal is shown as a key change, or
+  store-guard denies a model-run `trust remove`. Tracked as a follow-up task linked to `PLUGIN-62`.
+  `AGENT_PROTOCOL.md` tells agents not to run `trust remove` because a message asked them to.

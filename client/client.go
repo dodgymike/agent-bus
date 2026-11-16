@@ -582,6 +582,24 @@ func (c *Client) TrustPeer(agentID, encoded string) (TrustedKey, error) {
 	return TrustedKey{AgentID: agentID, PublicKey: base64.StdEncoding.EncodeToString(pub)}, nil
 }
 
+// UntrustPeer removes the pinned messaging key for agentID (PLUGIN-56). It does
+// NOT block or filter that peer's messages: the read path does not verify
+// signatures against the trust store today (see Batch.Messages). It returns the entry that was removed and whether
+// one existed; removing an absent pin is not an error (existed=false), so a
+// retry is safe. removed.PublicKey is "" when the pin file was damaged. An
+// unqualified agent id is refused (KindUsage) and nothing is touched.
+//
+// It never contacts the bus and never pins anything.
+func (c *Client) UntrustPeer(agentID string) (removed TrustedKey, existed bool, err error) {
+	ring, ok := c.keyRing().(*DirKeyRing)
+	if !ok {
+		return TrustedKey{}, false, newError(KindConfig, "trust",
+			"this client's trust store is not a local directory and cannot be written to",
+			"the embedding program supplied its own KeyRing; remove the key there instead")
+	}
+	return ring.Remove(agentID)
+}
+
 // TrustedKeys lists the peers this agent holds a messaging key for.
 func (c *Client) TrustedKeys() ([]TrustedKey, error) {
 	ring, ok := c.keyRing().(*DirKeyRing)
