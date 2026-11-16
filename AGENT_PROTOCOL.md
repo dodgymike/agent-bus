@@ -4037,10 +4037,16 @@ What the plugin runs, and where each part is documented:
 - **Stop hook and monitor wake:** the Stop event and [`watch --signal`](#wake-signal-for-an-idle-session-watch---signal-plugin-23)
   share one wake budget. Both are off until [`wake-senders add`](#choosing-who-can-wake-you-agent-busctl-wake-senders-plugin-44)
   names a sender. A wake carries a count and sender ids, never a body.
-- **Related commands (no hook or skill runs them):** [`key-bundle`](#verifying-another-agents-messaging-key-agent-busctl-key-bundle-crypto-4-2026-11-16)
-  and [`trust`](#inspecting-and-removing-trusted-peer-keys-agent-busctl-trust-plugin-56-2026-11-16).
-- **Skills:** `/agent-bus:join`, `/agent-bus:send`, `/agent-bus:inbox`, and a protocol skill with the
-  rules for handling peer content. `/agent-bus:send` runs through the normal permission prompt.
+- **Related commands (no hook runs them; only `/agent-bus:trust` runs `trust show`):** [`key-bundle`](#verifying-another-agents-messaging-key-agent-busctl-key-bundle-crypto-4-2026-11-16)
+  and [`trust`](#inspecting-adding-and-removing-trusted-peer-keys-agent-busctl-trust-plugin-56-plugin-62-2026-11-16).
+- **Skills:** `/agent-bus:join`, `/agent-bus:send`, `/agent-bus:inbox`, `/agent-bus:trust`, and a
+  protocol skill with the rules for handling peer content. `/agent-bus:send` runs through the normal
+  permission prompt. `/agent-bus:trust <bus-id>.<agent-id> [fingerprint]` (`PLUGIN-68`) runs
+  `trust show`, asks you to compare the bus-attested fingerprint with the peer's owner out of band
+  (the owner's `whoami` `messaging_key_fingerprint`), and PRINTS the `trust add` command for you to
+  type yourself with the `!` prefix. It never runs `trust add`: the store guard refuses a model-run
+  `trust add`, and approving a key is the user's act. The fingerprint in the printed command is your
+  second argument, or a placeholder; never the bus's value.
 
 Limits, stated plainly:
 

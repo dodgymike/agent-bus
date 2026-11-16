@@ -235,6 +235,8 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			"skills/join/SKILL.md":  true,
 			"skills/send/SKILL.md":  true,
 			"skills/inbox/SKILL.md": true,
+			// PLUGIN-68: /agent-bus:trust, pinned by TestPluginTrustSkill.
+			"skills/trust/SKILL.md": true,
 			// PLUGIN-15: hooks, pinned by hooks_test.go.
 			"hooks/hooks.json": true,
 			"hooks/env.sh":     true,
