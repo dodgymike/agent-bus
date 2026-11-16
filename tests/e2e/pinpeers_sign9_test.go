@@ -16,8 +16,11 @@ import (
 // It reads the sender's key from the sender's OWN credential store, which is
 // this test's out-of-band channel, and pins it with DirKeyRing.PinIfAbsent,
 // the primitive `agent-busctl trust add` uses. The CLI is not used here
-// because `trust add` refuses a sender on another bus (a bus attests only its
-// own agents), and the cross-bus fixtures need exactly that. The same-bus
+// because `trust add <id> --fingerprint` refuses a sender on another bus (a
+// bus attests only its own agents); a sender on another bus is pinned from the
+// CLI with `trust add <id> --public-key <b64> --fingerprint <hex>`
+// (SIGN-9-FU-XBUS-PIN), which TestCrossBusPinEndToEnd exercises. This helper
+// pins directly so the fixtures need no CLI process. The same-bus
 // CLI path is exercised by cmd/agent-busctl TestReceiveVerificationCompiledCLI.
 func pinPeers(t *testing.T, reader agent, senders ...agent) {
 	t.Helper()

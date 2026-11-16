@@ -11270,3 +11270,9 @@ both LOWs fixed; re-verification PASS. Documentation (sonnet) ran. No tier skipp
   (4 entries, want 3), PASS after (`proof-check` verdict=PASS). `go test -race ./cmd/agent-bus-tui` ok.
 - Skipped: none by tier; gate results recorded in the task journal.
 - Documentation tier: no separate agent run. `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` do not mention TUI dedupe; the only doc change is the DECISIONS.md entry above. Reviewer PASS, security PASS (opus).
+
+## 2026-11-16 — SIGN-9-FU-XBUS-PIN-EQUALFOLD (feature-runner)
+
+- Changed `client/client.go` (`TrustPeerByFingerprint` early check uses `strings.EqualFold`), `cmd/agent-busctl/trust.go` (`trust show` unpinned cross-bus message), comment in `tests/e2e/pinpeers_sign9_test.go`, `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`.
+- Tests: `TestTrustPeerByFingerprintBusIDCaseInsensitive` (client; RED before fix, then `proof-check` PASS), `TestTrustShowUnpinnedCrossBusNamesPublicKeyRoute` (cmd/agent-busctl).
+- Skipped: none by tier. Documentation: done by the same agent in the listed files.

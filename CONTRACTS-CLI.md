@@ -3412,7 +3412,7 @@ malformed `--fingerprint`, `--fingerprint` on another subcommand, a bad id) exit
 always `""` for a pinned id, which is not fetched) and `bus_fingerprint_error` (the reason). A removed
 id exits `0` as before, plus these fields. A never-pinned, never-removed id exits `0` with
 `pinned:false` and `bus_fingerprint` when the bundle verified, otherwise exit `8` with the reason in
-the error message. `show` never pins and does not fail on a bad bundle (it shows the error string; no
+the error message. An unpinned id on another bus (letter case ignored when comparing the bus half with this identity's bus) exits `8` without a request; the message says a bus does not attest other buses' agents and the remedy names `trust add <id> --public-key <base64> --fingerprint <hex>` (`SIGN-9-FU-XBUS-PIN`). `show` never pins and does not fail on a bad bundle (it shows the error string; no
 unverified fingerprint is shown).
 
 **Tombstone (2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`).** `remove` records the removed key in

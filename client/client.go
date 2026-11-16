@@ -720,7 +720,11 @@ func (c *Client) TrustPeerByFingerprint(ctx context.Context, agentID, fingerprin
 	// A bus attests only its own agents, so an agent on another bus has no
 	// bus-attested key. Say so here, with the remedy that works
 	// (SIGN-9-FU-XBUS-PIN), before FetchKeyBundle refuses it less helpfully.
-	if cred, cerr := c.credential(); cerr == nil && subjectBus != cred.BusID {
+	// Letter case is ignored, as in TrustPeerByKey (trustkey.go): a
+	// mixed-case spelling of this identity's own bus is not another bus, and
+	// must not be sent to the --public-key route, which refuses same-bus ids.
+	// qualifyingBusID above already rejected a malformed id.
+	if cred, cerr := c.credential(); cerr == nil && !strings.EqualFold(subjectBus, cred.BusID) {
 		return PeerTrustResult{}, newError(KindUsage, op,
 			"agent "+id+" is on bus "+safeText(subjectBus, 60)+", not on "+cred.BusID+", and a bus attests only its own agents",
 			"ask the agent's owner for both values from their `agent-busctl whoami` (messaging_public_key and messaging_key_fingerprint), then run `agent-busctl trust add "+id+" --public-key <base64> --fingerprint <hex>`")

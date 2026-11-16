@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
 	"github.com/dodgymike/agent-bus/client"
 )
@@ -423,6 +424,16 @@ func trustShow(ctx context.Context, env *cliEnv, c *client.Client, agentID strin
 					fmt.Fprintf(w, "NOT PINNED    no key is pinned and none was removed\n")
 					fmt.Fprintf(w, "%s\n", busFingerprintLine(busFP, ""))
 				})
+			}
+			if id, ierr := c.Identity(); ierr == nil {
+				if sub, _, ok := strings.Cut(agentID, "."); ok && !strings.EqualFold(sub, id.BusID) {
+					return &client.Error{
+						Kind:    client.KindEmpty,
+						Op:      "trust",
+						Message: "no messaging key is pinned for " + client.TerminalSafe(agentID, false) + ", and none can be obtained from the bus: this agent is on bus " + client.TerminalSafe(sub, false) + ", not on " + client.TerminalSafe(id.BusID, false) + ", and a bus does not attest the agents of other buses",
+						Remedy:  "ask the agent's owner for messaging_public_key and messaging_key_fingerprint from their `agent-busctl whoami`, then run `agent-busctl trust add " + client.TerminalSafe(agentID, false) + " --public-key <base64> --fingerprint <hex>`",
+					}
+				}
 			}
 			return &client.Error{
 				Kind:    client.KindEmpty,

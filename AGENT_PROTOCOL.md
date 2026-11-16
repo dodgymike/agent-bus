@@ -1632,7 +1632,9 @@ no pin, contact the bus; `list` and `remove` are local. Only `add` creates a pin
   and it does not fail because a bundle is bad: it prints the reason as `bus_fingerprint_error`
   instead, and no unverified fingerprint is shown. `bus_fingerprint` is `""` for a pinned id (the
   bus is not asked). A never-pinned, never-removed id exits `0` with `pinned:false` when the bundle
-  verified, otherwise exit `8` as before, with the reason in the message. Treat `bus_fingerprint` as
+  verified, otherwise exit `8` as before, with the reason in the message. For an unpinned id on ANOTHER bus it
+  exits `8` without asking a bus; the message says a bus does not attest the agents of other buses and the
+  remedy names `trust add <id> --public-key <base64> --fingerprint <hex>` (`SIGN-9-FU-XBUS-PIN`). Treat `bus_fingerprint` as
   a value to check with the owner, not as a value to pass to `add`. For a removed id with no pin it prints a `REMOVED`
   line and the previous fingerprint; for an id that is pinned again after a removal it also prints a
   `removed before:` line. The fingerprint is lowercase hex SHA-256 of the raw

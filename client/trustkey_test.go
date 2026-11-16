@@ -271,3 +271,40 @@ func TestCrossBusPinFileIsOrdinaryPin(t *testing.T) {
 		t.Fatalf("TrustedKeys %v err %v", keys, err)
 	}
 }
+
+// TestTrustPeerByFingerprintBusIDCaseInsensitive: the early own-bus/cross-bus
+// check ignores letter case, so a mixed-case spelling of the identity's own
+// bus is not told to use --public-key (which would then refuse it as same-bus).
+// A malformed id is still refused as usage.
+func TestTrustPeerByFingerprintBusIDCaseInsensitive(t *testing.T) {
+	pub, _ := stubSenderKey(xbusSameBusPeer)
+	fp := MessagingKeyFingerprint(pub)
+
+	t.Run("mixed-case own bus gets no cross-bus remedy", func(t *testing.T) {
+		_, c, ring := xbusClient(t, nil)
+		_, err := c.TrustPeerByFingerprint(context.Background(), "BUS-X.peer-2", fp)
+		var ce *Error
+		if errors.As(err, &ce) && (strings.Contains(ce.Remedy, "--public-key") || strings.Contains(ce.Message, "a bus attests only its own agents")) {
+			t.Fatalf("own-bus id in other case got the cross-bus remedy: %v", err)
+		}
+		xbusAssertNothingPinned(t, ring)
+	})
+
+	t.Run("real other bus still gets the cross-bus remedy", func(t *testing.T) {
+		_, c, _ := xbusClient(t, nil)
+		_, err := c.TrustPeerByFingerprint(context.Background(), xbusRemotePeer, fp)
+		var ce *Error
+		if ExitCode(err) != ExitUsage || !errors.As(err, &ce) || !strings.Contains(ce.Remedy, "--public-key") {
+			t.Fatalf("err %v, want usage naming --public-key", err)
+		}
+	})
+
+	t.Run("malformed id is still usage", func(t *testing.T) {
+		_, c, _ := xbusClient(t, nil)
+		for _, bad := range []string{"BUS-X", "BUS X.peer", " BUS-X.peer", "BUS-X."} {
+			if _, err := c.TrustPeerByFingerprint(context.Background(), bad, fp); ExitCode(err) != ExitUsage {
+				t.Errorf("%q: err %v, want usage", bad, err)
+			}
+		}
+	})
+}

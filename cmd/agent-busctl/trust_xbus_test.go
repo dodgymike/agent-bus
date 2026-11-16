@@ -293,3 +293,25 @@ func seedStore(t *testing.T, agentID, busID, msgSeed string) string {
 	}
 	return dir
 }
+
+// TestTrustShowUnpinnedCrossBusNamesPublicKeyRoute: `trust show` of an
+// unpinned id on another bus says the bus does not attest other buses' agents
+// and names the --public-key route, not a bare "unavailable".
+func TestTrustShowUnpinnedCrossBusNamesPublicKeyRoute(t *testing.T) {
+	busPub, busPriv := kbCLIKey(t)
+	msgPub, _ := kbCLIKey(t)
+	bus := kbCLIBus(t, base64.StdEncoding.EncodeToString(busPub), busPriv, msgPub)
+	res := bus.run(t, "", false, false, "trust", "show", xbusCLIPeer, "--json")
+	if res.Code != client.ExitEmpty {
+		t.Fatalf("exit %d, want 8; %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	m := trustDecode(t, res.Stdout)
+	msg, _ := m["error"].(string)
+	rem, _ := m["remedy"].(string)
+	if !strings.Contains(msg, "does not attest the agents of other buses") || !strings.Contains(rem, "--public-key") {
+		t.Fatalf("message %q remedy %q (all %v)", msg, rem, m)
+	}
+	if n := len(bus.calls(keyBundleRoute)); n != 0 {
+		t.Fatalf("%d key-bundle requests for a cross-bus id", n)
+	}
+}

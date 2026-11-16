@@ -13008,3 +13008,17 @@ passes on HEAD because (b) changes no code; RED was observed against the two mut
   cursor. No disconnect (invariant 10). Docs: `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` do not
   mention TUI dedupe, so they are unchanged.
 - **Invariants read.** 1, 10.
+
+## 2026-11-16 — SIGN-9-FU-XBUS-PIN-EQUALFOLD: bus-id comparison in `TrustPeerByFingerprint`; `trust show` cross-bus message
+
+- `Client.TrustPeerByFingerprint` now compares the id's bus half with this identity's bus using
+  `strings.EqualFold`, as `TrustPeerByKey` does (`client/trustkey.go`). Before, an own-bus id in
+  another letter case (`BUS-X.peer` for `bus-x`) was told to use `--public-key`, which then refuses it
+  as same-bus. The id is still validated by `qualifyingBusID` first, so a malformed id is still exit `2`.
+  No other id validation changed (invariant 2).
+- `trust show` of an unpinned id on another bus exits `8` without a request. The message says a bus
+  does not attest the agents of other buses; the remedy names `trust add <id> --public-key <base64> --fingerprint <hex>`.
+- Known remaining gap, outside this task's files: `FetchKeyBundle` (`client/keybundle.go`) still compares
+  with `!=`, so a mixed-case own-bus id passes the early check and is then refused there as another bus.
+  It is still a usage error and nothing is pinned.
+- The stale comment in `tests/e2e/pinpeers_sign9_test.go` is corrected.
