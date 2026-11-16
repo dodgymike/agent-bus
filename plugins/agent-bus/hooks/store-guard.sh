@@ -28,7 +28,9 @@
 #     quoted), or
 #     `agent-busctl ... wake-senders add|remove` (the verb directly after
 #     `wake-senders`; the CLI refuses a flag between them).
-#     `wake-senders list` is allowed.
+#     `wake-senders list` is allowed. These four are matched as written and
+#     then with shell quotes and backslashes removed per word (shnorm), so a
+#     quoted, empty-quote-split or backslash-escaped word is also denied.
 #   - Read, Edit, MultiEdit, Write, NotebookEdit, Grep: deny when the path
 #     argument (file_path, notebook_path, path, glob) is in the store.
 #   - The literal values of XDG_CONFIG_HOME and AGENT_BUS_IDENTITY are also
@@ -143,6 +145,63 @@ function joinparts(   i, j, n) {
 	}
 	return part[1]
 }
+# shq: the command has a quote or a backslash, so shnorm may change it.
+function shq(c) {
+	return index(c, "\"") || index(c, sprintf("%c", 39)) || index(c, "\\")
+}
+# shnorm removes the shell quoting that the text match cannot see through
+# (PLUGIN-70-FU-GUARD-SHELL-QUOTING): a quoted word ("trust", "wake-senders"),
+# an empty-quote split (a""dd, tr""ust, or the same with single quotes) and a
+# backslash escape (\add, tr\ust).
+# A backslash-newline is removed, as the shell does. Whitespace runs collapse
+# to one space and the command is split into words on that space. In each word
+# that holds a quote or a backslash: an escaped backslash or an escaped quote
+# becomes "_", as does a final backslash (it escapes the space after it, which
+# joins two words). The shell keeps a literal character there, so the word is
+# not a command name; "_" counts as part of a word in the verb boundary test
+# and is in none of the names matched. Then, if the word holds an even number
+# of each quote character, every quote and backslash in it is removed. A word
+# with an odd
+# count is part of a quoted string that spans a space, such as a message body
+# "trust add x", which is one argument and not a command; it is left as it is.
+# Separators ; & | are never added or removed, so the split in trust_verb and
+# wake_senders is the same. Not handled, and out of reach of a text match: a
+# variable ($x), a command substitution, ANSI-C $-quoting, a glob, a
+# script file written first and run second.
+# Cost: one split, a constant number of gsub per word, and a pairwise join, so
+# it stays linear on a long command.
+function shnorm(c,   sq, n, i, w, wd, ndq, nsq) {
+	sq = sprintf("%c", 39)
+	gsub(/\\\n/, "", c)
+	gsub(/[[:space:]]+/, " ", c)
+	n = split(c, wd, " ")
+	for (i = 1; i <= n; i++) {
+		w = wd[i]
+		if (index(w, "\"") == 0 && index(w, sq) == 0 && index(w, "\\") == 0) continue
+		gsub(/\\\\/, "_", w)
+		gsub(/\\["\047]/, "_", w)
+		sub(/\\$/, "_", w)
+		ndq = gsub(/"/, "\"", w)
+		nsq = gsub(/\047/, sq, w)
+		if (ndq % 2 == 0 && nsq % 2 == 0) gsub(/["\047\\]/, "", w)
+		wd[i] = w
+	}
+	return joinwords(wd, n)
+}
+# joinwords joins w[1..n] with single spaces in pairwise rounds (see joinparts).
+function joinwords(w, n,   i, j) {
+	if (n == 0) return ""
+	while (n > 1) {
+		j = 0
+		for (i = 1; i <= n; i += 2) {
+			j++
+			if (i < n) w[j] = w[i] " " w[i + 1]
+			else w[j] = w[i]
+		}
+		n = j
+	}
+	return w[1]
+}
 # trust_verb: `agent-busctl ... trust <verb>`, verb "add" (PLUGIN-27) or
 # "remove" (PLUGIN-56-FU-REMOVE-DOWNGRADE; a removed pin turns a later key
 # change into what looks like a first contact). Whitespace runs collapse to
@@ -176,6 +235,13 @@ function trust_verb(c, verb,   q, re, n, i, s, seg) {
 }
 function trust_add(c) { return trust_verb(c, "add") }
 function trust_remove(c) { return trust_verb(c, "remove") }
+# cli_verdict: "trust", "untrust", "wake", "unwake" or "" for one form of the
+# command.
+function cli_verdict(c) {
+	if (trust_add(c)) return "trust"
+	if (trust_remove(c)) return "untrust"
+	return wake_senders(c)
+}
 # wake_senders: `agent-busctl ... wake-senders <verb>` in the same forms as
 # trust_add (PLUGIN-70-FU-GUARD-WAKE-SENDERS). The verb must come directly
 # after `wake-senders`, as for `trust`: the CLI refuses any flag (or --)
@@ -264,11 +330,16 @@ END {
 	t = val["tool_name"]
 	if (t == "Bash" || t == "PowerShell") {
 		c = val["tool_input.command"]
-		if (trust_add(c)) { print "trust"; exit }
-		if (trust_remove(c)) { print "untrust"; exit }
-		w = wake_senders(c)
+		# Every check on the command as written runs first, in the order
+		# used before shnorm existed, so each command denied then is denied
+		# now with the same reason. Only then (when the command has a quote
+		# or a backslash) are the trust and wake-senders checks run again on
+		# its shell-normalised form.
+		w = cli_verdict(c)
 		if (w != "") { print w; exit }
 		if (store_cmd(c)) { print "store"; exit }
+		if (shq(c)) w = cli_verdict(shnorm(c))
+		if (w != "") { print w; exit }
 	} else if (t == "Read" || t == "Edit" || t == "MultiEdit" || t == "Write" || t == "NotebookEdit" || t == "Grep") {
 		if (store_path(val["tool_input.file_path"]) || store_path(val["tool_input.notebook_path"]) || store_path(val["tool_input.path"]) || store_path(val["tool_input.glob"])) { print "store"; exit }
 	}

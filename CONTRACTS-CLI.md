@@ -3389,16 +3389,18 @@ model-run `trust add` form (checked for `PLUGIN-62`: the plain form, `--json` be
 `add` and `remove` must come directly after `trust`: a flag or `--` between them (`trust --json add …`,
 `trust --fingerprint <hex> add …`, `trust --json remove …`) is exit `2` before any request, so every
 accepted form contains the text the hook matches (`PLUGIN-62` security review). This is best-effort text matching:
-`agent-busctl "trust" remove`, a variable or a script bypasses it.
+a quoted subcommand (`agent-busctl "trust" remove`) is denied since `PLUGIN-70-FU-GUARD-SHELL-QUOTING`, but a
+variable or a script bypasses it.
 
-**Store guard deny list (`store-guard.sh`, `PLUGIN-27`, `PLUGIN-56-FU-REMOVE-DOWNGRADE`, `PLUGIN-70-FU-GUARD-WAKE-SENDERS`, `PLUGIN-70-FU-GUARD-TRUST-LINEAR`).**
+**Store guard deny list (`store-guard.sh`, `PLUGIN-27`, `PLUGIN-56-FU-REMOVE-DOWNGRADE`, `PLUGIN-70-FU-GUARD-WAKE-SENDERS`, `PLUGIN-70-FU-GUARD-TRUST-LINEAR`, `PLUGIN-70-FU-GUARD-SHELL-QUOTING`).**
 - model-run `trust add`, including a quoted verb (`trust "add"`, `trust 'add'`)
 - model-run `trust remove`, including a quoted verb
 - model-run `wake-senders add`
 - model-run `wake-senders remove`
+- shell quoting, for all four above: a quoted command word (`"trust" add`, `'wake-senders' remove`), an empty-quote split (`a''dd`, `tr""ust`, `agent-b""usctl`) and a backslash escape (`\add`, `tr\ust`, a backslash-newline inside a word). Every check runs on the command as written first, in the earlier order, so every command denied as written is still denied with the same reason; only then are the trust and wake-senders checks run with that quoting removed. A word whose quotes do not pair up (part of a quoted string with a space in it, such as a message body `"trust add x"`) is not changed; an escaped space, an escaped backslash or an escaped quote keeps the word from matching. The normalisation is per word, not a shell parser: it can deny a command the shell would not run as the action (a word inside a longer quoted string, such as `'agent-busctl trust \remove x'`), and it removes a backslash in a PowerShell command too, where PowerShell keeps it
 - store path rules: Bash and PowerShell commands, and the path arguments of Read, Edit, MultiEdit, Write, NotebookEdit and Grep, that name the credential store (`identities.json`, `.config/agent-bus`, `Application Support/agent-bus`, `agent-bus/projects`, `$AGENT_BUS_IDENTITY`, `$XDG_CONFIG_HOME/agent-bus`)
 - allowed: `trust list`, `trust show`, `wake-senders list`
-- best-effort: the guard matches text and is not a security boundary. Known gaps, each asserted ALLOWED by a test: a quoted subcommand (`agent-busctl "trust" add`, `"wake-senders" add`), a variable that builds the command; a script file that runs the command is also not caught (no test row), a redirection between `wake-senders` and the verb, a PowerShell backtick line continuation, and a word the shell removes before the verb (a zsh `(N)` glob qualifier, a nullglob pattern). A flag between `wake-senders` and its verb is not matched by the guard; this CLI refuses it (exit `2`). A parse failure, a timeout or a crash allows the call (fails open).
+- best-effort: the guard matches text and is not a security boundary. Known gaps (not an exhaustive list), each asserted ALLOWED by a test: a variable that builds the command (`x=add; agent-busctl trust $x`), ANSI-C `$'...'` quoting, bash `$"..."` locale quoting, brace expansion (`trust {add,}`), a `;`, `&` or `|` inside a global flag value before the subcommand (`--bus 'https://h/#;' trust add`; the guard splits on those characters without regard to quotes), a command substitution (`$(echo add)`), a script file written by another tool (the Write content is not checked) and then run, a redirection between the subcommand (`trust` or `wake-senders`) and the verb, a PowerShell backtick line continuation, and a word the shell removes before the verb (a zsh `(N)` glob qualifier, a nullglob pattern). A flag between `wake-senders` and its verb is not matched by the guard; this CLI refuses it (exit `2`). A parse failure, a timeout or a crash allows the call (fails open).
 
 **`add` (`PLUGIN-62`, 2026-11-16).** `Client.TrustPeerByFingerprint`: `FetchKeyBundle` (verified under
 the invite's `bus_signing_public_key`, as in `key-bundle`), then an exact string compare of the

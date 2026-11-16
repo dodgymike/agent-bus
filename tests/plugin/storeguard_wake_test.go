@@ -77,8 +77,10 @@ func wakeGuardCases(verb string) []guardCase {
 		{name: "PowerShell stop-parsing token between", tool: "PowerShell", input: map[string]any{"command": cmd(`agent-busctl.exe wake-senders --% VERB bus-y.a`)}, deny: true},
 		{name: "PowerShell double dash between", tool: "PowerShell", input: map[string]any{"command": cmd(`agent-busctl.exe wake-senders -- VERB bus-y.a`)}, deny: true},
 
+		// Formerly a known gap; denied since PLUGIN-70-FU-GUARD-SHELL-QUOTING.
+		deny("quoted subcommand", `agent-busctl "wake-senders" VERB bus-y.a`),
+
 		// KNOWN GAPS — best-effort text match.
-		allow("known gap: quoted subcommand", `agent-busctl "wake-senders" VERB bus-y.a`),
 		allow("known gap: action in a variable", `a=VERB; agent-busctl wake-senders "$a" bus-y.a`),
 		// A glob that expands to no words (nullglob) is removed by the shell,
 		// so the CLI sees the verb first. Same class as the variable row.

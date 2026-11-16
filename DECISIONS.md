@@ -13575,3 +13575,64 @@ after `wake-senders` (WAKE-SENDERS-FLAG-ORDER follow-up). Doc plus test only; `s
 that paragraph only. RED before the edit (heading not found), PASS after.
 
 Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as `657dbf9`. The paragraph was then updated to describe the current matching: the guard requires the verb directly after `wake-senders`, a flag between is left to the CLI (exit `2`), and a lone `--`/`--%` is still denied. The statement above that the paragraph "does not describe matching rules" is superseded for that one point.
+
+## 2026-11-16 - PLUGIN-70-FU-GUARD-SHELL-QUOTING: store guard removes shell quoting before the trust and wake-senders match (task 17a4ea67-0c24-44f2-bdf6-727cd334f18f, feature-runner)
+
+- **Problem.** The text guard allowed shell forms that still run `trust add|remove` or
+  `wake-senders add|remove`: a quoted command word (`"trust" add`), an empty-quote split (`a''dd`,
+  `tr""ust`), a backslash escape (`\add`, `tr\ust`), a variable (`x=add; ... $x`) and a script file.
+- **Decision per form.** Quoted word, empty-quote split, backslash escape: CLOSED by normalising.
+  Variable expansion, command substitution, ANSI-C `$'...'` quoting and a script file written by
+  another tool: RECORDED as accepted limits of a text guard (test rows assert them ALLOWED). A text
+  match cannot know a variable's value or a file's content; closing them needs a shell parser and
+  evaluator, which this best-effort guard is not.
+- **Method.** New awk function `shnorm` in `store-guard.sh`: remove backslash-newline, collapse
+  whitespace, split into words on the space; in each word with a quote or backslash, turn `\\`,
+  `\"`, `\'` and a final `\` into `_` (the shell keeps a literal character there, so the word is not
+  a command name; `_` is a word character for the verb boundary test and appears in none of the
+  matched names); then, if the word has an even count of each quote character, delete every quote
+  and backslash in it. A word with an odd count (part of a quoted string with a space in it, such as a
+  message body `"trust add x"`) is left unchanged. Words are rejoined with a pairwise join. The
+  existing `trust_verb`, `wake_senders` and store-path checks run on the command as written first,
+  in the earlier order; only when all of them allow and the command holds a quote or backslash do
+  the trust and wake-senders checks run again on `shnorm(c)`. So the set of commands denied before
+  is a subset of those denied now, each with the same reason (reviewer finding 3: an earlier draft
+  ran the normalised pass before the store check, which changed a store reason to a trust reason).
+- **Still linear.** One split, a constant number of gsub per word and a pairwise join. Separators
+  `; & |` are never added or removed, so the existing per-part split is unchanged.
+- **Known false positives (accepted, deny-biased).** The rule is per word, not a shell parser. It can
+  deny a command the shell would not run as the action: a balanced word inside a longer quoted
+  string (`'agent-busctl trust \remove x'`), a backslash inside single or double quotes (literal to
+  the shell, removed here), a backslash in a PowerShell command (PowerShell keeps it; shnorm runs
+  for Bash and PowerShell alike), and any command with an unterminated quote (bash refuses to run
+  it). It
+  also inherits the guard's existing rules that a newline is a space and that the action may appear
+  anywhere after the binary name in a part.
+- **Equivalence evidence.** Harness `eq3.py` (scratchpad, not committed): random commands built from
+  quoted, split and escaped spellings of `agent-busctl`, `trust`, `wake-senders`, `add`, `remove` and
+  other words, joined with spaces, tabs, newlines, backslash-newlines and escaped spaces. Run under
+  gawk, gawk --posix, mawk, nawk and busybox awk on HEAD `b3b6e1b`'s guard and the new guard. Seed
+  11, 300,000 commands (15.9 MB): HEAD denies 3,002, new denies 16,037, changed 13,035, HEAD denies
+  lost or given a different reason 0, on every awk; all five awks agree on every command for both
+  versions. Each changed command was run by bash with a stub `agent-busctl` logging argv: 3,144 ran
+  the guarded action (`trust|wake-senders add|remove` as the subcommand), 656 passed those words as
+  adjacent arguments, 9,235 neither. Of the 9,235: 4,164 contain a bare newline (the existing
+  newline-is-a-space rule), 152 a `#` comment, 4,068 are bash syntax errors (nothing runs), 851 parse
+  (0.28% of the corpus). For comparison HEAD's own denies on the same corpus: 282 ran the action,
+  17 adjacent, 2,703 neither. Recall sample of 30,000: 381 run a guarded action; HEAD allowed 358 of
+  them, the new guard 64, and all 64 contain `$` (variable or ANSI-C quoting, recorded limits). The
+  corpus is adversarial and dense in guarded words, so the rates are not those of real commands.
+- **Proof.** `go test -race -count=1 -run "^TestStoreGuardShellQuotingForms$" ./tests/plugin`
+  (new `tests/plugin/storeguard_quoting_test.go`), under awk labels default, gawk, mawk, nawk and
+  busybox, including four ~116 KB crafted commands with a 2 s bound. On HEAD's guard: proof-check
+  verdict=FAIL tests_run=666 failed=376 (RED).
+- **Further limits (security LOW).** Also allowed, as on HEAD, and now documented with test rows:
+  bash `$"..."` locale quoting, brace expansion (`trust {add,}`), and a `;`, `&` or `|` inside a
+  global flag value before the subcommand (the per-part split does not know about quotes); and,
+  for `trust` as for `wake-senders`, a redirection or a word the shell removes (an unset variable)
+  between the subcommand and the verb (security re-verify). The doc lists say they are not
+  exhaustive.
+- **Known-gap rows moved.** `agent-busctl "trust" add|remove` (storeguard_test.go) and
+  `agent-busctl "wake-senders" VERB` (storeguard_wake_test.go) are now deny rows. New gap rows: a
+  trust action in a variable. Store-path quote splitting (`~/.con""fig/...`) is unchanged: this task
+  covers the trust and wake-senders denies only.

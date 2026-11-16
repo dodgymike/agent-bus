@@ -11532,3 +11532,14 @@ Nothing skipped.
 - SKIPPED tier: security. Docs-and-tests-only change; paths covered: CONTRACTS-CLI.md,
   tests/plugin/contracts_denies_test.go, DECISIONS.md, AGENT_LOG.md. None is a guard file (the test
   reads a markdown file as text, no go/ast, no TLS, removing it disables no invariant check) and none is control plane.
+
+## 2026-11-16 - PLUGIN-70-FU-GUARD-SHELL-QUOTING (feature-runner)
+- Task: 17a4ea67-0c24-44f2-bdf6-727cd334f18f. store-guard.sh: shell-level forms that still bypass the trust and wake-senders denies.
+- Changed: plugins/agent-bus/hooks/store-guard.sh, tests/plugin/storeguard_quoting_test.go (new), tests/plugin/storeguard_test.go, tests/plugin/storeguard_wake_test.go, tests/plugin/contracts_denies_test.go, CONTRACTS-CLI.md, AGENT_PROTOCOL.md, DECISIONS.md, AGENT_LOG.md.
+- Decision per form: quoted command word, empty-quote split and backslash escape are closed by per-word normalisation, run after all existing checks on the command as written. Variable, command substitution, ANSI-C and locale quoting, brace expansion and script file are accepted limits, each with an ALLOW test row.
+- Proof: RED on HEAD's guard, verdict=FAIL tests_run=666 failed=376. Final verdict=PASS tests_run=776 skipped=0 failed=0.
+- Equivalence: 300,000 commands, seed 11, under gawk, gawk --posix, mawk, nawk and busybox: 0 HEAD denies lost or given a different reason; the awks agree. Rerun after the END reorder: 100,000 commands, seed 19, 0 lost.
+- Gates: reviewer CHANGES-REQUIRED (2 MEDIUM stale doc lines, 1 LOW same-reason claim, fixed in code by running store_cmd before the normalised pass, 2 NITs), re-verify PASS. Security PASS with LOW (undocumented gaps); re-verify CHANGES-REQUIRED LOW (trust redirection and removed-word gaps undocumented), fixed; second re-verify PASS.
+- Full `go test -race ./...`: EXIT=1 from load timeouts only, in client, internal/httpapi, cmd/agent-bus and cmd/agent-busctl. Each named failure passes alone; cmd/agent-busctl is ok with -timeout 40m. No Go package outside tests/plugin changed.
+- Security NOT skipped (store-guard.sh and the storeguard tests are GUARD files).
+- Not done: SESSION_REPORT.md (outside the documentation boundary).

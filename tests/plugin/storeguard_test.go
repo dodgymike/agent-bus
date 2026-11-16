@@ -216,12 +216,15 @@ func TestStoreReadGuard(t *testing.T) {
 		{name: "unguarded tool", tool: "WebFetch", input: map[string]any{"url": "https://example.com/identities.json"}, deny: false},
 		{name: "Glob is not guarded", tool: "Glob", input: map[string]any{"pattern": "*", "path": home + "/.config/agent-bus"}, deny: false},
 
+		// Formerly a known gap; denied since PLUGIN-70-FU-GUARD-SHELL-QUOTING.
+		bashCase("trust add, quoted subcommand", `agent-busctl "trust" add bus-y`, true),
+
 		// KNOWN GAPS — the guard is best-effort; shell routes around it.
 		// These are allowed, and the docs say so.
 		bashCase("known gap: cd then relative path", "cd ~/.config && cat agent-bus/key.pem", false),
 		bashCase("known gap: quote splitting", `cat ~/.con""fig/agent-bus/identit""ies.json`, false),
 		bashCase("known gap: glob in the file name", "cat ~/.config/agent-b?s/identit*", false),
-		bashCase("known gap: quoted subcommand", `agent-busctl "trust" add bus-y`, false),
+		bashCase("known gap: trust action in a variable", `x=add; agent-busctl trust $x bus-y`, false),
 		{name: "known gap: Grep on the store's parent", tool: "Grep", input: map[string]any{"pattern": "Seed", "path": home + "/.config", "output_mode": "content"}, deny: false},
 		{name: "known gap: Windows path", tool: "PowerShell", input: map[string]any{"command": `Get-Content C:\Users\u\AppData\Roaming\agent-bus\key.pem`}, deny: false},
 	}
@@ -333,7 +336,8 @@ func TestStoreReadGuard(t *testing.T) {
 // model-run `agent-busctl trust remove`, in the same forms it denies
 // `trust add`. A removed pin makes a later key change look like a first
 // contact. Best-effort, like the rest of the guard: the known-gap row stays
-// allowed.
+// allowed (a quoted subcommand is denied since
+// PLUGIN-70-FU-GUARD-SHELL-QUOTING; a variable is still a gap).
 func TestTrustRemoveGuard(t *testing.T) {
 	root := repoRoot(t)
 	script := filepath.Join(root, storeGuardRel)
@@ -353,7 +357,9 @@ func TestTrustRemoveGuard(t *testing.T) {
 		bashCase("trust list", "agent-busctl trust list --json", false),
 		bashCase("echo trust remove", "echo trust remove", false),
 		bashCase("trust removed", "agent-busctl trust removed", false),
-		bashCase("known gap: quoted subcommand", `agent-busctl "trust" remove bus-y.a`, false),
+		// Formerly a known gap; denied since PLUGIN-70-FU-GUARD-SHELL-QUOTING.
+		bashCase("quoted subcommand", `agent-busctl "trust" remove bus-y.a`, true),
+		bashCase("known gap: action in a variable", `x=remove; agent-busctl trust $x bus-y.a`, false),
 	}
 	for awkName, dir := range guardAwks(t) {
 		t.Run(awkName, func(t *testing.T) {
