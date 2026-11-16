@@ -62,14 +62,14 @@ type senderPolicyDoc struct {
 //
 // # THE SENDER ID IS ASSERTED BY THE BUS, NOT PROVEN
 //
-// Decide matches Message.From, which is the sender the BUS reports. Recipients
-// cannot verify message signatures today (Message.Signature: Read does not
-// verify it, pinned by TestReadDoesNotYetVerifyReceivedMessages). So this
-// allowlist trusts the bus this identity enrolled with, over a pinned mTLS
-// connection, to report senders honestly. A compromised or malicious bus — or
-// a peer bus upstream of it on a relayed message — can put an allowed id in
-// From. Treat a wake as "the bus says an allowed sender wrote", never as proof
-// of who wrote.
+// Decide matches Message.From. Since SIGN-9, Read delivers a message only
+// when its signature verifies against the key PINNED for From (verify.go);
+// a sender with no pin is quarantined and never reaches Decide. So From is
+// proven as far as the pin is: a pin approved without comparing the
+// fingerprint with the sender out of band proves only that the bus chose the
+// key, and then a malicious bus can still put an allowed id in From. Treat a
+// wake as "a pinned sender wrote", and the pin as only as good as its
+// approval.
 //
 // # Ids are refused, never normalised
 //

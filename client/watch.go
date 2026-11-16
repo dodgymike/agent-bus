@@ -74,6 +74,13 @@ type WatchStats struct {
 	// Polls is how many successful polls were made, including timed-out ones.
 	Polls int `json:"polls"`
 
+	// Rejected and Quarantined count messages Read did not deliver (SIGN-9):
+	// they failed verification against a pinned key, or their sender has no
+	// pinned key. They are reported per batch through OnPoll; the cursor
+	// moved past them.
+	Rejected    int `json:"rejected"`
+	Quarantined int `json:"quarantined"`
+
 	// Cursor is the position reached: the one to resume from. It is the
 	// position of the last batch every message of which was accepted by handle,
 	// never further.
@@ -275,6 +282,8 @@ func (c *Client) Watch(ctx context.Context, opts WatchOptions, handle func(Messa
 		}
 		failures = 0
 		stats.Polls++
+		stats.Rejected += len(batch.Rejected)
+		stats.Quarantined += len(batch.Quarantined)
 		if opts.OnPoll != nil {
 			opts.OnPoll(batch)
 		}
@@ -322,7 +331,9 @@ func (c *Client) Watch(ctx context.Context, opts WatchOptions, handle func(Messa
 		// is not protection. Consecutive empty polls escalate through the same
 		// jittered schedule the transport uses, up to Retry.MaxDelay; one poll
 		// that delivers a message clears it.
-		if len(batch.Messages) == 0 && !batch.TimedOut {
+		// A batch whose messages were all rejected or quarantined (SIGN-9)
+		// made progress and is not the empty answer this guards against.
+		if len(batch.Messages) == 0 && len(batch.Rejected) == 0 && len(batch.Quarantined) == 0 && !batch.TimedOut {
 			emptyPolls++
 			if emptyPolls > maxBackoffAttempt {
 				emptyPolls = maxBackoffAttempt

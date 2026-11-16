@@ -150,7 +150,7 @@ func TestInboxStopHook(t *testing.T) {
 
 	t.Run("allowlisted sender: metadata only, no decision, cursor unchanged", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", newHookStub(t, body, "second").handler)
-		allowSender(t, b, "bus-x.alice")
+		allowSender(t, b, "bus-x.alice-1")
 		for i := 0; i < 2; i++ {
 			res := stopRun(t, b, strings.NewReader(stopInactive), false)
 			out := decodeHook(t, res)
@@ -160,7 +160,7 @@ func TestInboxStopHook(t *testing.T) {
 			if out.HookSpecificOutput.HookEventName != "Stop" || out.SystemMessage != "" {
 				t.Fatalf("run %d: %+v", i, out)
 			}
-			want := "agent-bus: 2 new message(s) from bus-x.alice. Run agent-busctl inbox --wake-read to read them."
+			want := "agent-bus: 2 new message(s) from bus-x.alice-1. Run agent-busctl inbox --wake-read to read them."
 			if got := out.HookSpecificOutput.AdditionalContext; got != want {
 				t.Fatalf("run %d: context %q, want %q", i, got, want)
 			}
@@ -190,7 +190,7 @@ func TestInboxStopHook(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newStubBus(t, "bus-x.agent-1", newHookStub(t, body).handler)
 			if tc.allow {
-				allowSender(t, b, "bus-x.alice")
+				allowSender(t, b, "bus-x.alice-1")
 			}
 			res := stopRun(t, b, tc.stdin(t), tc.tty)
 			if res.Code != 0 || res.Stdout != "" {
@@ -210,7 +210,7 @@ func TestInboxStopHook(t *testing.T) {
 
 	t.Run("allowlist names another sender", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", newHookStub(t, body).handler)
-		allowSender(t, b, "bus-x.bob")
+		allowSender(t, b, "bus-x.bob-1")
 		res := stopRun(t, b, strings.NewReader(stopInactive), false)
 		if res.Code != 0 || res.Stdout != "" {
 			t.Fatalf("exit %d stdout %q; want no output", res.Code, res.Stdout)
@@ -219,7 +219,7 @@ func TestInboxStopHook(t *testing.T) {
 
 	t.Run("spent wake budget", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", newHookStub(t, body).handler)
-		allowSender(t, b, "bus-x.alice")
+		allowSender(t, b, "bus-x.alice-1")
 		for i := 0; i < client.DefaultWakeBudgetPerHour; i++ {
 			if res := stopRun(t, b, strings.NewReader(stopInactive), false); res.Stdout == "" {
 				t.Fatalf("wake %d: no output\nstderr: %s", i+1, res.Stderr)
@@ -233,7 +233,7 @@ func TestInboxStopHook(t *testing.T) {
 
 	t.Run("bus down", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", newHookStub(t, body).handler)
-		allowSender(t, b, "bus-x.alice")
+		allowSender(t, b, "bus-x.alice-1")
 		b.srv.Close()
 		res := stopRun(t, b, strings.NewReader(stopInactive), false)
 		if res.Code != 0 || res.Stdout != "" || res.Stderr == "" {

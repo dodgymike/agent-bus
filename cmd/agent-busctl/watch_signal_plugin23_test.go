@@ -319,6 +319,11 @@ func TestWatchSignalProjectScope(t *testing.T) {
 		}
 	}
 	s := seedSignalStore(t, scoped, true)
+	// The CLI reads through the project store, so the sender is pinned there
+	// too (SIGN-9: an unpinned sender's message is quarantined, not woken on).
+	bus.mu.Lock()
+	bus.PinDirs = append(bus.PinDirs, scoped)
+	bus.mu.Unlock()
 
 	noEnv := func(string) (string, bool) { return "", false }
 	var stdout, stderr bytes.Buffer

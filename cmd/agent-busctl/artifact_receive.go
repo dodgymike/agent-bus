@@ -85,8 +85,11 @@ THE GIT CHECK (--verify-git <repo>)
   UNTRUSTED TEXT: it can contain paths taken from the patch.
 
 WHAT IS NOT CHECKED
-  The sender's signature: recipients cannot verify message signatures yet, so
-  the sender is what the bus says it is. The content: nothing scans it.
+  The sender beyond its pin: each message's signature is verified against
+  the key pinned for its sender, and a message from a sender with no pin is
+  quarantined, not received. A pin approved without comparing the
+  fingerprint with the sender proves only what the bus said. The content:
+  nothing scans it.
   "Delivered" means received, size- and digest-checked and durable on disk,
   NOT safe to open or run.
 
@@ -166,14 +169,17 @@ type artifactGitRefJSON struct {
 }
 
 type artifactReceiveOutput struct {
-	Dir       string                 `json:"dir"`
-	Cursor    string                 `json:"cursor"`
-	Complete  bool                   `json:"complete"`
-	Skipped   int                    `json:"skipped"`
-	Rejected  int                    `json:"rejected"`
-	ExitCode  int                    `json:"exit_code"`
-	Error     string                 `json:"error,omitempty"`
-	Artifacts []artifactReceiveEntry `json:"artifacts"`
+	Dir      string `json:"dir"`
+	Cursor   string `json:"cursor"`
+	Complete bool   `json:"complete"`
+	Skipped  int    `json:"skipped"`
+	Rejected int    `json:"rejected"`
+	// Quarantined counts messages from senders with no pinned key (SIGN-9);
+	// their bodies are held in the quarantine, not received.
+	Quarantined int                    `json:"quarantined"`
+	ExitCode    int                    `json:"exit_code"`
+	Error       string                 `json:"error,omitempty"`
+	Artifacts   []artifactReceiveEntry `json:"artifacts"`
 }
 
 // errEntryNotPlainFile is openNoFollow's answer for an entry that is not a
@@ -244,7 +250,7 @@ func runArtifactReceive(ctx context.Context, env *cliEnv, args []string) error {
 read:
 	for *count == 0 || len(out.Artifacts) < *count {
 		opts := client.ReadOptions{Cursor: pos, Limit: 1}
-		if len(out.Artifacts) == 0 && out.Skipped == 0 && out.Rejected == 0 {
+		if len(out.Artifacts) == 0 && out.Skipped == 0 && out.Rejected == 0 && out.Quarantined == 0 {
 			// Only the first read parks: --wait is "wait for something to
 			// arrive", not "wait after every message".
 			opts.Wait = *wait
@@ -258,13 +264,15 @@ read:
 			stopCode = client.ExitCode(rerr)
 			break
 		}
-		if len(batch.Messages) == 0 && len(batch.Rejected) == 0 {
+		if len(batch.Messages) == 0 && len(batch.Rejected) == 0 && len(batch.Quarantined) == 0 {
 			if batch.Cursor != "" {
 				pos = batch.Cursor
 			}
 			break
 		}
 		out.Rejected += len(batch.Rejected)
+		out.Quarantined += len(batch.Quarantined)
+		writeVerifyNotices(env.stderr, "artifact receive", batch.Rejected, batch.Quarantined, batch.QuarantinePruned)
 		// Every message in the batch is handled before the cursor moves, so a
 		// stop re-reads the whole batch next time. Limit 1 keeps that to one
 		// message; the loop handles a larger batch the same way.
@@ -663,6 +671,9 @@ func writeArtifactReceive(w io.Writer, out artifactReceiveOutput) {
 	}
 	if out.Rejected > 0 {
 		fmt.Fprintf(w, "%d message(s) were discarded by the client on read\n", out.Rejected)
+	}
+	if out.Quarantined > 0 {
+		fmt.Fprintf(w, "%d message(s) from senders with no pinned key are held in the quarantine, not received\n", out.Quarantined)
 	}
 	if out.Error != "" && len(out.Artifacts) == 0 {
 		fmt.Fprintf(w, "stopped: %s\n", safe(out.Error))

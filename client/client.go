@@ -86,6 +86,19 @@ type Client struct {
 	// long would serialise every unrelated call on the client. See
 	// ensureSession.
 	handshakeMu sync.Mutex
+
+	// quarantineOnce builds quarantine, the ONE QuarantineStore this client
+	// uses for the read path (SIGN-9). One per Store, as quarantine.go asks,
+	// so its warning cap holds for the life of a long-running watch.
+	quarantineOnce sync.Once
+	quarantine     *QuarantineStore
+}
+
+// quarantineStore returns this client's quarantine, built on first use with
+// the default bounds.
+func (c *Client) quarantineStore() *QuarantineStore {
+	c.quarantineOnce.Do(func() { c.quarantine = c.store.Quarantine(QuarantineLimits{}) })
+	return c.quarantine
 }
 
 // New builds a Client from cfg.

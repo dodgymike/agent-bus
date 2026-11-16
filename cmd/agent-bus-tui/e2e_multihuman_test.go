@@ -55,9 +55,15 @@ func TestTUIMultiHumanIdentities(t *testing.T) {
 	// top, so the id itself — not a shortened stand-in — is what the model
 	// and the height-bounded renderer have to carry.
 	longName := "h" + strings.Repeat("x", 63)
-	_, human1ID, human1Dir := enrolE2E(t, invites[0], longName)
-	_, human2ID, human2Dir := enrolE2E(t, invites[1], "human-two")
-	agent, agentID, _ := enrolE2E(t, invites[2], "agent")
+	human1, human1ID, human1Dir := enrolE2E(t, invites[0], longName)
+	human2, human2ID, human2Dir := enrolE2E(t, invites[1], "human-two")
+	agent, agentID, agentDir := enrolE2E(t, invites[2], "agent")
+	pinE2EPeer(t, human1Dir, agent, agentID)
+	pinE2EPeer(t, human2Dir, agent, agentID)
+	pinE2EPeer(t, agentDir, human1, human1ID)
+	pinE2EPeer(t, agentDir, human2, human2ID)
+	pinE2EPeer(t, human1Dir, human2, human2ID)
+	pinE2EPeer(t, human2Dir, human1, human1ID)
 
 	if human1ID.AgentID == human2ID.AgentID || human1ID.AgentID == agentID.AgentID || human2ID.AgentID == agentID.AgentID {
 		t.Fatalf("enrolment did not mint distinct ids: human1=%q human2=%q agent=%q", human1ID.AgentID, human2ID.AgentID, agentID.AgentID)

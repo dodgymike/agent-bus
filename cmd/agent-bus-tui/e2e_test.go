@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"net"
 	"net/http"
@@ -170,6 +171,24 @@ func enrolE2E(t *testing.T, invitePath, name string) (*client.Client, client.Ide
 	return c, res.Identity, dir
 }
 
+// pinE2EPeer pins sender's messaging key in the trust store under readerDir
+// (SIGN-9: only a pinned sender's messages are delivered). The key comes from
+// the sender's own client, the test's out-of-band channel.
+func pinE2EPeer(t *testing.T, readerDir string, sender *client.Client, senderID client.Identity) {
+	t.Helper()
+	_, enc, err := sender.MessagingPublicKey()
+	if err != nil {
+		t.Fatalf("messaging key of %s: %v", senderID.AgentID, err)
+	}
+	pub, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.NewDirKeyRing(filepath.Join(readerDir, client.TrustedKeysDirName)).PinIfAbsent(senderID.AgentID, pub); err != nil {
+		t.Fatalf("pinning %s: %v", senderID.AgentID, err)
+	}
+}
+
 // TestTUIEndToEndParticipant drives the participant model against a real
 // agent-bus process: an agent DMs the TUI's identity and the message appears
 // in the inbox through client.Watch; the human replies from the composer and
@@ -183,8 +202,10 @@ func TestTUIEndToEndParticipant(t *testing.T) {
 		t.Skip("go toolchain not on PATH")
 	}
 	_, invites := startE2EBus(t, 2)
-	agent, agentID, _ := enrolE2E(t, invites[0], "agent")
-	_, humanID, humanDir := enrolE2E(t, invites[1], "human")
+	agent, agentID, agentDir := enrolE2E(t, invites[0], "agent")
+	human, humanID, humanDir := enrolE2E(t, invites[1], "human")
+	pinE2EPeer(t, humanDir, agent, agentID)
+	pinE2EPeer(t, agentDir, human, humanID)
 
 	m, err := newModel(func(k string) (string, bool) {
 		if k == client.EnvIdentityDir {

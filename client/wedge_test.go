@@ -25,21 +25,17 @@ import (
 // anything again, from anyone, for the price of one bad message. Discard the
 // body, record the event, move on.
 //
-// # WHAT THIS FILE CAN AND CANNOT PROVE TODAY — read this before trusting it
+// # WHAT THIS FILE PROVES (updated for SIGN-9)
 //
-// Recipient-side verification IS NOT WIRED INTO Client.Read. Read calls
-// validateBatch (which checks that server-supplied strings are safe to print and
-// store) and NOTHING ELSE: it never calls verifySignedMessage, so Batch.Rejected
-// is never populated and an unverifiable body reaches the caller. That is a
-// FINDING about the production code, not something this file papers over — see
-// TestReadDoesNotYetVerifyReceivedMessages at the bottom, which pins the gap
-// loudly so that wiring it up BREAKS a test rather than silently satisfying one.
-//
-// So the wedge policy is proved here at the seam that DOES exist —
-// verifySignedMessage plus the KeyRing — driving exactly the loop the read path
-// will have to run. When SIGN-5 wires it in, this file's drainVerified becomes
-// redundant with production code and should be deleted in favour of asserting on
-// Batch.Messages/Batch.Rejected directly.
+// Recipient-side verification IS wired into Client.Read (verify.go,
+// verifyBatch). drainVerified below drives the SAME per-message check
+// (verifyReceivedMessage) in the loop shape the wedge policy needs, so the
+// wedge cases here exercise production code. The end-to-end proof through
+// Client.Read over an httptest bus, including the quarantine arm for a sender
+// with no pinned key, is TestReceiveRejectsBadSignature
+// (receiveverify_test.go). TestReadVerifiesReceivedMessages at the bottom of
+// this file replaced TestReadDoesNotYetVerifyReceivedMessages, which pinned the
+// gap until SIGN-9 closed it.
 
 // wedgeRecipient is the `to` every fixture below is addressed to. It is a
 // constant because it is INSIDE the signed bytes: changing it changes the
@@ -134,39 +130,16 @@ func drainVerified(ring KeyRing, batch []Message) (delivered []Message, rejected
 			})
 		}
 
-		var pub ed25519.PublicKey
-		if ring != nil {
-			var err error
-			pub, err = ring.MessagingKey(m.From)
-			if err != nil {
-				reject(RejectedNoTrustedKey, err.Error())
-				continue
+		// The PRODUCTION check (verify.go), the one Client.Read runs. A
+		// seam-level copy of it would prove only that the copy agrees with
+		// itself. A missing key is rejected here; Read quarantines it instead
+		// (TestReceiveRejectsBadSignature covers that arm).
+		if reason, verr := verifyReceivedMessage(ring, "", m); reason != "" || verr != nil {
+			detail := "verification failed"
+			if verr != nil {
+				detail = verr.Error()
 			}
-		} else {
-			// A nil ring means "this agent trusts nobody". Fail closed; do not
-			// invent a permissive default.
-			reject(RejectedNoTrustedKey, "no trust store is configured")
-			continue
-		}
-
-		sig, err := base64.StdEncoding.Strict().DecodeString(m.Signature)
-		if err != nil {
-			reject(RejectedSignatureEncoded, "the signature is not valid standard base64")
-			continue
-		}
-		// The signed FIELDS come first, and a message whose signed fields cannot
-		// be reconstructed is REJECTED rather than fataled: the correlation key
-		// this reads is bus-supplied, so a malformed one is hostile input on the
-		// read path and must land in the wedge policy like any other failure —
-		// body discarded, reason recorded, cursor already advanced.
-		sm, smerr := m.signingMessage()
-		if smerr != nil {
-			reject(RejectedNotCanonical, smerr.Error())
-			continue
-		}
-		reason, verr := verifySignedMessage(pub, sm, sig)
-		if reason != "" {
-			reject(reason, verr.Error())
+			reject(reason, detail)
 			continue
 		}
 		delivered = append(delivered, m)
@@ -499,55 +472,64 @@ func TestVerifySignedMessageDoesNotPanicOnMalformedPublicKey(t *testing.T) {
 	})
 }
 
-// TestReadDoesNotYetVerifyReceivedMessages PINS A KNOWN GAP. It is NOT a
-// contract.
+// TestReadVerifiesReceivedMessages is the INVERSION of the former
+// TestReadDoesNotYetVerifyReceivedMessages, which pinned the gap that
+// Client.Read handed every message to the caller without calling
+// verifySignedMessage. SIGN-9 closed it, and that test went RED as it said it
+// would. This asserts the closed state on the same fixture:
 //
-// Client.Read does not call verifySignedMessage. It calls validateBatch, which
-// only checks that server-supplied strings are safe to print and store, and then
-// hands every message straight to the caller. Consequently:
+//   - an UNSIGNED message from a sender with NO pinned key is not delivered:
+//     its body goes to the quarantine and only metadata to Batch.Quarantined;
+//   - the same unsigned message from a sender whose key IS pinned is rejected
+//     with no_signature, and its body is discarded;
+//   - in both cases the cursor advances.
 //
-//   - Batch.Rejected is NEVER populated, on any input;
-//   - a message with NO signature at all is delivered, body and all;
-//   - the trust store is not consulted, so a KeyRing holding no keys changes
-//     nothing.
-//
-// This test exists so that WIRING VERIFICATION IN BREAKS A TEST rather than
-// silently satisfying one. When SIGN-5 lands, this test must be INVERTED — the
-// unsigned message below must appear in Batch.Rejected with the body withheld,
-// and TestVerificationSeamCannotBeWedged's drainVerified helper should be
-// deleted in favour of asserting on Read's own output.
-//
-// Do NOT "fix" this test by deleting it. Deleting it removes the only record
-// that the read path is unverified.
-func TestReadDoesNotYetVerifyReceivedMessages(t *testing.T) {
+// Do not delete it: it is the record that the read path verifies.
+func TestReadVerifiesReceivedMessages(t *testing.T) {
 	unsigned := stubMessage(1, "bus-x.stranger-1", "nobody signed this")
-	if unsigned.Signature != "" || unsigned.TimestampMS != 0 {
-		t.Fatalf("the fixture is not unsigned: signature %q, timestamp %d", unsigned.Signature, unsigned.TimestampMS)
-	}
+	unsigned.Signature = ""
+	unsigned.TimestampMS = 0
 
-	bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
-		stubWriteJSON(w, http.StatusOK, Batch{Messages: []Message{unsigned}, Cursor: "cursor-1"})
-	})
-	// An EMPTY trust store: this client holds nobody's key, so under SIGN-5's
-	// policy every message here is unverifiable and every body is discarded.
-	c := bus.client(t, func(cfg *Config) { cfg.KeyRing = NewDirKeyRing(t.TempDir()) })
+	for _, tc := range []struct {
+		name string
+		pin  bool
+	}{
+		{name: "sender with no pinned key: quarantined", pin: false},
+		{name: "pinned sender: rejected", pin: true},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			bus := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+				stubWriteJSON(w, http.StatusOK, Batch{Messages: []Message{unsigned}, Cursor: "cursor-1"})
+			})
+			ring := NewDirKeyRing(t.TempDir())
+			if tc.pin {
+				pub, _ := stubSenderKey(unsigned.From)
+				if _, err := ring.PinIfAbsent(unsigned.From, pub); err != nil {
+					t.Fatalf("PinIfAbsent: %v", err)
+				}
+			}
+			c := bus.client(t, func(cfg *Config) { cfg.KeyRing = ring })
 
-	batch, err := c.Read(context.Background(), ReadOptions{})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
+			batch, err := c.Read(context.Background(), ReadOptions{})
+			if err != nil {
+				t.Fatalf("Read: %v", err)
+			}
+			if len(batch.Messages) != 0 {
+				t.Fatalf("Read DELIVERED an unsigned message (%q): the read path is not verifying", batch.Messages[0].Body)
+			}
+			if batch.Cursor != "cursor-1" {
+				t.Fatalf("cursor = %q, want cursor-1: the cursor must advance past an unverifiable message", batch.Cursor)
+			}
+			if tc.pin {
+				if len(batch.Rejected) != 1 || batch.Rejected[0].Reason != RejectedNoSignature || len(batch.Quarantined) != 0 {
+					t.Fatalf("Rejected = %+v, Quarantined = %+v; want one %q rejection and nothing quarantined", batch.Rejected, batch.Quarantined, RejectedNoSignature)
+				}
+				return
+			}
+			if len(batch.Quarantined) != 1 || batch.Quarantined[0].MessageID != unsigned.MessageID || len(batch.Rejected) != 0 {
+				t.Fatalf("Quarantined = %+v, Rejected = %+v; want the message quarantined and nothing rejected", batch.Quarantined, batch.Rejected)
+			}
+		})
 	}
-
-	if len(batch.Rejected) != 0 {
-		t.Fatalf("KNOWN GAP CLOSED: Read now populates Batch.Rejected (%+v).\n"+
-			"That is the desired behaviour — INVERT this test: assert the unsigned message is REJECTED with reason %q and that its body is NOT in Batch.Messages.",
-			batch.Rejected, RejectedNoSignature)
-	}
-	if len(batch.Messages) != 1 {
-		t.Fatalf("Read returned %d messages, want 1", len(batch.Messages))
-	}
-	if string(batch.Messages[0].Body) != "nobody signed this" {
-		t.Fatalf("body = %q, want the unsigned fixture's", batch.Messages[0].Body)
-	}
-	t.Log("KNOWN GAP (SIGN-5, not yet implemented): Client.Read delivered an UNSIGNED message from a sender this client holds no key for. " +
-		"The verification seam (verifySignedMessage) exists and is proved by TestVerificationSeamCannotBeWedged, but nothing on the read path calls it.")
 }

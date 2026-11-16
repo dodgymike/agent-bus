@@ -159,10 +159,18 @@ OUTPUT
     messages    the messages, each in the record shape of ` + "`watch`" + `
                 (message_id, correlation_key, from, body, text, ...)
     count       len(messages)
-    rejected    messages this client discarded on read, metadata only, no
-                body. Non-empty means messages arrived and were thrown away;
-                it is NOT an empty inbox. Always [] today: this client
-                does not yet verify signatures on read.
+    rejected    messages from a sender whose key you have pinned that
+                FAILED signature verification (unsigned, tampered, wrong
+                key): metadata and reason only, the body was discarded.
+                Non-empty means messages arrived and were thrown away; it is
+                NOT an empty inbox.
+    quarantined messages from a sender with NO pinned key: metadata only
+                (message_id, seq, from, sent_at, size, fingerprint ""). The
+                body is held in the local quarantine, not printed. A human
+                compares the sender's fingerprint with the sender out of
+                band, then runs ` + "`agent-busctl trust add`" + `.
+    quarantine_pruned  held messages the quarantine discarded to stay
+                within its bounds (expired, per-sender or total limit).
     duplicates  messages read again and not printed (see above)
     unread      messages read but over --limit; they stay unread
     more        the bus has more beyond what was read
@@ -174,11 +182,13 @@ OUTPUT
 
   ` + "`unread > 0`" + ` or ` + "`more`" + ` means another run returns more.
 
-  Sender ids are asserted by the bus. This client does not yet verify
-  message signatures.
+  Every printed message's signature verified against the key pinned for its
+  sender. That proves the sender only as far as the pin does: a key pinned
+  without comparing its fingerprint with the sender proves only what the
+  bus said.
 
 EXIT CODES
-  0 printed messages or rejections   5 the bus could not be reached
+  0 printed messages or notices      5 the bus could not be reached
   1 internal error                   6 the bus reported an error of its own
   2 bad usage                        7 the bus refused the request
   3 no usable identity               8 the inbox is empty: nothing to report
@@ -193,14 +203,18 @@ EXIT CODES
 // each message is rendered as a watchRecord (with the derived text field), so
 // `inbox --json` and `watch` NDJSON carry the same per-message keys.
 type inboxDoc struct {
-	Messages   []watchRecord            `json:"messages"`
-	Count      int                      `json:"count"`
-	Rejected   []client.RejectedMessage `json:"rejected"`
-	Duplicates int                      `json:"duplicates"`
-	Unread     int                      `json:"unread"`
-	More       bool                     `json:"more"`
-	Cursor     string                   `json:"cursor"`
-	Peek       bool                     `json:"peek"`
+	Messages []watchRecord            `json:"messages"`
+	Count    int                      `json:"count"`
+	Rejected []client.RejectedMessage `json:"rejected"`
+	// Quarantined and QuarantinePruned are SIGN-9's read-path verification
+	// output: metadata only, never a body.
+	Quarantined      []client.QuarantineNotice `json:"quarantined"`
+	QuarantinePruned []client.QuarantinePruned `json:"quarantine_pruned"`
+	Duplicates       int                       `json:"duplicates"`
+	Unread           int                       `json:"unread"`
+	More             bool                      `json:"more"`
+	Cursor           string                    `json:"cursor"`
+	Peek             bool                      `json:"peek"`
 }
 
 func runInbox(ctx context.Context, env *cliEnv, args []string) error {
@@ -270,7 +284,7 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 		Limit: *limit,
 		Peek:  *peek,
 		Deliver: func(r client.InboxResult) error {
-			if len(r.Messages) == 0 && len(r.Rejected) == 0 {
+			if len(r.Messages) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0 && len(r.QuarantinePruned) == 0 {
 				// Nothing to print. The exit-8 result is rendered after
 				// the commit, which only moves the cursor past duplicates.
 				empty = true
@@ -326,6 +340,10 @@ type wakeReadDoc struct {
 	Count       int    `json:"count"`
 	Waiting     int    `json:"waiting"`
 	OtherUnread int    `json:"other_unread"`
+	// Rejected and Quarantined are COUNTS only (SIGN-9): a wake read never
+	// names a sender that is not on the wake allowlist.
+	Rejected    int    `json:"rejected"`
+	Quarantined int    `json:"quarantined"`
 	Duplicates  int    `json:"duplicates"`
 	More        bool   `json:"more"`
 	Cursor      string `json:"cursor"`
@@ -467,6 +485,8 @@ func writeWakeRead(env *cliEnv, r client.InboxResult, hc client.HookContext, oth
 			Count:       hc.Admitted,
 			Waiting:     hc.Waiting,
 			OtherUnread: other,
+			Rejected:    len(r.Rejected),
+			Quarantined: len(r.Quarantined),
 			Duplicates:  r.Duplicates,
 			More:        r.More,
 			Cursor:      r.Cursor,
@@ -480,6 +500,9 @@ func writeWakeRead(env *cliEnv, r client.InboxResult, hc client.HookContext, oth
 	}
 	if other > 0 {
 		fmt.Fprintf(&buf, "; %d message(s) from other senders not shown, they stay unread", other)
+	}
+	if k := len(r.Rejected) + len(r.Quarantined); k > 0 {
+		fmt.Fprintf(&buf, "; %d message(s) failed verification or are held in quarantine, not shown", k)
 	}
 	if r.More {
 		buf.WriteString("; the bus holds more beyond this read")
@@ -506,6 +529,13 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 		if doc.Rejected == nil {
 			doc.Rejected = []client.RejectedMessage{}
 		}
+		doc.Quarantined, doc.QuarantinePruned = r.Quarantined, r.QuarantinePruned
+		if doc.Quarantined == nil {
+			doc.Quarantined = []client.QuarantineNotice{}
+		}
+		if doc.QuarantinePruned == nil {
+			doc.QuarantinePruned = []client.QuarantinePruned{}
+		}
 		for _, m := range r.Messages {
 			doc.Messages = append(doc.Messages, newWatchRecord(m))
 		}
@@ -525,9 +555,25 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 			client.TerminalSafe(string(rj.Reason), false),
 			client.TerminalSafe(rj.Detail, false))
 	}
+	for _, q := range r.Quarantined {
+		// Metadata only; the body is held in the quarantine (SIGN-9).
+		fmt.Fprintf(&buf, "quarantined %s from %s, %d bytes: no key is pinned for this sender\n",
+			client.TerminalSafe(q.MessageID, false),
+			client.TerminalSafe(q.From, false),
+			q.Size)
+	}
+	for _, p := range r.QuarantinePruned {
+		fmt.Fprintf(&buf, "quarantine discarded held message %s from %s (%s)\n",
+			client.TerminalSafe(p.MessageID, false),
+			client.TerminalSafe(p.Sender, false),
+			client.TerminalSafe(p.Reason, false))
+	}
 	fmt.Fprintf(&buf, "inbox: %d message(s)", len(r.Messages))
 	if len(r.Rejected) > 0 {
 		fmt.Fprintf(&buf, ", %d rejected on read", len(r.Rejected))
+	}
+	if len(r.Quarantined) > 0 {
+		fmt.Fprintf(&buf, ", %d quarantined (the sender has no pinned key; a human compares the fingerprint with the sender, then runs `agent-busctl trust add <sender> --fingerprint <hex>`)", len(r.Quarantined))
 	}
 	if r.Duplicates > 0 {
 		fmt.Fprintf(&buf, ", %d duplicate(s) not shown", r.Duplicates)
@@ -1082,7 +1128,7 @@ func (h *inboxHook) prompt(ctx context.Context) {
 				// Not delivered, so the body is not lost: the cursor stays
 				// and the next prompt tries again.
 				return fmt.Errorf("could not save an over-long message body to a file: %w", spillErr)
-			case len(r.Messages) == 0 && len(r.Rejected) == 0:
+			case len(r.Messages) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0:
 				return nil
 			}
 			return h.emit(hc.Text, hookDeliveryNotice(r, hc))
@@ -1193,6 +1239,11 @@ func hookDeliveryNotice(r client.InboxResult, hc client.HookContext) string {
 	}
 	if k := len(r.Rejected); k > 0 {
 		b.WriteString("; " + strconv.Itoa(k) + " rejected on read")
+	}
+	if k := len(r.Quarantined); k > 0 {
+		// A count only: the sender ids of unverified messages are not put in
+		// front of the user or the model by a hook (run `agent-busctl inbox`).
+		b.WriteString("; " + strconv.Itoa(k) + " held in quarantine (sender has no pinned key; run `agent-busctl inbox` to see them)")
 	}
 	return b.String()
 }

@@ -200,14 +200,12 @@ type Message struct {
 	// exactly 64 bytes, over the canonical encoding of this message (see
 	// canonical.go).
 	//
-	// Read does NOT verify it. The verification seam (verifySignedMessage,
-	// canonical.go) exists, but nothing on the read path calls it, and
-	// TestReadDoesNotYetVerifyReceivedMessages (wedge_test.go) pins that: an
-	// unsigned message from a sender with no trusted key reaches
-	// Batch.Messages. A message in hand has had its BODY checked against Size and
-	// ContentSHA256, not its signature. A caller that verifies it must resolve
-	// the key from From through a trust store and nothing else — the signature
-	// is not self-describing on purpose.
+	// Read VERIFIES it (SIGN-9) against the key the trust store pins for From
+	// (Config.KeyRing), resolved from From and from nothing else — the
+	// signature is not self-describing on purpose. A Message in
+	// Batch.Messages has passed verifySignedMessage; one that did not is in
+	// Batch.Rejected or Batch.Quarantined instead, with no body. See
+	// verifyReceivedMessage (verify.go).
 	Signature string `json:"signature"`
 
 	// Size is the body length in bytes, as the bus recorded it.
@@ -379,12 +377,19 @@ type ReadOptions struct {
 // The cases are kept distinct on purpose, because they are four different events
 // with four different remedies and one of them is not an attack at all:
 //
-//	no_trusted_key             you have never been given this sender's key.
-//	                           Today this is the ORDINARY state of the world —
-//	                           see keyring.go's blocker note — and the remedy is
-//	                           to record the key (Client.TrustPeer; there is
-//	                           no agent-busctl subcommand for it yet), not an
-//	                           investigation.
+//	no_trusted_key             you hold no key for this sender. Read does NOT
+//	                           normally reject for this: the body goes to the
+//	                           quarantine and the message is reported in
+//	                           Batch.Quarantined (SIGN-9, PLUGIN-50 decision
+//	                           a). It appears in Batch.Rejected only when the
+//	                           body could NOT be quarantined (an id the
+//	                           quarantine refuses, a body over its bound, a
+//	                           store write failure, or a different body already
+//	                           held under that id); then the body is discarded
+//	                           and Detail says why. The remedy for an unknown
+//	                           sender is `agent-busctl trust add <id>
+//	                           --fingerprint <hex>` after comparing the
+//	                           fingerprint with the sender out of band.
 //	malformed_trusted_key      the key you hold is not a 32-byte Ed25519 key.
 //	                           An OPERATOR fault: the trust store is damaged.
 //	no_signature               the message carried none. This is the exact case
@@ -443,18 +448,49 @@ type RejectedMessage struct {
 	Detail string `json:"detail"`
 }
 
+// QuarantineNotice is the METADATA of one message whose body Read moved to
+// the quarantine because no key is pinned for its sender. It never carries the
+// body. The json tags are a contract surface (CONTRACTS-CLI.md).
+type QuarantineNotice struct {
+	// MessageID and Seq are the bus-minted identity; the quarantine file is
+	// named by MessageID.
+	MessageID string `json:"message_id"`
+	Seq       uint64 `json:"seq"`
+
+	// From is the sender the envelope CLAIMED. Nothing has verified it.
+	From string `json:"from"`
+
+	// SentAt is the bus's timestamp, verbatim (see Message.SentAt).
+	SentAt string `json:"sent_at"`
+
+	// Size is the body length in bytes.
+	Size int `json:"size"`
+
+	// Fingerprint is the fingerprint of the key the bus offers for From. It is
+	// ALWAYS "" today: fetching it is PLUGIN-60's scope. It is not a pin and
+	// not evidence of anything when set.
+	Fingerprint string `json:"fingerprint"`
+
+	// AlreadyHeld reports that the same body was already quarantined under
+	// this id (a re-read of the same position); nothing new was written.
+	AlreadyHeld bool `json:"already_held"`
+}
+
 // Batch is one page of messages plus the position to resume from.
 type Batch struct {
-	// Messages are the messages the bus delivered, unchanged. Each body has been
-	// checked against its Size and ContentSHA256 (verifyMessageBody). Their
-	// SIGNATURES have NOT been checked: Read does not call verifySignedMessage
-	// (see Message.Signature), so From is an unproven claim.
+	// Messages are the messages the bus delivered whose signatures VERIFIED
+	// under the key pinned for their sender (SIGN-9). Each body has also been
+	// checked against its Size and ContentSHA256 (verifyMessageBody). From is
+	// proven to the extent the pin is: a pin approved without comparing the
+	// fingerprint with the sender out of band proves only that the bus chose
+	// the key (DECISIONS.md 2026-11-15, Residual risk).
 	Messages []Message `json:"messages"`
 
-	// Rejected is for messages that did NOT verify and whose bodies were
-	// discarded. Read never populates it today, because Read does not verify
-	// signatures (see Messages); it is always empty. The policy below is the
-	// one that applies once the read path calls verifySignedMessage.
+	// Rejected is for messages from a sender this client holds a key for that
+	// did NOT verify under it — unsigned, mangled, not canonicalizable, or a
+	// signature that does not verify (tampered body, wrong key, a re-labelled
+	// id) — plus an unknown sender's message that could not be quarantined.
+	// Their bodies were discarded.
 	//
 	// THE CURSOR STILL ADVANCED PAST THEM, and that is settled policy, not an
 	// oversight: fail-closed applies to the BODY, not to the cursor. Blocking the
@@ -462,6 +498,26 @@ type Batch struct {
 	// bad message a PERMANENT denial of service against this agent — it would
 	// never read anything again. Discard the body, record the event, move on.
 	Rejected []RejectedMessage `json:"rejected,omitempty"`
+
+	// Quarantined is for messages from a sender this client holds NO key for
+	// (SIGN-9, PLUGIN-50 decision a). The body was written to the quarantine
+	// store (Store.Quarantine, quarantine.go) and is NOT here; only metadata
+	// is. The cursor advanced past them, as for Rejected. The body stays held
+	// until the sender is approved (`agent-busctl trust add`) and released, or
+	// until a quarantine bound prunes it (QuarantinePruned).
+	Quarantined []QuarantineNotice `json:"quarantined,omitempty"`
+
+	// QuarantinePruned lists every held message the quarantine discarded while
+	// storing this batch's Quarantined entries (expired, or over a per-sender
+	// or total bound). Each one is also in Store.Warnings. It is never silent
+	// (invariant 6's rule, applied to the client's own discards).
+	QuarantinePruned []QuarantinePruned `json:"quarantine_pruned,omitempty"`
+
+	// rawPos maps Messages[i] to its position in the batch the BUS sent,
+	// before rejected and quarantined messages were removed. Inbox needs it to
+	// re-read a prefix by the bus's count, not by the filtered one. Not on the
+	// wire.
+	rawPos []int
 
 	// Cursor is the position to pass to the NEXT call. An empty batch returns
 	// the cursor unchanged, byte for byte, which is what makes a timed-out long
@@ -981,6 +1037,15 @@ func (c *Client) Agents(ctx context.Context) (AgentList, error) {
 // Batch, never as an error: on a quiet bus it is the steady state, and treating
 // it as a failure is how a watcher ends up logging an error every 30 seconds
 // for a bus that is working perfectly.
+//
+// # Every message is VERIFIED before it is returned (SIGN-9)
+//
+// After the batch passes validateBatch, verifyBatch (verify.go) checks each
+// message's signature against the key the trust store pins for its sender.
+// Batch.Messages holds only messages that verified; a pinned sender's failure
+// is in Batch.Rejected (body discarded) and a sender with no pin is in
+// Batch.Quarantined (body held in the quarantine store). Batch.Cursor moves
+// past all three. There is no option that skips the check.
 func (c *Client) Read(ctx context.Context, opts ReadOptions) (Batch, error) {
 	op, route := "read", routeMessages
 	if opts.Wait != 0 {
@@ -1044,9 +1109,14 @@ func (c *Client) Read(ctx context.Context, opts ReadOptions) (Batch, error) {
 	}); err != nil {
 		return Batch{}, annotatePollActive(op, err)
 	}
+	// Rejected, Quarantined and QuarantinePruned are THIS CLIENT's verdicts.
+	// A bus that put any of them in its response is ignored: those fields
+	// would otherwise reach the caller with no validation at all.
+	batch.Rejected, batch.Quarantined, batch.QuarantinePruned, batch.rawPos = nil, nil, nil, nil
 	if err := validateBatch(op, &batch); err != nil {
 		return Batch{}, err
 	}
+	c.verifyBatch(&batch)
 	if batch.Messages == nil {
 		batch.Messages = []Message{}
 	}

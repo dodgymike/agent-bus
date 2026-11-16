@@ -34,7 +34,7 @@ type inboxStub struct {
 func newInboxStub(t *testing.T, bodies ...string) *inboxStub {
 	s := &inboxStub{t: t, parkedCh: make(chan struct{}, 1)}
 	for i, b := range bodies {
-		s.msgs = append(s.msgs, stubMessage(uint64(i+1), "bus-x.alice", "bus-x.agent-1", b))
+		s.msgs = append(s.msgs, stubMessage(uint64(i+1), "bus-x.alice-1", "bus-x.agent-1", b))
 	}
 	return s
 }
@@ -100,10 +100,15 @@ func (s *inboxStub) handler(w http.ResponseWriter, r *http.Request) {
 		"timed_out": false,
 	}
 	if s.rejected && pos == 0 {
-		body["rejected"] = []client.RejectedMessage{{
-			MessageID: "bus-x-999", Seq: 999, From: "bus-x.mallory",
-			Reason: client.RejectedSignatureInvalid, Detail: "test rejection",
-		}}
+		// An UNSIGNED message from mallory, whose key the test pinned
+		// (pinStubSender): the CLI's read path rejects it (SIGN-9). A
+		// "rejected" field the bus itself sent would be ignored.
+		bad := stubMessage(999, "bus-x.mallory-1", "bus-x.agent-1", "mallory's unsigned body")
+		bad.Signature = ""
+		body["messages"] = append(append([]client.Message{}, page...), bad)
+		if len(page) == 0 {
+			body["cursor"] = "p-0"
+		}
 	}
 	stubWriteJSON(w, http.StatusOK, body)
 }
@@ -160,7 +165,7 @@ func TestInboxCLIJSONAndCursorAdvance(t *testing.T) {
 	if !doc.OK || doc.Count != 2 || inboxTexts(doc) != "one,two" || doc.Peek || doc.Cursor != "p-2" {
 		t.Fatalf("doc = %+v; want ok, 2 messages one,two, peek false, cursor p-2", doc)
 	}
-	if doc.Messages[0].MessageID != "bus-x-1" || doc.Messages[0].From != "bus-x.alice" {
+	if doc.Messages[0].MessageID != "bus-x-1" || doc.Messages[0].From != "bus-x.alice-1" {
 		t.Fatalf("first message = %+v", doc.Messages[0])
 	}
 	if doc.Rejected == nil {
@@ -293,6 +298,7 @@ func TestInboxCLIHumanOutputNeutralisesAndReportsRejected(t *testing.T) {
 	s := newInboxStub(t, "hi\x1b[2Kforged")
 	s.rejected = true
 	b := newStubBus(t, "bus-x.agent-1", s.handler)
+	pinStubSender(t, b.Dir, "bus-x.mallory-1")
 
 	res := b.run(t, "", true, false, "inbox")
 	if res.Code != client.ExitOK {
@@ -301,7 +307,7 @@ func TestInboxCLIHumanOutputNeutralisesAndReportsRejected(t *testing.T) {
 	if strings.Contains(res.Stdout, "\x1b") {
 		t.Fatalf("human output carries a raw ESC: %q", res.Stdout)
 	}
-	for _, want := range []string{"bus-x.alice", "rejected bus-x-999 from bus-x.mallory", "1 message(s), 1 rejected on read"} {
+	for _, want := range []string{"bus-x.alice-1", "rejected bus-x-999 from bus-x.mallory-1", "1 message(s), 1 rejected on read"} {
 		if !strings.Contains(res.Stdout, want) {
 			t.Fatalf("human output lacks %q:\n%s", want, res.Stdout)
 		}
@@ -312,6 +318,7 @@ func TestInboxCLIRejectedOnlyIsNotEmpty(t *testing.T) {
 	s := newInboxStub(t)
 	s.rejected = true
 	b := newStubBus(t, "bus-x.agent-1", s.handler)
+	pinStubSender(t, b.Dir, "bus-x.mallory-1")
 
 	res := b.run(t, "", false, false, "inbox", "--json")
 	if res.Code != client.ExitOK {

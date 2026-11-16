@@ -35,7 +35,7 @@
 //     corruption of the content against the header. It is NOT a MAC and
 //     authenticates nothing: anyone who can alter the content can recompute
 //     the digest. Authenticity comes from the message signature, which
-//     recipients cannot yet verify (INVARIANTS.md "Enforcement status").
+//     Client.Read verifies against the sender's pinned key (SIGN-9).
 //   - The filename is advisory metadata. Decode checks that it is in the
 //     ruled ASCII allow-list so the header stays unambiguous, but writing the
 //     file safely to disk is the receiver's job (ART-13), and the receiver

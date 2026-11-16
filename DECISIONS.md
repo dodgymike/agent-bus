@@ -12462,3 +12462,89 @@ Task PLUGIN-68 (69d409e5-5158-4097-a855-683ae5057874). Invariants read in full: 
 - **`!` commands fire no hooks (observed, Claude Code 2.1.325).** The docs (interactive-mode, section "Shell mode with `!` prefix") say shell mode runs "without going through Claude" and "Doesn't require Claude to interpret or approve the command"; hooks.md and permissions.md do not mention shell mode (checked by the claude-code-guide agent). Observed in an interactive 2.1.325 session in a scratch directory with logging `PreToolUse` (matcher `Bash`), `PostToolUse` and `UserPromptSubmit` hooks loaded via `--settings`: two typed `!echo bangprobe agent-busctl trust add x` commands ran and produced no hook input in any of the three logs; a following typed prompt asking the model to run `echo modelprobe` fired `UserPromptSubmit` and `PreToolUse` (positive control). The hooks came from `--settings`, not from a plugin's hooks.json; plugin hooks are the same event pipeline, but that case was not run. This is undocumented behaviour; if a later Claude Code version runs PreToolUse for `!` commands, store-guard.sh will refuse the user's own `! … trust add` and the skill's last step stops working (fail closed, no key pinned).
 - **The skill does not run `whoami`.** The owner runs it in the peer's project; the skill names it in prose only, not as a step.
 - **Tests.** `TestPluginTrustSkill` (tests/plugin/userskills_test.go) runs the shared user-skill checks (frontmatter, no allowed-tools, forbidden text, project scope, commands and flags exist), then asserts: the fenced `trust show` step exists; the only code fragment naming `trust add` is the exact printed `!` line with the placeholder; no other `agent-busctl` fragment is runnable; no `trust remove`; no literal 64-hex value; and the rule text. The per-skill checks of `TestPluginUserSkills` moved into `checkUserSkill` / `checkSkillCommands` unchanged so both tests share them.
+
+## 2026-11-16 — SIGN-9: recipients verify message signatures on read; unknown senders quarantined
+
+**Decision.** `Client.Read` verifies every delivered message (`verifyBatch`, `client/verify.go`). The
+key is looked up through `Config.KeyRing` by the sender's FULL id (invariant 2; for a relayed message
+the ORIGIN sender, from the correlation key). The check is the existing `verifySignedMessage`
+(`client/canonical.go`). No cryptography was added (invariant 9): `verify.go` only calls it. Three
+outcomes:
+
+1. Verified: the message stays in `Batch.Messages`.
+2. Sender pinned and the check failed (no signature, bad base64, wrong length, not canonicalizable,
+   signature does not verify, malformed pin file): `Batch.Rejected`, body discarded.
+3. Sender has no pinned key: the body goes to the PLUGIN-52 quarantine and the metadata to
+   `Batch.Quarantined`; quarantine prunes go to `Batch.QuarantinePruned`.
+
+**Fail closed when the quarantine write fails.** If the body cannot be held (id refused, body over
+64 KiB, store write failure, a different body already held under that id), the message is rejected
+with reason `no_trusted_key` and a `detail`; the body is discarded and a store warning is written.
+The alternatives were to deliver unverified, or to stop and not advance. Delivering defeats the
+purpose. Not advancing lets one failing store wedge the cursor for every later message, which is the
+denial of service the settled rejection policy (2026-08-07) rules out. The cursor advances past
+rejected and quarantined messages. Nothing disconnects (invariant 10): a merely buggy client can
+produce an unsigned or mis-signed message, and a relay connection carries several principals.
+
+**Bus-supplied `rejected`, `quarantined`, `quarantine_pruned` fields are ignored.** `Read` used to
+pass a `rejected` field in the bus response through unvalidated. A bus could therefore forge or hide
+notices. Only the client's own verification fills these lists.
+
+**Notice records on the `watch` NDJSON stream**, with a `notice` discriminator
+(`rejected` | `quarantined` | `quarantine_pruned`) and no body, instead of a separate stream. An
+agent that reads only stdout must see that messages were withheld; stderr alone is lost when the
+caller captures stdout only. A message record never has `notice`. Under `--signal` notices go to
+stderr only. Notices do not count toward `--count`.
+
+**Exit codes are unchanged; none reserved.** A bounded `watch` that delivered no verified message
+still exits `8`, with a message that says how many were rejected and quarantined and names the
+`trust add` remedy. `inbox` that read only notices exits `0` (it printed something to act on). `artifact
+receive` does not end its loop on a quarantined-only batch. A batch of only rejected or quarantined
+messages does not trigger the `watch` empty-poll backoff.
+
+**Peek reads still write the quarantine.** `inbox --peek`, `--wake-read`, hook peeks and
+`watch --signal` do not move the cursor, so they see the same message again. They write quarantine
+files; the write is idempotent (same id and same body is `already_held`). The alternative, a
+read-only verify mode, would need a second code path in `Read`. `Client.Inbox`'s k-of-n commit
+re-read counts messages as the bus sent them (rejected and quarantined included), so the commit
+position is a raw position.
+
+**Wake allowlist.** A wake-allowlisted sender must also be pinned, or its messages are quarantined
+and never wake.
+
+**Test fixtures (strategy a).** Test stubs sign with deterministic per-sender test keys and pin
+through the real `DirKeyRing.PinIfAbsent`. Real-bus fixtures pin with `trust add` (same bus) or
+`PinIfAbsent` with the sender's own key (cross-bus). There is no production bypass or test-only flag.
+
+**Invariants.** 9 (callers of existing verification only); 10 (no disconnect, retries and violations
+distinct); 2 (lookup by the full id); 7 (the CLI surface ships in the same task: `watch`, `inbox`,
+`artifact receive`, `trust` help, `AGENT_PROTOCOL.md`).
+
+**Residual risk.** A pin is only as good as its approval (2026-11-15 "Residual risk"). Verification
+proves that the holder of the pinned key signed the message; it does not prove the key belongs to
+the person the user thinks.
+
+**Known gaps (not fixed here).**
+- The CLI cannot pin a sender on another bus: `trust add` and `key-bundle` refuse a cross-bus id. A
+  relayed message from another bus is verified, but from the CLI it can only be quarantined. An
+  embedder can pin through `Client.TrustPeer` or `DirKeyRing.PinIfAbsent`.
+- Nothing releases a quarantined body (`PLUGIN-58`, `PLUGIN-64`). Held at most 7 days, 64 per sender,
+  1024 total.
+- Key change on receive is not handled (`PLUGIN-60`); the quarantine notice `fingerprint` is `""`.
+- The TUI shows rejected counts but not quarantined (follow-up).
+- TUI end-to-end fixtures sit outside this task's boundary and were not updated.
+- **Replay of a relayed message under a new local id (security gate, MEDIUM).** The signature covers
+  the ORIGIN id from the correlation key, while dedupe (inbox seen-set, watch callers) uses the local
+  `message_id`. A bus that re-serves a verified message under a fresh local id with the OLD id as its
+  correlation key gets it delivered again. Fixed when the claimed origin is the READER's own bus: a
+  correlation key that differs from the message id and names the bus in the reader's own credential
+  (`qualifyingBusID(cred.AgentID)`, never the bus label inside `message_id`, which the bus chooses) is
+  rejected as `not_canonicalizable` (`verifyReceivedMessage`; cases `bus-x-11`, `BUS-X-12`, `zzz-13`
+  in `TestReceiveRejectsBadSignature`). Security round 2 showed the first version, which compared
+  against the bus label in `message_id`, was bypassed by a bus that changed that label. Still open: a
+  message relayed from ANOTHER bus, re-served under a new local id, verifies and is delivered again.
+  Follow-up `SIGN-9-FU-ORIGIN-DEDUPE` (4329a2af-8398-431b-99af-1e8cba65e888): deduplicate on the
+  signed origin id.
+- **Security gate LOW items fixed:** quarantine-failure warnings go through the capped
+  `QuarantineStore.warn` instead of `Store.warnf`; `watch --signal` prints only counts on stderr, never
+  a sender id of an unverified message.

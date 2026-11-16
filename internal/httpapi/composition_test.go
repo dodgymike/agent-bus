@@ -101,11 +101,36 @@ func (b composedBus) enrolClient(t *testing.T, name string) (*client.Client, str
 	return c, res.AgentID
 }
 
+// pinComposedPeer pins sender's messaging key in reader's trust store with
+// DirKeyRing.PinIfAbsent (the primitive `agent-busctl trust add` uses). Since
+// SIGN-9, client.Read delivers only messages whose signature verifies against
+// the key pinned for the sender; an unpinned sender is quarantined. The key
+// comes from the sender's own client, the test's out-of-band channel.
+func pinComposedPeer(t *testing.T, reader, sender *client.Client, senderID string) {
+	t.Helper()
+	_, enc, err := sender.MessagingPublicKey()
+	if err != nil {
+		t.Fatalf("messaging key of %s: %v", senderID, err)
+	}
+	pub, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil {
+		t.Fatalf("decoding the messaging key of %s: %v", senderID, err)
+	}
+	ring, ok := reader.Config().KeyRing.(*client.DirKeyRing)
+	if !ok {
+		t.Fatalf("reader KeyRing is %T, want *client.DirKeyRing", reader.Config().KeyRing)
+	}
+	if _, err := ring.PinIfAbsent(senderID, pub); err != nil {
+		t.Fatalf("pinning %s: %v", senderID, err)
+	}
+}
+
 // TestClientSendVerifiesEndToEnd is the composition test.
 func TestClientSendVerifiesEndToEnd(t *testing.T) {
 	bus := newComposedBus(t)
 	sender, senderID := bus.enrolClient(t, "alpha")
 	recipient, recipientID := bus.enrolClient(t, "beta")
+	pinComposedPeer(t, recipient, sender, senderID)
 
 	ctx := context.Background()
 	payload := []byte("composition: the halves have to agree")
@@ -378,8 +403,9 @@ func agentListed(l client.AgentList, id string) bool {
 // calls is what prevents it, and only an end-to-end run can show that it does.
 func TestClientSendRetryIsOneMessageEndToEnd(t *testing.T) {
 	bus := newComposedBus(t)
-	sender, _ := bus.enrolClient(t, "alpha")
+	sender, senderID := bus.enrolClient(t, "alpha")
 	recipient, recipientID := bus.enrolClient(t, "beta")
+	pinComposedPeer(t, recipient, sender, senderID)
 
 	ctx := context.Background()
 	payload := []byte("exactly once, please")

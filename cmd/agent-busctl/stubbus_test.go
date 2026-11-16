@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -9,17 +10,22 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dodgymike/agent-bus/client"
+	"github.com/dodgymike/agent-bus/internal/ids"
+	"github.com/dodgymike/agent-bus/internal/signing"
 )
 
 // Route paths, pinned as test literals. The CLI reaches them only through the
@@ -68,6 +74,38 @@ type stubBus struct {
 	// sequence rather than a fresh one.
 	mints   map[string]uint64
 	mintSeq uint64
+
+	// NoAutoPin turns off stubPinDeliveredSenders, for a test that needs a
+	// sender with NO pinned key even though its messages carry a stub
+	// signature.
+	NoAutoPin bool
+
+	// PinDirs are further credential store directories to pin into, for a
+	// test whose CLI runs against a store other than Dir (--project-scope).
+	// Guarded by mu.
+	PinDirs []string
+}
+
+// stubPinningWriter buffers a read response so the stub can pin its senders
+// before the client sees it. Hijack is passed through for a route that takes
+// the connection.
+type stubPinningWriter struct {
+	http.ResponseWriter
+	buf      bytes.Buffer
+	code     int
+	hijacked bool
+}
+
+func (w *stubPinningWriter) WriteHeader(code int)        { w.code = code }
+func (w *stubPinningWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
+func (w *stubPinningWriter) Flush()                      {}
+func (w *stubPinningWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("stub pinning writer: underlying writer cannot hijack")
+	}
+	w.hijacked = true
+	return h.Hijack()
 }
 
 // stubRequest is one call the stub bus saw, captured before dispatch.
@@ -226,7 +264,26 @@ func newStubBus(t *testing.T, agentID string, route http.HandlerFunc) *stubBus {
 				stubWriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "no such session"})
 				return
 			}
-			route(w, r)
+			if b.NoAutoPin || (r.URL.Path != stubRouteWait && r.URL.Path != stubRouteMessages) {
+				route(w, r)
+				return
+			}
+			// Buffer the read response so the senders are pinned BEFORE the
+			// CLI can read it (see stubMessage). A route that hijacks the
+			// connection gets the real one and nothing is pinned.
+			pw := &stubPinningWriter{ResponseWriter: w, code: http.StatusOK}
+			route(pw, r)
+			if pw.hijacked {
+				return
+			}
+			b.mu.Lock()
+			dirs := append([]string{b.Dir}, b.PinDirs...)
+			b.mu.Unlock()
+			for _, d := range dirs {
+				stubPinDeliveredSenders(t, d, pw.buf.Bytes())
+			}
+			w.WriteHeader(pw.code)
+			_, _ = w.Write(pw.buf.Bytes())
 		}
 	}))
 	t.Cleanup(b.srv.Close)
@@ -317,19 +374,116 @@ func stubWriteJSON(w http.ResponseWriter, status int, v interface{}) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// stubMessage builds one wire-shaped message with a real content hash.
+// stubMessage builds one wire-shaped message with a real content hash, SIGNED
+// with the sender's stub messaging key (stubSenderKey) through the server's
+// own encoder (internal/signing.Sign).
+//
+// Since SIGN-9 the CLI's read path verifies every message against the key
+// PINNED for its sender. newStubBus pins a sender's stub key the first time it
+// serves a message from that sender that verifies under it
+// (stubPinDeliveredSenders), through the real client.DirKeyRing.PinIfAbsent:
+// the fixture equivalent of a user running `agent-busctl trust add`.
+// Verification still runs in full. A sender id the server's grammar refuses
+// (no "-<n>" suffix) cannot be signed and is left unsigned, so it is
+// quarantined; use suffixed ids. A test that changes a signed field after this
+// call must call stubResign.
 func stubMessage(seq uint64, from, to, body string) client.Message {
 	sum := sha256.Sum256([]byte(body))
-	return client.Message{
+	return stubResign(client.Message{
 		MessageID:     fmt.Sprintf("bus-x-%d", seq),
 		Seq:           seq,
 		From:          from,
 		To:            []string{to},
 		BusPath:       []string{"bus-x"},
 		SentAt:        time.Now().UTC().Format(time.RFC3339Nano),
+		TimestampMS:   1754130896789,
 		Size:          len(body),
 		ContentSHA256: hex.EncodeToString(sum[:]),
 		Body:          []byte(body),
+	})
+}
+
+// stubSenderKey is the deterministic TEST messaging keypair for a sender id.
+func stubSenderKey(from string) (ed25519.PublicKey, ed25519.PrivateKey) {
+	seed := sha256.Sum256([]byte("agent-bus cli test stub sender key\x00" + from))
+	priv := ed25519.NewKeyFromSeed(seed[:])
+	return priv.Public().(ed25519.PublicKey), priv
+}
+
+// stubSigningForm maps a wire message to the signed fields, the way
+// client.Message.signingMessage does: a relayed message (correlation key set
+// and different from the id) is signed under the ORIGIN id and sequence.
+func stubSigningForm(m client.Message) (signing.Message, bool) {
+	id, seq := m.MessageID, m.Seq
+	if m.CorrelationKey != "" && m.CorrelationKey != m.MessageID {
+		_, s, err := ids.ParseMessageID(m.CorrelationKey)
+		if err != nil {
+			return signing.Message{}, false
+		}
+		id, seq = m.CorrelationKey, s
+	}
+	return signing.Message{
+		MessageID: id, Sequence: seq, Sender: m.From, Recipients: m.To,
+		TimestampUnixMilli: m.TimestampMS, Body: m.Body,
+	}, true
+}
+
+// stubResign re-signs m with its sender's stub key. A message that cannot be
+// canonicalized is returned UNSIGNED.
+func stubResign(m client.Message) client.Message {
+	m.Signature = ""
+	sm, ok := stubSigningForm(m)
+	if !ok {
+		return m
+	}
+	_, priv := stubSenderKey(m.From)
+	raw, err := signing.Sign(priv, sm)
+	if err != nil {
+		return m
+	}
+	m.Signature = base64.StdEncoding.EncodeToString(raw)
+	return m
+}
+
+// pinStubSender pins id's stub key in the trust store under dir, for a test
+// that needs a sender pinned before any of its messages verified.
+func pinStubSender(t *testing.T, dir, id string) {
+	t.Helper()
+	pub, _ := stubSenderKey(id)
+	if _, err := client.NewDirKeyRing(filepath.Join(dir, client.TrustedKeysDirName)).PinIfAbsent(id, pub); err != nil {
+		t.Fatalf("pinning the stub key for %s: %v", id, err)
+	}
+}
+
+// stubPinDeliveredSenders pins, in the trust store under dir, the stub key of
+// every sender in a served batch whose message verifies under that key, with
+// client.DirKeyRing.PinIfAbsent. A message signed by any other key, or
+// unsigned, pins nothing, so the CLI sees it quarantined or rejected as it
+// would in production.
+func stubPinDeliveredSenders(t *testing.T, dir string, body []byte) {
+	var batch struct {
+		Messages []client.Message `json:"messages"`
+	}
+	if json.Unmarshal(body, &batch) != nil {
+		return
+	}
+	ring := client.NewDirKeyRing(filepath.Join(dir, client.TrustedKeysDirName))
+	for _, m := range batch.Messages {
+		sm, ok := stubSigningForm(m)
+		if !ok {
+			continue
+		}
+		sig, err := base64.StdEncoding.DecodeString(m.Signature)
+		if err != nil {
+			continue
+		}
+		pub, _ := stubSenderKey(m.From)
+		if signing.Verify(pub, sm, sig) != nil {
+			continue
+		}
+		if _, err := ring.PinIfAbsent(m.From, pub); err != nil && !errors.Is(err, client.ErrPinConflict) {
+			t.Errorf("stub bus: pinning the stub key for %s: %v", m.From, err)
+		}
 	}
 }
 

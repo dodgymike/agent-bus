@@ -486,7 +486,12 @@ func TestInboxSeenSetFailsOpen(t *testing.T) {
 }
 
 func TestInboxSurfacesRejected(t *testing.T) {
-	l := newInboxLog(t, 2)
+	// Message 2 is from the same (pinned) sender with its signature stripped,
+	// so Read rejects it (SIGN-9). The bus ALSO injects a "rejected" entry of
+	// its own (rejectAt); that is not this client's verdict and must be
+	// ignored, not passed through.
+	l := newInboxLog(t, 3)
+	l.msgs[1].Signature = ""
 	l.rejectAt = 0
 	_, c := newInboxBus(t, l)
 
@@ -494,11 +499,31 @@ func TestInboxSurfacesRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inbox: %v", err)
 	}
-	if len(res.Rejected) != 1 || res.Rejected[0].MessageID != "bus-x-999" {
-		t.Fatalf("Rejected = %+v; want the one rejection the read returned", res.Rejected)
+	if len(res.Rejected) != 1 || res.Rejected[0].MessageID != "bus-x-2" || res.Rejected[0].Reason != RejectedNoSignature {
+		t.Fatalf("Rejected = %+v; want exactly bus-x-2 rejected as %q, and the bus-injected bus-x-999 ignored", res.Rejected, RejectedNoSignature)
 	}
+	wantIDs(t, "delivered", res.Messages, "bus-x-1", "bus-x-3")
+	if got := storedCursor(t, c); got != "p-3" {
+		t.Fatalf("stored cursor = %q, want p-3: the cursor moves past a rejected message", got)
+	}
+}
+
+// TestInboxCommitCountsRejectedInBusPosition: when the caller admits fewer
+// messages than were read, the commit re-read's limit counts messages as the
+// BUS sent them, including one Read rejected. With [A, rejected, B] and one
+// admitted, the commit lands after the rejected message (p-2), not before it.
+func TestInboxCommitCountsRejectedInBusPosition(t *testing.T) {
+	l := newInboxLog(t, 3)
+	l.msgs[1].Signature = ""
+	_, c := newInboxBus(t, l)
+
+	res, err := c.Inbox(context.Background(), InboxOptions{Admit: func([]Message) int { return 1 }})
+	if err != nil {
+		t.Fatalf("Inbox: %v", err)
+	}
+	wantIDs(t, "admitted", res.Messages, "bus-x-1")
 	if got := storedCursor(t, c); got != "p-2" {
-		t.Fatalf("stored cursor = %q, want p-2", got)
+		t.Fatalf("stored cursor = %q, want p-2 (after the rejected bus-x-2, before the unadmitted bus-x-3)", got)
 	}
 }
 

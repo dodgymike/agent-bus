@@ -154,6 +154,11 @@ type hookHarness struct {
 	invites []string
 	enrolN  int
 
+	// enrolled is every agent enrol created: its store flags, id and
+	// messaging key fingerprint. enrol pins each new agent's key in every
+	// earlier agent's trust store and the reverse (pinPeers).
+	enrolled []enrolledAgent
+
 	cmd  *exec.Cmd
 	done chan struct{}
 }
@@ -419,7 +424,48 @@ func (h *hookHarness) enrol(name string, storeArgs []string) string {
 	if !strings.HasPrefix(doc.AgentID, h.BusID+".") || len(doc.AgentID) == len(h.BusID)+1 {
 		t.Fatalf("enrol %s: agent id %q is not qualified by bus id %q", name, doc.AgentID, h.BusID)
 	}
+	h.pinPeers(enrolledAgent{args: append([]string{}, storeArgs...), id: doc.AgentID})
 	return doc.AgentID
+}
+
+// enrolledAgent is one agent enrol created.
+type enrolledAgent struct {
+	args []string
+	id   string
+	fp   string
+}
+
+// pinPeers pins a's messaging key in every earlier agent's trust store and
+// each earlier agent's key in a's, the way a user does: the fingerprint comes
+// from the owner's own `whoami --json` (the out-of-band channel in a test)
+// and the reader runs `agent-busctl trust add <id> --fingerprint <hex>`.
+// Since SIGN-9 a reader delivers only messages from a pinned sender; an
+// unpinned sender's messages are quarantined.
+func (h *hookHarness) pinPeers(a enrolledAgent) {
+	t := h.t
+	t.Helper()
+	whoArgs := append(append(append([]string{}, a.args...), "--as", a.id), "--json", "whoami")
+	res := h.exec(nil, "", h.Ctl, whoArgs...)
+	var who struct {
+		Fingerprint string `json:"messaging_key_fingerprint"`
+	}
+	if res.Code != 0 || json.Unmarshal([]byte(strings.TrimSpace(res.Stdout)), &who) != nil || who.Fingerprint == "" {
+		t.Fatalf("whoami %s (exit %d): no messaging key fingerprint\nstdout:\n%s\nstderr:\n%s", a.id, res.Code, res.Stdout, res.Stderr)
+	}
+	a.fp = who.Fingerprint
+	trust := func(reader, peer enrolledAgent) {
+		args := append(append(append([]string{}, reader.args...), "--as", reader.id),
+			"--json", "trust", "add", peer.id, "--fingerprint", peer.fp)
+		r := h.exec(nil, "", h.Ctl, args...)
+		if r.Code != 0 {
+			t.Fatalf("trust add %s as %s failed (exit %d)\nstdout:\n%s\nstderr:\n%s", peer.id, reader.id, r.Code, r.Stdout, r.Stderr)
+		}
+	}
+	for _, p := range h.enrolled {
+		trust(p, a)
+		trust(a, p)
+	}
+	h.enrolled = append(h.enrolled, a)
 }
 
 // enrolProject enrols into the store `--project-scope ProjectDir` selects,

@@ -46,6 +46,7 @@ func TestArtifactReceiveJSONSanitisesMultilineGitStderr(t *testing.T) {
 	bus := startArtifactBus(t, 2)
 	sender := bus.enrol(t, 0, "tui30sender")
 	recv := bus.enrol(t, 1, "tui30recv")
+	recv.trust(sender)
 	dest := t.TempDir()
 	if err := os.Chmod(dest, 0o700); err != nil {
 		t.Fatal(err)

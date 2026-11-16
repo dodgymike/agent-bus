@@ -128,6 +128,28 @@ func (b artifactBus) enrol(t *testing.T, i int, name string) artifactAgent {
 	return a
 }
 
+// trust pins sender's messaging key in a's trust store the way a user does:
+// the fingerprint comes from the sender's own `whoami --json` (the
+// out-of-band channel in a test), and a runs `trust add` with it. Since
+// SIGN-9 a recipient delivers only messages from a pinned sender.
+func (a artifactAgent) trust(sender artifactAgent) {
+	a.t.Helper()
+	code, out, errOut := sender.run("whoami", "--json")
+	if code != 0 {
+		a.t.Fatalf("whoami %s: exit %d stdout=%s stderr=%s", sender.id, code, out, errOut)
+	}
+	var who struct {
+		Fingerprint string `json:"messaging_key_fingerprint"`
+	}
+	if err := json.Unmarshal([]byte(out), &who); err != nil || who.Fingerprint == "" {
+		a.t.Fatalf("whoami %s: no messaging key fingerprint (err %v): %s", sender.id, err, out)
+	}
+	code, out, errOut = a.run("trust", "add", sender.id, "--fingerprint", who.Fingerprint, "--json")
+	if code != 0 {
+		a.t.Fatalf("trust add %s: exit %d stdout=%s stderr=%s", sender.id, code, out, errOut)
+	}
+}
+
 func (a artifactAgent) run(args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
 	full := append([]string{"--identity", a.dir, "--persist-session"}, args...)
@@ -229,6 +251,7 @@ func TestCLIArtifactSendReceiveAck(t *testing.T) {
 	bus := startArtifactBus(t, 2)
 	sender := bus.enrol(t, 0, "artsender")
 	recv := bus.enrol(t, 1, "artrecv")
+	recv.trust(sender)
 	dest := t.TempDir()
 	// t.TempDir() is 0777 minus the umask (0775 under umask 002), and
 	// WriteFile refuses a group-writable destination (ART-21).

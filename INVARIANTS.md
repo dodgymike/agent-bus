@@ -44,12 +44,28 @@ an invariant's guarantee without confirming it holds in the code you are about t
   (i)), "not as compliance with it". A blanket "a certificate authenticates nobody" claim is FALSE
   for the entire federation ingress; `DOC-TRUTH_DEEPDIVE.md` row 26 filed it against the wording
   this entry replaces.
-- **Recipients do not verify message signatures on the read path (invariants 9, 10).** The signature
-  is carried but not checked end-to-end by the receiving agent. **The verifier already EXISTS** —
-  `verifySignedMessage`, `client/canonical.go:515`, documented FAIL-CLOSED at `:479` — it simply has
-  no non-test caller, and `client/wedge_test.go:495 TestReadDoesNotYetVerifyReceivedMessages` pins
-  the gap deliberately. This is a WIRING gap, not a missing capability. Do not write a second
-  implementation: invariant 9 forbids it, and the seam to call is already there.
+- **Recipients VERIFY message signatures on the read path, as of SIGN-9 (2026-11-16) — but only
+  as far as the PIN does (invariants 9, 10).** `Client.Read` calls `verifyBatch`
+  (`client/verify.go:115`), which runs `verifyReceivedMessage` (`client/verify.go:51`) on every
+  delivered message; that resolves the key from the message's `from` through the trust store
+  (`Config.KeyRing`, `trusted-keys/`) and calls the existing `verifySignedMessage`
+  (`client/canonical.go:571`). No new crypto. A verified message is delivered; a pinned sender's
+  unsigned, mangled, non-canonical or non-verifying message goes to `Batch.Rejected` with its body
+  discarded; a sender with NO pin goes to the PLUGIN-52 quarantine and `Batch.Quarantined`. The
+  cursor advances past all of them and nothing disconnects. Every production read path goes through
+  `Client.Read` (`watch`, `inbox` incl. hook modes and `--wake-read`, `artifact receive`, the TUI's
+  `Watch`). Proof: `client/receiveverify_test.go TestReceiveRejectsBadSignature`; the former gap pin
+  is inverted as `client/wedge_test.go TestReadVerifiesReceivedMessages`. **What is still NOT
+  true:** (1) a pin is only as good as its approval — `trust add` pins a BUS-SUPPLIED key whose
+  fingerprint the user typed, so a user who did not compare it with the sender out of band is
+  trusting the bus (`DECISIONS.md` 2026-11-15, Residual risk); (2) there is no CLI way to pin a
+  sender on ANOTHER bus (`trust add` / `key-bundle` refuse a cross-bus id), so relayed messages are
+  verified but, from the CLI, can only ever be quarantined; (3) quarantined bodies are held but
+  nothing releases them yet (PLUGIN-58/64); (4) a key change is reported only by `trust add`, not on
+  receive (PLUGIN-60); (5) a message relayed from ANOTHER bus can be re-served by a malicious bus
+  under a new local id and is delivered again, because the signature covers the origin id and
+  dedupe uses the local id (a claimed origin on the reader's OWN bus is rejected;
+  `DECISIONS.md` SIGN-9; follow-up `SIGN-9-FU-ORIGIN-DEDUPE`).
 - **Enrol idempotency is in-memory only (invariant 10).** It does not survive a restart, so the
   invariant's "durable across restart" clause is not met on that path.
 - **Certificate rotation is NOT implemented server-side (invariant 11).** The invariant requires

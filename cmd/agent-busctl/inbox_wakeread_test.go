@@ -22,7 +22,7 @@ func wakeReadStub(t *testing.T, froms ...string) *hookStub {
 	h := newHookStub(t)
 	for i, f := range froms {
 		body := f + " body " + strconv.Itoa(i+1)
-		h.msgs = append(h.msgs, stubMessage(uint64(i+1), "bus-x."+f, "bus-x.agent-1", body))
+		h.msgs = append(h.msgs, stubMessage(uint64(i+1), "bus-x."+f+"-1", "bus-x.agent-1", body))
 	}
 	return h
 }
@@ -40,7 +40,7 @@ func wakeReadRun(t *testing.T, b *stubBus, extra ...string) cliResult {
 func TestWakeReadDeliversOnlyAllowlistedFramed(t *testing.T) {
 	h := wakeReadStub(t, "mallory", "alice", "mallory", "alice")
 	b := newStubBus(t, "bus-x.agent-1", h.handler)
-	allowSender(t, b, "bus-x.alice")
+	allowSender(t, b, "bus-x.alice-1")
 
 	res := wakeReadRun(t, b)
 	if res.Code != 0 {
@@ -93,7 +93,7 @@ func TestWakeReadDeliversOnlyAllowlistedFramed(t *testing.T) {
 		t.Fatalf("plain inbox after the wake read: exit %d %+v\nstderr: %s", plain.Code, doc, plain.Stderr)
 	}
 	for _, m := range doc.Messages {
-		if m.From != "bus-x.mallory" {
+		if m.From != "bus-x.mallory-1" {
 			t.Fatalf("plain inbox re-delivered %s's message %s", m.From, m.MessageID)
 		}
 	}
@@ -105,7 +105,7 @@ func TestWakeReadCapsAndJSON(t *testing.T) {
 		froms = append(froms, "alice")
 	}
 	b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, froms...).handler)
-	allowSender(t, b, "bus-x.alice")
+	allowSender(t, b, "bus-x.alice-1")
 
 	var doc wakeReadDoc
 	res := wakeReadRun(t, b, "--json")
@@ -147,7 +147,7 @@ func TestWakeReadRefusals(t *testing.T) {
 	})
 	t.Run("only other senders waiting: exit 8, nothing printed", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "mallory", "mallory").handler)
-		allowSender(t, b, "bus-x.alice")
+		allowSender(t, b, "bus-x.alice-1")
 		res := wakeReadRun(t, b)
 		if res.Code != 8 || res.Stdout != "" || !strings.Contains(res.Stderr, "no new messages from wake-allowlisted senders") {
 			t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
@@ -156,7 +156,7 @@ func TestWakeReadRefusals(t *testing.T) {
 	for _, extra := range [][]string{{"--peek"}, {"--limit", "5"}} {
 		t.Run("with "+extra[0], func(t *testing.T) {
 			b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "alice").handler)
-			allowSender(t, b, "bus-x.alice")
+			allowSender(t, b, "bus-x.alice-1")
 			res := wakeReadRun(t, b, extra...)
 			if res.Code != 2 || res.Stdout != "" || !strings.Contains(res.Stderr, "--wake-read cannot be combined") {
 				t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
@@ -170,7 +170,7 @@ func TestWakeReadRefusals(t *testing.T) {
 // instruction, and none of them names a plain `agent-busctl inbox`.
 func TestWakeLinesNameWakeRead(t *testing.T) {
 	for _, line := range []string{
-		signalWakeLine(3, []string{"bus-x.alice"}),
+		signalWakeLine(3, []string{"bus-x.alice-1"}),
 		signalBudgetSpentLine(6, 6, time.Unix(0, 0)),
 	} {
 		if !strings.HasSuffix(line, "Run agent-busctl inbox --wake-read to read them.") {
@@ -205,7 +205,7 @@ func TestWakeReadEmptyNeverSuggestsPlainInbox(t *testing.T) {
 	})
 	t.Run("already shown", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "mallory", "alice").handler)
-		allowSender(t, b, "bus-x.alice")
+		allowSender(t, b, "bus-x.alice-1")
 		if r := wakeReadRun(t, b); r.Code != 0 {
 			t.Fatalf("first read: exit %d\n%s", r.Code, r.Stderr)
 		}
@@ -227,7 +227,7 @@ func TestWakeReadWindowFullOfOthers(t *testing.T) {
 	}
 	froms = append(froms, "alice")
 	b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, froms...).handler)
-	allowSender(t, b, "bus-x.alice")
+	allowSender(t, b, "bus-x.alice-1")
 	res := wakeReadRun(t, b)
 	if res.Code != 8 || res.Stdout != "" {
 		t.Fatalf("exit %d stdout %q\nstderr: %s", res.Code, res.Stdout, res.Stderr)

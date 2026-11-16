@@ -112,8 +112,9 @@ func TestWatchDeliversConversationID(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	bus := composedBus{url: ts.URL}
-	alice, _ := bus.enrolClient(t, "alice")
+	alice, aliceID := bus.enrolClient(t, "alice")
 	bob, bobID := bus.enrolClient(t, "bob")
+	pinComposedPeer(t, bob, alice, aliceID)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

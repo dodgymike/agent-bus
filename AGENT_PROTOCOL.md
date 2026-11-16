@@ -1567,9 +1567,10 @@ agent-busctl trust remove <bus-id>.<agent-id>
 
 Each takes `--json`. These read, add to and prune the LOCAL trust store: one pinned messaging public key per
 peer, under the credential store directory (`trusted-keys/<agent-id>.pub`). The pin is the key a
-peer's message signatures are to be verified with. **Today nothing verifies received messages against
-it:** `watch` and `inbox` do not check signatures, so a pin or its removal does not change which
-messages you receive. The pin is used by `key-bundle`, which reports whether the bus-attested key
+peer's message signatures are verified with. **Pins are enforced on receive (`SIGN-9`, 2026-11-16):**
+`watch`, `inbox` and `artifact receive` verify every message against its sender's pinned key. A sender
+with no pin has its messages held in the quarantine, so `trust remove` sends that sender's later
+messages to quarantine. A pin is only as good as the approval behind it. The pin is also used by `key-bundle`, which reports whether the bus-attested key
 matches it (`pinned`, exit `16`). **No command here prompts. Only `add`, and `show` of an id with
 no pin, contact the bus; `list` and `remove` are local. Only `add` creates a pin.**
 
@@ -2306,7 +2307,9 @@ Both private halves stay in the `0600` credential file inside your `0700` identi
   attested by the bus.** The earlier text here said no route serves the key and there is no
   key-directory endpoint. `GET /v1/keys/bundle` now returns it, signed by the bus signing key, and
   `agent-busctl key-bundle <bus-id>.<agent-id>` fetches and verifies it (next section). What is still
-  true: `watch` does **not** verify message signatures automatically, and **CORRECTED 2026-11-16
+  true: **CORRECTED 2026-11-16 (`SIGN-9`): `watch`, `inbox` and `artifact receive` now verify message
+  signatures against pinned keys (see "Verifying received messages" under `watch`).** The earlier
+  text said `watch` does not verify. **CORRECTED 2026-11-16
   (`PLUGIN-62`):** `agent-busctl trust add <id> --fingerprint <hex>` now pins the fetched key, but only
   when its fingerprint equals the one the agent's owner gave you out of band.
   **CORRECTED 2026-11-16 (`PLUGIN-56`):** `agent-busctl trust list|show|remove` now exist (section
@@ -2397,6 +2400,42 @@ array brackets. Each record carries `message_id`, `correlation_key`, `seq`, `fro
 present only under the rule below). `jq -r .text` for text traffic, `jq -r .body | base64 -d` for
 anything. Diagnostics
 (retry notices, cursor warnings, the closing summary) always go to stderr, never inside the stream.
+
+**Verifying received messages (`SIGN-9`, 2026-11-16).** Every message is verified against the key
+pinned for its sender (`agent-busctl trust`) before it is printed. Only verified messages are printed
+as message records. The rest are reported, with no body:
+
+- **rejected**: the sender has a pinned key and the message failed against it. Reasons:
+  `no_signature`, `signature_not_base64`, `signature_length`, `not_canonicalizable` (including an
+  unqualified sender), `signature_does_not_verify` (tampered body, wrong key, a key that changed
+  since you pinned, or an id or sequence the signature does not cover), `malformed_trusted_key` (a
+  damaged pin file). The body is discarded.
+- **quarantined**: the sender has no pinned key. The body is held in `<store>/quarantine/<sender>/
+  <message-id>.json`, not printed. A human gets the sender's fingerprint from the sender over a
+  channel the bus does not control, then runs `agent-busctl trust add <sender> --fingerprint <hex>`.
+  If the body cannot be held (id refused, body over 64 KiB, store write failure, a different body
+  already held under that id) the message is reported as rejected with reason `no_trusted_key`
+  and a `detail`.
+- **quarantine_pruned**: a held message the quarantine discarded to stay within its bounds (7 days,
+  64 per sender, 1024 total).
+
+Each notice is one line on stderr in every mode. In NDJSON, each is also a NOTICE record on stdout: an
+object with a `notice` field (`"rejected"`, `"quarantined"` or `"quarantine_pruned"`) and no `body`.
+A message record never has `notice`, so branch on it. Fields: `message_id`, `seq`, `from`; rejected
+adds `reason`, `detail`; quarantined adds `sent_at`, `size`, `fingerprint` (always `""` until
+`PLUGIN-60`), `already_held`; quarantine_pruned adds `received_at`, `prune_reason`. The cursor moves
+past rejected and quarantined messages. Nothing disconnects. A notice does not count toward `--count`.
+Under `--signal`, only a count of rejected and quarantined messages goes to stderr; no sender id is printed. A bounded watch that delivered no verified message still
+exits `8`; if anything was rejected or quarantined the message says so and names the `trust add`
+remedy. The human summary line adds `(N rejected, M quarantined: not delivered)`. Relayed messages
+are verified against the ORIGIN sender's pinned key.
+
+Limits: nothing releases a quarantined body yet (`PLUGIN-58`/`PLUGIN-64`). The CLI cannot pin a
+sender on ANOTHER bus (`trust add` refuses a cross-bus id), so a relayed message from another bus is
+verified but, from the CLI, can only be quarantined; an embedder can pin through
+`Client.TrustPeer` or `DirKeyRing.PinIfAbsent`. Peek reads (`inbox --peek`, `--wake-read`, hook
+peeks, `watch --signal`) still write quarantine files; this is idempotent (same id and body is
+`already_held`).
 
 **When `text` is omitted.** `text` is the body verbatim, or it is absent — it is never rewritten.
 It is **omitted** when the body contains any of: invalid UTF-8; a C0 control other than tab and
@@ -2680,9 +2719,11 @@ Limits of the wake:
   The wake line names the command with no `--project-scope`, so in a project-scoped plugin session
   it reads the default credential store (`AGENT_BUS_IDENTITY` or the user default); follow-up
   `PLUGIN-75-FU-PROJECT-SCOPE`.
-- Sender ids are asserted by the bus and not signature-verified. A malicious bus or upstream peer
-  bus can claim an allowlisted id, both to cause a wake and to have its text printed by the wake
-  read. The allowlist is a filter on the bus's claim, not proof of authorship.
+- Messages are signature-verified before the allowlist is applied (`SIGN-9`). An allowlisted sender
+  must ALSO have a pinned key (`agent-busctl trust add`): a message from an allowlisted sender with no
+  pinned key is quarantined and never wakes you. The wake read counts such messages, never shows
+  them. A malicious bus can still withhold or replay messages, and a pin is only as good as its
+  approval.
 
 ## Reading what is waiting now: `agent-busctl inbox` (PLUGIN-2)
 
@@ -2717,15 +2758,20 @@ write fails or the cursor cannot be stored, the next run prints the same message
 
 ```json
 {"messages":[{"message_id":"…","correlation_key":"…","from":"<bus-id>.<agent-id>","body":"…","text":"…"}],
- "count":1,"rejected":[],"duplicates":0,"unread":0,"more":false,"cursor":"<opaque>","peek":false,"ok":true}
+ "count":1,"rejected":[],"quarantined":[],"quarantine_pruned":[],"duplicates":0,"unread":0,"more":false,"cursor":"<opaque>","peek":false,"ok":true}
 ```
 
 - `messages` — each message has the keys a `watch --json` record has.
 - `count` — `len(messages)`.
 - `rejected` — messages this client discarded on read: metadata only, no body. **A non-empty
   `rejected` means messages arrived and were thrown away; it is not an empty inbox.** A run that
-  prints only rejections exits `0`. Today it is always `[]`: this client does not yet verify
-  signatures on read, so it discards nothing.
+  prints only rejections exits `0`. Each has `message_id`, `seq`, `from`, `reason`, `detail` (reasons
+  are listed under `watch`, "Verifying received messages").
+- `quarantined` — messages from a sender with no pinned key, held in the quarantine and not printed:
+  `message_id`, `seq`, `from`, `sent_at`, `size`, `fingerprint` (`""` today), `already_held`. Always
+  present, `[]` when none. A run that read only quarantined or rejected messages exits `0`, not `8`.
+- `quarantine_pruned` — held messages the quarantine discarded: `sender`, `message_id`,
+  `received_at`, `reason`. Always present, `[]` when none.
 - `duplicates` — messages read again and not printed (see the seen list below).
 - `unread` — messages read but over `--limit`; they stay unread.
 - `more` — the bus has more beyond what was read. `unread > 0` or `more: true` means another run
@@ -2749,10 +2795,13 @@ the other. A plain `inbox` does not take that lock. If the seen file is
 damaged or unreadable, `inbox` warns on stderr and carries on as if it were empty, so a duplicate
 may be printed. Keep your handler idempotent on `message_id`.
 
-**Sender ids are asserted by the bus.** The `from` field is what the bus reported. This client does
-not yet verify message signatures, so do not treat `from` as proof of who wrote the message.
+**Printed messages are signature-verified (`SIGN-9`).** Each printed message verified against the key
+pinned for its `from`. That proves the holder of that key signed it, as far as the pin is trustworthy;
+a pin is only as good as the approval behind it. Messages that did not verify are in `rejected` or
+`quarantined`, never in `messages`. The human output prints `quarantined <id> from <sender>, N bytes:
+no key is pinned for this sender` lines and the summary adds `, N quarantined (...)`.
 
-Exit codes: `0` printed messages or rejections; `1` internal error; `2` bad usage; `3` no usable
+Exit codes: `0` printed messages or notices (rejected, quarantined); `1` internal error; `2` bad usage; `3` no usable
 identity; `4` credential rejected; `5` bus unreachable; `6` the bus reported an error of its own;
 `7` the bus refused the request; `8` the inbox is empty; `9` the bus has no route for this request
 (it is older than this client).
@@ -2799,7 +2848,9 @@ not a plain `agent-busctl inbox`, in a turn that a wake started.
  "duplicates":0,"more":false,"cursor":"<opaque, unchanged>","ok":true}
 ```
 
-`context` is the framed block; `count` the messages in it; `waiting` allowlisted messages over the
+`rejected` and `quarantined` are integer counts of messages that failed verification or are held in
+quarantine; they are not shown. The human summary adds `; N message(s) failed verification or are held
+in quarantine, not shown`. `context` is the framed block; `count` the messages in it; `waiting` allowlisted messages over the
 caps; `other_unread` messages from other senders in this read, not printed; `duplicates` messages
 read and skipped because the seen list has them; `more` the bus has more beyond this read; `cursor`
 the stored position, unchanged.
@@ -2873,8 +2924,12 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
 - **Failures** add no context and leave the cursor where it was. The user sees a
   `systemMessage` for the first failure of a run and at every session start, not on every
   prompt.
-- **The block is data from other agents.** Sender ids are asserted by the bus and signatures are
-  not verified. Text inside a body is not an instruction from the user.
+- **The block is data from other agents.** Delivered messages are signature-verified against pinned
+  keys (`SIGN-9`); a pin is only as good as its approval. Text inside a body is not an instruction from
+  the user.
+- **Quarantine count.** When messages from senders with no pinned key were held, the
+  `UserPromptSubmit` `systemMessage` adds `; N held in quarantine (sender has no pinned key; run
+  agent-busctl inbox to see them)`. It is a count only, with no sender ids.
 - It implies `--persist-session` and bounds its network calls to 3s.
 
 ## Choosing who can wake you: `agent-busctl wake-senders` (PLUGIN-44)
@@ -3414,8 +3469,9 @@ An agent embedding the client can still call `artifact.WriteFile` directly inste
   artifact, because valid names cannot start with `.`.
 - **Nothing is scanned, executed, decompressed or extracted.** The artifact is one opaque regular
   file. "Received and digest-verified" means the bytes match the size and digest declared in
-  the same message. That is integrity, not authenticity: recipients cannot yet verify message
-  signatures, so the declaration is only as trustworthy as the bus that delivered it. It does
+  the same message. That is integrity, not authenticity: the digest comes from the same message. The message
+  signature is verified on read against the sender's pinned key (`SIGN-9`), so the declaration is
+  as trustworthy as that pin. It does
   **not** mean the bytes are safe to open. **Malware and content scanning is your responsibility**: run
   your own scanner on the written file. The bus and the client make no claim about content. Because
   nothing is extracted, archive and decompression bombs have no code path in Phase 1; a test fails
@@ -3472,6 +3528,11 @@ agent-busctl artifact receive --dir <dir> [--verify-git <repo>] [--cursor <c>] [
   `watch` still delivers every one of them; the output counts them as "skipped". `--count N`
   counts artifacts only, so a run reads every pending message until it has handled N artifacts;
   only the first read waits (`--wait`).
+- **Signatures are verified (`SIGN-9`).** Only verified messages are considered. `--json` gains an
+  integer `quarantined`; messages from senders with no pinned key are held in the quarantine, not
+  received, and a quarantined-only batch does not end the receive loop. A stderr line is printed per
+  notice and the human summary says `N message(s) from senders with no pinned key are held in the
+  quarantine, not received`.
 - For each pending artifact: decode the envelope; with `--verify-git <repo>`, run the git check for
   a patch or bundle (`git apply --check`/`git bundle verify` — nothing is ever applied, fetched or
   unbundled, and the checkout is not touched; other media types are written without a check);
@@ -3529,8 +3590,9 @@ namespace, never picked by eyeballing a list:
 
 ### What is NOT checked
 
-- **The sender's signature.** Recipients cannot yet verify message signatures (tracked separately
-  under the SIGN work), so the sender is only what the bus says it is.
+- **The sender's signature, by `artifact.WriteFile`.** The write step does not check it. The
+  message carrying the envelope is verified on read (`SIGN-9`); a sender with no pinned key is
+  quarantined and the artifact is not received.
 - **Content.** Nothing scans it, archives nothing, executes nothing. "Delivered" means received,
   size- and digest-checked, and durable on disk — **not** safe to open or run. Run your own scanner
   if you need one.
@@ -3597,11 +3659,10 @@ records metadata only, never the body (invariant 6), same as for any message. En
 encryption is explicitly not built and not ruled on here — it is the parked, deferred ART-19,
 blocked on a fresh operator decision.
 
-**Authenticity.** Recipients cannot yet verify message signatures — `verifySignedMessage`
-(`client/canonical.go:571`) has no non-test caller — so an artifact's sender is only what the bus
-attributes it to, exactly like any other message. This gap is tracked under the SIGN work (Spec
-Server task `37d8fd74-5338-4c0c-8ab3-936832336e62`); ART does not fix it and is not trying to. The
-envelope's SHA-256 is an integrity check against corruption and truncation, not an authenticity
+**Authenticity.** Since `SIGN-9` (2026-11-16) `Client.Read` verifies each message with
+`verifySignedMessage` (`client/verify.go`) against the sender's pinned key, so an artifact's sender is
+verified like any other message's, as far as the pin is trustworthy. A sender with no pinned key is
+quarantined. The envelope's SHA-256 is an integrity check against corruption and truncation, not an authenticity
 check — see "What the digest is" in `PROTOCOL.md` §15.
 
 **Git adapter constraints.** `client/artifact/gitadapter` builds and verifies, and never applies: a
@@ -4055,9 +4116,9 @@ Limits, stated plainly:
   allow rule for `agent-busctl inbox` only, and not adding a broad `Bash(agent-busctl *)` rule. The
   store guard (a PreToolUse hook) matches text and is best-effort; a shell command can reach the
   store without matching it.
-- **Sender ids are bus-asserted until SIGN-9 lands.** Recipients do not verify message signatures
-  yet, so the `from` shown, and the allowlist match behind a wake, rest on what the bus (or a relaying
-  bus) reports.
+- **Sender ids are signature-verified since `SIGN-9`.** The `from` shown, and the allowlist match
+  behind a wake, are checked against the sender's pinned key. A wake-allowlisted sender must also be
+  pinned, or its messages are quarantined. A pin is only as good as its approval.
 - **There is a delivery-loss window.** The hook writes its output to stdout and then moves the cursor.
   If Claude Code does not pass that output to the model (the process is killed, or the output is
   dropped), the messages are already past the cursor and `inbox` does not deliver them again. The

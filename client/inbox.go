@@ -43,7 +43,8 @@ import (
 // by parsing the token or by ordering on Seq. When the caller admits fewer
 // messages than were read, Inbox RE-READS from the start of the page that holds
 // the first unadmitted message, with Limit set to the number of messages before
-// it, and uses the cursor the bus returns for that read. It commits that cursor
+// it (counted as the BUS sent them, including any Read rejected or
+// quarantined), and uses the cursor the bus returns for that read. It commits that cursor
 // only if the re-read returned a prefix of the messages already delivered, in
 // order, by MessageID. Anything else (retention evicted the head of the page, or
 // the bus answered differently) falls back to the page start, which only ever
@@ -154,8 +155,17 @@ type InboxResult struct {
 	// Watch. They are reported so that a batch of rejections does not look like
 	// an empty inbox. A rejection that lies after the committed position (the
 	// caller admitted fewer than were read) is reported again by the next call.
-	// Today Read verifies no signatures, so this is empty against a current bus.
 	Rejected []RejectedMessage `json:"rejected"`
+
+	// Quarantined are messages from senders with no pinned key
+	// (Batch.Quarantined): metadata only, the bodies are in the quarantine
+	// store. Like Rejected, the cursor moves past them, and one that lies after
+	// the committed position is reported again by the next call.
+	Quarantined []QuarantineNotice `json:"quarantined"`
+
+	// QuarantinePruned lists held messages the quarantine discarded while
+	// storing these (Batch.QuarantinePruned).
+	QuarantinePruned []QuarantinePruned `json:"quarantine_pruned"`
 
 	// Duplicates is how many messages were read and not shown because their
 	// MessageID is in the seen-set or appeared earlier in this call.
@@ -195,7 +205,7 @@ type inboxSlot struct {
 // the file comment for the full contract.
 func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, error) {
 	const op = "inbox"
-	res := InboxResult{Messages: []Message{}, Rejected: []RejectedMessage{}, Peek: opts.Peek}
+	res := InboxResult{Messages: []Message{}, Rejected: []RejectedMessage{}, Quarantined: []QuarantineNotice{}, QuarantinePruned: []QuarantinePruned{}, Peek: opts.Peek}
 
 	limit := opts.Limit
 	switch {
@@ -254,6 +264,8 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		p := len(pages)
 		pages = append(pages, inboxPage{start: cursor, batch: b})
 		res.Rejected = append(res.Rejected, b.Rejected...)
+		res.Quarantined = append(res.Quarantined, b.Quarantined...)
+		res.QuarantinePruned = append(res.QuarantinePruned, b.QuarantinePruned...)
 		for j, m := range b.Messages {
 			if seen[m.MessageID] {
 				res.Duplicates++
@@ -361,10 +373,19 @@ func (c *Client) inboxRecordPeekSeen(agentID, busID string, res InboxResult, wan
 // message, which lives at slot. See the file comment.
 func (c *Client) inboxCommitCursor(ctx context.Context, pages []inboxPage, slot inboxSlot) (string, error) {
 	pg := pages[slot.page]
-	if slot.raw == 0 {
+	// slot.raw indexes the VERIFIED messages. The re-read's Limit counts what
+	// the BUS sends, which includes messages Read rejected or quarantined
+	// (SIGN-9), so it is the bus's own position of the first unadmitted
+	// message (Batch.rawPos). Using the filtered index would stop the re-read
+	// early, which only redelivers; using a larger one would skip.
+	limit := slot.raw
+	if slot.raw < len(pg.batch.rawPos) {
+		limit = pg.batch.rawPos[slot.raw]
+	}
+	if slot.raw == 0 || limit == 0 {
 		return pg.start, nil
 	}
-	b, err := c.Read(ctx, ReadOptions{Cursor: pg.start, Limit: slot.raw})
+	b, err := c.Read(ctx, ReadOptions{Cursor: pg.start, Limit: limit})
 	if err != nil {
 		return "", err
 	}

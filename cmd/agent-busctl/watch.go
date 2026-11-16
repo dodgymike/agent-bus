@@ -55,6 +55,30 @@ OUTPUT — THREE MODES, chosen for you
   Running diagnostics — retry notices, cursor-store warnings, the closing
   summary — go to STDERR and never appear inside the stream.
 
+SIGNATURE VERIFICATION
+  Every message is verified against the key PINNED for its sender (see
+  ` + "`agent-busctl trust`" + `) before it is printed. Only verified messages are
+  printed as message records. The others are reported, never printed:
+
+    rejected     the sender has a pinned key and the message failed against
+                 it: unsigned, a mangled signature, a tampered body, a wrong
+                 key, or an id the signature does not cover. The body is
+                 DISCARDED.
+    quarantined  no key is pinned for the sender. The body is held in the
+                 local quarantine (not printed). A human compares the
+                 sender's fingerprint with the sender out of band, then runs
+                 ` + "`agent-busctl trust add <sender> --fingerprint <hex>`" + `.
+
+  Each one is a stderr line, and in NDJSON a NOTICE record on stdout: an
+  object with a "notice" field ("rejected", "quarantined" or
+  "quarantine_pruned") and NO body. A message record never has a "notice"
+  field. Notice fields: message_id, seq, from; rejected adds reason and
+  detail; quarantined adds sent_at, size, fingerprint ("" today) and
+  already_held; quarantine_pruned (a held message the quarantine discarded
+  to stay within its bounds) adds received_at and prune_reason. The cursor
+  moves past rejected and quarantined messages. A notice does not count
+  toward --count. Under --signal only a count goes to stderr (no sender ids).
+
   ONE object does land on stdout: the FINAL failure object, when the command
   fails under --json. That includes the exit-8 "nothing arrived" outcome of a
   bounded watch, which is emitted as the LAST line of the stream. It is the
@@ -101,7 +125,9 @@ STOPPING
   --for <dur>  stop after this much wall-clock time (an in-flight poll is cut
                short rather than overrunning).
 
-  A BOUNDED watch (--count or --for) that ends having printed NOTHING exits 8,
+  A BOUNDED watch (--count or --for) that ends having printed NO MESSAGE exits 8
+  (notices do not count; its message then gives the rejected and quarantined
+  counts),
   so ` + "`agent-busctl watch --for 30s --count 1`" + ` can be used as "wait for one message"
   and the caller can branch on the timeout without parsing text. An UNBOUNDED
   watch stopped by a signal always exits 0, however many messages it saw.
@@ -347,15 +373,46 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 			// of a JSON stream and break the consumer this command exists for.
 			fmt.Fprintf(env.stderr, "agent-busctl watch: %s; retrying in %s\n", err, delay.Round(time.Millisecond))
 		},
-		// No OnPoll. A heartbeat printed on every timed-out poll would be noise
-		// in a human feed and a foreign record in a machine stream.
+		// OnPoll reports read-path verification notices (SIGN-9) and nothing
+		// else: a heartbeat on every timed-out poll would be noise in a human
+		// feed and a foreign record in a machine stream.
 	}
+	// notices prints what Read did NOT deliver: one stderr line each, always,
+	// and an NDJSON notice record on stdout when the stream is NDJSON. Never
+	// on stdout under --signal, whose every stdout line wakes a session.
+	notices := func(b client.Batch) {
+		if len(b.Rejected)+len(b.Quarantined)+len(b.QuarantinePruned) == 0 {
+			return
+		}
+		if wake != nil {
+			// --signal (the plugin monitor) names no sender of an unverified
+			// message, on stdout or stderr: counts only, as the hooks and
+			// --wake-read do (security gate, SIGN-9).
+			fmt.Fprintf(env.stderr, "agent-busctl watch: %d message(s) rejected and %d quarantined on read, not delivered; run `agent-busctl inbox` to see them\n",
+				len(b.Rejected), len(b.Quarantined))
+			return
+		}
+		writeVerifyNotices(env.stderr, "watch", b.Rejected, b.Quarantined, b.QuarantinePruned)
+		if !ndjson {
+			return
+		}
+		for _, rec := range verifyNoticeRecords(b.Rejected, b.Quarantined, b.QuarantinePruned) {
+			if serr := env.out.Stream(rec); serr != nil {
+				fmt.Fprintf(env.stderr, "agent-busctl watch: could not write a notice to stdout: %v\n", serr)
+				return
+			}
+		}
+	}
+	opts.OnPoll = notices
 	if wake != nil {
 		// Read the stored cursor (Cursor empty, Replay false), never write it.
 		// The in-memory position still advances, so one message wakes once
 		// per watch process.
 		opts.Persist = false
-		opts.OnPoll = wake.onBatch
+		opts.OnPoll = func(b client.Batch) {
+			notices(b)
+			wake.onBatch(b)
+		}
 	}
 	stats, werr := c.Watch(ctx, opts, handle)
 	if werr != nil {
@@ -392,8 +449,12 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		if stats.Cursor != "" {
 			resume = "; resume with --cursor " + stats.Cursor
 		}
-		fmt.Fprintf(env.stderr, "agent-busctl watch: %d message(s) over %d poll(s)%s\n",
-			stats.Delivered, stats.Polls, resume)
+		undelivered := ""
+		if stats.Rejected+stats.Quarantined > 0 {
+			undelivered = fmt.Sprintf(" (%d rejected, %d quarantined: not delivered)", stats.Rejected, stats.Quarantined)
+		}
+		fmt.Fprintf(env.stderr, "agent-busctl watch: %d message(s) over %d poll(s)%s%s\n",
+			stats.Delivered, stats.Polls, undelivered, resume)
 	}
 
 	if neverPolled {
@@ -404,6 +465,17 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	// it is how `--for 30s --count 1` says "no message arrived in time" to a
 	// script that must not have to parse text. An unbounded watch is never
 	// empty in this sense: it was stopped by a signal, and that is a success.
+	if bounded && stats.Delivered == 0 && stats.Rejected+stats.Quarantined > 0 {
+		// Still exit 8 (no message was delivered), but say why, so the reader
+		// does not conclude nothing arrived.
+		return &client.Error{
+			Kind: client.KindEmpty,
+			Op:   "watch",
+			Message: fmt.Sprintf("no verified message was delivered before the watch finished; %d were rejected and %d quarantined (see the notices)",
+				stats.Rejected, stats.Quarantined),
+			Remedy: "a quarantined message's sender has no pinned key: compare its fingerprint with the sender out of band, then a human runs `agent-busctl trust add <sender> --fingerprint <hex>`; a rejected message failed verification against the pinned key and was discarded",
+		}
+	}
 	if bounded && stats.Delivered == 0 {
 		return &client.Error{
 			Kind:    client.KindEmpty,

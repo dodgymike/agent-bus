@@ -499,6 +499,11 @@ func setup(t *testing.T) *fixture {
 	f.sender = enrol(senderDir, senderInvite, "e2e-ack-sender")
 	f.recipient = enrol(recipientDir, recipientInvite, "e2e-ack-recipient")
 	f.local = enrol(localDir, localInvite, "e2e-ack-local-sender")
+	// SIGN-9: a reader delivers only messages from a sender it has pinned.
+	// Every agent here reads from the others, so pin them pairwise.
+	pinPeers(t, f.recipient, f.sender, f.local)
+	pinPeers(t, f.sender, f.recipient, f.local)
+	pinPeers(t, f.local, f.sender, f.recipient)
 
 	t.Logf("topology: A=%s (%s)  B=%s (%s)  C=%s (%s)",
 		f.a.busID, f.a.listen, f.b.busID, f.b.listen, f.c.busID, f.c.listen)

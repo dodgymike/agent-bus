@@ -39,10 +39,13 @@ USAGE
 
 WHAT IT DOES
   The trust store holds one PINNED messaging public key per peer, under the
-  credential store directory (trusted-keys/<agent-id>.pub). It is the key
-  message signatures are to be verified with. TODAY NOTHING VERIFIES RECEIVED
-  MESSAGES AGAINST IT: watch and inbox do not check signatures, so a pin, or
-  its removal, does not change which messages you receive. A pin is used by
+  credential store directory (trusted-keys/<agent-id>.pub). Every read
+  (watch, inbox, artifact receive) verifies each message's signature against
+  the key pinned for its sender: a verified message is delivered, a failure
+  is rejected and its body discarded, and a message from a sender with NO
+  pin is held in the local quarantine and not delivered. So ` + "`trust add`" + `
+  is what lets a new sender's messages through, and ` + "`trust remove`" + ` sends
+  that sender's later messages to the quarantine. A pin is also used by
   ` + "`agent-busctl key-bundle`" + `, which reports whether the bus-attested key
   matches it.
 
