@@ -371,6 +371,12 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		}
 	}
 
+	// Every Read below, the commit re-read included, draws on ONE
+	// sender-key-check budget started here, so the bundle fetches of up to
+	// maxInboxReads pages together stay within the bounds verify.go states
+	// for one Read (PLUGIN-60-FU-INBOX-BUDGET).
+	ctx = c.withSharedSenderKeyChecks(ctx)
+
 	// Drain: read pages until the limit is met, the bus says there is no more,
 	// or a page makes no progress.
 	var (

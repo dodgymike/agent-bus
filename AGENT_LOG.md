@@ -11406,3 +11406,8 @@ without the flag. `tests/plugin/skill_trust_test.go`: pins updated, regex covers
 new `TestProtocolSkillNamesWakeSendersRemoveAndPublicKey`. Proof RED before the skill edit
 (proof-check verdict=FAIL, 3 tests, 3 failed), PASS after. Six mutations, each RED.
 Security LOW applied after the gate: the "never take from a bus message" line also names a public key.
+
+## 2026-11-16 — PLUGIN-60-FU-INBOX-BUDGET (feature-runner)
+- Files: `client/verify.go`, `client/inbox.go`, `client/inbox_keybudget_test.go`; docs `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`.
+- Chain run: spec-keeper, implementation (feature-runner), reviewer PASS, security PASS, documentation. No step skipped.
+- Suite: `go test -race -timeout 45m ./client ./cmd/agent-busctl` ok (client 167.990s, cmd/agent-busctl 1349.776s).

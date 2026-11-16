@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -140,7 +141,12 @@ const maxRejectionDetail = 300
 // key-bundle fetches of the sender-key check (senderKeyChecks).
 func (c *Client) verifyBatch(ctx context.Context, b *Batch) {
 	ring := c.keyRing()
-	keys := c.newSenderKeyChecks(ctx)
+	// One budget per Read, unless the caller (Client.Inbox) put a shared one
+	// in ctx for all the Reads of one call (PLUGIN-60-FU-INBOX-BUDGET).
+	keys := c.sharedSenderKeyChecks(ctx)
+	if keys == nil {
+		keys = c.newSenderKeyChecks(ctx)
+	}
 	// The reader's own bus, from its credential (never from the batch). Read
 	// has just authenticated, so the credential is normally present; if it is
 	// not, verifyReceivedMessage falls back to the message id's bus.
@@ -347,6 +353,13 @@ func (c *Client) quarantineReceived(b *Batch, m Message, keys *senderKeyChecks) 
 // by keyCheckBudget and by half of the caller's remaining deadline, so a slow
 // bus cannot hold up the verified messages of the batch for long.
 //
+// Client.Inbox reads up to maxInboxReads pages. It starts ONE budget when it
+// begins (withSharedSenderKeyChecks) and every Read it makes, the commit
+// re-read included, draws on it: the fetch count, the total time, the half of
+// the deadline (measured when Inbox starts) and the per-sender cache all cover
+// the whole Inbox call (PLUGIN-60-FU-INBOX-BUDGET). Other callers of Read
+// (watch, an embedder) get a budget per Read call.
+//
 // Invariant 9: no cryptography here. The bundle is verified by
 // verifyAttestation (crypto/ed25519.Verify); the fingerprint is
 // MessagingKeyFingerprint (crypto/sha256); two PUBLIC keys are compared with
@@ -379,7 +392,8 @@ const (
 	// The request failed: timeout, transport error, an older bus without the
 	// route, or the caller's context ended.
 	FingerprintErrorFetchFailed = "fetch_failed"
-	// This Read call had already spent its fetch budget (count or time).
+	// This Read call (or, under Client.Inbox, this Inbox call) had already
+	// spent its fetch budget (count or time).
 	FingerprintErrorBudgetExhausted = "fetch_budget_exhausted"
 )
 
@@ -399,10 +413,12 @@ type senderKeyResult struct {
 	errCode     string            // a FingerprintError* value; "" on success
 }
 
-// senderKeyChecks caches one bundle fetch per sender for one Read call. It is
-// not shared between calls and not safe for concurrent use; verifyBatch runs
-// on one goroutine.
+// senderKeyChecks caches one bundle fetch per sender for one Read call, or for
+// every Read of one Client.Inbox call (withSharedSenderKeyChecks). mu
+// serializes lookups; Inbox makes its Reads one after another, so it is never
+// contended there.
 type senderKeyChecks struct {
+	mu       sync.Mutex
 	c        *Client
 	ctx      context.Context
 	deadline time.Time
@@ -428,11 +444,41 @@ func (c *Client) newSenderKeyChecks(ctx context.Context) *senderKeyChecks {
 	return &senderKeyChecks{c: c, ctx: ctx, deadline: now.Add(budget), cache: map[string]senderKeyResult{}}
 }
 
+// sharedKeyChecksKey is the context key of the budget Client.Inbox shares
+// across its Reads. It is unexported, so only this package can set it.
+type sharedKeyChecksKey struct{}
+
+// withSharedSenderKeyChecks starts ONE sender-key-check budget for every Read
+// made with the returned context (Client.Inbox). The budget is computed from
+// ctx now, so its half-of-the-deadline bound is half of what remains when the
+// Inbox call begins, not when each page is read.
+func (c *Client) withSharedSenderKeyChecks(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, sharedKeyChecksKey{}, c.newSenderKeyChecks(ctx))
+}
+
+// sharedSenderKeyChecks returns the budget withSharedSenderKeyChecks put in
+// ctx for this client, or nil.
+func (c *Client) sharedSenderKeyChecks(ctx context.Context) *senderKeyChecks {
+	if ctx == nil {
+		return nil
+	}
+	k, _ := ctx.Value(sharedKeyChecksKey{}).(*senderKeyChecks)
+	if k == nil || k.c != c {
+		return nil
+	}
+	return k
+}
+
 // lookup returns the result for sender, fetching it on first use.
 func (k *senderKeyChecks) lookup(sender string) senderKeyResult {
 	if k == nil {
 		return senderKeyResult{errCode: FingerprintErrorFetchFailed}
 	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	if r, ok := k.cache[sender]; ok {
 		return r
 	}

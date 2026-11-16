@@ -2490,7 +2490,9 @@ for a key change.
 The key lookups are bounded: one bundle fetch per sender per read, at most 8 per read, each at most
 3s (or the configured timeout if shorter), 5s in total and at most half of the caller's remaining
 deadline. A sender past the limit gets `fingerprint_error` `fetch_budget_exhausted` (quarantined) or
-keeps its original rejection reason (pinned).
+keeps its original rejection reason (pinned). For `inbox` these bounds cover the whole command, across
+all its pages and the commit re-read, and a sender's result (including a failed fetch) is reused on
+later pages. For `watch` they apply per read.
 
 Limits: nothing releases a quarantined body yet (`PLUGIN-58`/`PLUGIN-64`). **CORRECTED 2026-11-16
 (`PLUGIN-64`):** plain `inbox` and the body-delivering `UserPromptSubmit` hook release held bodies

@@ -13286,3 +13286,21 @@ Task `4c37b5d7-a362-495e-bf1b-a85d05a48b66`. Invariants read in full: 3, 7.
   message."), because the skill now mentions one. Pinned in `skillTrustLines`. Gates: reviewer PASS,
   security PASS (LOW fixed). The INFO that the prohibition line sends a wake-senders request to
   `/agent-bus:trust`, which does not handle wake-senders, predates this task and is not changed here.
+
+## 2026-11-16 — PLUGIN-60-FU-INBOX-BUDGET: one sender-key-check budget per Client.Inbox call (feature-runner)
+
+Task 3d457ea2-503b-4d62-acd6-87a52df4157d. Invariants read in full: 9 (no new crypto), 10 (no new disconnect).
+
+**Problem (security LOW-2 of PLUGIN-60).** The sender-key-check bundle-fetch budget (one fetch per sender, at most 8 fetches, each at most 3s or `Config.Timeout` if shorter, 5s total, at most half of the caller's remaining deadline) was created per `Client.Read` call. `Client.Inbox` reads several pages and re-reads at commit, so one `inbox` command (including the UserPromptSubmit hook path) could spend the budget many times.
+
+**Decision.** `Client.Inbox` uses ONE budget for the whole call. It is computed when Inbox starts reading, after the Exclusive lock is taken, and shared by every page `Read` and the commit re-read. The per-sender cache also spans the pages, so a sender's result, including `fetch_failed`, from one page is reused on later pages of the same call. Running out still yields `fingerprint_error` `fetch_budget_exhausted` on the quarantine notice (or the original rejection reason for a pinned sender) and never blocks the quarantine.
+
+**Mechanism.** Inbox puts the budget in its context under an unexported key. `verifyBatch` (`client/verify.go`) uses it when it is owned by the same `Client`, otherwise it creates a per-Read budget as before. `client/messages.go` is unchanged. Other `Read` callers (`watch`, embedders calling `Client.Read`) keep a budget per Read. A `sync.Mutex` guards the lookup. Inbox reads sequentially and does not need it; it is kept so a shared budget is safe if it is ever used concurrently.
+
+**Behaviour change.** A `fetch_failed` result is cached for the whole Inbox call instead of being retried on the next page.
+
+No flag, exit code, route, env var, wire or on-disk change; nothing reserved; no new crypto; no disconnect. The PLUGIN-60 section's Bounds bullet ("per Read call") is superseded for Inbox by this section; the old section is not edited.
+
+**Proof.** `go test -race -count=1 -run "^TestInboxKeyCheckBudgetSharedAcrossPages$" ./client`. RED before the change: 11 bundle requests across 8 pages with a limit of 8; requests ran until 2.99s of a 3s deadline against a limit of 1.75s; 5 exhausted against at least 8 expected. proof-check verdict PASS after. `TestInboxKeyCheckCacheSharedAcrossPages` added. Existing `TestReadSenderKeyCheckBudget` and `TestReadSenderKeyCheckHalfDeadline` were not changed.
+
+**Gates.** Reviewer PASS (LOW-1 docs, fixed in this documentation pass; NIT mutex). Security PASS (INFO-1: an embedder's own `HTTPClient` sees the budget in `req.Context()` and could only spend it, not reset it).
