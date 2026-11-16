@@ -310,3 +310,33 @@ func TestWakeReadNamesIdentity(t *testing.T) {
 		noPath(t, b, res)
 	})
 }
+
+// TestInboxWakeReadAgentIDUnavailable reaches the "unavailable" agent-id
+// branch of `inbox --wake-read` through the compiled CLI
+// (PLUGIN-75-FU-WAKEREAD-UNAVAILABLE-TEST-AND-DOC). The local credential holds
+// an agent id that client.HookAgentID refuses, so the exit-8 message ends
+// "(read as unavailable)" and never names the stored id or the store directory.
+//
+// Only the empty-allowlist exit can reach the branch: it is checked before the
+// cursor store opens. Every later step (the cursor store) refuses a stored
+// identity that is not <bus-id>.<agent-id> with exit 3, so the summary line and
+// the --json agent_id field cannot carry "unavailable" through the CLI.
+func TestInboxWakeReadAgentIDUnavailable(t *testing.T) {
+	for _, bad := range []string{"unqualifiedagent", "bus-x.agent one"} {
+		t.Run(bad, func(t *testing.T) {
+			b := newStubBus(t, bad, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == stubRouteMessages {
+					t.Errorf("the bus was read with an empty allowlist")
+				}
+				w.WriteHeader(http.StatusNotFound)
+			})
+			res := wakeReadRun(t, b)
+			if res.Code != 8 || res.Stdout != "" || !strings.Contains(res.Stderr, "(read as unavailable)") {
+				t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+			}
+			if strings.Contains(res.Stderr, bad) || strings.Contains(res.Stderr, b.Dir) || strings.Contains(res.Stdout, b.Dir) {
+				t.Fatalf("output names the stored id %q or the store directory %s:\n%s", bad, b.Dir, res.Stderr)
+			}
+		})
+	}
+}

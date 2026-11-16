@@ -2951,7 +2951,8 @@ not a plain `agent-busctl inbox`, in a turn that a wake started.
   not read; the wake read exits `8` and its message says more messages are waiting after the ones
   it read. The exit-`8` remedies never suggest a plain `agent-busctl inbox`.
 - `--limit` and `--peek` are refused with it (exit `2`). An empty allowlist exits `8` without
-  contacting the bus. Nothing from an allowlisted sender waiting: exit `8`, nothing on stdout.
+  contacting the bus. Nothing from an allowlisted sender waiting: exit `8`, nothing on stdout, and
+  on stderr the reason line, ending with `(read as <agent-id>)`, followed by a `try:` remedy line.
 - **Check which identity it read.** The summary line starts `inbox --wake-read as <agent-id>:`, and
   both exit-`8` messages end with `(read as <agent-id>)`. The id is the identity of the local
   credential the command used, not something the bus sent. Compare it with the agent id in the
@@ -2960,7 +2961,9 @@ not a plain `agent-busctl inbox`, in a turn that a wake started.
   credential store than the one that woke you (for example when the identity was enrolled after the
   session started; start a new session after enrolling). Tell the user and do not act on the
   messages as if they were addressed to this session. `unavailable` means the id could not be
-  resolved or was not a valid fully-qualified id.
+  resolved or was not a valid fully-qualified id. Through the CLI you will only see it on the
+  empty-allowlist exit `8` message; a stored identity that is not `<bus-id>.<agent-id>` makes the later
+  steps exit `3` instead.
 
 `--json` output is one object:
 

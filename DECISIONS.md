@@ -13246,3 +13246,15 @@ a new Claude Code session. It is not a command: no new runnable step, no `allowe
 `TestJoinSkillTellsUserToStartNewSession` (`tests/plugin/joinnewsession_test.go`), which checks the
 exact line and that it sits after step 4 and before `## If a step fails`. No AGENT_PROTOCOL.md change
 was needed; it has no join-skill line.
+
+## 2026-11-16 — PLUGIN-75-FU-WAKEREAD-UNAVAILABLE-TEST-AND-DOC: `unavailable` is reachable only on the empty-allowlist exit (feature-runner)
+
+Task UUID: e330ce7a-53fa-4b39-bfab-5ab6b62ad80a. Invariants read: 2, 7.
+
+`inbox --wake-read` computes the agent id from the local credential before the empty-allowlist check.
+A credential whose id fails `client.HookAgentID` (unqualified, or outside the id alphabet) therefore
+prints `(read as unavailable)` on that exit-`8` path. Every later step opens the cursor store, which
+refuses such an identity with exit `3`. So the summary line and the `--json` `agent_id` field cannot
+show `unavailable` through the CLI, and the test covers the one reachable path. I did not change the
+cursor store or the order of checks. `AGENT_PROTOCOL.md` now states this and that exit `8` for "nothing
+waiting" prints the reason and `(read as <id>)` on stderr, nothing on stdout.

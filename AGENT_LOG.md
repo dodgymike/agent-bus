@@ -11387,3 +11387,14 @@ Added step 5 (start a new session) to `plugins/agent-bus/skills/join/SKILL.md`; 
 `go test -race ./tests/plugin` PASS; `claude plugin validate --strict` passed. Gates: reviewer and
 security run (join SKILL.md is model control text). Documentation tier: DECISIONS.md and this entry;
 AGENT_PROTOCOL.md checked, nothing to change. Nothing skipped.
+
+## 2026-11-16 — PLUGIN-75-FU-WAKEREAD-UNAVAILABLE-TEST-AND-DOC (feature-runner)
+Task e330ce7a-53fa-4b39-bfab-5ab6b62ad80a. Added `TestInboxWakeReadAgentIDUnavailable`
+(`cmd/agent-busctl/inbox_wakeread_test.go`) and fixed the exit-`8` sentence in `AGENT_PROTOCOL.md`
+(the "Nothing from an allowlisted sender waiting" bullet and the `unavailable` sentence after it).
+Finding: only the empty-allowlist exit `8` can reach the `unavailable` branch through the CLI; the cursor
+store refuses a stored id that is not `<bus-id>.<agent-id>` with exit `3` before the summary/JSON/other
+exit-`8` paths. No product code changed. CONTRACTS-CLI.md has no stale "nothing printed" claim for this
+path. Proof was VACUOUS before the test existed (`proof-check.sh`), PASS after.
+SKIPPED: security tier. Paths covered: `cmd/agent-busctl/inbox_wakeread_test.go`, `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`,
+`DECISIONS.md`, `AGENT_LOG.md`. Docs and a non-guard test only; no guard file, no control-plane file.
