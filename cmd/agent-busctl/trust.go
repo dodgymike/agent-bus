@@ -123,8 +123,10 @@ EXIT CODES
   2  bad usage: not a fully-qualified id, a wrong number of arguments, a
      missing or malformed --fingerprint or --public-key, --fingerprint or
      --public-key on another subcommand, --public-key for an agent on your
-     own bus, no --public-key for an agent on another bus, or a flag
-     between trust and add/remove
+     own bus, no --public-key for an agent on another bus, a flag
+     between trust and add/remove, or (add, show, remove) an id that
+     differs only in letter case from your own bus id or from an id the
+     store already holds; the message says "did you mean <id>?"
   3  the trust store cannot be read or written, the pinned key file is
      damaged (show, add), or this identity holds no bus signing key (add)
   4  the bus rejected the credential (add)
@@ -306,6 +308,15 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 	c, err := env.client()
 	if err != nil {
 		return err
+	}
+	if action != "list" {
+		// One check for every user-entered id, before any pin is read,
+		// anything is written or a request is made: an id that differs from
+		// a known spelling only in letter case is refused with the correct
+		// one (SIGN-9-FU-OWNBUS-CASE-REFUSAL).
+		if err := c.CheckTrustPeerIDCase(operands[0], action == "add"); err != nil {
+			return err
+		}
 	}
 	switch action {
 	case "add":

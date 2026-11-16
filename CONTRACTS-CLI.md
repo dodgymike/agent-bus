@@ -3434,7 +3434,7 @@ output has one new line saying the removed fingerprint is kept.
 | Exit | Meaning |
 | --- | --- |
 | `0` | ok (`remove` also when nothing was pinned: `removed` is `false`; `show` also for a removed id, with `pinned:false`) |
-| `2` | usage: unqualified id, wrong argument count, unknown subcommand |
+| `2` | usage: unqualified id, wrong argument count, unknown subcommand; (`add`, `show`, `remove`; `SIGN-9-FU-OWNBUS-CASE-REFUSAL`) an id that differs only in letter case from this identity's bus id or from an id the trust store holds, with `did you mean <id>?` |
 | `3` | the trust store cannot be read or written, the pinned key file is damaged (`show`, `add`), the tombstone cannot be written (`remove`; the pin is kept), or the identity holds no bus signing key (`add`) |
 | `4` | the bus rejected the credential (`add`) |
 | `5` | the bus is unreachable (`add`) |
@@ -3472,6 +3472,16 @@ then a directory fsync. Embedding API for `add` (`client/client.go`): `Client.Tr
 agentID, fingerprint) (PeerTrustResult, error)`, `PeerTrustResult`, `ParseMessagingKeyFingerprint`,
 `MessagingKeyFingerprintSize` (64), `TrustExitCode`, `ErrTrustFingerprintMismatch`,
 `ExitTrustFingerprintMismatch` (17). It refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`.
+
+**Case refusal (`SIGN-9-FU-OWNBUS-CASE-REFUSAL`, 2026-11-16).** New exported client API:
+`Client.CheckTrustPeerIDCase(agentID string, pinning bool) error` and
+`DirKeyRing.CaseVariants(agentID string) (exact bool, variants []string, err error)`. `trust add`,
+`show` and `remove` call the check once, before any pin read or write or request (`pinning` is true
+for `add`). It refuses an id whose bus half is this identity's bus in another case (`show`/`remove`
+accept it only if the store holds that exact spelling) and an id the store holds only under another
+case; the error contains `did you mean <id>?` and is exit `2`. Embedders calling `UntrustPeer` or
+`DirKeyRing` directly do not run it. No wire, on-disk, exit-code or JSON change. Reasoning:
+`DECISIONS.md` 2026-11-16.
 
 **`add --public-key` (`SIGN-9-FU-XBUS-PIN`, 2026-11-16).** `Client.TrustPeerByKey(agentID, publicKey,
 fingerprint string) (PeerTrustResult, error)`, for an agent on ANOTHER bus, which no bus can attest.

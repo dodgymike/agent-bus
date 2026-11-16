@@ -820,6 +820,69 @@ func syncTrustDir(dir string) error {
 	return cerr
 }
 
+// CaseVariants reports how this store holds agentID across letter case
+// (SIGN-9-FU-OWNBUS-CASE-REFUSAL): exact is true when a pin or tombstone is
+// held under exactly that spelling, and variants lists, sorted and without
+// duplicates, every held id that equals agentID when letter case is ignored
+// but is spelled differently.
+//
+// It compares directory entry NAMES only and reads no pin, so it is cheap and
+// a damaged pin does not hide a variant. A name that is not itself a valid
+// fully-qualified id is ignored. It takes no lock: it is a check on a
+// user-typed id before a CLI command acts, not part of the read path, and
+// MessagingKey does not call it.
+func (r *DirKeyRing) CaseVariants(agentID string) (exact bool, variants []string, err error) {
+	if r == nil || r.dir == "" {
+		return false, nil, nil
+	}
+	seen := map[string]bool{}
+	scan := func(dir, suffix string) error {
+		// Something that is not a directory holds no entries; the
+		// subcommand that runs next reports it with its own message.
+		if info, serr := os.Stat(dir); serr == nil && !info.IsDir() {
+			return nil
+		}
+		entries, rerr := os.ReadDir(dir)
+		if errors.Is(rerr, fs.ErrNotExist) {
+			return nil
+		}
+		if rerr != nil {
+			return wrapError(KindConfig, "trust", "cannot read the trust store directory "+dir,
+				"check the directory is readable by this user", rerr)
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, suffix) {
+				continue
+			}
+			id := strings.TrimSuffix(name, suffix)
+			// Only a name that is itself a valid id is compared:
+			// strings.EqualFold folds some non-ASCII runes to ASCII (U+212A
+			// to 'k', U+017F to 's'), so a planted non-ASCII name would
+			// otherwise block an ASCII id with a suggestion that cannot be used.
+			if _, qerr := qualifyingBusID(id); qerr != nil {
+				continue
+			}
+			switch {
+			case id == agentID:
+				exact = true
+			case strings.EqualFold(id, agentID) && !seen[id]:
+				seen[id] = true
+				variants = append(variants, id)
+			}
+		}
+		return nil
+	}
+	if err := scan(r.dir, trustedKeyFileSuffix); err != nil {
+		return false, nil, err
+	}
+	if err := scan(filepath.Join(r.dir, TrustTombstoneDirName), trustTombstoneSuffix); err != nil {
+		return false, nil, err
+	}
+	sort.Strings(variants)
+	return exact, variants, nil
+}
+
 // path maps a fully-qualified agent id to its file, refusing anything that is
 // not one. See MessagingKey for why this is a security check and not validation
 // for its own sake.

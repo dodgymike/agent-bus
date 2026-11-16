@@ -13304,3 +13304,62 @@ No flag, exit code, route, env var, wire or on-disk change; nothing reserved; no
 **Proof.** `go test -race -count=1 -run "^TestInboxKeyCheckBudgetSharedAcrossPages$" ./client`. RED before the change: 11 bundle requests across 8 pages with a limit of 8; requests ran until 2.99s of a 3s deadline against a limit of 1.75s; 5 exhausted against at least 8 expected. proof-check verdict PASS after. `TestInboxKeyCheckCacheSharedAcrossPages` added. Existing `TestReadSenderKeyCheckBudget` and `TestReadSenderKeyCheckHalfDeadline` were not changed.
 
 **Gates.** Reviewer PASS (LOW-1 docs, fixed in this documentation pass; NIT mutex). Security PASS (INFO-1: an embedder's own `HTTPClient` sees the budget in `req.Context()` and could only spend it, not reset it).
+
+## 2026-11-16 — SIGN-9-FU-OWNBUS-CASE-REFUSAL: `trust add`, `show` and `remove` refuse an id that differs from a known spelling only in letter case (feature-runner)
+
+Task UUID: 10d7ddfe-7eb1-475e-8d8e-f34d50279566. Invariants read: 1, 2.
+
+**Problem.** `trust show` and `trust remove` passed a user-typed id straight to `DirKeyRing.path()`. For
+`BUS-X.peer` on bus `bus-x`, a case-insensitive filesystem resolved it to the real pin; a case-sensitive
+one reported "not pinned" (`remove` exit `0`, `removed:false`, real pin left in place; `show` exit `8`).
+`trust add <other-bus> --public-key` pinned under whatever casing was typed, so `BUS-O.carol-1` became a
+second pin file next to `bus-o.carol-1`.
+
+**Choice: refuse, do not canonicalise (same as the keybundle decision above).** Bus ids are
+case-sensitive (invariant 2; `BusIDPattern` admits `A-Z`; the server compares exactly).
+
+**One check point.** `Client.CheckTrustPeerIDCase(agentID, pinning)` (`client/keybundle.go`), called once
+in `runTrust` for `add` (`pinning` true), `show` and `remove`, after the client is built and before any pin
+is read, anything is written or any request is made. It is not in `DirKeyRing.path()`: `path()` does not
+know this identity's bus, and `MessagingKey` (which calls it) is on the read path for every message, where
+a credential read or a directory scan does not belong. Refusals are `KindUsage` (exit `2`) and the message
+contains "did you mean `<id>`?". `DirKeyRing.CaseVariants` lists the store's pins and tombstones by
+directory entry name: whether the exact spelling is held, and every held id that differs only in case.
+Names that are not valid fully-qualified ids are ignored (security LOW-1: `strings.EqualFold` folds
+U+212A and U+017F to ASCII, so a planted non-ASCII name could otherwise block an ASCII id). Two spellings
+are known:
+
+1. **This identity's bus**, from the credential (server-minted). A bus half equal to it only when case is
+   ignored is refused with `ownBusCaseError`, the same helper `FetchKeyBundle` uses. Exception, for `show`
+   and `remove` only: if the store holds an entry under exactly that spelling (written by older code or by
+   hand), it is accepted so it can be shown and removed; `add` still refuses it. If the credential cannot
+   be read, this part is skipped and the subcommand behaves as before (`show`/`remove` work on a store
+   without a credential).
+2. **An id the trust store already holds**, as a pin or a tombstone. If the exact spelling is held, the id
+   is accepted. Otherwise a held variant that differs only in case is refused with that spelling as the
+   suggestion; a variant whose bus half is this identity's bus in the wrong case is never suggested, so a
+   legacy wrong-case own-bus entry does not block the correct spelling (reviewer finding: without this
+   rule, a legacy `BUS-X.peer-2` pin or tombstone made every spelling of that peer exit `2`). This applies
+   to cross-bus ids and to the agent half.
+
+**Cross-bus decision: an id the store does not hold in any case is taken as given.** No local source
+knows another bus's minted spelling. `BusIDPattern` admits upper case and a test-only `-bus-id` override
+can mint mixed case, so refusing ids that are not lowercase would refuse genuine bus ids. Consequence: a
+first pin typed in the wrong case lands under that spelling. It never matches the server-minted sender id,
+so that sender's messages stay quarantined; it does not verify anything it should not. The user's remedy
+is `trust remove` of that spelling and a re-add. The guarantee is therefore: no new pin or tombstone file is
+created under a spelling that differs only in case from this identity's bus or from any id the store
+already holds. The one exception is `trust remove` of a legacy wrong-case own-bus pin, which writes its
+tombstone under that same, already-present spelling.
+
+**Not changed.** `TrustPeerByKey` still refuses a same-bus id ignoring case (library callers keep that
+check); `UntrustPeer` and `DirKeyRing` methods called directly by an embedding program do not run
+`CheckTrustPeerIDCase`. `CaseVariants` takes no lock, so two concurrent `trust add` runs with different
+casings of a new cross-bus id can both pass; each is a user-run command. No wire, on-disk, exit-code or
+JSON-field change.
+
+**Tests.** `TestTrustOwnBusIDCaseRefusedEverywhere` (`cmd/agent-busctl/trust_case_test.go`, the proof;
+observed RED before the fix: `show` exit `8`, `remove` exit `0`, `add --public-key` without "did you
+mean", cross-bus variant pinned as a second file) and `TestDirKeyRingCaseVariants`
+(`client/keyring_case_test.go`). The proof includes `trust show` of a REMOVED own-bus id given in another
+case, and a legacy wrong-case own-bus pin and tombstone.

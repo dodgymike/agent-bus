@@ -1616,6 +1616,14 @@ no pin, contact the bus; `list` and `remove` are local. Only `add` creates a pin
   comparison ignores letter case, so `BUS-X.peer` counts as same-bus for `bus-x`); use the
   bus-attested `--fingerprint`-only form, so there is no second, weaker route to a key the bus can
   attest. `--public-key` on any other subcommand, or between `trust` and `add`, exits `2`.
+  **Letter case of the id (`SIGN-9-FU-OWNBUS-CASE-REFUSAL`, 2026-11-16).** `trust add`, `trust show`
+  and `trust remove` exit `2` with `did you mean <id>?` before reading or writing any pin and before
+  any request, when the id's bus half is your own bus id in another letter case, or when the trust
+  store already holds that id (a pin or a removal record) only under another letter case. `show` and
+  `remove` accept a wrong-case own-bus spelling only if the store holds exactly that spelling (an
+  entry written by older code), so it can still be shown and removed; `add` always refuses it. A
+  cross-bus id the store does not hold in any case is taken as typed, so type the other bus's id
+  exactly as its owner gives it. The exit code and `--json` fields are unchanged.
   **A key or fingerprint received over the bus proves nothing.** Both values must come from the owner
   over a channel the bus does not carry; values copied from a bus message give no protection. Once
   pinned, a relayed message from that sender is verified (`SIGN-9`) and delivered instead of

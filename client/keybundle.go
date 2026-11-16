@@ -262,6 +262,69 @@ func (c *Client) fetchAttestedKey(ctx context.Context, agentID string) (KeyBundl
 	return bundle, pub, nil
 }
 
+// CheckTrustPeerIDCase refuses, with a KindUsage error that names the correct
+// spelling, a user-entered peer id that differs from a known spelling only in
+// letter case (SIGN-9-FU-OWNBUS-CASE-REFUSAL). `agent-busctl trust add`,
+// `trust show` and `trust remove` call it once, before they read a pin, write
+// anything or make a request; pinning is true for `trust add`. Two spellings
+// are known:
+//
+//   - this identity's bus, from the credential (server-minted). An id whose
+//     bus half equals it only when case is ignored is refused with
+//     ownBusCaseError. Exception, for show and remove only: when the trust
+//     store holds an entry under exactly that spelling (one written by older
+//     code), it is accepted, so it can be shown and removed. If the
+//     credential cannot be read this check is skipped; the subcommand reports
+//     the credential error itself if it needs one.
+//   - an id the trust store holds as a pin or tombstone
+//     (DirKeyRing.CaseVariants). This is the only source for another bus's
+//     spelling. An id held under exactly its own spelling is accepted;
+//     otherwise a held variant is suggested. A variant whose bus half is this
+//     identity's bus in another case is never suggested. A cross-bus id held
+//     under no case is taken as given.
+//
+// Ids are refused, never canonicalised: bus ids are case-sensitive and the
+// caller's casing must not name a new pin or tombstone file. An id that is
+// not fully qualified returns nil here, so each subcommand keeps its own
+// message.
+func (c *Client) CheckTrustPeerIDCase(agentID string, pinning bool) error {
+	const op = "trust"
+	subjectBus, perr := qualifyingBusID(agentID)
+	if perr != nil {
+		return nil
+	}
+	ownBus := ""
+	if cred, err := c.credential(); err == nil {
+		ownBus = cred.BusID
+	}
+	wrongOwnCase := func(bus string) bool {
+		return ownBus != "" && bus != ownBus && strings.EqualFold(bus, ownBus)
+	}
+	exact, variants := false, []string(nil)
+	if ring, ok := c.keyRing().(*DirKeyRing); ok {
+		var err error
+		if exact, variants, err = ring.CaseVariants(agentID); err != nil {
+			return err
+		}
+	}
+	if wrongOwnCase(subjectBus) && (pinning || !exact) {
+		return ownBusCaseError(op, agentID, subjectBus, ownBus)
+	}
+	if exact {
+		return nil
+	}
+	for _, v := range variants {
+		vBus, _ := qualifyingBusID(v)
+		if wrongOwnCase(vBus) {
+			continue
+		}
+		return newError(KindUsage, op,
+			"agent "+safeText(agentID, 60)+" is not in the trust store, but "+safeText(v, 60)+" is; the two differ only in letter case, and agent ids are case-sensitive",
+			"did you mean "+safeText(v, 90)+"? Pass the id exactly as `agent-busctl trust list` prints it")
+	}
+	return nil
+}
+
 // ownBusCaseError is the usage error for an agent id whose bus half equals
 // ownBus only when letter case is ignored. It names the id with the bus half
 // replaced by ownBus, the server-minted spelling from the credential; the

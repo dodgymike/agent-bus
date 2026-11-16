@@ -11411,3 +11411,18 @@ Security LOW applied after the gate: the "never take from a bus message" line al
 - Files: `client/verify.go`, `client/inbox.go`, `client/inbox_keybudget_test.go`; docs `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`.
 - Chain run: spec-keeper, implementation (feature-runner), reviewer PASS, security PASS, documentation. No step skipped.
 - Suite: `go test -race -timeout 45m ./client ./cmd/agent-busctl` ok (client 167.990s, cmd/agent-busctl 1349.776s).
+
+## 2026-11-16 — SIGN-9-FU-OWNBUS-CASE-REFUSAL (feature-runner)
+`trust add` (both forms), `trust show` and `trust remove` exit 2 with "did you mean <id>?" before any
+pin read, write or request when the id differs only in letter case from this identity's bus id or from
+an id the trust store holds (pin or tombstone). New client API `Client.CheckTrustPeerIDCase` and
+`DirKeyRing.CaseVariants`. No exit-code, JSON, wire or on-disk change.
+Files changed: client/keyring.go, client/keybundle.go, client/keyring_case_test.go,
+cmd/agent-busctl/trust.go, cmd/agent-busctl/trust_case_test.go, DECISIONS.md, AGENT_PROTOCOL.md,
+CONTRACTS-CLI.md, AGENT_LOG.md.
+Gates: reviewer CHANGES-REQUESTED (legacy wrong-case own-bus entry lockout; DECISIONS text), then PASS
+after the fix. Security PASS (LOW-1 EqualFold non-ASCII, fixed; LOW-2 CLI-only check, informational),
+then PASS on re-check. Proof `go test -race -count=1 -run "^TestTrustOwnBusIDCaseRefusedEverywhere$"
+./cmd/agent-busctl` via proof-check.sh in a clean HEAD overlay: verdict=PASS tests_run=27 failed=0
+skipped=0. Suites: `go test -race -timeout 45m ./client` ok 139.321s; `-run "Trust|CrossBus|KeyBundle"
+./cmd/agent-busctl` ok 6.659s. No tier skipped.
