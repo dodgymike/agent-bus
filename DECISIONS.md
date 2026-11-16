@@ -11980,3 +11980,7 @@ is read for its metadata and no message body is delivered through this path.
 
 Evidence: `TestBusctlNeverPromptsPLUGIN72HookStdin` (19 planted cases: 2 legal controls, 17 violations). See AGENT_LOG.md 2026-11-16
 PLUGIN-72 for the old-guard RED run and the new-guard GREEN run.
+
+## 2026-11-16 — PLUGIN-54: whoami reads the stored messaging key, never mints one
+
+`whoami` reports `messaging_key_fingerprint` by reading the credential via `Store.Resolve` and `Credential.MessagingPublicKey` (read-only), then `client.MessagingKeyFingerprint` from `client/keybundle.go` (CRYPTO-4). `Client.MessagingPublicKey` and `Store.EnsureMessagingKey` mint on first use and are not called. No new fingerprint implementation and no change under `client/`. A credential with no key yields `""` (JSON) / `none` (human). Invariants 2, 7, 9 read; no new crypto.

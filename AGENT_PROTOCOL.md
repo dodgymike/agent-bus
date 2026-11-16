@@ -1311,6 +1311,12 @@ carries the address and the fingerprint too). `--json` reports the same id as `i
 A hook can therefore run `agent-busctl whoami --project-scope "$CLAUDE_PROJECT_DIR" --json`, read
 `store_dir` whatever the exit code, and export it as `AGENT_BUS_IDENTITY`.
 
+**Messaging key fingerprint (`PLUGIN-54`).** `whoami` prints the fingerprint of the messaging key
+already stored in the credential (the key registered at enrolment): lowercase hex SHA-256 of the raw
+32-byte public key, as `messaging_key_fingerprint` in `--json` and a `msg key` line in human output.
+When the credential has no messaging key, `--json` carries `""` and the human line reads `none`.
+`whoami` only reads the key; it never creates one. A damaged stored key does not fail the command: `--json` adds `messaging_key_error` and the human line reads `damaged: <reason>`.
+
 Exit codes: `0` ok, `2` bad usage, `3` no identity enrolled or selected, `4` bus rejected the
 credential (`--verify`), `5` bus unreachable (`--verify`), `8` nothing to report (`--all` on an
 empty store).

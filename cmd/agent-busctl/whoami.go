@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,6 +44,12 @@ EXIT CODES
   3 no identity enrolled or selected
   8 nothing to report (--all found an empty store)
 
+MESSAGING KEY
+  Prints the fingerprint (lowercase hex SHA-256 of the 32-byte public key) of
+  the messaging key stored in the credential, as messaging_key_fingerprint in
+  --json. It is "" in --json and "none" in human output when the credential
+  has no key. whoami only reads the key; it never creates one.
+
 STORE DIRECTORY
   The resolved credential store directory is reported as store_dir in --json
   and as a "store" line in human output. It is reported even when nothing is
@@ -71,6 +79,16 @@ type whoamiResult struct {
 	// (--project-scope, --identity, AGENT_BUS_IDENTITY or the default). The
 	// plugin's SessionStart hook reads it to export AGENT_BUS_IDENTITY.
 	StoreDir string `json:"store_dir"`
+
+	// MessagingKeyFingerprint is the lowercase hex SHA-256 of the raw 32-byte
+	// public messaging key stored in the credential (client.MessagingKeyFingerprint),
+	// the same value a peer compares out of band. Always present; "" means the
+	// credential has no messaging key. whoami never mints one.
+	MessagingKeyFingerprint string `json:"messaging_key_fingerprint"`
+
+	// MessagingKeyError is set only when a key is stored but cannot be read
+	// (damaged seed). It never contains key bytes.
+	MessagingKeyError string `json:"messaging_key_error,omitempty"`
 
 	// Session is present only with --verify.
 	Session *client.SessionInfo `json:"session,omitempty"`
@@ -181,6 +199,29 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 	}
 	res := whoamiResult{Identity: id, IsCurrent: id.AgentID == current, StoreDir: storeDir}
 
+	// Read the key already in the credential. Resolve + Credential.MessagingPublicKey
+	// are read-only; Client.MessagingPublicKey and Store.EnsureMessagingKey
+	// MINT on first use and must not be called from here.
+	cred, err := c.Store().Resolve(id.AgentID)
+	if err != nil {
+		return err
+	}
+	if cred.MessagingKeySeed != "" {
+		// A damaged seed must not fail the whole command: whoami is the
+		// diagnostic, and plugin hooks read store_dir from it. Report the
+		// damage in the output instead.
+		encoded, perr := cred.MessagingPublicKey()
+		raw, derr := base64.StdEncoding.DecodeString(encoded)
+		switch {
+		case perr != nil:
+			res.MessagingKeyError = perr.Error()
+		case derr != nil:
+			res.MessagingKeyError = derr.Error()
+		default:
+			res.MessagingKeyFingerprint = client.MessagingKeyFingerprint(ed25519.PublicKey(raw))
+		}
+	}
+
 	if *verify {
 		// VerifySession, NOT EnsureSession: --verify must hit the bus. See
 		// client.VerifySession for why the cached path is wrong here.
@@ -197,6 +238,13 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 		writePinnedCerts(w, "  cert     ", res.BusFingerprints)
 		fmt.Fprintf(w, "  name     %s\n", client.TerminalSafe(res.Name, false))
 		fmt.Fprintf(w, "  enrolled %s\n", res.EnrolledAt)
+		if res.MessagingKeyError != "" {
+			fmt.Fprintf(w, "  msg key  damaged: %s\n", client.TerminalSafe(res.MessagingKeyError, false))
+		} else if res.MessagingKeyFingerprint == "" {
+			fmt.Fprintf(w, "  msg key  none (this credential has no messaging key)\n")
+		} else {
+			fmt.Fprintf(w, "  msg key  %s\n", res.MessagingKeyFingerprint)
+		}
 		fmt.Fprintf(w, "  store    %s\n", client.TerminalSafe(res.StoreDir, false))
 		if res.Session != nil {
 			fmt.Fprintf(w, "  session  verified, expires %s (refresh at %s)\n",
