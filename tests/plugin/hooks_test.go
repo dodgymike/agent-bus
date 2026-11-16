@@ -6,7 +6,8 @@ package plugin
 // every prompt, and hooks/env.sh writes the file that every Bash command in
 // the session sources. This test pins both:
 //
-//  1. hooks.json has only SessionStart and UserPromptSubmit, every hook is the
+//  1. hooks.json has only SessionStart, UserPromptSubmit and (PLUGIN-27)
+//     PreToolUse, every hook is the
 //     exec form (command + args, no shell) with a 5-second timeout, no hook is
 //     async or asyncRewake, and there is no Stop hook (PLUGIN-26 owns Stop).
 //  2. The inbox hooks run the bundled agent-busctl with exactly the expected
@@ -90,24 +91,32 @@ func TestPluginHooksShape(t *testing.T) {
 		}
 	}
 
+	// wantEvents are the events with an inbox hook. PLUGIN-27 adds
+	// PreToolUse, which runs only the store guard (storeguard_test.go).
 	wantEvents := []string{"SessionStart", "UserPromptSubmit"}
+	allEvents := append(append([]string(nil), wantEvents...), "PreToolUse")
 	var gotEvents []string
 	for ev := range events {
 		gotEvents = append(gotEvents, ev)
 	}
-	if len(gotEvents) != len(wantEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil {
-		t.Errorf("hook events = %v, want exactly %v", gotEvents, wantEvents)
+	if len(gotEvents) != len(allEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil || events["PreToolUse"] == nil {
+		t.Errorf("hook events = %v, want exactly %v", gotEvents, allEvents)
 	}
 
 	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true}
 	var inboxSeen = map[string]int{}
 	envShSeen := 0
+	storeGuardSeen := 0
 	for ev, groups := range events {
 		if ev == "Stop" || ev == "SubagentStop" {
 			t.Errorf("%s has a %s hook; PLUGIN-26 owns Stop", hooksRel, ev)
 		}
 		for _, g := range groups {
-			if g.Matcher != nil {
+			if ev == "PreToolUse" {
+				if g.Matcher == nil || *g.Matcher != storeGuardMatcher {
+					t.Errorf("PreToolUse: matcher %v, want %q", g.Matcher, storeGuardMatcher)
+				}
+			} else if g.Matcher != nil {
 				t.Errorf("%s: matcher %q; SessionStart must fire for every source and UserPromptSubmit ignores matchers", ev, *g.Matcher)
 			}
 			if len(g.Hooks) == 0 {
@@ -141,6 +150,16 @@ func TestPluginHooksShape(t *testing.T) {
 					}
 					inboxSeen[ev]++
 				case "/bin/sh":
+					if len(h.Args) > 0 && h.Args[0] == storeGuardPlug {
+						if !reflect.DeepEqual(h.Args, []string{storeGuardPlug}) {
+							t.Errorf("%s: store-guard args = %q, want %q", ev, h.Args, []string{storeGuardPlug})
+						}
+						if ev != "PreToolUse" {
+							t.Errorf("store-guard.sh runs on %s, want PreToolUse only", ev)
+						}
+						storeGuardSeen++
+						continue
+					}
 					want := []string{envShPlug, "${CLAUDE_PROJECT_DIR}"}
 					if !reflect.DeepEqual(h.Args, want) {
 						t.Errorf("%s: /bin/sh args = %q, want %q", ev, h.Args, want)
@@ -162,6 +181,9 @@ func TestPluginHooksShape(t *testing.T) {
 	}
 	if envShSeen != 1 {
 		t.Errorf("%d env.sh hooks, want 1 (SessionStart)", envShSeen)
+	}
+	if storeGuardSeen != 1 {
+		t.Errorf("%d store-guard.sh hooks, want 1 (PreToolUse)", storeGuardSeen)
 	}
 
 	bin := buildCtl(t, root)

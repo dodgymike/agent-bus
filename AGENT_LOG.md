@@ -10927,3 +10927,32 @@ Skipped chain steps: test-engineer SKIPPED for `scripts/plugin-live-check.sh`: t
 ## 2026-11-16 — PLUGIN-52 (feature-runner)
 Added client/quarantine.go and client/quarantine_test.go (16 top-level TestQuarantineStore* tests). Proof `go test -race -run "^TestQuarantineStore" ./client` via scripts/proof-check.sh: RED before (verdict=FAIL, build failed, tests_run=0); final PASS (19 tests ran, 16 top-level, failed=0). `go test -race ./client` ok (203.037s).
 Gates PLUGIN-52: reviewer (opus) CHANGES-REQUIRED (sweep followed a symlinked sender dir; warning cap per instance; conflict deduped), fixed, re-review (opus) PASS. Security (opus) PASS with 4 LOW; LOW 1 and 3 fixed, LOW 2 and 4 accepted and documented; re-check (opus) PASS. Documentation: DECISIONS.md and this entry. No tier skipped. Not committed.
+
+## 2026-11-16 — PLUGIN-27 (feature-runner)
+Task `c25c181c-d855-4794-966e-9c8750f3ecc2`: best-effort PreToolUse guard for the credential store, and against a model-run `agent-busctl trust add`.
+Files:
+- `plugins/agent-bus/hooks/store-guard.sh` (new: POSIX sh + awk, no jq).
+- `plugins/agent-bus/hooks/hooks.json` (PreToolUse entry: `/bin/sh ${CLAUDE_PLUGIN_ROOT}/hooks/store-guard.sh`, matcher `Bash|PowerShell|Read|Edit|MultiEdit|Write|NotebookEdit|Grep`, timeout 5, no onFailure).
+- `tests/plugin/storeguard_test.go` (new: TestStoreReadGuard).
+- `tests/plugin/hooks_test.go` (additive: PreToolUse event, matcher and argv pinned).
+- `tests/plugin/skill_test.go` (one allow-list entry).
+- `DECISIONS.md` (section appended).
+- `AGENT_LOG.md`.
+No Go product code, CLI, route, env var or on-disk format changed.
+Design: exit 2 + stderr denies; every other path exits 0 (fail open). The hook schema and deny semantics were confirmed for Claude Code 2.1.325 by the claude-code-guide agent. BEST-EFFORT: six known gaps are asserted ALLOWED in the test and listed in DECISIONS.md.
+Proof:
+- RED first: a clean overlay of HEAD 009ac50 with only storeguard_test.go added gave `proof-check: verdict=FAIL class=test exit=1 tests_run=1 ... failed=1`.
+- Final: a fresh overlay of HEAD 009ac50 plus the five non-doc files gave `bash scripts/proof-check.sh 'go test -race -run "^TestStoreReadGuard$" ./tests/plugin'` -> `proof-check: PASS — 342 test(s) ran (1 top-level), 336 passed, 0 skipped.`
+Other checks on the final files:
+- `go test -race -count=1 ./tests/plugin`: ok 93.944s.
+- `go build ./...` and `go vet ./tests/plugin`: OK. gofmt -l output is empty.
+- `claude plugin validate ./plugins/agent-bus --strict`: Validation passed. The directory checks report a LICENSE_MISSING problem and an ICON_MISSING warning; both are pre-existing and concern plugin.json, which was not touched.
+Full suite: `go test -race -timeout 45m ./...` ran on the overlay with the reviewer-pass-1 version of the guard files, at load average 30-50. 22 packages ok and 2 FAIL:
+- client TestStoreConcurrentMutationsLoseNothing: credential-store lock-acquire timeout. It also failed in isolation at load 33 and passed in isolation at load 29 (ok 1.951s).
+- internal/relay TestPeerRetryBackoffHorizonStaysInsideTheOutageBudget: "the peer saw 1 attempts". It passed in isolation (ok 0.265s).
+Neither package is touched by this change (client/ and internal/ are byte-identical to HEAD). The later guard changes affect only tests/plugin, which was re-run green on the final files.
+Gates:
+- reviewer (opus): pass 1 PASS with 6 non-blocking findings, of which 5 were fixed and 1 documented. Re-verify of the final diff: PASS.
+- security (opus): pass 1 CHANGES-REQUESTED (M1 quadratic unescape under mawk/busybox; L1 trust-add misses quoted path, .exe, `;`; L2 `//`, `/./`, case; L3 Grep on the parent; L4 doc overstatement). All fixed. Re-verify of the final diff: PASS.
+- documentation (sonnet): COMPLETED. It corrected one sentence in the DECISIONS.md section and proposed out-of-boundary additions to CONTRACTS-AGENT.md, AGENT_PROTOCOL.md and optionally SKILL.md (not made; follow-up).
+Skipped chain steps: none.

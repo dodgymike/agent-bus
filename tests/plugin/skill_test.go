@@ -238,6 +238,9 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			// PLUGIN-15: hooks, pinned by hooks_test.go.
 			"hooks/hooks.json": true,
 			"hooks/env.sh":     true,
+			// PLUGIN-27: the best-effort PreToolUse store guard, pinned by
+			// storeguard_test.go.
+			"hooks/store-guard.sh": true,
 			// PLUGIN-23: the idle-wake monitor (`watch --signal`).
 			"monitors/monitors.json": true,
 		}
