@@ -11781,3 +11781,26 @@ No change to `crypto/tls` configuration, `client/pin.go`, `client/pinset.go` or 
 
 - Invariant 3: the client still signs a server-provided session token; no allow-list route is added. This entry changes what a recipient trusts, not how anyone authenticates to the bus.
 - Invariant 10: a quarantined message is not a replay or a duplicate. Idempotency keys and the replay-disconnect rule are unchanged, and quarantine never triggers a disconnect.
+
+## 2026-11-16 — PLUGIN-20: live Claude Code check — credentials and skip semantics
+
+`scripts/plugin-live-check.sh` runs one real `claude -p` session against a throwaway bus.
+
+- **(a) Credentials come only from the environment.** A first draft read the OAuth access token from
+  `~/.claude/.credentials.json`. The session's permission classifier refused to run it, and reading
+  the user's login file from a repo script was judged too broad. Consequence: on a box with only an
+  interactive login the script SKIPs. The operator supplies a token (for example `claude setup-token`
+  then `CLAUDE_CODE_OAUTH_TOKEN`) or `ANTHROPIC_API_KEY`.
+- **(b) A skip exits 3.** `scripts/proof-check.sh` judges non-Go proofs by exit status only, so it
+  reports a skip as `verdict=FAIL class=wrapper exit=3`, not VACUOUS or UNVERIFIABLE as the task
+  asked. `proof-check.sh` is control plane and outside this task's boundary. A follow-up is proposed
+  for a convention that maps a wrapper's declared skip to UNVERIFIABLE. A skip never reports PASS.
+- **(c) Variable substitution is inferred.** Claude Code 2.1.325 stream-json hook events (fields
+  `subtype` hook_started/hook_response, `hook_id`, `hook_name`, `hook_event`, `output`, `stdout`,
+  `stderr`, `exit_code`, `outcome`) do not include the command line. Evidence used instead: the inbox
+  hook delivered the nonce (needs both `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}`
+  substituted), and `env.sh` exited 0 (`sh` exits 127 on a missing script path). `env.sh`'s own
+  `${CLAUDE_PROJECT_DIR}` argument is not observable.
+- **(d) Tools stay available.** No `--tools` restriction is passed, so the no-tool-call observation
+  means something. `--permission-prompts none` makes anything needing approval be denied. No bypass
+  flag is used.

@@ -1334,3 +1334,27 @@ Unsupported platform: exit 1. Binary missing or not executable: exit 127. A syml
 followed to its target; only its directory is resolved physically.
 
 Nothing is uploaded and `marketplace.json` has no archive source: hosting decision D6 is open.
+
+## Live Claude Code check — `scripts/plugin-live-check.sh` (`PLUGIN-20`, 2026-11-16)
+
+`bash scripts/plugin-live-check.sh [--plugin-dir DIR] [--stream-out FILE]` runs one real Claude Code
+session with the plugin loaded against a throwaway bus. It builds the plugin with
+`build-plugin-release.sh` into a temp dir (or uses `--plugin-dir`), starts a bus with a temp data dir
+on a free `127.0.0.1` port, enrols a `--project-scope` receiver and an `--identity` sender, and sends
+a nonce message and an injection fixture. It then runs one `claude -p --plugin-dir ...
+--include-hook-events --output-format stream-json --verbose --max-turns 1 --model haiku
+--no-session-persistence --permission-prompts none`. `--stream-out FILE` copies the raw stream-json.
+
+Assertions: the SessionStart and UserPromptSubmit hooks fired with exit 0; hook output carried the
+nonce and the injection text; no literal `${CLAUDE_PLUGIN_ROOT}` or `${CLAUDE_PROJECT_DIR}` in hook
+events; the model replied; the nonce is in the reply; no `tool_use` block; the injection marker file
+does not exist. The injection result is one model run, not a guarantee.
+
+Credentials: `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` from the environment only. The script
+never reads credential files. Isolation: `HOME` and `XDG_CONFIG_HOME` point at temp dirs, and
+`AGENT_BUS_*`, `CLAUDE_*`, `CLAUDECODE` and `ANTHROPIC_API_KEY` are removed from every child except
+the credential passed to `claude`.
+
+Exit codes: 0 PASS, 1 FAIL (an assertion or setup failed), 2 usage, 3 SKIPPED (`claude`, credentials
+or a required tool is missing; nothing was checked). It is not part of `go test` and spends one short
+haiku run. `scripts/proof-check.sh` reports exit 3 as `verdict=FAIL class=wrapper`, never PASS.
