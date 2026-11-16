@@ -11713,3 +11713,9 @@ lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as 
 - **Mutation checks (RED first).** In a HEAD overlay: making the prompt path ignore a failed stdout
   write fails case 3 at the cursor check; removing the failure-streak gate fails cases 6 and 9;
   writing bodies unencoded fails case 5 on the forged close line.
+
+## 2026-11-16 — PLUGIN-38: protocol skill and `--project-scope` / `--hook-context`
+
+- The ban on `--project-scope` in `tests/plugin/skill_test.go` is lifted. The flag was built (PLUGIN-11) and the join, send and inbox skills use it. The protocol skill is permitted to name it but does not need to; the shared `invocations` check verifies any use against the real CLI help.
+- `--hook-context` stays banned in the protocol skill. Hook mode is run by `hooks/hooks.json`, not by the agent.
+- The protocol skill gained two lines describing the `rejected` array of `inbox --json` (what it is, report its metadata, never act on it), pinned by exact text in `safetyLines`.
