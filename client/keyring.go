@@ -22,7 +22,8 @@ import (
 // GET /v1/keys/bundle serves it bus-attested; Client.FetchKeyBundle verifies
 // that bundle under the bus signing key from the invite and COMPARES it with
 // this store, but never writes here. A key reaches this store only through
-// Client.TrustPeer — an explicit act; the user-run `trust add` is PLUGIN-62.
+// Client.TrustPeer — an explicit act; the user-run `trust add` is PLUGIN-62,
+// and it must pin through DirKeyRing.PinIfAbsent (PLUGIN-76), never Trust.
 //
 // The consequence is not hidden and must not be softened: on a bus where nobody
 // has exchanged keys, EVERY message is unverifiable, every body is discarded,
@@ -165,7 +166,7 @@ func (r *DirKeyRing) MessagingKey(agentID string) (ed25519.PublicKey, error) {
 	return decodeMessagingPublicKey(strings.TrimSpace(string(raw)))
 }
 
-// Trust records pub as the key agentID's messages are verified with, replacing
+// Trust records pub as the key agentID's messages are verified with, REPLACING
 // any key already held.
 //
 // Replacement is allowed and is NOT silent trust-on-first-use: something outside
@@ -173,55 +174,281 @@ func (r *DirKeyRing) MessagingKey(agentID string) (ed25519.PublicKey, error) {
 // this agent, and the whole point of an out-of-band trust store is that it says
 // what it was told. What the client must never do is decide that for itself from
 // something on the wire.
+//
+// Trust KEEPS its overwrite semantics (PLUGIN-76, DECISIONS.md 2026-11-16). It
+// is for a caller that has already decided the key replaces whatever is held.
+// `trust add` (PLUGIN-62) and any user-approval flow MUST use PinIfAbsent,
+// which never replaces a different key and reports a key change after
+// `trust remove`. Do not build "MessagingKey, compare, then Trust": that is a
+// check-then-act gap PinIfAbsent closes by holding the trust store lock.
+//
+// The write holds the trust store lock and goes through a unique O_EXCL temp
+// file, fsync, rename, then a directory fsync, so concurrent calls cannot
+// interleave inside one file, a symlink planted at a predictable temp name is
+// never followed, and a killed process cannot leave a half-written key behind.
 func (r *DirKeyRing) Trust(agentID string, pub ed25519.PublicKey) error {
+	path, err := r.preparePin(agentID, pub)
+	if err != nil {
+		return err
+	}
+	unlock, err := r.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return r.writePin(agentID, path, pub, true)
+}
+
+// PinOutcome says what PinIfAbsent did (PLUGIN-76).
+type PinOutcome string
+
+const (
+	// PinFirstContact: no pin was held and no pin for this id was ever
+	// removed (no tombstone). The key is now pinned.
+	PinFirstContact PinOutcome = "first_contact"
+
+	// PinKeyChange: no pin was held, but a pin for this id was removed
+	// earlier (a tombstone exists) and its fingerprint differs from the new
+	// key, or is unknown because the removed pin was damaged. The key is now
+	// pinned. A caller MUST present this differently from a first contact,
+	// with PreviousFingerprint.
+	PinKeyChange PinOutcome = "key_change"
+
+	// PinReinstated: no pin was held, a tombstone exists and its fingerprint
+	// equals the new key's. The key that was removed is pinned again.
+	PinReinstated PinOutcome = "reinstated"
+
+	// PinAlreadyPinned: this exact key was already pinned. Nothing was
+	// written; a retry is not an error.
+	PinAlreadyPinned PinOutcome = "already_pinned"
+
+	// PinRefused: a DIFFERENT key, or a damaged pin file, is held. Nothing
+	// was written. Always returned with an error wrapping ErrPinConflict.
+	PinRefused PinOutcome = "refused"
+)
+
+// ErrPinConflict reports that PinIfAbsent refused because a different key (or
+// an undecodable pin file) is already pinned for the agent id. The pinned key
+// is NOT replaced; the user removes it first (`trust remove`).
+var ErrPinConflict = errors.New("client: a different messaging key is already pinned for this agent")
+
+// PinResult is what PinIfAbsent reports. It has no json tags: the CLI output
+// shape is PLUGIN-62's to define.
+type PinResult struct {
+	Outcome PinOutcome
+
+	// Pinned is the key held for the agent after the call. On PinRefused it
+	// is the EXISTING pin, left in place; its PublicKey is "" when that pin
+	// file is damaged.
+	Pinned TrustedKey
+
+	// Fingerprint is MessagingKeyFingerprint of Pinned ("" when damaged).
+	Fingerprint string
+
+	// PreviousFingerprint is the tombstone's fingerprint of the last removed
+	// key, set for PinKeyChange and PinReinstated. It is "" on PinKeyChange
+	// when the removed pin was damaged (fingerprint unknown).
+	PreviousFingerprint string
+}
+
+// PinIfAbsent pins pub for agentID only if no key is pinned for it. It is the
+// primitive `trust add` (PLUGIN-62) must use (PLUGIN-76).
+//
+//   - A DIFFERENT pinned key, or a damaged pin file, is never replaced: the
+//     result is PinRefused naming the pinned key and its fingerprint, and the
+//     error wraps ErrPinConflict and quotes that fingerprint.
+//   - The SAME key is PinAlreadyPinned with a nil error, so a retry returns
+//     the original result and writes nothing (invariant 10).
+//   - With no pin, the tombstone (Tombstone) decides the outcome: none is
+//     PinFirstContact; a different or unknown removed fingerprint is
+//     PinKeyChange with PreviousFingerprint; the same fingerprint is
+//     PinReinstated. A re-pin after `trust remove` is never reported as a
+//     first contact.
+//
+// The check and the write happen under the trust store lock, so two
+// PinIfAbsent calls, or a PinIfAbsent and a Trust, cannot both see "absent".
+// The write is a unique O_EXCL temp file, fsynced, then os.Link to the pin
+// name. os.Link fails with EEXIST rather than replace a file that appeared
+// outside the lock (a hand `cp`, an older binary); that case is re-read and
+// reported as above. The directory is fsynced before returning.
+//
+// The fingerprint is MessagingKeyFingerprint (crypto/sha256); nothing here is
+// new crypto (invariant 9).
+func (r *DirKeyRing) PinIfAbsent(agentID string, pub ed25519.PublicKey) (PinResult, error) {
+	path, err := r.preparePin(agentID, pub)
+	if err != nil {
+		return PinResult{}, err
+	}
+	unlock, err := r.lock()
+	if err != nil {
+		return PinResult{}, err
+	}
+	defer unlock()
+
+	want := base64.StdEncoding.EncodeToString(pub)
+	if res, held, perr := r.heldPin(agentID, path, want); held {
+		return res, perr
+	}
+	res := PinResult{
+		Outcome:     PinFirstContact,
+		Pinned:      TrustedKey{AgentID: agentID, PublicKey: want},
+		Fingerprint: MessagingKeyFingerprint(pub),
+	}
+	prev, removed, err := r.Tombstone(agentID)
+	if err != nil {
+		return PinResult{}, err
+	}
+	if removed {
+		res.PreviousFingerprint = prev
+		res.Outcome = PinKeyChange
+		if prev != "" && prev == res.Fingerprint {
+			res.Outcome = PinReinstated
+		}
+	}
+	if werr := r.writePin(agentID, path, pub, false); werr != nil {
+		if errors.Is(werr, fs.ErrExist) {
+			// A pin appeared outside the lock between the check and the link.
+			if res2, held, perr := r.heldPin(agentID, path, want); held {
+				return res2, perr
+			}
+			return PinResult{}, wrapError(KindConfig, "trust",
+				"the trust store entry for "+safeText(agentID, 60)+" changed while it was being pinned; nothing was pinned",
+				"another process is editing the trust store outside agent-busctl; re-run", werr)
+		}
+		return PinResult{}, werr
+	}
+	return res, nil
+}
+
+// heldPin reports the PinIfAbsent result when a pin file exists at path:
+// PinAlreadyPinned for the same key, PinRefused with ErrPinConflict
+// otherwise. held is false when nothing is at path.
+func (r *DirKeyRing) heldPin(agentID, path, want string) (res PinResult, held bool, err error) {
+	cur, exists := readPinFile(path)
+	if !exists {
+		return PinResult{}, false, nil
+	}
+	res.Pinned = TrustedKey{AgentID: agentID, PublicKey: cur}
+	if cur != "" {
+		if k, derr := decodeMessagingPublicKey(cur); derr == nil {
+			res.Fingerprint = MessagingKeyFingerprint(k)
+		}
+	}
+	if cur != "" && cur == want {
+		res.Outcome = PinAlreadyPinned
+		return res, true, nil
+	}
+	res.Outcome = PinRefused
+	what := "a different messaging key (fingerprint " + res.Fingerprint + ")"
+	if res.Fingerprint == "" {
+		what = "a damaged pin file that holds no valid key"
+	}
+	id := safeText(agentID, 60)
+	return res, true, wrapError(KindRejected, "trust",
+		id+" already has "+what+" pinned; it was NOT replaced",
+		"if the key change is expected, confirm the new fingerprint with the sender out of band, run `agent-busctl trust remove "+id+"`, then pin the new key",
+		ErrPinConflict)
+}
+
+// trustStoreLock is the trust store's one lock, "<trust store>/.trust.lock",
+// taken through Store.lockFile so the ownership-token and stale-break logic is
+// the shared implementation. The name is dot-prefixed and does not end in
+// ".pub", so List never reads it as a pin. name is never written: nothing
+// passes this descriptor to saveJSON or sweepTempFiles.
+var trustStoreLock = storeFile{
+	op:       "trust",
+	name:     ".trust.lock-only",
+	lockName: ".trust.lock",
+	what:     "the trust store",
+	lockWhat: "the trust store lock",
+	busyWhat: "the trust store",
+}
+
+// lock takes the trust store lock. The directory must already exist.
+// lockFile reads only Store.dir, so a Store rooted at the trust store
+// directory is sufficient.
+func (r *DirKeyRing) lock() (func(), error) {
+	return (&Store{dir: r.dir}).lockFile(trustStoreLock)
+}
+
+// preparePin validates agentID and pub, then creates the store directory and
+// returns the pin path. Nothing is created on invalid input.
+func (r *DirKeyRing) preparePin(agentID string, pub ed25519.PublicKey) (string, error) {
 	if r == nil || r.dir == "" {
-		return newError(KindConfig, "trust", "no trust store directory", "pass --identity <dir> or set "+EnvIdentityDir)
+		return "", newError(KindConfig, "trust", "no trust store directory", "pass --identity <dir> or set "+EnvIdentityDir)
 	}
 	if len(pub) != MessagingPublicKeySize {
-		return newError(KindUsage, "trust",
+		return "", newError(KindUsage, "trust",
 			fmt.Sprintf("a messaging public key is %d bytes, got %d", MessagingPublicKeySize, len(pub)),
 			"pass the base64 key exactly as the peer obtained it from Client.MessagingPublicKey (32 bytes, standard base64)")
 	}
 	path, err := r.path(agentID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.MkdirAll(r.dir, trustedKeyDirMode); err != nil {
-		return wrapError(KindConfig, "trust", "cannot create the trust store directory "+r.dir,
+		return "", wrapError(KindConfig, "trust", "cannot create the trust store directory "+r.dir,
 			"check the path is writable, or point --identity somewhere else", err)
 	}
-	body := base64.StdEncoding.EncodeToString(pub) + "\n"
-	// Written through a temp file and an atomic rename so a killed process can
-	// never leave a HALF-WRITTEN key behind. A truncated key is not a harmless
-	// corruption: it is a key that fails to decode, which turns every message
-	// from that peer into a rejection until somebody notices.
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, trustedKeyFileMode)
+	return path, nil
+}
+
+// writePin writes pub to path through a unique O_EXCL temp file in the store
+// directory (".tmp-<16 hex>", outside the ".pub" namespace), fsynced, then
+// either renamed over path (replace) or hard-linked to it (no replace: the
+// returned error wraps fs.ErrExist when path exists). The directory is fsynced
+// afterwards. The caller holds the trust store lock.
+//
+// O_EXCL on a fresh random name means a symlink planted at a predictable temp
+// name is never followed and two writers never share a temp file. A crash can
+// leave a ".tmp-*" file behind; it is never read as a pin.
+func (r *DirKeyRing) writePin(agentID, path string, pub ed25519.PublicKey, replace bool) error {
+	id := safeText(agentID, 60)
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return wrapError(KindInternal, "trust", "cannot generate a temporary name", "re-run the command", err)
+	}
+	tmp := filepath.Join(r.dir, ".tmp-"+hex.EncodeToString(nonce[:]))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, trustedKeyFileMode)
 	if err != nil {
-		return wrapError(KindConfig, "trust", "cannot write the trust store entry for "+safeText(agentID, 60),
+		return wrapError(KindConfig, "trust", "cannot write the trust store entry for "+id,
 			"check the trust store directory is writable", err)
 	}
-	if _, werr := f.WriteString(body); werr != nil {
-		_ = f.Close()
+	_, werr := f.WriteString(base64.StdEncoding.EncodeToString(pub) + "\n")
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
 		_ = os.Remove(tmp)
-		return wrapError(KindConfig, "trust", "cannot write the trust store entry for "+safeText(agentID, 60),
+		return wrapError(KindConfig, "trust", "cannot write the trust store entry for "+id,
 			"check for a full or read-only filesystem", werr)
 	}
-	if serr := f.Sync(); serr != nil {
-		_ = f.Close()
+	if replace {
+		if rerr := os.Rename(tmp, path); rerr != nil {
+			_ = os.Remove(tmp)
+			return wrapError(KindConfig, "trust", "cannot replace the trust store entry for "+id,
+				"check the trust store directory is writable", rerr)
+		}
+	} else {
+		lerr := os.Link(tmp, path)
+		// The temp name is removed either way. If that fails after a
+		// successful link, the pin is in place and the leftover ".tmp-*"
+		// file is never read as a pin.
 		_ = os.Remove(tmp)
-		return wrapError(KindConfig, "trust", "cannot flush the trust store entry for "+safeText(agentID, 60),
-			"check for a full or read-only filesystem", serr)
+		if lerr != nil {
+			if errors.Is(lerr, fs.ErrExist) {
+				return lerr
+			}
+			return wrapError(KindConfig, "trust", "cannot create the trust store entry for "+id,
+				"check the trust store directory is writable and the filesystem supports hard links", lerr)
+		}
 	}
-	if cerr := f.Close(); cerr != nil {
-		_ = os.Remove(tmp)
-		return wrapError(KindConfig, "trust", "cannot close the trust store entry for "+safeText(agentID, 60),
-			"check for a full or read-only filesystem", cerr)
-	}
-	if rerr := os.Rename(tmp, path); rerr != nil {
-		_ = os.Remove(tmp)
-		return wrapError(KindConfig, "trust", "cannot replace the trust store entry for "+safeText(agentID, 60),
-			"check the trust store directory is writable", rerr)
+	if serr := syncTrustDir(r.dir); serr != nil {
+		return wrapError(KindConfig, "trust", "wrote the trust store entry for "+id+" but could not flush the directory",
+			"check for a full or read-only filesystem, then re-run", serr)
 	}
 	return nil
 }
@@ -290,6 +517,9 @@ func (r *DirKeyRing) List() ([]TrustedKey, error) {
 // (see Tombstone); if that write fails the pin is left in place. Remove never
 // deletes a tombstone.
 //
+// Remove holds the trust store lock (PLUGIN-76), as Trust and PinIfAbsent do.
+// The rename-and-reread above still covers a pin written outside the lock.
+//
 // agentID is validated by path() first; an unqualified or traversal id is a
 // usage error and nothing is touched.
 func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, err error) {
@@ -301,6 +531,18 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 		return TrustedKey{}, false, err
 	}
 	removed = TrustedKey{AgentID: agentID}
+	// A missing store holds no pin; do not create it just to take the lock.
+	if _, serr := os.Stat(r.dir); errors.Is(serr, fs.ErrNotExist) {
+		return removed, false, nil
+	}
+	// The trust store lock (PLUGIN-76) serialises Remove with Trust and
+	// PinIfAbsent, so a PinIfAbsent never observes "no pin" between this
+	// call's rename and its tombstone write.
+	unlock, lerr := r.lock()
+	if lerr != nil {
+		return TrustedKey{}, false, lerr
+	}
+	defer unlock()
 	var nonce [8]byte
 	if _, rerr := rand.Read(nonce[:]); rerr != nil {
 		return TrustedKey{}, false, wrapError(KindInternal, "trust", "cannot generate a staging name", "re-run the command", rerr)

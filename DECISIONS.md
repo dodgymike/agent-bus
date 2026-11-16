@@ -12162,3 +12162,46 @@ approval of a different key for that peer would look like a first contact. Both 
   are unchanged. Best-effort, like the rest of the guard: `agent-busctl "trust" remove`, a variable or
   a script file bypasses it, and a test row records the quoted-subcommand gap as allowed. The
   tombstone (a) is the control that does not depend on text matching.
+
+## 2026-11-16 — PLUGIN-76: `DirKeyRing.PinIfAbsent`, and `Trust` keeps overwrite semantics under a lock
+
+Task PLUGIN-76 (ea6f3a3a-5306-46b5-94c4-efe5b195ec7c), from the PLUGIN-22 security review. Invariants
+read in full: 9, 10.
+
+- **New primitive `DirKeyRing.PinIfAbsent(agentID, pub) (PinResult, error)`.** It pins only when no
+  pin file exists. A different pinned key, or a damaged pin file, is refused: outcome `refused`, the
+  error wraps `ErrPinConflict` (Kind `rejected`) and quotes the pinned fingerprint, and nothing is
+  written. The same key returns `already_pinned` with a nil error and writes nothing (invariant 10:
+  same key + same payload is a retry). With no pin, the tombstone decides: none is `first_contact`; a
+  different or unknown removed fingerprint is `key_change` with `PreviousFingerprint`; the same
+  fingerprint is `reinstated`. A re-pin after `trust remove` is never reported as a first contact.
+- **`key_change` pins and reports; it does not refuse.** The user acknowledged the change by running
+  `trust remove` and then `trust add` with the expected fingerprint (2026-11-15 Sender trust
+  decision). `trust add` is non-interactive (invariant 7), so the outcome is shown after the pin.
+  PLUGIN-62 must print `key_change` differently from `first_contact`, with the previous fingerprint.
+- **Concurrency.** Check and write run under a trust-store lock, `<trust store>/.trust.lock`, taken
+  through the shared `Store.lockFile` (ownership token, stale break). The pin is written to a unique
+  O_EXCL `.tmp-<16 hex>` file, fsynced, then `os.Link`ed to `<id>.pub`, which fails with EEXIST
+  instead of replacing a file written outside the lock (by hand, or by an older binary); that case is
+  re-read and reported. The directory is fsynced. Hard links work on linux and darwin local
+  filesystems; a filesystem without them returns a config error and pins nothing.
+- **`Remove` now takes the same lock** (security review finding 1). Without it, a `Remove` that
+  read "no pin", then renamed away a pin a concurrent `PinIfAbsent` had just linked, left a window
+  before its second tombstone write in which a third `PinIfAbsent` saw no pin and no tombstone and
+  reported `first_contact`. Under the lock, `Remove`, `Trust` and `PinIfAbsent` are serialised. A
+  `Remove` on a store directory that does not exist returns `existed=false` without creating it.
+- **Lock timeout.** The lock uses `lockAcquireTimeout` (2 s). A caller that times out gets a config
+  error and nothing is written or removed.
+- **Not fixed here (pre-existing, same-user attacker only, recorded as follow-ups):** the stale-lock
+  break in the shared `Store.lockFile` follows a planted lock symlink (`os.Stat`/`os.ReadFile`), and
+  `readTombstoneFile` follows a `.removed` directory symlink while `writeTombstone` checks it with
+  `Lstat`. A `PinIfAbsent` retry after a lost `key_change` result returns `already_pinned` without
+  `PreviousFingerprint`; PLUGIN-62 should check `Tombstone` on `already_pinned`.
+- **`Trust` keeps its overwrite semantics.** Its callers are `Client.TrustPeer` (no CLI caller) and
+  tests that deliberately replace a pin (`client/keybundle_test.go`). It now takes the same lock,
+  writes through a unique O_EXCL temp file instead of the fixed `<id>.pub.tmp` (O_TRUNC, followed a
+  planted symlink, and two concurrent calls could report key A while the file held key B), renames,
+  and fsyncs the directory. `trust add` (PLUGIN-62) and any user-approval flow must use
+  `PinIfAbsent`, not `MessagingKey`-compare-`Trust`.
+- **Invariant 9.** No crypto is added. The fingerprint is the existing `MessagingKeyFingerprint`
+  (crypto/sha256 over the raw key, for human comparison).
