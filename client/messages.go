@@ -404,6 +404,19 @@ type ReadOptions struct {
 //	signature_does_not_verify  the verdict. Nothing more can be said: a tampered
 //	                           body, a re-labelled sender and a forged signature
 //	                           are indistinguishable from inside.
+//	key_changed                a key IS pinned for the sender, the message
+//	                           failed verification against it, AND the bus now
+//	                           attests a DIFFERENT key for that sender in a
+//	                           bundle that verified under the invite's bus
+//	                           signing key (PLUGIN-60). Either the sender
+//	                           re-enrolled with a new key or the bus is
+//	                           substituting one. The body is discarded and
+//	                           NOTHING is re-pinned. PinnedFingerprint and
+//	                           AttestedFingerprint carry both values; Detail
+//	                           names the check the message failed. The remedy
+//	                           is to confirm the new key with the sender out of
+//	                           band; only then may a human run `trust remove`
+//	                           and `trust add`.
 //
 // Folding them into one "verification failed" would bury the operator faults
 // among the routine ones and make SIGN-5's per-case assertions impossible.
@@ -417,6 +430,7 @@ const (
 	RejectedSignatureLength  RejectionReason = "signature_length"
 	RejectedNotCanonical     RejectionReason = "not_canonicalizable"
 	RejectedSignatureInvalid RejectionReason = "signature_does_not_verify"
+	RejectedKeyChanged       RejectionReason = "key_changed"
 )
 
 // RejectedMessage is a message the bus delivered that this client REFUSED to
@@ -446,6 +460,15 @@ type RejectedMessage struct {
 	// Detail is a one-line human explanation. It never contains the body and
 	// never contains key material.
 	Detail string `json:"detail"`
+
+	// PinnedFingerprint and AttestedFingerprint are set only for reason
+	// key_changed (PLUGIN-60): the fingerprint of the key pinned locally, and
+	// of the different key the bus attests now in a VERIFIED bundle. Both are
+	// lowercase hex SHA-256 of the raw public key (MessagingKeyFingerprint).
+	// The attested one is bus-asserted and unapproved: it is NOT a value to
+	// pass to `trust add` without confirming it with the sender out of band.
+	PinnedFingerprint   string `json:"pinned_fingerprint,omitempty"`
+	AttestedFingerprint string `json:"attested_fingerprint,omitempty"`
 }
 
 // QuarantineNotice is the METADATA of one message whose body Read moved to
@@ -466,10 +489,27 @@ type QuarantineNotice struct {
 	// Size is the body length in bytes.
 	Size int `json:"size"`
 
-	// Fingerprint is the fingerprint of the key the bus offers for From. It is
-	// ALWAYS "" today: fetching it is PLUGIN-60's scope. It is not a pin and
-	// not evidence of anything when set.
+	// Fingerprint is the fingerprint (MessagingKeyFingerprint: lowercase hex
+	// SHA-256 of the raw key) of the messaging key the BUS ATTESTS for From,
+	// taken from a key bundle that verified under the bus signing key from
+	// the invite (PLUGIN-60). It is BUS-ASSERTED AND UNAPPROVED: the bus chose
+	// it, nothing pinned it, and it is never pinned automatically. It tells a
+	// human which value to compare with the sender out of band before running
+	// `trust add`; copying it into `trust add` without that comparison gives
+	// no protection against the bus (DECISIONS.md 2026-11-15, Residual risk).
+	// "" when it could not be obtained; FingerprintError then says why.
 	Fingerprint string `json:"fingerprint"`
+
+	// FingerprintStatus is "bus_asserted_unapproved" when Fingerprint is set
+	// and "unavailable" when it is "". It is never "approved": a sender with a
+	// pin is verified, not quarantined.
+	FingerprintStatus string `json:"fingerprint_status"`
+
+	// FingerprintError is set only when FingerprintStatus is "unavailable",
+	// from a closed vocabulary (see the FingerprintError* constants in
+	// verify.go). A failure to obtain the fingerprint never prevents the
+	// quarantine.
+	FingerprintError string `json:"fingerprint_error,omitempty"`
 
 	// AlreadyHeld reports that the same body was already quarantined under
 	// this id (a re-read of the same position); nothing new was written.
@@ -1046,6 +1086,14 @@ func (c *Client) Agents(ctx context.Context) (AgentList, error) {
 // is in Batch.Rejected (body discarded) and a sender with no pin is in
 // Batch.Quarantined (body held in the quarantine store). Batch.Cursor moves
 // past all three. There is no option that skips the check.
+//
+// For quarantined and rejected messages Read may fetch the sender's
+// bus-attested key bundle (PLUGIN-60, verify.go "Sender-key check"): once per
+// sender per call, at most 8 fetches, within a time budget that is at most
+// half of ctx's remaining deadline. It fills QuarantineNotice.Fingerprint and
+// turns a pinned sender's failure into key_changed when the attested key
+// differs from the pin. It never pins and never delays the verified messages
+// beyond that budget.
 func (c *Client) Read(ctx context.Context, opts ReadOptions) (Batch, error) {
 	op, route := "read", routeMessages
 	if opts.Wait != 0 {
@@ -1072,6 +1120,10 @@ func (c *Client) Read(ctx context.Context, opts ReadOptions) (Batch, error) {
 		q.Set("limit", strconv.Itoa(opts.Limit))
 	}
 
+	// callerCtx bounds the sender-key check's bundle fetches (verify.go,
+	// PLUGIN-60). It is the caller's context, not the poll's, whose deadline
+	// may be nearly spent once a long poll returns.
+	callerCtx := ctx
 	var cancel context.CancelFunc
 	if opts.Wait != 0 {
 		secs, err := pollTimeoutSeconds(op, opts.Wait)
@@ -1116,7 +1168,7 @@ func (c *Client) Read(ctx context.Context, opts ReadOptions) (Batch, error) {
 	if err := validateBatch(op, &batch); err != nil {
 		return Batch{}, err
 	}
-	c.verifyBatch(&batch)
+	c.verifyBatch(callerCtx, &batch)
 	if batch.Messages == nil {
 		batch.Messages = []Message{}
 	}

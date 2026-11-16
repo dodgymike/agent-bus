@@ -163,12 +163,19 @@ OUTPUT
                 FAILED signature verification (unsigned, tampered, wrong
                 key): metadata and reason only, the body was discarded.
                 Non-empty means messages arrived and were thrown away; it is
-                NOT an empty inbox.
+                NOT an empty inbox. reason "key_changed" means the bus now
+                attests a DIFFERENT key for that sender than the pinned one
+                (pinned_fingerprint, attested_fingerprint); nothing was
+                re-pinned. Confirm with the sender out of band.
     quarantined messages from a sender with NO pinned key: metadata only
-                (message_id, seq, from, sent_at, size, fingerprint ""). The
-                body is held in the local quarantine, not printed. A human
-                compares the sender's fingerprint with the sender out of
-                band, then runs ` + "`agent-busctl trust add`" + `.
+                (message_id, seq, from, sent_at, size, fingerprint,
+                fingerprint_status, fingerprint_error). fingerprint is the
+                key the BUS attests for the sender, status
+                "bus_asserted_unapproved"; it is "" with status
+                "unavailable" and a fingerprint_error when it could not be
+                obtained. The body is held in the local quarantine, not
+                printed. A human compares the fingerprint with the sender
+                out of band, then runs ` + "`agent-busctl trust add`" + `.
     quarantine_pruned  held messages the quarantine discarded to stay
                 within its bounds (expired, per-sender or total limit).
     duplicates  messages read again and not printed (see above)
@@ -604,6 +611,16 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 	for _, rj := range r.Rejected {
 		// Metadata only; the body was discarded on read. Every field is
 		// bus-supplied, so each is neutralised.
+		if rj.Reason == client.RejectedKeyChanged {
+			// PLUGIN-60: shown apart from routine rejections.
+			fmt.Fprintf(&buf, "KEY CHANGED: rejected %s from %s: pinned key %s, the bus now attests %s; %s\n",
+				client.TerminalSafe(rj.MessageID, false),
+				client.TerminalSafe(rj.From, false),
+				client.TerminalSafe(rj.PinnedFingerprint, false),
+				client.TerminalSafe(rj.AttestedFingerprint, false),
+				keyChangedRemedy)
+			continue
+		}
 		fmt.Fprintf(&buf, "rejected %s from %s: %s (%s)\n",
 			client.TerminalSafe(rj.MessageID, false),
 			client.TerminalSafe(rj.From, false),
@@ -612,10 +629,10 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 	}
 	for _, q := range r.Quarantined {
 		// Metadata only; the body is held in the quarantine (SIGN-9).
-		fmt.Fprintf(&buf, "quarantined %s from %s, %d bytes: no key is pinned for this sender\n",
+		fmt.Fprintf(&buf, "quarantined %s from %s, %d bytes: no key is pinned for this sender; %s\n",
 			client.TerminalSafe(q.MessageID, false),
 			client.TerminalSafe(q.From, false),
-			q.Size)
+			q.Size, quarantineFingerprintText(q))
 	}
 	for _, p := range r.QuarantinePruned {
 		fmt.Fprintf(&buf, "quarantine discarded held message %s from %s (%s)\n",
@@ -637,6 +654,9 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 	}
 	if len(r.Rejected) > 0 {
 		fmt.Fprintf(&buf, ", %d rejected on read", len(r.Rejected))
+	}
+	if k := keyChangedCount(r.Rejected); k > 0 {
+		fmt.Fprintf(&buf, " (%d of them KEY CHANGED: the bus attests a different key than the pinned one)", k)
 	}
 	if len(r.Quarantined) > 0 {
 		fmt.Fprintf(&buf, ", %d quarantined (the sender has no pinned key; a human compares the fingerprint with the sender, then runs `agent-busctl trust add <sender> --fingerprint <hex>`)", len(r.Quarantined))
@@ -1314,6 +1334,11 @@ func hookDeliveryNotice(r client.InboxResult, hc client.HookContext) string {
 	}
 	if k := len(r.Rejected); k > 0 {
 		b.WriteString("; " + strconv.Itoa(k) + " rejected on read")
+	}
+	if k := keyChangedCount(r.Rejected); k > 0 {
+		// PLUGIN-60. A count only, like the others: no sender id, no
+		// fingerprint (run `agent-busctl inbox` to see them).
+		b.WriteString(" (" + strconv.Itoa(k) + " KEY CHANGED: a pinned sender's key differs from the one the bus attests; bodies discarded, nothing re-pinned; run `agent-busctl inbox` to see them)")
 	}
 	if k := len(r.QuarantineUnreleasable); k > 0 {
 		b.WriteString("; " + strconv.Itoa(k) + " held message(s) cannot be released (held without a signature; run `agent-busctl inbox`)")

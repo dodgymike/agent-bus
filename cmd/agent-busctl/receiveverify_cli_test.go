@@ -24,8 +24,15 @@ import (
 //  4. `watch --json --replay`: alice's message record plus a "quarantined"
 //     notice record for carol, which has no body.
 //  5. A WRONG key is pinned for carol (as a stale pin would be) and carol
-//     sends again: `inbox --json` reports it under "rejected" with
-//     signature_does_not_verify, and its body is nowhere in the output.
+//     sends again: `inbox --json` reports it under "rejected", and its body is
+//     nowhere in the output. Since PLUGIN-60 the reason is key_changed: the
+//     bus attests carol's real key, which differs from the pin. Both
+//     fingerprints are in the record, the pin is unchanged, and the watch
+//     stderr says KEY CHANGED.
+//
+// PLUGIN-60 also checks steps 3 and 4: carol's quarantine notice carries her
+// bus-attested fingerprint (equal to her own `whoami` fingerprint here),
+// labelled bus_asserted_unapproved, in `inbox --json` and on the watch stream.
 func TestReceiveVerificationCompiledCLI(t *testing.T) {
 	b := startArtifactBus(t, 3)
 	alice := b.enrol(t, 0, "alice")
@@ -98,6 +105,15 @@ func TestReceiveVerificationCompiledCLI(t *testing.T) {
 	if strings.Contains(raw, carolBody) {
 		t.Fatalf("carol's quarantined body reached inbox output:\n%s", raw)
 	}
+	var carolWho struct {
+		Fingerprint string `json:"messaging_key_fingerprint"`
+	}
+	if err := json.Unmarshal([]byte(must("carol whoami", carol, "whoami", "--json")), &carolWho); err != nil || len(carolWho.Fingerprint) != 64 {
+		t.Fatalf("carol whoami: fingerprint %q, err %v", carolWho.Fingerprint, err)
+	}
+	if q := in.Quarantined[0]; q.Fingerprint != carolWho.Fingerprint || q.FingerprintStatus != client.FingerprintBusAssertedUnapproved || q.FingerprintError != "" {
+		t.Fatalf("quarantine notice %+v: want carol's bus-attested fingerprint %s labelled %q", q, carolWho.Fingerprint, client.FingerprintBusAssertedUnapproved)
+	}
 	held, err := os.ReadFile(filepath.Join(bob.dir, client.QuarantineDirName, carol.id, in.Quarantined[0].MessageID+".json"))
 	if err != nil {
 		t.Fatalf("carol's body is not in bob's quarantine: %v", err)
@@ -124,6 +140,9 @@ func TestReceiveVerificationCompiledCLI(t *testing.T) {
 		if n, ok := rec["notice"]; ok {
 			if n != "quarantined" || rec["from"] != carol.id {
 				t.Fatalf("unexpected notice record %v", rec)
+			}
+			if rec["fingerprint"] != carolWho.Fingerprint || rec["fingerprint_status"] != client.FingerprintBusAssertedUnapproved {
+				t.Fatalf("notice record %v: want carol's bus-asserted fingerprint", rec)
 			}
 			if _, hasBody := rec["body"]; hasBody {
 				t.Fatalf("a notice record carries a body: %v", rec)
@@ -162,15 +181,33 @@ func TestReceiveVerificationCompiledCLI(t *testing.T) {
 	}
 	var rejectedCarol int
 	for _, r := range in.Rejected {
-		if r.From == carol.id && r.Reason == client.RejectedSignatureInvalid {
+		if r.From == carol.id && r.Reason == client.RejectedKeyChanged &&
+			r.PinnedFingerprint == client.MessagingKeyFingerprint(wrongPub) && r.AttestedFingerprint == carolWho.Fingerprint {
 			rejectedCarol++
 		}
 	}
 	// Both of carol's messages are now from a PINNED sender and fail against
-	// the wrong key (the first was only quarantined while nothing was pinned).
+	// the wrong key (the first was only quarantined while nothing was pinned),
+	// and the bus attests carol's real key: key_changed (PLUGIN-60).
 	if rejectedCarol != 2 || len(in.Quarantined) != 0 {
-		t.Fatalf("inbox rejected %+v, quarantined %+v; want both of carol's messages rejected as %q\n%s",
-			in.Rejected, in.Quarantined, client.RejectedSignatureInvalid, raw)
+		t.Fatalf("inbox rejected %+v, quarantined %+v; want both of carol's messages rejected as %q with both fingerprints\n%s",
+			in.Rejected, in.Quarantined, client.RejectedKeyChanged, raw)
+	}
+	// Never re-pinned.
+	if pin, err := client.NewDirKeyRing(filepath.Join(bob.dir, client.TrustedKeysDirName)).MessagingKey(carol.id); err != nil || !pin.Equal(wrongPub) {
+		t.Fatalf("carol's pin after key_changed = %x, %v; want the pinned key unchanged", pin, err)
+	}
+	// stderr says KEY CHANGED with the attested fingerprint. The cursor
+	// moved, so replay with watch.
+	code, out, errOut = runCtl(bob, "watch", "--replay", "--no-cursor", "--for", "4s")
+	if code != 0 {
+		t.Fatalf("watch (human): exit %d\nstdout=%s\nstderr=%s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "KEY CHANGED for "+carol.id) || !strings.Contains(errOut, carolWho.Fingerprint) {
+		t.Fatalf("watch stderr does not report the key change:\n%s", errOut)
+	}
+	if strings.Contains(out, carolBody2) || strings.Contains(errOut, carolBody2) {
+		t.Fatalf("carol's rejected body reached watch output")
 	}
 	for _, m := range in.Messages {
 		if m.From == carol.id {

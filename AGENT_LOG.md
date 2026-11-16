@@ -11092,3 +11092,26 @@ Files: client/quarantine.go, client/inbox.go, client/verify.go (one hunk: `quara
 Proof `go test -race -run "^TestInboxReleasesQuarantineAfterTrust$" ./client`: proof-check verdict PASS; observed RED first.
 Gates: reviewer and security round 1 CHANGES-REQUIRED (release was not scoped to the reading identity); fixed by releasing only to an identity named in the signed recipient list (DECISIONS.md). Re-review in progress. No skipped tiers.
 Round 2 (2026-11-16): reviewer (opus) PASS; security (opus) PASS. Open LOW: version-1 held files are listed in `quarantine_unreleasable` to every identity in the store (sender and message id only, never the body). Suite `go test -race -timeout 45m ./client ./cmd/agent-busctl ./tests/plugin` after the fixes: ok client 112.543s, ok cmd/agent-busctl 824.333s, ok tests/plugin 54.869s. Proof-check verdict PASS, 10 tests. Tiers: implementer and test-engineer not dispatched separately; feature-runner wrote the code and tests (paths as listed above). Two notes on this task under author `reviewer` at 15:14:41 and 15:14:42 ("Reviewer round 3 (SIGN-9 replay-check fix)", kind=report and kind=model) were posted by the security agent by mistake; they belong to SIGN-9 and say nothing about PLUGIN-58.
+
+## 2026-11-16 — PLUGIN-60 (2b223004-ea1e-4bfe-a697-8cabb84033a2) feature-runner: bus-asserted quarantine fingerprint and key_changed on read
+
+Base b4c5cec (SIGN-9). Invariants read: 2, 3, 9, 10. `Client.Read` now fetches the sender's bus-attested
+bundle (verified under the invite's bus signing key) for quarantined messages
+(`QuarantineNotice.fingerprint`, `fingerprint_status` `bus_asserted_unapproved`|`unavailable`,
+`fingerprint_error`) and for a pinned sender's failed message (new reason `key_changed` with
+`pinned_fingerprint`/`attested_fingerprint`; body discarded, pin untouched, store warning). Budget: one
+fetch per sender per Read, max 8, 3s each, 5s total, at most half the caller's remaining deadline. CLI:
+watch notice records, inbox JSON, KEY CHANGED stderr line, hook systemMessage count. Exit codes
+unchanged, none reserved. Files: client/{verify,messages,keybundle}.go, client/keychange_test.go,
+cmd/agent-busctl/{verifynotice,inbox,watch}.go, cmd/agent-busctl/receiveverify_cli_test.go (step 5 now
+expects key_changed), cmd/agent-busctl/keychange_notice_test.go, AGENT_PROTOCOL.md, CONTRACTS-CLI.md,
+DECISIONS.md. client/inbox.go (Go package `client`) and client/quarantine.go NOT touched.
+Proof `go test -race -run "^TestReadKeyChangedIsHardFailure$" ./client`: RED first (applyKeyChange
+disabled: verdict=FAIL tests_run=1 failed=1), then proof-check verdict=PASS tests_run=1 in a clean
+overlay of HEAD. Suite `go test -race -count=1 -timeout 45m ./client ./cmd/agent-busctl ./tests/plugin
+./tests/e2e`: all ok before gate fixes; after the fixes client ok and the other three re-run (see
+report). Gates: reviewer (opus) PASS with 3 LOW; security (opus) PASS with 2 LOW + 1 INFO; LOW-1
+(malformed pin relabelled key_changed) and the ctx-ended mapping fixed, security re-verify PASS.
+LOW-2 (budget per Read page, not per Inbox call) filed as PLUGIN-60-FU-INBOX-BUDGET
+(3d457ea2-503b-4d62-acd6-87a52df4157d). documentation (sonnet) ran; doc-check budget PASS. No tier
+skipped.

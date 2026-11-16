@@ -12627,3 +12627,67 @@ decisions 1-4 below were given to feature-runner on 2026-11-16 after it reported
   warning (stderr), not in the output. A `Deliver` blocked for more than 30s can have its marker
   removed by another process's stale sweep; if that `Deliver` then fails, the undo finds no marker
   and the message is lost, with a warning. None of these delivers a message twice.
+
+## 2026-11-16 — PLUGIN-60: Read reports the bus-asserted fingerprint and detects key changes (feature-runner)
+
+Task PLUGIN-60 (`2b223004-ea1e-4bfe-a697-8cabb84033a2`). Invariants read in full: 2, 3, 9, 10.
+Builds on SIGN-9 (read-path verification) and CRYPTO-4 (bus-attested bundles). S1 is resolved: CRYPTO-4
+never pins, and nothing in this change pins.
+
+- **Quarantine notice fingerprint.** For a sender with no pin, `Client.Read` fetches the sender's bundle
+  (`GET /v1/keys/bundle`) and, only if it verifies under the bus signing key from the invite, sets
+  `QuarantineNotice.Fingerprint` to `MessagingKeyFingerprint` of the attested key with
+  `fingerprint_status` = `bus_asserted_unapproved`. Otherwise `fingerprint` is `""`,
+  `fingerprint_status` = `unavailable` and `fingerprint_error` is one of a closed set:
+  `no_bus_signing_key`, `sender_on_other_bus`, `bundle_invalid`, `bus_refused`, `fetch_failed`,
+  `fetch_budget_exhausted`. None of these carries bus-supplied text. The fingerprint is looked up only
+  after the body is held, so a failure never blocks the quarantine.
+- **key_changed.** For a PINNED sender whose message fails verification for any reason after the pin was
+  read (unsigned, bad base64, wrong length, not canonicalizable, signature does not verify), Read fetches
+  the bundle. If it verifies and its key differs from the pin, the rejection reason becomes the new
+  `key_changed`, with `pinned_fingerprint` and `attested_fingerprint` (both `omitempty` on
+  `RejectedMessage`) and a detail naming the original check. The body is discarded as for any rejection,
+  the cursor advances, and the pin is not touched. A store warning (`KEY CHANGED for ...`, deduplicated
+  per sender and attested key) is written. If the bundle cannot be obtained or its key equals the pin,
+  the original reason stays. Applying it to every post-pin failure, not only
+  `signature_does_not_verify`, was chosen because the attested key differing from the pin is a key
+  change whatever is wrong with the message; the original reason is kept in `detail`. Failures before the
+  pin lookup (unqualified sender, the own-bus replay check) and a damaged pin are not checked.
+- **Bounds.** One fetch per distinct sender per Read call (cache), at most 8 fetches per call, each at
+  most 3s or `Config.Timeout` if shorter, all of them within 5s and within half of the caller's
+  remaining deadline. The fetch context derives from the CALLER's context, not the poll's (which may be
+  nearly spent after a long poll). Refusals that need no request (no bus signing key, sender on another
+  bus) cost no budget. Rejected and quarantined bodies are never delayed by the check; verified messages
+  in the same batch wait at most the budget.
+- **Helper.** `fetchAttestedKey` (`client/keybundle.go`) is `FetchKeyBundle` without the trust-store
+  comparison; `FetchKeyBundle` now calls it and keeps its behaviour. Read compares against the pin it
+  already read.
+- **CLI.** Exit codes are unchanged and none was reserved: a key_changed rejection is a rejection
+  (`inbox` with only notices exits `0`; a bounded `watch` with nothing verified exits `8`). `watch` notice
+  records and `inbox --json` carry the new fields. The stderr notice for key_changed is a distinct
+  `KEY CHANGED for <sender>` line with both fingerprints and the remedy (confirm out of band, then a human
+  runs `trust remove` and `trust add`). The quarantine stderr and human inbox lines show the
+  bus-asserted fingerprint labelled `UNAPPROVED: compare it with the sender out of band`. The hook
+  `systemMessage` adds a key-changed COUNT only, no sender id or fingerprint. `cli_test.go` was not edited.
+- **Invariant 9.** No crypto added: bundle verification is `verifyAttestation` (`crypto/ed25519.Verify`),
+  the fingerprint is `MessagingKeyFingerprint` (`crypto/sha256`), public keys are compared with
+  `crypto/subtle.ConstantTimeCompare` as `FetchKeyBundle` does.
+- **Invariant 10.** Nothing disconnects. key_changed is a reason on a rejection, and a buggy or
+  re-enrolled sender can cause it.
+- **Invariants 2 and 3.** The bundle is requested by the sender's full id; bundles are only fetched for
+  senders on the reader's own bus. No route is added; `/v1/keys/bundle` stays authenticated.
+- **Residual risk.** A hostile bus controls the bundle content only within what verifies under the
+  invite's bus signing key, and the bus holds that key. So the bus can make a pinned sender's failed
+  message read as key_changed or not, and can choose the fingerprint shown for an unknown sender. Neither
+  delivers a body or changes a pin. The fingerprint shown is for comparison with the sender, as with
+  `trust show`'s `bus_fingerprint`. A bus can also exhaust the 8-fetch budget with many senders, so later
+  senders in that batch get `fetch_budget_exhausted` and keep their original rejection reason.
+- **Peek reads repeat the fetch.** `inbox --peek`, `watch --signal` and other reads that do not move the
+  cursor fetch the bundle again on each call, once per sender, within the same bounds.
+- **Gate fixes.** Security LOW-1: a pin that is not 32 bytes (possible only from an embedder's own
+  `KeyRing`) stays `malformed_trusted_key` and is never relabelled `key_changed`. Reviewer LOW: a
+  caller context that has already ended maps to `fetch_failed`, as documented, not
+  `fetch_budget_exhausted`. Not fixed here (security LOW-2): the budget is per `Read` call, and
+  `Client.Inbox` calls `Read` once per page (up to 64 pages), so on a slow bundle route successive pages
+  can spend most of a 3s hook deadline. Fixing it needs `client/inbox.go`, owned by PLUGIN-58 at the
+  time; follow-up `PLUGIN-60-FU-INBOX-BUDGET`.

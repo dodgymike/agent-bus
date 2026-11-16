@@ -63,7 +63,9 @@ SIGNATURE VERIFICATION
     rejected     the sender has a pinned key and the message failed against
                  it: unsigned, a mangled signature, a tampered body, a wrong
                  key, or an id the signature does not cover. The body is
-                 DISCARDED.
+                 DISCARDED. Reason "key_changed": the bus now attests a
+                 DIFFERENT key for that sender than the pinned one. Nothing
+                 is re-pinned; confirm with the sender out of band.
     quarantined  no key is pinned for the sender. The body is held in the
                  local quarantine (not printed). A human compares the
                  sender's fingerprint with the sender out of band, then runs
@@ -73,7 +75,10 @@ SIGNATURE VERIFICATION
   object with a "notice" field ("rejected", "quarantined" or
   "quarantine_pruned") and NO body. A message record never has a "notice"
   field. Notice fields: message_id, seq, from; rejected adds reason and
-  detail; quarantined adds sent_at, size, fingerprint ("" today) and
+  detail, and for key_changed pinned_fingerprint and attested_fingerprint;
+  quarantined adds sent_at, size, fingerprint (the key the BUS attests,
+  unapproved), fingerprint_status ("bus_asserted_unapproved" or
+  "unavailable"), fingerprint_error (why it is unavailable) and
   already_held; quarantine_pruned (a held message the quarantine discarded
   to stay within its bounds) adds received_at and prune_reason. The cursor
   moves past rejected and quarantined messages. A notice does not count

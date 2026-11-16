@@ -2409,10 +2409,20 @@ as message records. The rest are reported, with no body:
   `no_signature`, `signature_not_base64`, `signature_length`, `not_canonicalizable` (including an
   unqualified sender), `signature_does_not_verify` (tampered body, wrong key, a key that changed
   since you pinned, or an id or sequence the signature does not cover), `malformed_trusted_key` (a
-  damaged pin file). The body is discarded.
+  damaged pin file), `key_changed` (see below). The body is discarded.
+- **key_changed** (a rejection, `PLUGIN-60`): the sender has a pinned key, the message failed
+  verification, and the bus now attests a DIFFERENT key for that sender. The failed check is named in
+  `detail`. The record also has `pinned_fingerprint` and `attested_fingerprint`. The body is
+  discarded, the cursor moves, nothing is re-pinned and nothing disconnects. The sender may have
+  re-enrolled with a new key, or the bus may be asserting a key the sender does not hold. Confirm with
+  the sender over a channel the bus does not control. Only then does a human run `agent-busctl trust
+  remove <sender>` and `agent-busctl trust add <sender> --fingerprint <hex>`. If the bundle cannot be
+  fetched or its key equals the pin, the original reason is kept.
 - **quarantined**: the sender has no pinned key. The body is held in `<store>/quarantine/<sender>/
-  <message-id>.json`, not printed. A human gets the sender's fingerprint from the sender over a
-  channel the bus does not control, then runs `agent-busctl trust add <sender> --fingerprint <hex>`.
+  <message-id>.json`, not printed. The notice's `fingerprint` is the key the bus attests for the
+  sender (from a key bundle verified under the invite's bus signing key). It is bus-asserted and
+  UNAPPROVED, and is never pinned automatically. A human compares it with the fingerprint the sender
+  gives over a channel the bus does not control, then runs `agent-busctl trust add <sender> --fingerprint <hex>`.
   If the body cannot be held (id refused, body over 64 KiB, store write failure, a different body
   already held under that id) the message is reported as rejected with reason `no_trusted_key`
   and a `detail`.
@@ -2422,13 +2432,20 @@ as message records. The rest are reported, with no body:
 Each notice is one line on stderr in every mode. In NDJSON, each is also a NOTICE record on stdout: an
 object with a `notice` field (`"rejected"`, `"quarantined"` or `"quarantine_pruned"`) and no `body`.
 A message record never has `notice`, so branch on it. Fields: `message_id`, `seq`, `from`; rejected
-adds `reason`, `detail`; quarantined adds `sent_at`, `size`, `fingerprint` (always `""` until
-`PLUGIN-60`), `already_held`; quarantine_pruned adds `received_at`, `prune_reason`. The cursor moves
+adds `reason`, `detail` (and, for `key_changed` only, `pinned_fingerprint`, `attested_fingerprint`); quarantined adds `sent_at`, `size`, `fingerprint` (the fingerprint of the key the BUS attests for the sender; `""` when unavailable), `fingerprint_status` (`bus_asserted_unapproved` or `unavailable`), `fingerprint_error` (only when unavailable; one of `no_bus_signing_key`, `sender_on_other_bus`, `bundle_invalid`, `bus_refused`, `fetch_failed`, `fetch_budget_exhausted`), `already_held`; quarantine_pruned adds `received_at`, `prune_reason`. The cursor moves
 past rejected and quarantined messages. Nothing disconnects. A notice does not count toward `--count`.
 Under `--signal`, only a count of rejected and quarantined messages goes to stderr; no sender id is printed. A bounded watch that delivered no verified message still
 exits `8`; if anything was rejected or quarantined the message says so and names the `trust add`
 remedy. The human summary line adds `(N rejected, M quarantined: not delivered)`. Relayed messages
-are verified against the ORIGIN sender's pinned key.
+are verified against the ORIGIN sender's pinned key. The stderr line for `key_changed` starts
+`KEY CHANGED for <sender>` and gives both fingerprints and the remedy. The quarantine stderr line
+shows the bus-asserted fingerprint labelled `UNAPPROVED`. Exit codes are unchanged; none is reserved
+for a key change.
+
+The key lookups are bounded: one bundle fetch per sender per read, at most 8 per read, each at most
+3s (or the configured timeout if shorter), 5s in total and at most half of the caller's remaining
+deadline. A sender past the limit gets `fingerprint_error` `fetch_budget_exhausted` (quarantined) or
+keeps its original rejection reason (pinned).
 
 Limits: nothing releases a quarantined body yet (`PLUGIN-58`/`PLUGIN-64`). The CLI cannot pin a
 sender on ANOTHER bus (`trust add` refuses a cross-bus id), so a relayed message from another bus is
@@ -2765,11 +2782,14 @@ write fails or the cursor cannot be stored, the next run prints the same message
 - `count` — `len(messages)`.
 - `rejected` — messages this client discarded on read: metadata only, no body. **A non-empty
   `rejected` means messages arrived and were thrown away; it is not an empty inbox.** A run that
-  prints only rejections exits `0`. Each has `message_id`, `seq`, `from`, `reason`, `detail` (reasons
-  are listed under `watch`, "Verifying received messages").
+  prints only rejections exits `0`. Each has `message_id`, `seq`, `from`, `reason`, `detail` (reasons,
+  including `key_changed`, are listed under `watch`, "Verifying received messages"). A `key_changed`
+  rejection also has `pinned_fingerprint` and `attested_fingerprint` (omitted for other reasons).
 - `quarantined` — messages from a sender with no pinned key, held in the quarantine and not printed:
-  `message_id`, `seq`, `from`, `sent_at`, `size`, `fingerprint` (`""` today), `already_held`. Always
-  present, `[]` when none. A run that read only quarantined or rejected messages exits `0`, not `8`.
+  `message_id`, `seq`, `from`, `sent_at`, `size`, `fingerprint` (the key the bus attests for the sender, bus-asserted and
+  unapproved; `""` when unavailable), `fingerprint_status` (`bus_asserted_unapproved` or
+  `unavailable`), `fingerprint_error` (only when unavailable, same closed set as under `watch`),
+  `already_held`. Always present, `[]` when none. A run that read only quarantined or rejected messages exits `0`, not `8`.
 - `quarantine_pruned` — held messages the quarantine discarded: `sender`, `message_id`,
   `received_at`, `reason`. Always present, `[]` when none.
 - `released` — (`PLUGIN-58`) held messages released because their sender is now pinned and the
@@ -2806,7 +2826,9 @@ may be printed. Keep your handler idempotent on `message_id`.
 pinned for its `from`. That proves the holder of that key signed it, as far as the pin is trustworthy;
 a pin is only as good as the approval behind it. Messages that did not verify are in `rejected` or
 `quarantined`, never in `messages`. The human output prints `quarantined <id> from <sender>, N bytes:
-no key is pinned for this sender` lines and the summary adds `, N quarantined (...)`.
+no key is pinned for this sender` lines (with the bus-asserted fingerprint labelled `UNAPPROVED`
+when known) and the summary adds `, N quarantined (...)`. A `key_changed` rejection prints a distinct
+`KEY CHANGED: rejected ...` line and the summary adds `(N of them KEY CHANGED ...)`.
 
 **Releasing held messages (`PLUGIN-58`).** After your user pins a sender with `agent-busctl trust add <sender> --fingerprint <hex>`, the next `agent-busctl inbox` (without `--peek`) prints the messages held from that sender under `released`, once. Each was verified again against the new pin. If verification fails, the message is under `rejected` and its body is discarded. `quarantine_unreleasable` entries can never be delivered. `--peek`, `--wake-read` and `watch` release nothing. Never run `trust add` yourself: approving a key is the user's decision, and the store guard refuses a model-run `trust add`.
 
@@ -2938,7 +2960,8 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   the user.
 - **Quarantine count.** When messages from senders with no pinned key were held, the
   `UserPromptSubmit` `systemMessage` adds `; N held in quarantine (sender has no pinned key; run
-  agent-busctl inbox to see them)`. It is a count only, with no sender ids.
+  agent-busctl inbox to see them)`. It is a count only, with no sender ids. Likewise a count of
+  `key_changed` rejections is added (`N KEY CHANGED: ...`), with no sender id or fingerprint.
 - **Release (`PLUGIN-58`).** In a permission mode that delivers bodies, the hook also releases held messages from senders pinned since, into the same framed block, and the `systemMessage` adds `; N of them released from quarantine (...)` and `; N held message(s) cannot be released (...)`. In a metadata-only mode it releases nothing.
 - It implies `--persist-session` and bounds its network calls to 3s.
 

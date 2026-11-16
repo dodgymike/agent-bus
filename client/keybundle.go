@@ -136,84 +136,9 @@ func decodeBusSigningPublicKey(encoded string) (ed25519.PublicKey, error) {
 // key already pinned locally. It never pins.
 func (c *Client) FetchKeyBundle(ctx context.Context, agentID string) (KeyBundle, error) {
 	const op = "key-bundle"
-
-	subjectBus, perr := qualifyingBusID(agentID)
-	if perr != nil {
-		return KeyBundle{}, newError(KindUsage, op,
-			"not a fully-qualified agent id: "+safeText(agentID, 60),
-			"pass `<bus-id>.<agent-id>`; find it with `agent-busctl agents`")
-	}
-
-	cred, err := c.credential()
+	bundle, pub, err := c.fetchAttestedKey(ctx, agentID)
 	if err != nil {
 		return KeyBundle{}, err
-	}
-	// Checked BEFORE any request: without the invite's key there is nothing
-	// this client may verify against, and asking the bus would only invite the
-	// fallback this design forbids.
-	if cred.BusSigningPublicKey == "" {
-		return KeyBundle{}, &Error{
-			Kind:    KindConfig,
-			Op:      op,
-			Message: "identity " + cred.AgentID + " holds no bus signing key, so a key bundle cannot be verified",
-			Remedy:  "this identity was enrolled from an invite that did not carry bus_signing_public_key (minted before CRYPTO-4) or without an invite; re-enrol from a fresh invite. The client never takes this key from the bus",
-			Err:     ErrNoBusSigningKey,
-		}
-	}
-	busKey, kerr := decodeBusSigningPublicKey(cred.BusSigningPublicKey)
-	if kerr != nil {
-		return KeyBundle{}, &Error{
-			Kind:    KindConfig,
-			Op:      op,
-			Message: "the stored bus signing key for " + cred.AgentID + " is damaged: " + kerr.Error(),
-			Remedy:  "re-enrol from a fresh invite; do not hand-edit the credential store",
-			Err:     ErrNoBusSigningKey,
-		}
-	}
-	if subjectBus != cred.BusID {
-		// The key we hold is THIS bus's, and a bus attests only its own agents.
-		return KeyBundle{}, newError(KindUsage, op,
-			"agent "+safeText(agentID, 60)+" belongs to bus "+safeText(subjectBus, 60)+", not to "+cred.BusID+", the bus this identity is enrolled on",
-			"a bus attests only its own agents; run this from an identity enrolled on that agent's bus")
-	}
-
-	ctx, cancel := c.contextWithTimeout(ctx)
-	defer cancel()
-
-	q := url.Values{}
-	q.Set("agent_id", agentID)
-	var a attestation
-	if _, err := c.authorizedRequest(ctx, request{
-		method:    http.MethodGet,
-		path:      routeKeyBundle,
-		query:     q,
-		op:        op,
-		out:       &a,
-		retryable: true,
-	}); err != nil {
-		return KeyBundle{}, classifyKeyBundleError(err)
-	}
-
-	pub, verr := verifyAttestation(busKey, a, agentID, cred.BusID, c.now())
-	if verr != nil {
-		// verifyAttestation bounds every value it quotes; the whole message
-		// still goes through safeText because the attestation is bus-supplied.
-		return KeyBundle{}, &Error{
-			Kind:    KindRejected,
-			Op:      op,
-			Message: "the bus's key bundle for " + safeText(agentID, 60) + " did not verify: " + safeText(verr.Error(), maxDetailBytes),
-			Remedy:  "do NOT trust this key. The bundle is not signed by the bus signing key from your invite for this agent; report it to the operator and compare the key out of band",
-			Err:     fmt.Errorf("%w: %v", ErrKeyBundleInvalid, verr),
-		}
-	}
-
-	bundle := KeyBundle{
-		AgentID:            agentID,
-		MessagingPublicKey: base64.StdEncoding.EncodeToString(pub),
-		Fingerprint:        MessagingKeyFingerprint(pub),
-		KeyEpoch:           a.KeyEpoch,
-		IssuedAt:           time.UnixMilli(a.IssuedAtUnixMilli).UTC().Format(time.RFC3339Nano),
-		NotAfter:           time.UnixMilli(a.NotAfterUnixMilli).UTC().Format(time.RFC3339Nano),
 	}
 
 	pinned, perr2 := c.keyRing().MessagingKey(agentID)
@@ -237,6 +162,95 @@ func (c *Client) FetchKeyBundle(ctx context.Context, agentID string) (KeyBundle,
 	}
 	bundle.Pinned = true
 	return bundle, nil
+}
+
+// fetchAttestedKey is FetchKeyBundle without the trust-store comparison: it
+// fetches the bundle for agentID and returns it only if it verifies under the
+// bus signing key from the invite. bundle.Pinned is always false. It never
+// reads or writes the trust store; Read's key-change check (verify.go,
+// PLUGIN-60) does its own comparison against the pin it already holds.
+func (c *Client) fetchAttestedKey(ctx context.Context, agentID string) (KeyBundle, ed25519.PublicKey, error) {
+	const op = "key-bundle"
+
+	subjectBus, perr := qualifyingBusID(agentID)
+	if perr != nil {
+		return KeyBundle{}, nil, newError(KindUsage, op,
+			"not a fully-qualified agent id: "+safeText(agentID, 60),
+			"pass `<bus-id>.<agent-id>`; find it with `agent-busctl agents`")
+	}
+
+	cred, err := c.credential()
+	if err != nil {
+		return KeyBundle{}, nil, err
+	}
+	// Checked BEFORE any request: without the invite's key there is nothing
+	// this client may verify against, and asking the bus would only invite the
+	// fallback this design forbids.
+	if cred.BusSigningPublicKey == "" {
+		return KeyBundle{}, nil, &Error{
+			Kind:    KindConfig,
+			Op:      op,
+			Message: "identity " + cred.AgentID + " holds no bus signing key, so a key bundle cannot be verified",
+			Remedy:  "this identity was enrolled from an invite that did not carry bus_signing_public_key (minted before CRYPTO-4) or without an invite; re-enrol from a fresh invite. The client never takes this key from the bus",
+			Err:     ErrNoBusSigningKey,
+		}
+	}
+	busKey, kerr := decodeBusSigningPublicKey(cred.BusSigningPublicKey)
+	if kerr != nil {
+		return KeyBundle{}, nil, &Error{
+			Kind:    KindConfig,
+			Op:      op,
+			Message: "the stored bus signing key for " + cred.AgentID + " is damaged: " + kerr.Error(),
+			Remedy:  "re-enrol from a fresh invite; do not hand-edit the credential store",
+			Err:     ErrNoBusSigningKey,
+		}
+	}
+	if subjectBus != cred.BusID {
+		// The key we hold is THIS bus's, and a bus attests only its own agents.
+		return KeyBundle{}, nil, newError(KindUsage, op,
+			"agent "+safeText(agentID, 60)+" belongs to bus "+safeText(subjectBus, 60)+", not to "+cred.BusID+", the bus this identity is enrolled on",
+			"a bus attests only its own agents; run this from an identity enrolled on that agent's bus")
+	}
+
+	ctx, cancel := c.contextWithTimeout(ctx)
+	defer cancel()
+
+	q := url.Values{}
+	q.Set("agent_id", agentID)
+	var a attestation
+	if _, err := c.authorizedRequest(ctx, request{
+		method:    http.MethodGet,
+		path:      routeKeyBundle,
+		query:     q,
+		op:        op,
+		out:       &a,
+		retryable: true,
+	}); err != nil {
+		return KeyBundle{}, nil, classifyKeyBundleError(err)
+	}
+
+	pub, verr := verifyAttestation(busKey, a, agentID, cred.BusID, c.now())
+	if verr != nil {
+		// verifyAttestation bounds every value it quotes; the whole message
+		// still goes through safeText because the attestation is bus-supplied.
+		return KeyBundle{}, nil, &Error{
+			Kind:    KindRejected,
+			Op:      op,
+			Message: "the bus's key bundle for " + safeText(agentID, 60) + " did not verify: " + safeText(verr.Error(), maxDetailBytes),
+			Remedy:  "do NOT trust this key. The bundle is not signed by the bus signing key from your invite for this agent; report it to the operator and compare the key out of band",
+			Err:     fmt.Errorf("%w: %v", ErrKeyBundleInvalid, verr),
+		}
+	}
+
+	bundle := KeyBundle{
+		AgentID:            agentID,
+		MessagingPublicKey: base64.StdEncoding.EncodeToString(pub),
+		Fingerprint:        MessagingKeyFingerprint(pub),
+		KeyEpoch:           a.KeyEpoch,
+		IssuedAt:           time.UnixMilli(a.IssuedAtUnixMilli).UTC().Format(time.RFC3339Nano),
+		NotAfter:           time.UnixMilli(a.NotAfterUnixMilli).UTC().Format(time.RFC3339Nano),
+	}
+	return bundle, pub, nil
 }
 
 // classifyKeyBundleError rewrites the route's own refusals — every error
