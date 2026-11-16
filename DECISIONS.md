@@ -11732,3 +11732,52 @@ lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as 
 
 ## 2026-11-16 — PLUGIN-30: version-skew coverage list
 `inbox` joins `versionSkewCommands` (it calls the fixed route GET /v1/messages, and does not wait, so a 404 is version skew). `wake-senders` is excluded: it edits a local file and makes no HTTP call. `watch --signal` needs no entry; it is the already-listed `watch` command and shares its help table. cli_test.go counts as a guard file (go/ast import, exit-code guards), so security runs on edits to it.
+
+## 2026-11-15 — Sender trust: quarantine unknown senders, user-approved TOFU for peer messaging keys
+
+Task PLUGIN-50. Plan by planner, 2026-11-15. Invariants read in full: 3, 9, 10, 11.
+
+### User decisions (2026-11-15, recorded verbatim; both answered "yes" in reply to the orchestrator)
+
+- **(a)** The body of a message from a sender with no trusted key is held in a local 0600 quarantine and delivered after the user approves that sender. It is not discarded.
+- **(b)** The user consents to replacing the no-TOFU rule in `client/keyring.go` with user-approved trust-on-first-use for PEER MESSAGING keys. This does NOT touch invariant 11: the bus TLS certificate stays pinned from the invite with no TOFU.
+
+### What this supersedes, and what it does not
+
+- **Superseded, for peer messaging keys only:** the no-TOFU text in `client/keyring.go` (lines 30-37, "There is no trust-on-first-use, no 'trust the key the bus handed over'") and the SIGN-6 prohibition in the 2026-08-07 entry "SIGN-2/SIGN-6 SHIPPED: the mandatory-signature policy is UNBLOCKED" (section "What is still BLOCKED", `DECISIONS.md` line 2734: "No fallback may be invented — no TOFU, no 'trust the key the bus handed over', no verification-optional switch, no `--insecure`"). The same wording in the 2026-08-16 CORRECTED note in that section is superseded the same way.
+- **Not superseded:** the "no verification-optional switch, no `--insecure`" part of that prohibition. A message from an untrusted sender is never delivered as if verified and there is still no flag that turns verification off.
+- **Not superseded:** the bus certificate rule of E6 (invite blob carries the fingerprint, NO TOFU) and the 2026-08-07 cross-bus entry "pin the origin bus key at peering, NO TOFU". Both stand unchanged.
+
+### Orchestrator decisions (2026-11-15)
+
+1. **CRYPTO-4 never auto-pins.** A key returned by the server-attested key-bundle endpoint is shown to the user as a fingerprint. It enters the trust store only after the user approves that fingerprint. Bundle attestation does not by itself establish trust.
+2. **The stale CRYPTO-1 -> CRYPTO-4 block was removed**, per the 2026-08-02 rescope of CRYPTO-4. CRYPTO-4 no longer waits on CRYPTO-1.
+3. **SIGN-9 (read-path verification) must not ship before PLUGIN-62 (`trust add`).** Without `trust add` there is no way to trust a sender, so wiring verification into the read path first would quarantine or reject every message with no way for the user to resolve it.
+
+### Mechanics decided here
+
+- **Quarantine (decision a).** The body of a message from a sender with no trusted key is held in a local 0600 quarantine (directory 0700, same posture as `trusted-keys/`). It is held, not discarded, and not delivered to the agent. After the user approves the sender (pins the sender's key), the held message is verified against the newly pinned key and delivered. A message that fails verification after approval is not delivered. The bus log still records metadata and routing only (invariant 6); quarantined bodies exist only on the recipient's machine.
+- **Fingerprint format.** Lowercase hex of SHA-256 over the raw 32-byte Ed25519 public key (64 hex characters). This is the convention `BusFingerprint` already uses in `client/pin.go` (`BusFingerprintSize = sha256.Size`, `String()` is hex). It is used only for a human to compare; it is never used as a key or a MAC.
+- **`trust add` never replaces a different pinned key.** If a key is already pinned for that agent id and the offered key differs, `trust add` refuses. The user must run `trust remove` first and then `trust add`. A key change is therefore never re-pinned by one command, and a changed key cannot be accepted by an approval that was meant for a first-time sender.
+- **Where the first key comes from.** It is fetched over the already-pinned mTLS channel and pinned only after the user approves its fingerprint. The server supplying a key does not make it trusted.
+
+### Residual risk and required constraints (added after security review)
+
+- **The bus is still the threat.** The rationale at `client/keyring.go:30-37` is that a bus that can choose the verification key can forge any message from any sender. This entry lets the bus supply the first key. The pinned mTLS channel stops a network attacker, not the bus. Approval therefore protects against a malicious or compromised bus only if the user compares the fingerprint with the sender through a channel the bus does not control. If the user approves without that comparison, that sender's messages can be forged until the key is removed.
+- **Approval is a human act.** No auto-approve flag, configuration setting, environment variable or hook may approve a sender or run `trust add` unattended. `trust add` takes the expected fingerprint as an argument and pins only a key that matches it; it does not pin whatever key the bus offers. (Required by this entry; PLUGIN-62 implements it.)
+- **Also superseded, for unknown senders only:** the poison-message policy "body DISCARDED" (this file, "The poison-message wedge policy stands", and `client/keyring.go:26` "every body is discarded"). For a sender with no trusted key the body is held in quarantine instead. The cursor still advances, and each held message is logged loudly. A message that fails signature verification against a trusted key is still discarded.
+- **Quarantine safeguards.** A size limit and an age limit apply, and every drop is logged loudly (otherwise any enrolled agent can fill the recipient's disk). Bodies sit on disk unencrypted, protected only by 0600/0700 permissions. Files are named by the server-minted message id, never by sender-supplied text. Held bodies are never shown to the agent, and anything printed in an approval prompt is sanitised.
+- **Key changes.** On approval, every held message from that sender is verified against the approved key, so one wrong approval delivers every held forgery that verifies under that key. After `trust remove`, messages signed with a changed key go to quarantine. A key change is shown to the user differently from a first contact.
+
+### Why this does not engage invariant 9
+
+No cipher, hash, MAC, KDF, signature scheme, padding, nonce or construction is added. Verification is the existing `verifySignedMessage` (`client/canonical.go:571`), which calls `crypto/ed25519.Verify` after its length checks; this round only adds callers of that seam. The fingerprint is `crypto/sha256` over the raw public key, used for human comparison only. Bundle attestation is CRYPTO-4's scope and is already specified there as `crypto/ed25519`.
+
+### Why this does NOT touch invariant 11
+
+No change to `crypto/tls` configuration, `client/pin.go`, `client/pinset.go` or `client/guard_test.go`. The bus certificate stays pinned from the invite fingerprint with no TOFU. The TOFU consented in (b) is an application-layer trust store for PEER MESSAGING keys (`client/keyring.go`, `trusted-keys/`), fetched over the already-pinned mTLS channel and pinned only after the user approves a fingerprint. `InsecureSkipVerify` is not used or relaxed anywhere.
+
+### Invariants 3 and 10
+
+- Invariant 3: the client still signs a server-provided session token; no allow-list route is added. This entry changes what a recipient trusts, not how anyone authenticates to the bus.
+- Invariant 10: a quarantined message is not a replay or a duplicate. Idempotency keys and the replay-disconnect rule are unchanged, and quarantine never triggers a disconnect.
