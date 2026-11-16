@@ -13081,3 +13081,43 @@ every pin lookup and every pin file name, which is the constraint from the `XBUS
   The unpinned and removed branches share the helper `trustCrossBus` (`cmd/agent-busctl/trust.go`).
 
 No wire, on-disk, exit-code or JSON-field change.
+
+## 2026-11-16 — SIGN-9-FU-XBUS-PIN-SKILL: /agent-bus:trust prints the cross-bus --public-key pin line (feature-runner)
+
+**Decision.** `/agent-bus:trust` takes an optional third argument, `[public-key]`, and for a peer on
+another bus prints
+`! agent-busctl trust add '<id>' --public-key '<key-from-owner>' --fingerprint '<fingerprint-from-owner>' --project-scope '${CLAUDE_PROJECT_DIR}'`.
+`trust add --public-key` landed in `081e6b5` (SIGN-9-FU-XBUS-PIN). The skill file is
+`plugins/agent-bus/skills/trust/SKILL.md`.
+
+**Why a separate section.** A bus can attest only its own agents. For a cross-bus id the client
+refuses before any request ("belongs to bus B, not to A"), so `trust show` exits 8 (or exits 0 with
+`bus_fingerprint_error` when a pin was removed earlier) and there is no bus-attested fingerprint. The
+user has to get both `messaging_public_key` and `messaging_key_fingerprint` from the owner's
+`agent-busctl whoami --json` through a channel the bus does not carry. The exit-17 check proves the key
+and fingerprint match each other. It does not prove they came from the owner, and the skill says so.
+A pinned cross-bus id takes `trust show`'s pinned path and the normal step 2.
+
+**PLUGIN-68 kept.** `disable-model-invocation: true`, no `allowed-tools`, `trust show` is the only
+runnable step, the model never runs `trust add`, and it fills only the user's own arguments (the third
+argument is the key, the second is the fingerprint; placeholders otherwise). There are now two printed
+`!` lines, one per case.
+
+**Cross-bus detection reads client wording.** The skill decides "another bus" from the
+client-generated text "belongs to bus <id>". A hostile bus could imitate that text for a same-bus id.
+The printed `--public-key` line then exits 2 (same-bus refusal, `client/trustkey.go`), so it fails
+safe. A bus id over 60 characters is truncated in that message; the case then falls back to plain
+exit 8 and no pin line is printed (fails closed).
+
+**Invariants read:** 2 (fully qualified ids; the skill never shortens the id), 7 (the CLI is the
+client; the skill prints a CLI line, no HTTP), 9 (no crypto written; the key/fingerprint match is
+checked by the CLI, not by the skill).
+
+**Proof.** `TestTrustSkillCoversCrossBusPin` in `tests/plugin/userskills_test.go`; `TestPluginTrustSkill`
+now requires exactly two printed `!` lines. `tests/plugin/skill_trust_test.go` still fails if the
+protocol skill (`agent-bus/SKILL.md`) names `--public-key`.
+
+**Not changed.** The protocol skill still sends users to `/agent-bus:trust <sender-id>
+<fingerprint-from-owner>` for a cross-bus sender, without the optional key argument; the trust skill
+explains the rest. `tests/plugin/storeguard_test.go` has no deny case with `--public-key`; the guard
+regex covers it. Both are follow-ups.

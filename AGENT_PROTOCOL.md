@@ -4261,6 +4261,14 @@ What the plugin runs, and where each part is documented:
   type yourself with the `!` prefix. It never runs `trust add`: the store guard refuses a model-run
   `trust add`, and approving a key is the user's act. The fingerprint in the printed command is your
   second argument, or a placeholder; never the bus's value.
+  For a peer on ANOTHER bus (`SIGN-9-FU-XBUS-PIN-SKILL`) there is no bus-attested fingerprint and
+  `trust show` says so. The skill asks you to get BOTH `messaging_public_key` and
+  `messaging_key_fingerprint` from the owner's `agent-busctl whoami --json` through a channel the bus
+  does not carry, and PRINTS `! agent-busctl trust add '<id>' --public-key '<key-from-owner>'
+  --fingerprint '<fingerprint-from-owner>' --project-scope '…'` for you to type. Pass the key as an
+  optional third argument (`/agent-bus:trust <id> [fingerprint] [public-key]`); the skill refuses one
+  that is not exactly 44 characters of standard base64. The CLI checks that the key matches the
+  fingerprint (exit 17 on mismatch); the skill cannot.
   The protocol skill (`PLUGIN-66`) tells the model to report a new sender or a key change to you with the
   bus-asserted fingerprint, to ask whether you trust the sender, to send you to `/agent-bus:trust`, and
   never to run `trust add`, `trust remove` or `wake-senders add` itself.

@@ -11293,3 +11293,30 @@ Gates: see task notes.
 - Tests: `TestFetchKeyBundleMixedCaseOwnBusID` (RED before fix; proof-check verdict=PASS tests_run=3), `TestTrustShowRemovedCrossBusNamesPublicKeyRoute` (RED against HEAD `trust.go`).
 - Gates: reviewer (opus) PASS; security (opus) PASS (LOW follow-ups: `trust show` / `trust remove` / `DirKeyRing.path()` accept an own-bus id in another letter case; on a case-insensitive file system they resolve to the real pin). Documentation: done (sonnet). Skipped tiers: none.
 - Full suite: `go test -race -count=1 -timeout 45m ./client` passed on the second run (142.067s). The first run failed `TestReadSenderKeyCheckBudget` and `TestReadSenderKeyCheckHalfDeadline`, which depend on time budgets, under host load average about 17. Both use lowercase ids that the new check cannot affect, and both passed 3 of 3 in isolation.
+
+## 2026-11-16 — SIGN-9-FU-XBUS-PIN-SKILL (feature-runner)
+
+`/agent-bus:trust` now handles a peer on another bus. Files: `plugins/agent-bus/skills/trust/SKILL.md`
+(optional third argument `[public-key]`, validated as 44 characters: 43 from `A-Z a-z 0-9 + /`, then
+`=`; new section "A peer on another bus" that prints the `trust add --public-key … --fingerprint …`
+line for the user to type), `tests/plugin/userskills_test.go` (`TestPluginTrustSkill` requires exactly
+two printed `!` lines; new `TestTrustSkillCoversCrossBusPin`), `tests/plugin/skill_trust_test.go`
+(stale "XBUS-PIN not on main" comment fixed), `AGENT_PROTOCOL.md` (plugin "Skills:" bullet),
+`DECISIONS.md`. Invariants read: 2, 7, 9. PLUGIN-68 constraints kept.
+
+Proof: `go test -race -count=1 -run "^TestTrustSkillCoversCrossBusPin$" ./tests/plugin` was RED first;
+`scripts/proof-check.sh` verdict `PASS class=test exit=0 tests_run=5 top_level=1 skipped=0 failed=0`,
+also in a clean HEAD overlay. `go test -race -count=1 ./tests/plugin` ok. `claude plugin validate
+./plugins/agent-bus --strict` passed. Nine mutations RED, no-op control GREEN.
+
+Gates: reviewer (opus) PASS; security (opus) PASS with LOW-1 (`tests/plugin/storeguard_test.go` has no
+deny case with `--public-key`; the regex covers it; out of this task's boundary, follow-up) and LOW-2
+(fixed: sentence added). PASS, re-verify of post-gate edits pending at time of writing. Documentation
+(sonnet) ran; `SESSION_REPORT.md` and `CONTRACTS-*.md` were not updated. No tier skipped.
+
+Follow-ups: storeguard deny case with `--public-key`; the protocol skill (`agent-bus/SKILL.md`) should
+mention the optional key argument for a cross-bus sender.
+
+Re-verify of the post-gate edits (LOW-2 sentence, removed unreachable cross-bus `pinned` step, two
+test strings narrowed to the cross-bus section): reviewer (opus) PASS, security (opus) PASS. Both
+posted `kind=response` notes on the task.

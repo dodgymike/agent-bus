@@ -17,8 +17,9 @@ package plugin
 //     fenced block, is a step the model could follow, and fails here.
 //  3. No `!` command line (the protocol skill prints no pin command; that is
 //     /agent-bus:trust's job) and no literal 64-hex fingerprint.
-//  4. The cross-bus `trust add --public-key` pin is not mentioned while it is
-//     not on main.
+//  4. The cross-bus `trust add --public-key` pin is not mentioned either. It
+//     is on main (SIGN-9-FU-XBUS-PIN); /agent-bus:trust prints it, and this
+//     test checks that it does, once.
 
 import (
 	"os"
@@ -122,10 +123,21 @@ func TestPluginSkillSenderTrust(t *testing.T) {
 	})
 
 	t.Run("no cross-bus public-key pin", func(t *testing.T) {
-		// XBUS-PIN (trust add --public-key) is not on main. Remove this
-		// check in the task that documents it after it lands.
+		// `trust add --public-key` (SIGN-9-FU-XBUS-PIN) is on main. The
+		// protocol skill still names no pin command of any form, cross-bus
+		// included: it sends the user to /agent-bus:trust, and that skill
+		// alone prints the `--public-key` line for the user to type
+		// (SIGN-9-FU-XBUS-PIN-SKILL, TestTrustSkillCoversCrossBusPin).
 		if strings.Contains(skill, "--public-key") {
-			t.Errorf("%s mentions --public-key, which is not on main", skillRel)
+			t.Errorf("%s mentions --public-key; the protocol skill offers no pin command, cross-bus included. /agent-bus:trust prints it", skillRel)
+		}
+		const trustRel = "plugins/agent-bus/skills/trust/SKILL.md"
+		raw, err := os.ReadFile(filepath.Join(root, trustRel))
+		if err != nil {
+			t.Fatalf("read %s: %v", trustRel, err)
+		}
+		if n := strings.Count(string(raw), "--public-key '<key-from-owner>'"); n != 1 {
+			t.Errorf("%s prints the cross-bus pin line %d times, want 1; the protocol skill's pointer to /agent-bus:trust relies on it", trustRel, n)
 		}
 	})
 }
