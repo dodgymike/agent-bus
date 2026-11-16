@@ -12743,3 +12743,60 @@ SIGN-9, PLUGIN-58 and PLUGIN-60.
   only verified messages; every caller does (`inbox` hook prompt and `--wake-read`).
 - **Exit codes unchanged; nothing reserved.** No route, wire or on-disk change.
 - **Invariant 10.** Nothing disconnects; the labels are output only.
+
+
+## 2026-11-16 — SIGN-9-FU-XBUS-PIN: `trust add --public-key` pins a user-supplied key for an agent on another bus
+
+**Problem.** After `SIGN-9`, `Client.Read` quarantines every message whose sender has no pinned key.
+`trust add` only pinned a key the local bus attests, so a relayed message from an agent on another bus
+could not be pinned from the CLI and stayed quarantined.
+
+**User decision (2026-11-16, via AskUserQuestion): "User supplies the key".** The user, not a bus,
+provides the key for an agent on another bus.
+
+**Design.**
+- `agent-busctl trust add <other-bus-id>.<agent-id> --public-key <base64> --fingerprint <64 lowercase hex> [--json]`.
+  The remote agent's owner gives both values out of band from `agent-busctl whoami`:
+  `messaging_public_key` and `messaging_key_fingerprint`.
+- The CLI decodes the key strictly (standard base64 with padding, no whitespace, exactly 32 bytes),
+  parses the fingerprint as `PLUGIN-62` does, and requires `MessagingKeyFingerprint(key) == fingerprint`.
+  A mismatch exits `17` and pins nothing. It pins through `PinIfAbsent` with the outcomes
+  `first_contact`, `key_change`, `reinstated`, `already_pinned`, and the same `KEY CHANGE` output as
+  `PLUGIN-62`. A different key already pinned exits `16`. It never contacts a bus.
+- With `--public-key`, a same-bus id exits `2`. A bus can attest its own agents, and the
+  `--fingerprint`-only form already covers them; a second route that trusts a user-supplied key would
+  be weaker, so it is not offered. The comparison ignores letter case (`strings.EqualFold`). Security
+  review finding (MEDIUM): a case-sensitive check let `BUS-X.peer` through for bus `bus-x`, and on a
+  case-insensitive filesystem that is the same pin file. Fixed, with a test.
+- A cross-bus id without `--public-key` exits `2` before any request, with a remedy naming
+  `--public-key`. The exit code is unchanged; before, `FetchKeyBundle` refused it with a different message.
+- `--public-key` on any other subcommand, or between `trust` and `add`, exits `2`.
+- `trust add --json` gains `source`: `bus_attested` or `user_supplied`; human output adds a `source`
+  line. Client API: `TrustPeerByKey`, `ParseMessagingPublicKey`, `PeerTrustSource`
+  (`TrustSourceBusAttested`, `TrustSourceUserSupplied`), `PeerTrustResult.Source`.
+- `whoami` now prints the public messaging key: `messaging_public_key` in `--json` (always present,
+  `""` when there is no key; not `public_key`, the auth key) and a `  msg pub  <base64>` line.
+- `store-guard.sh` (`PLUGIN-27`) still denies (exit `2`) a model-run `trust add` with the new flag.
+  Forms checked: plain; `--json`; `--json` before `trust` with flags reordered; the quoted
+  `${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl` form; `--public-key=K` (by security); a `FOO=1` prefix; a
+  command chained after `echo x;`. `trust show` and `whoami` are allowed. A user runs this command; an
+  agent never does.
+
+**Invariants.** This extends `PLUGIN-50`'s user-approved trust to keys no bus attests. It does not touch
+invariant 11 (bus TLS pinning, `client/pin.go`). Invariant 9 is not engaged: the change is a base64
+decode and a SHA-256 fingerprint of public values, with no new construction. No server or relay
+change, no new exit code, no wire or on-disk format change; the pin is an ordinary
+`trusted-keys/<id>.pub` entry.
+
+**Residual risk.** A key received over the bus proves nothing. Both values must come from the owner over
+a channel the bus does not carry. A user who pastes values taken from a bus message gets no protection.
+
+**Proof.** `tests/e2e` `TestCrossBusPinEndToEnd` on the three-bus relay A -> B -> C: after the pin, a
+relayed message from that sender is verified through the `SIGN-9` path and delivered instead of quarantined.
+
+**Follow-ups (not done in this task).**
+- (a) The `/agent-bus:trust` plugin skill has no cross-bus case yet (`plugins/` was out of scope).
+- (b) The comment in `tests/e2e/pinpeers_sign9_test.go` still says `trust add` refuses a cross-bus
+  sender (outside this task's boundary).
+- (c) `trust show` of an unpinned cross-bus id still reports that the bus fingerprint is unavailable.
+- (d) `SESSION_REPORT.md` was not updated in this task.

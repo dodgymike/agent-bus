@@ -48,7 +48,12 @@ MESSAGING KEY
   Prints the fingerprint (lowercase hex SHA-256 of the 32-byte public key) of
   the messaging key stored in the credential, as messaging_key_fingerprint in
   --json. It is "" in --json and "none" in human output when the credential
-  has no key. whoami only reads the key; it never creates one.
+  has no key. Also prints the messaging PUBLIC key itself (standard base64,
+  44 characters), as messaging_public_key in --json ("" when there is no
+  key). Give BOTH values to the owner of an agent on ANOTHER bus, over a
+  channel the bus does not carry, so they can pin you with
+  ` + "`agent-busctl trust add <your-id> --public-key <key> --fingerprint <fp>`" + `.
+  whoami only reads the key; it never creates one.
 
 STORE DIRECTORY
   The resolved credential store directory is reported as store_dir in --json
@@ -85,6 +90,13 @@ type whoamiResult struct {
 	// the same value a peer compares out of band. Always present; "" means the
 	// credential has no messaging key. whoami never mints one.
 	MessagingKeyFingerprint string `json:"messaging_key_fingerprint"`
+
+	// MessagingPublicKey is the standard base64 of that same public key, the
+	// value a peer on ANOTHER bus passes to `trust add --public-key`
+	// (SIGN-9-FU-XBUS-PIN). Always present; "" exactly when
+	// MessagingKeyFingerprint is "". Distinct from public_key, which is the
+	// AUTH key the bus holds.
+	MessagingPublicKey string `json:"messaging_public_key"`
 
 	// MessagingKeyError is set only when a key is stored but cannot be read
 	// (damaged seed). It never contains key bytes.
@@ -219,6 +231,7 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 			res.MessagingKeyError = derr.Error()
 		default:
 			res.MessagingKeyFingerprint = client.MessagingKeyFingerprint(ed25519.PublicKey(raw))
+			res.MessagingPublicKey = base64.StdEncoding.EncodeToString(raw)
 		}
 	}
 
@@ -244,6 +257,7 @@ func runWhoami(ctx context.Context, env *cliEnv, args []string) error {
 			fmt.Fprintf(w, "  msg key  none (this credential has no messaging key)\n")
 		} else {
 			fmt.Fprintf(w, "  msg key  %s\n", res.MessagingKeyFingerprint)
+			fmt.Fprintf(w, "  msg pub  %s\n", res.MessagingPublicKey)
 		}
 		fmt.Fprintf(w, "  store    %s\n", client.TerminalSafe(res.StoreDir, false))
 		if res.Session != nil {

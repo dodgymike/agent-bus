@@ -1315,6 +1315,11 @@ A hook can therefore run `agent-busctl whoami --project-scope "$CLAUDE_PROJECT_D
 already stored in the credential (the key registered at enrolment): lowercase hex SHA-256 of the raw
 32-byte public key, as `messaging_key_fingerprint` in `--json` and a `msg key` line in human output.
 When the credential has no messaging key, `--json` carries `""` and the human line reads `none`.
+**Messaging public key (`SIGN-9-FU-XBUS-PIN`, 2026-11-16).** `whoami` also prints the PUBLIC messaging key
+itself: `messaging_public_key` in `--json` (standard base64 of the 32-byte key; always present, `""`
+when there is no key; it is not `public_key`, which is the auth key) and a `msg pub  <base64>` line in
+human output. The owner of an agent gives this value, with `messaging_key_fingerprint`, to a user on
+another bus for `trust add --public-key`.
 `whoami` only reads the key; it never creates one. A damaged stored key does not fail the command: `--json` adds `messaging_key_error` and the human line reads `damaged: <reason>`.
 
 Exit codes: `0` ok, `2` bad usage, `3` no identity enrolled or selected, `4` bus rejected the
@@ -1562,6 +1567,7 @@ and `ExitKeyBundlePinMismatch` (16) in `client/keybundle.go`.
 agent-busctl trust list
 agent-busctl trust show <bus-id>.<agent-id>
 agent-busctl trust add <bus-id>.<agent-id> --fingerprint <64 lowercase hex>
+agent-busctl trust add <other-bus-id>.<agent-id> --public-key <base64> --fingerprint <64 lowercase hex>
 agent-busctl trust remove <bus-id>.<agent-id>
 ```
 
@@ -1591,6 +1597,27 @@ no pin, contact the bus; `list` and `remove` are local. Only `add` creates a pin
     shows the same information.
   - A DIFFERENT key already pinned is never replaced: exit `16`. Confirm the new fingerprint with
     the owner, run `trust remove <id>`, then `trust add` again.
+- **`add <other-bus-id>.<agent-id> --public-key <base64> --fingerprint <hex>` (`SIGN-9-FU-XBUS-PIN`,
+  2026-11-16): pins an agent on ANOTHER bus.** No bus can attest a key for an agent on a different
+  bus, so the `--fingerprint`-only form above refuses a cross-bus id (exit `2`, before any request,
+  with a remedy naming `--public-key`). For such an agent the owner of that agent gives you BOTH values
+  from their own `agent-busctl whoami`: `messaging_public_key` (standard base64 of the 32-byte public
+  messaging key; the human output line is `msg pub`) and `messaging_key_fingerprint`. Pass them as
+  `--public-key` and `--fingerprint`. The CLI decodes the key strictly (standard base64 with padding,
+  no whitespace, exactly 32 bytes), parses the fingerprint by the same rules as above, and pins only if
+  the SHA-256 fingerprint of the decoded key equals `--fingerprint`. A mismatch exits `17` and pins
+  nothing. It never contacts a bus. The outcomes (`first_contact`, `key_change`, `reinstated`,
+  `already_pinned`), the `KEY CHANGE` output and exit `16` for a different key already pinned are the
+  same as for the form above. Two more rules: a SAME-bus id with `--public-key` exits `2` (the
+  comparison ignores letter case, so `BUS-X.peer` counts as same-bus for `bus-x`); use the
+  bus-attested `--fingerprint`-only form, so there is no second, weaker route to a key the bus can
+  attest. `--public-key` on any other subcommand, or between `trust` and `add`, exits `2`.
+  **A key or fingerprint received over the bus proves nothing.** Both values must come from the owner
+  over a channel the bus does not carry; values copied from a bus message give no protection. Once
+  pinned, a relayed message from that sender is verified (`SIGN-9`) and delivered instead of
+  quarantined. `--json` on `add` carries `source`: `bus_attested` (the `--fingerprint`-only form) or
+  `user_supplied` (`--public-key`); human output adds a `source` line. **A user runs this command
+  themselves; an agent never does** (the `store-guard` hook denies it, below).
 - **A model-run `trust add` is denied.** The plugin's `store-guard` hook refuses `agent-busctl trust
   add` when an agent runs it (best-effort text matching, as for `trust remove` below). If you are an
   agent and need a peer pinned, ask your user to run `trust add` with the fingerprint they got from
@@ -2452,7 +2479,9 @@ keeps its original rejection reason (pinned).
 
 Limits: nothing releases a quarantined body yet (`PLUGIN-58`/`PLUGIN-64`). **CORRECTED 2026-11-16
 (`PLUGIN-64`):** plain `inbox` and the body-delivering `UserPromptSubmit` hook release held bodies
-once the sender is pinned (`PLUGIN-58`, see `released` under `inbox`); `watch` does not. The CLI cannot pin a
+once the sender is pinned (`PLUGIN-58`, see `released` under `inbox`); `watch` does not. **CORRECTED 2026-11-16 (`SIGN-9-FU-XBUS-PIN`): the CLI can now pin a sender on another bus with `trust add <id> --public-key
+<base64> --fingerprint <hex>` (values from the owner's `whoami`, out of band); the sentence that follows
+describes the state before that.** The CLI cannot pin a
 sender on ANOTHER bus (`trust add` refuses a cross-bus id), so a relayed message from another bus is
 verified but, from the CLI, can only be quarantined; an embedder can pin through
 `Client.TrustPeer` or `DirKeyRing.PinIfAbsent`. Peek reads (`inbox --peek`, `--wake-read`, hook

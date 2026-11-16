@@ -11136,3 +11136,39 @@ test renders the trust block and message block together; "rejected" label unit-t
 security (opus) PASS, 2 LOW accepted (a valid sender id can carry hyphenated words; the
 RenderHookContext header relies on callers passing verified messages, which every caller does).
 documentation (sonnet) ran. No tier skipped.
+
+
+## 2026-11-16 — SIGN-9-FU-XBUS-PIN: `trust add --public-key` for an agent on another bus
+
+Task `9f5b6894-b7f3-4fc3-bead-4779dbf70108`. Added the cross-bus form of `trust add` (user supplies the
+key and fingerprint from the owner's `whoami`), `whoami` `messaging_public_key`, and the `source` field
+on `trust add` output. Pinning goes through `PinIfAbsent`; no bus is contacted; no server, relay, wire
+or on-disk change; no new exit code; no new crypto.
+
+Files changed: `client/trustkey.go` (new), `client/client.go`, `client/trustkey_test.go` (new),
+`cmd/agent-busctl/trust.go`, `cmd/agent-busctl/whoami.go`, `cmd/agent-busctl/trust_xbus_test.go` (new),
+`tests/e2e/xbuspin_e2e_test.go` (new), and docs `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`,
+`DECISIONS.md`, `AGENT_LOG.md`.
+
+Invariants read: 2, 3, 7, 9, 11.
+
+Gates: reviewer (opus) PASS. Security (opus) RAN and PASS with one MEDIUM: the same-bus check was case
+sensitive; fixed with `strings.EqualFold` plus a test; re-verification: see Spec Server notes.
+Documentation (sonnet) ran. No tier skipped.
+
+Proof: `go test -race -run "^TestCrossBusPin" ./client ./cmd/agent-busctl`. RED as a build failure in
+a tests-only overlay; then `proof-check.sh` verdict=PASS, tests_run=21, skipped=0, failed=0.
+
+Full suite, first run: only `tests/plugin` `TestStoreReadGuard/busybox/large_command` failed. It has a
+4s timing bound and took 7.05s under load; it passed in 4.57s in isolation; no `plugins/` file changed.
+The re-run after the security fix is pending at the time of writing.
+
+Follow-ups: see `DECISIONS.md` 2026-11-16 SIGN-9-FU-XBUS-PIN (a) to (d).
+
+SIGN-9-FU-XBUS-PIN update (2026-11-16, feature-runner): the security re-verification of the
+case-insensitive same-bus fix returned PASS (no other id spelling maps to the same pin file). Full
+suite re-run after the fix: `go test -race -timeout 45m ./...` on working-tree @ 0983b5b, exit 0,
+24 packages ok, no failures. Proof re-run in a clean HEAD overlay: `proof-check.sh` verdict=PASS,
+tests_run=22, skipped=0, failed=0. Security LOW left open: `TrustPeerByFingerprint`
+(`client/client.go`) still compares the bus ids exactly, so a mixed-case own-bus id gets a remedy
+naming `--public-key`, which then refuses it too. Both paths refuse and nothing is pinned.

@@ -4,6 +4,10 @@ package main
 // prune the LOCAL trust store of peer messaging keys (client/keyring.go).
 // `trust add <id> --fingerprint <hex>` (PLUGIN-62) pins a peer's bus-attested
 // key, and only when its fingerprint equals the one the user passed.
+// `trust add <id> --public-key <b64> --fingerprint <hex>` (SIGN-9-FU-XBUS-PIN)
+// pins a key the user supplies for an agent on ANOTHER bus, which no bus can
+// attest, when that key's fingerprint equals the one passed. It never
+// contacts a bus, and it refuses a same-bus id.
 //
 // DECISIONS.md "2026-11-15 — Sender trust" (PLUGIN-50) requires that a key is
 // pinned only after a human approves its fingerprint. `trust add` therefore
@@ -33,6 +37,7 @@ func trustCommand() command {
 
 USAGE
   agent-busctl trust add <bus-id>.<agent-id> --fingerprint <64 lowercase hex> [--json]
+  agent-busctl trust add <other-bus-id>.<agent-id> --public-key <base64> --fingerprint <64 lowercase hex> [--json]
   agent-busctl trust list [--json]
   agent-busctl trust show <bus-id>.<agent-id> [--json]
   agent-busctl trust remove <bus-id>.<agent-id> [--json]
@@ -66,6 +71,20 @@ WHAT IT DOES
                             fingerprint is still reported after a key change
           A DIFFERENT key already pinned is never replaced (exit 16): run
           ` + "`agent-busctl trust remove`" + ` first, then add the new key.
+          "source" is bus_attested.
+
+  add --public-key   for an agent on ANOTHER bus. Your bus cannot attest
+          that agent's key, so the agent's OWNER gives you BOTH values from
+          their ` + "`agent-busctl whoami`" + `: messaging_public_key (--public-key,
+          44 characters of standard base64, no whitespace) and
+          messaging_key_fingerprint (--fingerprint). The key is pinned only
+          if its fingerprint is exactly --fingerprint; nothing is fetched and
+          no bus is contacted. The outcomes and exit 16 are the same as
+          above; "source" is user_supplied. Refused (exit 2) for an agent on
+          your own bus: use the bus-attested form, without --public-key.
+          A key you were given proves nothing by itself: get both values from
+          the owner over a channel the bus does not carry, never from a
+          message on the bus.
   list    every pin, sorted by agent id, with its fingerprint. A pin file
           that does not hold a valid key is listed as DAMAGED.
   show    the pinned key and its fingerprint for one fully-qualified id.
@@ -86,8 +105,9 @@ WHAT IT DOES
   a KEY CHANGE, not a first contact. Check "pinned" in --json; show exits 0
   for a removed id.
 
-  Only add, and show of an unpinned id, contact the bus. Only add pins, and
-  only a key whose fingerprint you passed. No subcommand prompts.
+  Only add (without --public-key), and show of an unpinned id, contact the
+  bus. Only add pins, and only a key whose fingerprint you passed. No
+  subcommand prompts.
 
   add and remove must come directly after ` + "`trust`" + `: ` + "`trust --json add ...`" + ` is
   refused (exit 2). Put flags after the subcommand, or global flags before
@@ -100,8 +120,10 @@ WHAT IT DOES
 EXIT CODES
   0  ok (remove: also when no key was pinned; add: every outcome above)
   2  bad usage: not a fully-qualified id, a wrong number of arguments, a
-     missing or malformed --fingerprint, --fingerprint on another
-     subcommand, or a flag between trust and add/remove
+     missing or malformed --fingerprint or --public-key, --fingerprint or
+     --public-key on another subcommand, --public-key for an agent on your
+     own bus, no --public-key for an agent on another bus, or a flag
+     between trust and add/remove
   3  the trust store cannot be read or written, the pinned key file is
      damaged (show, add), or this identity holds no bus signing key (add)
   4  the bus rejected the credential (add)
@@ -116,8 +138,9 @@ EXIT CODES
      nothing pinned (add)
   16 a DIFFERENT key is already pinned for that id; it was not replaced.
      Run trust remove first, after confirming the new key out of band (add)
-  17 the verified key's fingerprint is not the --fingerprint you passed;
-     nothing pinned. Do not retry with the bus's value (add)
+  17 the verified key's (or, with --public-key, the supplied key's)
+     fingerprint is not the --fingerprint you passed; nothing pinned. Do
+     not retry with the bus's value (add)
 `,
 		run: runTrust,
 	}
@@ -206,6 +229,7 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 		firstArg = args[0]
 	}
 	fingerprint := fs.String("fingerprint", "", "trust add: the 64-lowercase-hex fingerprint confirmed with the agent's owner out of band")
+	publicKey := fs.String("public-key", "", "trust add, agent on ANOTHER bus only: the base64 messaging public key from the agent's owner's `agent-busctl whoami`")
 	// Parsed in passes so a flag may follow a positional (as key-bundle).
 	rest := make([]string, 0, 2)
 	for {
@@ -232,14 +256,20 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 		return trustUsage(fmt.Sprintf("`%s` must come directly after `trust`, before any flag", action),
 			"run `agent-busctl trust "+action+" <bus-id>.<agent-id> [flags]`; global flags go before `trust`")
 	}
-	fingerprintSet := false
+	fingerprintSet, publicKeySet := false, false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "fingerprint" {
+		switch f.Name {
+		case "fingerprint":
 			fingerprintSet = true
+		case "public-key":
+			publicKeySet = true
 		}
 	})
 	if fingerprintSet && action != "add" {
 		return trustUsage("--fingerprint is only accepted by `trust add`", "run `agent-busctl trust add <bus-id>.<agent-id> --fingerprint <hex>`")
+	}
+	if publicKeySet && action != "add" {
+		return trustUsage("--public-key is only accepted by `trust add`", "run `agent-busctl trust add <other-bus-id>.<agent-id> --public-key <base64> --fingerprint <hex>`")
 	}
 	switch action {
 	case "add":
@@ -253,6 +283,11 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 		}
 		if _, err := client.ParseMessagingKeyFingerprint(*fingerprint); err != nil {
 			return err
+		}
+		if publicKeySet {
+			if _, err := client.ParseMessagingPublicKey(*publicKey); err != nil {
+				return err
+			}
 		}
 	case "list":
 		if len(operands) != 0 {
@@ -273,6 +308,9 @@ func runTrust(ctx context.Context, env *cliEnv, args []string) error {
 	}
 	switch action {
 	case "add":
+		if publicKeySet {
+			return trustAddKey(env, c, operands[0], *publicKey, *fingerprint)
+		}
 		return trustAdd(ctx, env, c, operands[0], *fingerprint)
 	case "list":
 		return trustList(env, c)
@@ -457,6 +495,21 @@ func trustRemove(env *cliEnv, c *client.Client, agentID string) error {
 // code; the rest go through the ordinary error path.
 func trustAdd(ctx context.Context, env *cliEnv, c *client.Client, agentID, fingerprint string) error {
 	res, err := c.TrustPeerByFingerprint(ctx, agentID, fingerprint)
+	return emitTrustAdd(env, res, err)
+}
+
+// trustAddKey pins a user-supplied key for an agent on another bus when its
+// fingerprint equals fingerprint (Client.TrustPeerByKey, SIGN-9-FU-XBUS-PIN).
+// It never contacts a bus. Errors and output are those of trustAdd.
+func trustAddKey(env *cliEnv, c *client.Client, agentID, publicKey, fingerprint string) error {
+	res, err := c.TrustPeerByKey(agentID, publicKey, fingerprint)
+	return emitTrustAdd(env, res, err)
+}
+
+// emitTrustAdd writes a `trust add` result, or its refusal: every refusal
+// that has a reserved code (15, 16, 17) is written as the failure object with
+// that code; the rest go through the ordinary error path.
+func emitTrustAdd(env *cliEnv, res client.PeerTrustResult, err error) error {
 	if err != nil {
 		code := client.TrustExitCode(err)
 		switch code {
@@ -489,5 +542,6 @@ func trustAdd(ctx context.Context, env *cliEnv, c *client.Client, agentID, finge
 			fmt.Fprintf(w, "first contact: pinned the messaging key for %s\nfingerprint   %s\n", id, res.Fingerprint)
 		}
 		fmt.Fprintf(w, "outcome       %s\n", res.Outcome)
+		fmt.Fprintf(w, "source        %s\n", res.Source)
 	})
 }

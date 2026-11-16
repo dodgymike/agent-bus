@@ -3113,7 +3113,7 @@ damaged.
 | `conversation show <conversation-id>` | (`CONV-LIST-CLI`, added 2026-09-19) Show one conversation's record — id, name, creator, members, creation time — IF you are a participant. Pure READ. A conversation you are NOT a member of and a nonexistent one both answer the SAME leak-less way (exit `7`, `KindRejected` — the client maps show's byte-identical `404` to a per-resource refusal, not a version-skew hint), so you cannot tell them apart or probe for ids. A missing id is exit `2` (local usage); a malformed id is refused by the bus (`400`). `--json`: `{"conversation_id","name","creator","recipients","created_at"}`. | yes — `GET /v1/conversations/show` |
 | `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
 | `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `trust add`, `PLUGIN-62`; see the next row). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
-| `trust list` / `trust show <id>` / `trust add <id> --fingerprint <hex>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16; `add`: `PLUGIN-62`, 2026-11-16) Inspect, add to and prune the LOCAL trust store of pinned peer messaging keys. Never prompts. `add` and `show` of an unpinned id contact the bus (`GET /v1/keys/bundle`); `list` and `remove` are local. Only `add` pins, and only a key whose verified fingerprint equals `--fingerprint`. Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`8`/`9`/`15`/`16`/`17` (`17` = `client.ExitTrustFingerprintMismatch`, `add` only; `8` = `client.ExitEmpty`) — see "`trust`" below. `remove` records a tombstone (`trusted-keys/.removed/<id>.fpr`, 2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`); `list`/`show` report removed ids and `show` of one exits `0`. `trust add` is documented in the next section (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
+| `trust list` / `trust show <id>` / `trust add <id> --fingerprint <hex>` / `trust add <other-bus-id> --public-key <base64> --fingerprint <hex>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16; `add`: `PLUGIN-62`, 2026-11-16; `add --public-key` for an agent on another bus: `SIGN-9-FU-XBUS-PIN`, 2026-11-16, local only, never contacts a bus, exit `17` also when the key does not hash to `--fingerprint`) Inspect, add to and prune the LOCAL trust store of pinned peer messaging keys. Never prompts. `add` and `show` of an unpinned id contact the bus (`GET /v1/keys/bundle`); `list` and `remove` are local. Only `add` pins, and only a key whose verified fingerprint equals `--fingerprint`. Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`8`/`9`/`15`/`16`/`17` (`17` = `client.ExitTrustFingerprintMismatch`, `add` only; `8` = `client.ExitEmpty`) — see "`trust`" below. `remove` records a tombstone (`trusted-keys/.removed/<id>.fpr`, 2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`); `list`/`show` report removed ids and `show` of one exits `0`. `trust add` is documented in the next section (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
 
 **There is no `agent-busctl keygen`. CORRECTED 2026-11-16 (`PLUGIN-56`): `agent-busctl trust list|show|remove` now exist (`trust add`, i.e. pinning, followed in `PLUGIN-62`), and `commands()` in `cmd/agent-busctl/root.go` registers twenty-two commands (the twenty-one below plus `trust`).** The text below is the earlier record. `cmd/agent-busctl/root.go`
 registers **twenty-one** commands as of 2026-11-16 (`CRYPTO-4`): the nineteen counted below, plus
@@ -3373,6 +3373,7 @@ Embedding API (`client/keybundle.go`): `Client.FetchKeyBundle`, `KeyBundle`,
 agent-busctl trust list [--json]
 agent-busctl trust show <bus-id>.<agent-id> [--json]
 agent-busctl trust add <bus-id>.<agent-id> --fingerprint <64 lowercase hex> [--json]
+agent-busctl trust add <other-bus-id>.<agent-id> --public-key <base64> --fingerprint <64 lowercase hex> [--json]
 agent-busctl trust remove <bus-id>.<agent-id> [--json]
 ```
 
@@ -3442,7 +3443,7 @@ output has one new line saying the removed fingerprint is kept.
 | `9` | the bus does not serve the key-bundle route (`add`) |
 | `15` | the bundle did not verify under the bus signing key; nothing pinned (`add`) |
 | `16` | a DIFFERENT key is already pinned; not replaced (`add`; found by `FetchKeyBundle` or `PinIfAbsent`) |
-| `17` | the verified key's fingerprint differs from `--fingerprint`; nothing pinned (`add`) |
+| `17` | the verified key's fingerprint differs from `--fingerprint`; nothing pinned (`add`). **Also (`SIGN-9-FU-XBUS-PIN`):** with `--public-key`, the decoded key does not hash to `--fingerprint` |
 
 Exit code `17` (`client.ExitTrustFingerprintMismatch`) was reserved in the Spec Server namespace
 `agentbusctl-exit-code` on 2026-11-16 for `PLUGIN-62`; the others are existing codes. The earlier
@@ -3471,6 +3472,33 @@ then a directory fsync. Embedding API for `add` (`client/client.go`): `Client.Tr
 agentID, fingerprint) (PeerTrustResult, error)`, `PeerTrustResult`, `ParseMessagingKeyFingerprint`,
 `MessagingKeyFingerprintSize` (64), `TrustExitCode`, `ErrTrustFingerprintMismatch`,
 `ExitTrustFingerprintMismatch` (17). It refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`.
+
+**`add --public-key` (`SIGN-9-FU-XBUS-PIN`, 2026-11-16).** `Client.TrustPeerByKey(agentID, publicKey,
+fingerprint string) (PeerTrustResult, error)`, for an agent on ANOTHER bus, which no bus can attest.
+The user gives BOTH values from the agent owner's `whoami` (`messaging_public_key`,
+`messaging_key_fingerprint`), out of band. `client.ParseMessagingPublicKey(string) ([]byte, error)`
+decodes strictly: standard base64 with padding, no whitespace, exactly 32 bytes. The fingerprint is
+parsed by `ParseMessagingKeyFingerprint` (as for `PLUGIN-62`) and `MessagingKeyFingerprint(key)` must
+equal it; a mismatch is exit `17` and nothing is pinned. It then calls `DirKeyRing.PinIfAbsent`, with the
+same four outcomes (`first_contact`, `key_change`, `reinstated`, `already_pinned`), the same `KEY CHANGE`
+output, and exit `16` for a different key already pinned. It never contacts a bus. The pin is an
+ordinary `trusted-keys/<id>.pub` entry. No server, relay, wire or on-disk format change; no new exit
+code; no new cryptography (invariant 9: base64 decode and a SHA-256 fingerprint of public values).
+Usage rules, all exit `2` before any request: with `--public-key`, a same-bus id is refused (case
+insensitive, `strings.EqualFold`: `BUS-X.peer` is same-bus for `bus-x`, because on a case-insensitive
+filesystem the pin file would be the same) and the remedy is the bus-attested `--fingerprint`-only form;
+a cross-bus id WITHOUT `--public-key` is refused with a remedy naming `--public-key` (the exit code is
+unchanged; before this task `FetchKeyBundle` refused it with a different message); `--public-key` on any
+other subcommand, or between `trust` and `add`, is refused. `--json` on success gains `source`
+(`client.PeerTrustSource`): `bus_attested` (`TrustSourceBusAttested`, the `--fingerprint`-only form) or
+`user_supplied` (`TrustSourceUserSupplied`, `--public-key`); `PeerTrustResult.Source` carries it, and
+human output adds a `source` line. `store-guard.sh` still denies (exit `2`) a model-run `trust add` with
+the new flag. Forms checked: plain; `--json`; `--json` before `trust` with flags reordered; the quoted
+`${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl` form; `--public-key=K`; a `FOO=1` prefix; a command chained
+after `echo x;`. `trust show` and `whoami` are allowed. **Residual risk:** a key received over the bus
+proves nothing; a user who pastes values taken from a bus message gets no protection. Proved end to end
+by `tests/e2e` `TestCrossBusPinEndToEnd` on the three-bus relay A -> B -> C. Source:
+`client/trustkey.go`, `cmd/agent-busctl/trust.go`.
 
 ### Signed sends: `agent-busctl send` makes TWO calls (SIGN-2/SIGN-6, 2026-08-07)
 
@@ -4001,7 +4029,7 @@ No code changes meaning; some commands give one a more specific sense:
 | Command | Fields |
 | --- | --- |
 | `enrol` | `agent_id`, `bus_id`, `name`, `bus_url`, `bus_fingerprints` (array, **`omitempty`** — present only when at least one certificate was pinned, i.e. never for a plaintext loopback bus), `public_key`, `enrolled_at`, `replayed`, `idempotency_key`, `stored`, `store_path`, `invite_id` (**`omitempty`**, added `INVITE-CLIENT` 2026-08-14 — present only when `--invite-file` redeemed an invite; the invite's **id**, never its secret) |
-| `whoami` | the identity fields above, plus `is_current` (bool), `store_dir` (string, the resolved credential store directory, added `PLUGIN-40` 2026-11-15), `messaging_key_error` (string, `omitempty`, set only when a stored key is damaged; whoami still exits 0), `messaging_key_fingerprint` (string, always present, `PLUGIN-54`: lowercase hex SHA-256 of the raw 32-byte public messaging key in the credential; `""` when there is no key; whoami never mints one), and `session` (`agent_id`, `expires_at`, `refresh_at`, `lifetime_seconds`) with `--verify`. **With no identity (exit `3`) `--json` writes ONE failure object to stdout**: the standard `ok:false`/`error`/`kind`/`remedy`/`exit_code` fields plus `store_dir`; human mode prints the usual two stderr lines plus `  store: <dir>`. |
+| `whoami` | the identity fields above, plus `is_current` (bool), `store_dir` (string, the resolved credential store directory, added `PLUGIN-40` 2026-11-15), `messaging_key_error` (string, `omitempty`, set only when a stored key is damaged; whoami still exits 0), `messaging_public_key` (string, always present, `SIGN-9-FU-XBUS-PIN` 2026-11-16: standard base64 of the PUBLIC messaging key; `""` when there is no key; not `public_key`, which is the auth key; human line `  msg pub  <base64>`), `messaging_key_fingerprint` (string, always present, `PLUGIN-54`: lowercase hex SHA-256 of the raw 32-byte public messaging key in the credential; `""` when there is no key; whoami never mints one), and `session` (`agent_id`, `expires_at`, `refresh_at`, `lifetime_seconds`) with `--verify`. **With no identity (exit `3`) `--json` writes ONE failure object to stdout**: the standard `ok:false`/`error`/`kind`/`remedy`/`exit_code` fields plus `store_dir`; human mode prints the usual two stderr lines plus `  store: <dir>`. |
 | `whoami --all` | `identities` (array), `current_agent_id` (string), `store_dir` (string, `PLUGIN-40`), and `pending` (array of `idempotency_key`/`name`/`bus_url`/`invite_id` (**`omitempty`**, added `INVITE-CLIENT-FU-PENDINGINVITE` 2026-08-14 — the invite's **id**, never its secret; absent when the attempt presented no invite AND when the record predates the field)/`created_at`) when any enrolment is unfinished |
 | `use` | the identity fields, plus `is_current` (bool) |
 | `logout` | `removed` (array of agent ids), `current_agent_id` (string), `server_notified` |
@@ -4521,7 +4549,7 @@ handed over", no verification-optional switch and no `--insecure`** — each wou
 choose the verification key forge any message from any sender, which is the exact property the
 messaging key exists to deny it.
 
-**CORRECTED 2026-11-16 (`SIGN-9`): verification IS performed on receive.** The paragraph that stood here said `client.Read` does not verify and `Batch.Rejected` is never populated. `Client.Read` now calls `verifyBatch` (`client/verify.go`) after `validateBatch`, using the existing `verifySignedMessage` (`client/canonical.go`); no new cryptography. Outcomes per message: verified (stays in `Batch.Messages`); sender pinned and the check failed (`Batch.Rejected`, body discarded); sender has no pinned key (`Batch.Quarantined`, body held in the PLUGIN-52 quarantine). The cursor advances past rejected and quarantined messages; nothing disconnects. Gaps: the CLI cannot pin a sender on another bus (`trust add` and `key-bundle` refuse a cross-bus id; an embedder can use `Client.TrustPeer` or `DirKeyRing.PinIfAbsent`), so relayed cross-bus messages can only be quarantined from the CLI; nothing releases a quarantined body (**CORRECTED 2026-11-16 (`PLUGIN-64`):** plain `inbox` and the body-delivering `UserPromptSubmit` hook release held bodies once the sender is pinned, `PLUGIN-58`; `watch` does not); a pin is only as good as its approval; the TUI shows rejected counts but not quarantined.
+**CORRECTED 2026-11-16 (`SIGN-9`): verification IS performed on receive.** The paragraph that stood here said `client.Read` does not verify and `Batch.Rejected` is never populated. `Client.Read` now calls `verifyBatch` (`client/verify.go`) after `validateBatch`, using the existing `verifySignedMessage` (`client/canonical.go`); no new cryptography. Outcomes per message: verified (stays in `Batch.Messages`); sender pinned and the check failed (`Batch.Rejected`, body discarded); sender has no pinned key (`Batch.Quarantined`, body held in the PLUGIN-52 quarantine). The cursor advances past rejected and quarantined messages; nothing disconnects. **CORRECTED 2026-11-16 (`SIGN-9-FU-XBUS-PIN`): `trust add <id> --public-key <base64> --fingerprint <hex>` now pins a sender on another bus from the CLI (see the `trust` section); the next sentence describes the state before that. `key-bundle` still refuses a cross-bus id.** Gaps: the CLI cannot pin a sender on another bus (`trust add` and `key-bundle` refuse a cross-bus id; an embedder can use `Client.TrustPeer` or `DirKeyRing.PinIfAbsent`), so relayed cross-bus messages can only be quarantined from the CLI; nothing releases a quarantined body (**CORRECTED 2026-11-16 (`PLUGIN-64`):** plain `inbox` and the body-delivering `UserPromptSubmit` hook release held bodies once the sender is pinned, `PLUGIN-58`; `watch` does not); a pin is only as good as its approval; the TUI shows rejected counts but not quarantined.
 
 ### Invite redemption: `enrol --invite-file` (added 2026-08-14, `INVITE-CLIENT`)
 

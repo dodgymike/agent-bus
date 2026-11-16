@@ -663,8 +663,14 @@ type PeerTrustResult struct {
 	// reinstated or already_pinned. A refusal is an error, never a result.
 	Outcome PinOutcome `json:"outcome"`
 
+	// Source is where the pinned key came from: bus_attested
+	// (TrustPeerByFingerprint, this identity's own bus) or user_supplied
+	// (TrustPeerByKey, an agent on another bus; SIGN-9-FU-XBUS-PIN).
+	Source PeerTrustSource `json:"source"`
+
 	// PublicKey and Fingerprint are the key now pinned (standard base64 and
-	// MessagingKeyFingerprint), which is the bus-attested key.
+	// MessagingKeyFingerprint): the bus-attested key, or the user-supplied
+	// one.
 	PublicKey   string `json:"public_key"`
 	Fingerprint string `json:"fingerprint"`
 
@@ -700,7 +706,8 @@ func (c *Client) TrustPeerByFingerprint(ctx context.Context, agentID, fingerprin
 			"this client's trust store is not a local directory and cannot be written to",
 			"the embedding program supplied its own KeyRing; add the key there instead")
 	}
-	if _, qerr := qualifyingBusID(agentID); qerr != nil {
+	subjectBus, qerr := qualifyingBusID(agentID)
+	if qerr != nil {
 		return PeerTrustResult{}, newError(KindUsage, op,
 			"not a fully-qualified agent id: "+safeText(agentID, 60),
 			"pass `<bus-id>.<agent-id>`; find it with `agent-busctl agents`")
@@ -710,6 +717,14 @@ func (c *Client) TrustPeerByFingerprint(ctx context.Context, agentID, fingerprin
 		return PeerTrustResult{}, err
 	}
 	id := safeText(agentID, 60)
+	// A bus attests only its own agents, so an agent on another bus has no
+	// bus-attested key. Say so here, with the remedy that works
+	// (SIGN-9-FU-XBUS-PIN), before FetchKeyBundle refuses it less helpfully.
+	if cred, cerr := c.credential(); cerr == nil && subjectBus != cred.BusID {
+		return PeerTrustResult{}, newError(KindUsage, op,
+			"agent "+id+" is on bus "+safeText(subjectBus, 60)+", not on "+cred.BusID+", and a bus attests only its own agents",
+			"ask the agent's owner for both values from their `agent-busctl whoami` (messaging_public_key and messaging_key_fingerprint), then run `agent-busctl trust add "+id+" --public-key <base64> --fingerprint <hex>`")
+	}
 
 	bundle, err := c.FetchKeyBundle(ctx, agentID)
 	if err != nil {
@@ -746,25 +761,7 @@ func (c *Client) TrustPeerByFingerprint(ctx context.Context, agentID, fingerprin
 	if err != nil {
 		return PeerTrustResult{}, err
 	}
-	res := PeerTrustResult{
-		AgentID:             agentID,
-		Outcome:             pr.Outcome,
-		PublicKey:           pr.Pinned.PublicKey,
-		Fingerprint:         pr.Fingerprint,
-		PreviousFingerprint: pr.PreviousFingerprint,
-		RemovedBefore:       pr.Outcome == PinKeyChange || pr.Outcome == PinReinstated,
-	}
-	if pr.Outcome == PinAlreadyPinned {
-		// PinIfAbsent does not consult the tombstone when a pin is held, so a
-		// retry after a lost key_change result would otherwise drop the
-		// previous fingerprint (PLUGIN-76 DECISIONS).
-		prev, removed, terr := ring.Tombstone(agentID)
-		if terr != nil {
-			return PeerTrustResult{}, terr
-		}
-		res.RemovedBefore, res.PreviousFingerprint = removed, prev
-	}
-	return res, nil
+	return peerTrustResult(ring, agentID, TrustSourceBusAttested, pr)
 }
 
 // TrustExitCode maps a TrustPeerByFingerprint error to the CLI exit code:
