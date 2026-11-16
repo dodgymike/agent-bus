@@ -13235,3 +13235,14 @@ PLUGIN-70, PLUGIN-66. The L2 recipient item from the same gate is not part of th
   `verdict=PASS tests_run=231 skipped=0 failed=0`. Gates: reviewer PASS (first draft and final),
   security PASS (L1 and L2 fixed after the gate; L2 needed a second fix, the split-based rewrite,
   re-verified in a third pass; L3 recorded as known gaps).
+
+## 2026-11-16 — PLUGIN-75-FU-JOIN-NEWSESSION: /agent-bus:join tells the user to start a new session (feature-runner)
+
+`env.sh` exports `AGENT_BUS_IDENTITY` only at SessionStart (PLUGIN-75-FU-PROJECT-SCOPE). After
+`/agent-bus:join` enrols, the running session therefore does not have it, and bus commands
+run through Bash (the wake read, and other calls that rely on the env var) keep the old store selection. The
+hooks are unaffected: they pass `--project-scope` on every run. The join skill now has a prose step 5 that tells the user to start
+a new Claude Code session. It is not a command: no new runnable step, no `allowed-tools`. Pinned by
+`TestJoinSkillTellsUserToStartNewSession` (`tests/plugin/joinnewsession_test.go`), which checks the
+exact line and that it sits after step 4 and before `## If a step fails`. No AGENT_PROTOCOL.md change
+was needed; it has no join-skill line.

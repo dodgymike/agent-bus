@@ -11380,3 +11380,10 @@ Invariants read: 3, 7.
   trust scans take 13.6 s at 116 KB under mawk and fail open); match `trust "add"`; consider making
   `wake-senders` refuse flags before the action, as `trust` does, which would close the quoted-value
   gap; the protocol skill's prohibition line names `wake-senders add` but not `remove`.
+
+## 2026-11-16 — PLUGIN-75-FU-JOIN-NEWSESSION (feature-runner)
+Added step 5 (start a new session) to `plugins/agent-bus/skills/join/SKILL.md`; new test
+`tests/plugin/joinnewsession_test.go`. Proof RED before the edit, then proof-check PASS (1 test).
+`go test -race ./tests/plugin` PASS; `claude plugin validate --strict` passed. Gates: reviewer and
+security run (join SKILL.md is model control text). Documentation tier: DECISIONS.md and this entry;
+AGENT_PROTOCOL.md checked, nothing to change. Nothing skipped.

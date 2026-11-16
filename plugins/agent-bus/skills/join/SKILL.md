@@ -56,6 +56,8 @@ or `;`.
 4. Tell the user the fully qualified agent id, in the form `<bus-id>.<agent-id>`,
    and that step 3 succeeded. Give the full id; never shorten it.
 
+5. Tell the user to start a new Claude Code session now. The bus commands that run through Bash, including the wake read, choose this identity only when a session starts, so the current session keeps using the old selection until then.
+
 ## If a step fails
 
 The output is a JSON object with `error`, `remedy` and `exit_code`. Tell the
