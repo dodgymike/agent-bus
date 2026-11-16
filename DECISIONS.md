@@ -11804,3 +11804,15 @@ No change to `crypto/tls` configuration, `client/pin.go`, `client/pinset.go` or 
 - **(d) Tools stay available.** No `--tools` restriction is passed, so the no-tool-call observation
   means something. `--permission-prompts none` makes anything needing approval be denied. No bypass
   flag is used.
+
+## 2026-11-16 — PLUGIN-52: client quarantine store
+
+- Layout: `<store>/quarantine/` (0700), then `<sender>/` (0700, named from an id that passed `qualifyingBusID`), then `<message-id>.json` (0600, named from an id that passed `parseSignedMessageID`). Each file is a version-1 JSON document. It is client-local, not a bus on-disk record type or wire version. Files are written by `Store.saveJSON` (O_EXCL 0600 temp, fsync, rename) plus an fsync of the sender dir. One lock, `quarantine.lock` at the store root, via `Store.lockFile`.
+- Temp files are swept per sender with `Store.sweepTempFiles`, only after that sender dir passes an Lstat check. An earlier `quarantine/*/*` glob followed a symlinked sender dir and deleted files outside the store. The reviewer and security gates found it; it is fixed, with regression test `TestQuarantineStoreSweepDoesNotFollowSymlinkedSenderDir`.
+- Put is idempotent (invariant 10): same id and same bytes is a `Duplicate` no-op. Same id and different bytes returns `ErrQuarantineConflict` (`KindRejected`), is logged through `Store.Warnings`, and the original is kept.
+- Defaults: `MaxPerSender` 64, `MaxTotal` 1024, `MaxBodyBytes` 64 KiB (`client.MaxBodyBytes`), `MaxAge` 7 days. Prune order: expired, then the oldest beyond the per-sender bound, then the oldest beyond the total bound. Order is by file mtime, set to the receive time, so a prune does not read every file. Every pruned id is returned (`QuarantinePutResult.Pruned`, `Prune`) and warned, so no discard is silent (invariant 6). Warnings are capped at 256 per `QuarantineStore`; a consumer should hold one `QuarantineStore` per `Store`.
+- `Release(sender, deliver)` removes files only after `deliver` returns nil. Delivery is at-least-once; consumers dedupe by message id. The lock is held during `deliver`: a concurrent Put waits up to 2s, and a `deliver` running over 30s can have its lock broken.
+- Accepted local races: a FIFO swap and check-then-act symlink swaps need same-user write access to the 0700 store dir, which already holds the credential file. They are documented in the file comment and not fixed, because the stdlib has no portable O_NOFOLLOW or directory-relative calls.
+- No CLI subcommand and no `AGENT_PROTOCOL.md` entry in this task. It is a library seam; PLUGIN-58 and PLUGIN-64 consume it and carry the subcommand and protocol entry (invariant 7).
+- No crypto added (invariant 9). Bodies are stored as opaque, unverified bytes; the consumer verifies against the trusted key after `Release`.
+- Follow-up: `CONTRACTS-CLI.md` documents the other client store files (`sender-policy.json`, `trusted-keys/`) but was outside this task's boundary, so the `quarantine/` layout is not yet in it.
