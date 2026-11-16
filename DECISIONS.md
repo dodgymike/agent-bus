@@ -12092,3 +12092,30 @@ The real `inbox.go` is still scanned unmodified by `TestBusctlNeverPrompts`.
 
 `inbox_hook_test.go`: the `unknown event` case used `Stop`, which is now supported; it uses
 `SubagentStop` and asserts the `unsupported hook event "SubagentStop"` message.
+
+## 2026-11-16 — PLUGIN-21: plugin plan decisions D1-D9 (user accepted all recommendations, 2026-11-02)
+
+Recorded from the plugin plan, section 7. Where a later section already holds the reasoning, this one links it.
+
+| # | Ruling |
+|---|---|
+| D1 | Phase 1 ships without idle wake: two-way messaging at the smallest attack surface. |
+| D2 | Idle wake uses a plugin **monitor** (`watch --signal`), decided by the PLUGIN-9 spike. `asyncRewake` rejected. See "2026-11-02 — PLUGIN-9 spike" and "2026-11-15 — PLUGIN-23". |
+| D3 | No MCP or channels for now. |
+| D4 | One identity per project directory. Under `claude --worktree` that means one per worktree (PLUGIN-9 spike, "D4 consequence"). |
+| D5 | Claude cannot send without a permission prompt. The plugin ships no pre-approval. |
+| D6 | Binary distribution: a checksummed release archive. **Hosting is still OPEN**; no URL exists and `marketplace.json` has no archive source. See "2026-11-15 — PLUGIN-17". |
+| D7 | Every enrolled sender is delivered, labelled. An allowlist is required only for wake (PLUGIN-25, PLUGIN-44). |
+| D8 | The plugin lives in this repo. |
+| D9 | Windows deferred. |
+
+Later user decisions that bear on the plugin:
+
+- **Stop hook is metadata only (2026-11-16).** See "2026-11-16 - PLUGIN-26".
+- **The invite carries the bus signing key (2026-11-16).** See "2026-11-16 — CRYPTO-4".
+- **Sender trust (2026-11-15).** An untrusted sender's body is quarantined, not discarded, until the user approves it. See "Task PLUGIN-50" and "2026-11-16 — PLUGIN-56". SIGN-9 (read-path verification) is not shipped, so sender ids are still bus-asserted.
+
+Accepted limits of the plugin (PLUGIN-21):
+
+- **Hook mode caches a bearer token on disk.** `env.sh` exports `AGENT_BUS_PERSIST_SESSION=1` and hook-mode `inbox` implies `--persist-session`, so a session token is written to the credential store (`0600`). Accepted so each hook process need not redo the handshake. A server-side certificate binding limits use of a stolen token; this is unconfirmed for agents enrolled without a binding (plugin plan, risk 4).
+- **Delivery-loss window.** `inbox --hook-context` writes its output to stdout and then saves the cursor. If Claude Code does not pass that output to the model, the messages are past the cursor and `inbox` does not deliver them again. Accepted; the alternative (advance the cursor after the model acts) cannot be observed from a hook.

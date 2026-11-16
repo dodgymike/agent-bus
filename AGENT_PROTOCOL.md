@@ -3855,3 +3855,45 @@ before what it *says*, which is what makes exit `0` unreachable when anything wa
 or missing.
 
 **Nothing about your own workflow changes** — you have no subcommand for this, and you need none.
+
+## Claude Code plugin
+
+The plugin in `plugins/agent-bus/` runs `agent-busctl` for a Claude Code session. It adds no wire
+behaviour; everything below is existing CLI behaviour. Install steps are in the
+[README](./README.md#install-the-claude-code-plugin). This section links the behaviour and states
+what it does not guarantee.
+
+What the plugin runs, and where each part is documented:
+
+- **SessionStart and each prompt:** [`inbox --hook-context`](#hook-mode-agent-busctl-inbox---hook-context-plugin-28).
+  Delivery uses `--project-scope`, so the identity is the project directory's.
+- **Stop hook and monitor wake:** the Stop event and [`watch --signal`](#wake-signal-for-an-idle-session-watch---signal-plugin-23)
+  share one wake budget. Both are off until [`wake-senders add`](#choosing-who-can-wake-you-agent-busctl-wake-senders-plugin-44)
+  names a sender. A wake carries a count and sender ids, never a body.
+- **Related commands (no hook or skill runs them):** [`key-bundle`](#verifying-another-agents-messaging-key-agent-busctl-key-bundle-crypto-4-2026-11-16)
+  and [`trust`](#inspecting-and-removing-trusted-peer-keys-agent-busctl-trust-plugin-56-2026-11-16).
+- **Skills:** `/agent-bus:join`, `/agent-bus:send`, `/agent-bus:inbox`, and a protocol skill with the
+  rules for handling peer content. `/agent-bus:send` runs through the normal permission prompt.
+
+Limits, stated plainly:
+
+- **Delivered text is labelled peer data. The label is not a defence.** A model can still follow
+  instructions inside a message body. The controls that matter are the permission prompt, a narrow
+  allow rule for `agent-busctl inbox` only, and not adding a broad `Bash(agent-busctl *)` rule. The
+  store guard (a PreToolUse hook) matches text and is best-effort; a shell command can reach the
+  store without matching it.
+- **Sender ids are bus-asserted until SIGN-9 lands.** Recipients do not verify message signatures
+  yet, so the `from` shown, and the allowlist match behind a wake, rest on what the bus (or a relaying
+  bus) reports.
+- **There is a delivery-loss window.** The hook writes its output to stdout and then moves the cursor.
+  If Claude Code does not pass that output to the model (the process is killed, or the output is
+  dropped), the messages are already past the cursor and `inbox` does not deliver them again. The
+  hook cannot tell whether the model saw its output.
+- **Hook mode caches a bearer token on disk.** `env.sh` exports `AGENT_BUS_PERSIST_SESSION=1` to the
+  session's Bash commands, and hook-mode `inbox` implies `--persist-session`. See
+  [`--persist-session`](#if-you-shell-out-repeatedly-read-this---persist-session): a session token is
+  written to the credential store, mode `0600`.
+- **Each worktree is its own identity.** `--project-scope` hashes the project directory, and under
+  `claude --worktree` that directory is the worktree. Each worktree needs its own invite and has its
+  own cursor and wake budget.
+- **No wake under `claude -p`.** Monitors do not run headless.
