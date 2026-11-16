@@ -13405,3 +13405,15 @@ read: 3, 7. Also read: DECISIONS PLUGIN-27, PLUGIN-62, PLUGIN-70-FU-GUARD-WAKE-S
   quoted-verb rows on every awk; the crafted rows under mawk hit the test's 10 s kill or took 9.4 s,
   and under busybox took 2.1-3.2 s). With the change: `verdict=PASS tests_run=176 skipped=0
   failed=0`.
+
+## 2026-11-16 - wake-senders refuses flags before the action (PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER)
+
+`agent-busctl wake-senders` now refuses any flag (or `--`) between `wake-senders` and
+`list|add|remove`: exit 2, usage error, before any read or write. This matches `trust`
+(PLUGIN-62). Reason: `store-guard.sh` matches the action by text and had to allow flags between
+`wake-senders` and the verb (GUARD-WAKE-SENDERS), which leaves a gap when a quoted flag value hides
+the verb from the split-based match. With the CLI refusing that order, a model-run command that
+the guard cannot see also cannot run. `wake-senders --json list` is no longer valid; use
+`wake-senders list --json`. Flags after the action or id, global flags before `wake-senders`, and
+`--help` are unchanged. `store-guard.sh` is deliberately not changed here. Follow-up: tighten the
+guard to require the verb directly after `wake-senders` and remove its accepted-gap test.

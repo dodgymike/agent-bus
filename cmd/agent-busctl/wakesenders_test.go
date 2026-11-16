@@ -300,3 +300,46 @@ func TestWatchSignalWakeKeyedToEntryPin(t *testing.T) {
 		})
 	}
 }
+
+// PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER: like `trust`, `wake-senders` refuses
+// any flag between `wake-senders` and its action (exit 2, before any read or
+// write), so the store guard's text match on the action cannot be bypassed.
+func TestWakeSendersRefusesFlagsBeforeAction(t *testing.T) {
+	dir := t.TempDir()
+	pinStubSender(t, dir, "bus1.alice")
+	refused := [][]string{
+		{"--json", "list"},
+		{"--json", "add", "bus1.alice"},
+		{"--json", "remove", "bus1.alice"},
+		{"--identity", dir, "add", "bus1.alice"},
+		{"--identity=" + dir, "add", "bus1.alice"},
+		{"--project-scope", "/some dir", "add", "bus1.alice"},
+		{"-json", "--identity", dir, "remove", "bus1.alice"},
+		{"--", "add", "bus1.alice"},
+	}
+	for _, rest := range refused {
+		res := wakeRun(t, append([]string{"--identity", dir, "wake-senders"}, rest...)...)
+		if res.Code != client.ExitUsage {
+			t.Errorf("%v: exit = %d, want 2; %q %q", rest, res.Code, res.Stdout, res.Stderr)
+		}
+		if !strings.Contains(res.Stderr, "must come directly after `wake-senders`") && !strings.Contains(res.Stdout, "must come directly after `wake-senders`") {
+			t.Errorf("%v: not refused for flag order: %q %q", rest, res.Stdout, res.Stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sender-policy.json")); err == nil {
+		t.Fatalf("a refused command wrote a policy file")
+	}
+	// Flags after the action or the id still work; global flags before the
+	// subcommand name still work; --help is unaffected.
+	for _, args := range [][]string{
+		{"--identity", dir, "wake-senders", "list", "--json"},
+		{"--identity", dir, "wake-senders", "add", "bus1.alice", "--json"},
+		{"--identity", dir, "wake-senders", "add", "--json", "bus1.alice"},
+		{"--json", "--identity", dir, "wake-senders", "list"},
+		{"--identity", dir, "wake-senders", "--help"},
+	} {
+		if res := wakeRun(t, args...); res.Code != client.ExitOK {
+			t.Errorf("%v: exit = %d, want 0; %q %q", args, res.Code, res.Stdout, res.Stderr)
+		}
+	}
+}

@@ -15,6 +15,9 @@ func wakeSendersCommand() command {
 		help: `agent-busctl wake-senders — manage the wake sender allowlist.
 
 USAGE
+  The action must come directly after wake-senders: a flag before it is
+  refused (exit 2). Put --json after the action; global flags such as
+  --identity go before wake-senders.
   agent-busctl wake-senders list   [--json]
   agent-busctl wake-senders add    <bus-id>.<agent-id> [--json]
   agent-busctl wake-senders remove <bus-id>.<agent-id> [--json]
@@ -102,6 +105,16 @@ func wakeSendersUsage(message, remedy string) error {
 }
 
 func runWakeSenders(_ context.Context, env *cliEnv, args []string) error {
+	// The action must come directly after `wake-senders`, with no flag (or
+	// `--`) between them, exactly as `trust` requires. store-guard.sh denies a
+	// model-run `wake-senders add|remove` by matching that text and cannot see
+	// the action behind a quoted flag value; refusing the order here closes
+	// that gap (PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER). Flags may still follow
+	// the action or the id, and global flags may precede `wake-senders`.
+	firstArg := ""
+	if len(args) > 0 {
+		firstArg = args[0]
+	}
 	fs, diagnostics := newCommandFlagSet("wake-senders", env.g)
 	if err := fs.Parse(args); err != nil {
 		if err == flagErrHelp {
@@ -117,6 +130,10 @@ func runWakeSenders(_ context.Context, env *cliEnv, args []string) error {
 			"run `agent-busctl wake-senders list`, `... add <id>` or `... remove <id>`")
 	}
 	action := rest[0]
+	if (action == "list" || action == "add" || action == "remove") && firstArg != action {
+		return wakeSendersUsage(fmt.Sprintf("`%s` must come directly after `wake-senders`, before any flag", action),
+			"run `agent-busctl wake-senders "+action+" ... [flags]`; global flags go before `wake-senders`, other flags after the action")
+	}
 	// Go's flag package stops at the first positional word, so flags written
 	// after the action or the id (`add bus1.alice --json`) are parsed by
 	// further passes. The globals keep their current values when re-registered.

@@ -3093,6 +3093,12 @@ agent-busctl wake-senders add    <bus-id>.<agent-id> [--json]
 agent-busctl wake-senders remove <bus-id>.<agent-id> [--json]
 ```
 
+The action (`list`, `add` or `remove`) must come directly after `wake-senders`. A flag, or `--`,
+between them is refused with exit `2` before anything is read or written, as `trust` does
+(`PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER`). So `wake-senders --json list` fails; write
+`wake-senders list --json`. `--json` and the other flags go after the action or after the id, and
+global flags such as `--identity` go before `wake-senders`.
+
 The list controls which senders may WAKE an idle session. It never filters delivery: every
 message from an enrolled sender is still delivered and labelled with its sender, and `read`,
 `watch` and `inbox` are unchanged. A sender not on the list produces a metadata-only signal

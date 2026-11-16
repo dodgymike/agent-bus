@@ -11454,3 +11454,11 @@ skipped=0. Suites: `go test -race -timeout 45m ./client` ok 139.321s; `-run "Tru
   measurements; left). Security PASS (14 more crafted ~116 KB shapes, slowest 0.89 s busybox on 116K
   semicolons; Low/info only). Documentation ran. No step skipped; security ran because store-guard.sh
   and its tests are GUARD files.
+
+## 2026-11-16 - PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER (feature-runner)
+`cmd/agent-busctl/wakesenders.go`: refuse flags before the action (exit 2), help text updated.
+Test `TestWakeSendersRefusesFlagsBeforeAction` (RED before, PASS after). AGENT_PROTOCOL.md,
+CONTRACTS-CLI.md, DECISIONS.md updated. No existing test, plugin doc or skill used
+`wake-senders <flag> <action>` against the CLI (only store-guard string fixtures in
+tests/plugin/storeguard_wake_test.go, which test the guard, not the CLI). store-guard.sh untouched.
+Nothing skipped: reviewer and security run.
