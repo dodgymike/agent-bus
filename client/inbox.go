@@ -81,6 +81,27 @@ import (
 // ids this call delivered with no cursor move (PLUGIN-75). The file fails OPEN like
 // cursors.json: a damaged or unreadable one is treated as empty, with a store
 // warning, and the only cost is a duplicate the caller already has to tolerate.
+//
+// # Release from quarantine (PLUGIN-58)
+//
+// With InboxOptions.ReleaseQuarantine, after the bus reads, Inbox looks at the
+// quarantine (quarantine.go) for held messages whose sender NOW has a pinned
+// key. Each is checked with verifyReceivedMessage, the check Read applies; no
+// cryptography is added (invariant 9). A message that verifies is offered to
+// Admit before the bus's messages and, if admitted, returned in Released; one
+// that fails is in Rejected, its body discarded and a store warning written.
+// A message held without its signature (format version 1) is reported in
+// QuarantineUnreleasable and never delivered. A sender whose pin was removed
+// (tombstoned) has no pinned key, so nothing of its is released.
+//
+// Released messages are delivered AT MOST ONCE by message id, which is the
+// opposite of the cursor rule above. Before Deliver, each is marked released
+// on disk (renamed and fsynced); after Deliver returns nil the mark is removed
+// and the id is recorded in the seen-set. If Deliver returns an error the
+// marks are undone and a later call delivers them. A process that dies after
+// marking never delivers those messages again; the stale marks are removed and
+// logged by a later call. A held message whose id is already in the seen-set
+// is removed without delivery.
 
 // DefaultInboxLimit is the number of messages Inbox delivers when the caller
 // sets no Limit.
@@ -140,6 +161,21 @@ type InboxOptions struct {
 	// are read again next time. It is where a caller writes its output. nil
 	// means nothing is written before the commit.
 	Deliver func(InboxResult) error
+
+	// ReleaseQuarantine releases held messages from senders that now have a
+	// pinned key (PLUGIN-58). Each is re-verified with the check Read uses;
+	// one that verifies is put in InboxResult.Released and delivered AT MOST
+	// ONCE; one that fails is reported in Rejected and its body discarded.
+	// See "Release from quarantine" in the file comment. It cannot be
+	// combined with Peek: a release moves a message out of the quarantine.
+	//
+	// When set, Admit is given the releasable messages FIRST, then the
+	// messages read from the bus, and k counts across both.
+	//
+	// Set it only where bodies may be shown. A caller that shows metadata
+	// only (a Stop hook, a metadata-only prompt, a wake read) leaves it
+	// false, and nothing is released.
+	ReleaseQuarantine bool
 }
 
 // InboxResult is what one Inbox call read and delivered.
@@ -186,6 +222,23 @@ type InboxResult struct {
 
 	// Peek echoes InboxOptions.Peek.
 	Peek bool `json:"peek"`
+
+	// Released are messages released from the quarantine by this call
+	// (InboxOptions.ReleaseQuarantine): each was held because its sender had
+	// no pinned key, and its signature has now verified against the key
+	// pinned since. Each is delivered at most once.
+	Released []Message `json:"released"`
+
+	// QuarantineUnreleasable lists held messages from a sender that now has
+	// a pinned key that can never be released, because they were held
+	// without their signature. They are reported on every call until the
+	// quarantine prunes them by age.
+	QuarantineUnreleasable []QuarantineUnreleasable `json:"quarantine_unreleasable"`
+
+	// ReleasePending is how many held messages from senders with a pinned
+	// key were not released by this call because of the limit. A later call
+	// releases them.
+	ReleasePending int `json:"release_pending"`
 }
 
 // inboxPage is one Read, with the position it started from.
@@ -205,7 +258,8 @@ type inboxSlot struct {
 // the file comment for the full contract.
 func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, error) {
 	const op = "inbox"
-	res := InboxResult{Messages: []Message{}, Rejected: []RejectedMessage{}, Quarantined: []QuarantineNotice{}, QuarantinePruned: []QuarantinePruned{}, Peek: opts.Peek}
+	res := InboxResult{Messages: []Message{}, Rejected: []RejectedMessage{}, Quarantined: []QuarantineNotice{}, QuarantinePruned: []QuarantinePruned{}, Peek: opts.Peek,
+		Released: []Message{}, QuarantineUnreleasable: []QuarantineUnreleasable{}}
 
 	limit := opts.Limit
 	switch {
@@ -214,6 +268,9 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 	case limit < 0 || limit > MaxInboxLimit:
 		return res, usagef(op, "use a limit between 1 and "+strconv.Itoa(MaxInboxLimit)+", or 0 for the default of "+strconv.Itoa(DefaultInboxLimit),
 			"limit %d is not between 1 and %d", limit, MaxInboxLimit)
+	}
+	if opts.ReleaseQuarantine && opts.Peek {
+		return res, usagef(op, "read without --peek to release held messages", "a peek cannot release held messages from the quarantine")
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -243,6 +300,13 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 	res.Cursor = start
 
 	seen := c.store.inboxSeen(agentID, busID)
+	var seenBefore map[string]bool
+	if opts.ReleaseQuarantine {
+		seenBefore = make(map[string]bool, len(seen))
+		for id := range seen {
+			seenBefore[id] = true
+		}
+	}
 
 	// Drain: read pages until the limit is met, the bus says there is no more,
 	// or a page makes no progress.
@@ -285,16 +349,30 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		}
 	}
 
-	k := len(visible)
+	var released []Message
+	if opts.ReleaseQuarantine {
+		released = c.inboxCollectRelease(cred, pages, seenBefore, limit-len(visible), &res)
+	}
+
+	// Admit sees the releasable messages first, then the bus's.
+	offered := append(append([]Message(nil), released...), visible...)
+	n := len(offered)
 	if opts.Admit != nil {
-		k = opts.Admit(append([]Message(nil), visible...))
-		if k < 0 {
-			k = 0
+		n = opts.Admit(append([]Message(nil), offered...))
+		if n < 0 {
+			n = 0
 		}
-		if k > len(visible) {
-			k = len(visible)
+		if n > len(offered) {
+			n = len(offered)
 		}
 	}
+	kr := n
+	if kr > len(released) {
+		kr = len(released)
+	}
+	k := n - kr
+	res.Released = append(res.Released, released[:kr]...)
+	res.ReleasePending += len(released) - kr
 	res.Messages = append(res.Messages, visible[:k]...)
 	res.Unread = len(visible) - k
 
@@ -310,10 +388,46 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 	}
 	res.Cursor = commit
 
+	// Release step 2: the durable released marker, BEFORE the hand-off, so a
+	// crash after it never delivers these again (at most once).
+	if len(res.Released) > 0 {
+		if merr := c.quarantineStore().releaseMark(res.Released); merr != nil {
+			res.Cursor = start
+			res.Released = []Message{}
+			return res, merr
+		}
+		if err := inboxReleaseCrash("marked"); err != nil {
+			return res, err
+		}
+	}
+
 	if opts.Deliver != nil {
 		if derr := opts.Deliver(res); derr != nil {
+			// The hand-off failed, so the released messages go back to the
+			// quarantine and a later call delivers them.
+			if len(res.Released) > 0 {
+				c.quarantineStore().releaseUndo(res.Released)
+			}
 			res.Cursor = start
 			return res, derr
+		}
+	}
+
+	if len(res.Released) > 0 {
+		if err := inboxReleaseCrash("delivered"); err != nil {
+			return res, err
+		}
+		c.quarantineStore().releaseFinish(res.Released)
+		ids := make([]string, 0, len(res.Released))
+		for _, m := range res.Released {
+			ids = append(ids, m.MessageID)
+		}
+		// Recorded now, not after the cursor commit: these did not come from
+		// the cursor, and a copy the bus serves later must count as a
+		// duplicate even if the cursor save below fails.
+		if serr := c.store.recordInboxSeen(agentID, busID, ids); serr != nil {
+			c.store.warnf("could not record released message ids in %s (%v); a later copy of them from the bus will not be suppressed",
+				c.store.inboxSeenPath(), serr)
 		}
 	}
 	if opts.Peek {
@@ -343,6 +457,47 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		}
 	}
 	return res, nil
+}
+
+// inboxReleaseCrash is a test seam for the crash-injection tests of the
+// release path (inbox_release_test.go). A non-nil error from it makes Inbox
+// return at once at that stage, with no further step, as a killed process
+// would. Production never sets it.
+var inboxReleaseCrash = func(stage string) error { return nil }
+
+// inboxCollectRelease is release step 1 for Inbox: it collects, verifies and
+// reports held messages of senders that now have a pinned key, and returns at
+// most room verified ones. A quarantine failure is a store warning, not an
+// error: the bus read still delivers, and the next call tries again.
+func (c *Client) inboxCollectRelease(cred Credential, pages []inboxPage, seenBefore map[string]bool, room int, res *InboxResult) []Message {
+	if room < 0 {
+		room = 0
+	}
+	ownBus, _ := qualifyingBusID(cred.AgentID)
+	// A held id that the bus served again in this read, whatever Read did
+	// with it, is left for a later call: this call already reports the bus
+	// copy (delivered, rejected or quarantined), and reporting the held copy
+	// too would show one message twice. Next time the seen-set decides.
+	skip := map[string]bool{}
+	for _, p := range pages {
+		for _, m := range p.batch.Messages {
+			skip[m.MessageID] = true
+		}
+		for _, rj := range p.batch.Rejected {
+			skip[rj.MessageID] = true
+		}
+		for _, qn := range p.batch.Quarantined {
+			skip[qn.MessageID] = true
+		}
+	}
+	rs, err := c.quarantineStore().releaseCollect(c.keyRing(), cred.AgentID, ownBus, seenBefore, skip, room)
+	if err != nil {
+		c.store.warnf("could not release held messages from the quarantine (%v); they stay held and the next read tries again", err)
+	}
+	res.Rejected = append(res.Rejected, rs.Rejected...)
+	res.QuarantineUnreleasable = append(res.QuarantineUnreleasable, rs.Unreleasable...)
+	res.ReleasePending += rs.Pending
+	return rs.Verified
 }
 
 // inboxRecordPeekSeen records the ids in want that name one of res.Messages.

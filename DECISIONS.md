@@ -12548,3 +12548,82 @@ the person the user thinks.
 - **Security gate LOW items fixed:** quarantine-failure warnings go through the capped
   `QuarantineStore.warn` instead of `Store.warnf`; `watch --signal` prints only counts on stderr, never
   a sender id of an unverified message.
+
+## 2026-11-16 — PLUGIN-58: inbox releases quarantined messages once their sender is trusted (feature-runner)
+
+Task PLUGIN-58 (1e2c05be-e2c6-4b34-a8db-49c3a669b3e3). Invariants read in full: 2, 9, 10. Orchestrator
+decisions 1-4 below were given to feature-runner on 2026-11-16 after it reported the blocker.
+
+- **Blocker found, and the orchestrator's decision.** The PLUGIN-52 quarantine kept only the body and
+  the two ids. `verifySignedMessage` also needs the signature, recipients, sender timestamp, sequence
+  and correlation key, so a held message could not be verified. (1) The boundary was widened by ONE
+  hunk in `client/verify.go`: `quarantineReceived` calls `store.PutMessage(m)` instead of
+  `store.Put(m.From, m.MessageID, m.Body)`. (2) `PutMessage` writes a version-2 quarantine document
+  with the envelope (the `Message` minus its body). The idempotency compare covers body AND envelope:
+  the same id with any field different is `ErrQuarantineConflict` (invariant 10). (3) Version-1 files
+  (no signature) are UNRELEASABLE: reported on every inbox read as `quarantine_unreleasable` with
+  reason `no_signature_held` and a store warning, never delivered, never rejected early, and removed
+  by the 7-day age prune. A version-1 file and a version-2 Put of the same body is a Duplicate; the
+  file is not upgraded. (4) At-most-once delivery uses a durable released marker, described next.
+- **At most once, by message id.** Step 1 (quarantine lock): for each sender with a pinned key, each
+  held version-2 message is checked with `verifyReceivedMessage`, the check `Read` uses. Step 2
+  (lock): each message to be delivered is renamed `<id>.json` to `<id>.released` and the sender
+  directory is fsynced, BEFORE the hand-off. Step 3: `Deliver` runs; on success the `.released` files
+  are removed and the ids are recorded in the inbox seen-set. If `Deliver` returns an error the files
+  are renamed back and the receive time restored, so a later read delivers them; a process that dies
+  does not get that chance. A `.released` file older than 30s (`lockStaleAfter`) is removed by the
+  next release and logged, never delivered. Consequence: a crash between the mark and the hand-off
+  LOSES that message, with a warning; a crash after the hand-off does not deliver it twice. The
+  task asked for at most once, so this is the chosen side. A younger `.released` file is left alone
+  because another process may be mid-release.
+- **Duplicates across the two copies.** A held id already in the seen-set is removed without
+  delivery and logged. A held id that the bus served again in the same read (delivered, rejected or
+  quarantined) is left for a later call so one read never reports a message twice. Released ids go
+  into the seen-set, so a bus copy served later is counted as a duplicate.
+- **Failure on release.** A held message that fails verification against the now-pinned key is
+  removed, reported in `rejected` with a detail that starts "held in quarantine", and warned. A
+  sender whose pin is unusable (damaged file) is skipped with a warning and its messages are kept:
+  an operator fault does not destroy held messages. A removed (tombstoned) pin has no key, so it
+  releases nothing.
+- **Where it runs.** `Client.Inbox` with `InboxOptions.ReleaseQuarantine` (refused with `Peek`).
+  Plain `agent-busctl inbox` (not `--peek`) and the UserPromptSubmit hook in a body-delivering
+  permission mode set it. `--peek`, `--wake-read`, the Stop hook, SessionStart and metadata-only
+  UserPromptSubmit do not, so they never put a released body into context and never move a held
+  message. Admit gets released messages first, so the hook's renderer caps apply and what it does
+  not admit stays held. Released messages count against `--limit`; the rest are `release_pending`.
+  `watch` does not release (the task's file list names inbox only); a follow-up is proposed.
+- **Crash-injection seam.** `inboxReleaseCrash` in `client/inbox.go` is a package variable that tests
+  set to stop Inbox after the mark or after the hand-off, as a killed process would. Production never
+  sets it.
+- **No cryptography (invariant 9).** Only new callers of `verifyReceivedMessage` and
+  `verifySignedMessage`. The quarantine stores bytes and JSON.
+- **Invariant 2.** The pin is looked up by the full sender id the held file is named by, which passed
+  `qualifyingBusID`; the envelope must match the path's sender and message id or the file is refused.
+- **Release only to an addressee (security gate HIGH, reviewer blocking, round 1).** The quarantine
+  is shared by every identity in one store, so the first version released a message held for
+  identity A to whichever identity read next. Both gates proposed storing the receiving agent id in
+  the version-2 document. That id is not available where the document is written: `PutMessage(m)`
+  is called from `client/verify.go`, whose one-hunk boundary passes only the message, and the
+  quarantine store is built once per client in `client/client.go`, outside this task. The fix uses
+  the SIGNED recipient list instead: a held message is released only to an identity named in its
+  `To` list (`releaseAddressedTo`). The list is covered by the signature, so a tampered list fails
+  verification. A message for another identity stays held and is neither shown nor rejected. A
+  message with no recipients (a broadcast) cannot be signed under signing format v1, so it goes on to
+  verification and is rejected, as `Read` rejects one from a pinned sender. Remaining gap: two
+  identities in one store that are BOTH recipients share one held file, and the first to read takes
+  it; the other never receives it. That is a delivery gap, not a disclosure. Moving the quarantine to
+  per-identity directories would close it and needs the `client.go` and `verify.go` changes this task
+  could not make; proposed as a follow-up.
+- **Field checks on release (security LOW, round 1).** The message rebuilt from the held file goes
+  through `validateBatch` (ids, `sent_at`, bus path, conversation id, body against size and content
+  hash) before `verifyReceivedMessage`. A failure is a rejection with reason `not_canonicalizable`.
+- **Marker time (reviewer LOW).** A failure to set the marker's modification time undoes the mark and
+  delivers nothing, because a marker left at the receive time would look stale at once.
+- **Accepted LOW items, not changed.** Two non-exclusive readers (a plain `inbox` beside the prompt
+  hook) can both collect one held message; the second one's `releaseMark` fails and that whole
+  `Inbox` call returns an error with nothing delivered or moved, and the next call succeeds.
+  Dropping only the missing message is not possible after the hook has rendered it. A held message
+  rejected in step 1 is deleted before step 2; if a later step fails, that rejection is only a store
+  warning (stderr), not in the output. A `Deliver` blocked for more than 30s can have its marker
+  removed by another process's stale sweep; if that `Deliver` then fails, the undo finds no marker
+  and the message is lost, with a warning. None of these delivers a message twice.

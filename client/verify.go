@@ -176,7 +176,7 @@ func (c *Client) quarantineReceived(b *Batch, m Message) bool {
 		})
 		return false
 	}
-	res, err := store.Put(m.From, m.MessageID, m.Body)
+	res, err := store.PutMessage(m)
 	// Put reports every prune it made, even alongside an error.
 	b.QuarantinePruned = append(b.QuarantinePruned, res.Pruned...)
 	if err != nil && !res.Stored {

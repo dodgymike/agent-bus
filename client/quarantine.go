@@ -70,10 +70,25 @@ const QuarantineDirName = "quarantine"
 // quarantineFileSuffix is the extension of one quarantined message file.
 const quarantineFileSuffix = ".json"
 
-// quarantineFormatVersion is the "version" field of a quarantined message
-// document. This is a client-local file, not a bus on-disk record type or a
-// wire protocol version.
-const quarantineFormatVersion = 1
+// The "version" field of a quarantined message document. This is a
+// client-local file, not a bus on-disk record type or a wire protocol version.
+//
+//   - Version 1 (PLUGIN-52, written by Put) holds the body and the two ids
+//     only. It has no signature, so it can NEVER be verified and is never
+//     released (PLUGIN-58, DECISIONS.md): it waits for MaxAge and is pruned.
+//   - Version 2 (PLUGIN-58, written by PutMessage) also holds the message
+//     envelope: signature, recipients, sender timestamp, sequence and
+//     correlation key, which verifySignedMessage needs.
+const (
+	quarantineFormatV1 = 1
+	quarantineFormatV2 = 2
+)
+
+// quarantineReleasedSuffix marks a message that releaseMark has claimed for
+// delivery (PLUGIN-58). A file with this suffix is never delivered again: it is
+// removed by releaseFinish after the hand-off, or, if the process died, by a
+// later releaseCollect once it is older than lockStaleAfter.
+const quarantineReleasedSuffix = ".released"
 
 // quarantineDirMode applies to the quarantine root and every sender directory.
 const quarantineDirMode fs.FileMode = 0o700
@@ -160,10 +175,11 @@ func (l QuarantineLimits) withDefaults() QuarantineLimits {
 }
 
 // maxFileBytes is the largest file the store will read: the base64 of the
-// largest body plus a fixed allowance for the JSON framing, the two ids (at
-// most 256 and 85 bytes) and the timestamp.
+// largest body plus a fixed allowance for the JSON framing, the ids, the
+// timestamp and (version 2) the envelope, whose largest part is a recipient
+// list of at most 64 fully-qualified ids.
 func (l QuarantineLimits) maxFileBytes() int64 {
-	return int64(base64.StdEncoding.EncodedLen(l.MaxBodyBytes)) + 4096
+	return int64(base64.StdEncoding.EncodedLen(l.MaxBodyBytes)) + 64<<10
 }
 
 // QuarantinedMessage is one held message. Its json tags are a contract surface
@@ -178,6 +194,10 @@ type QuarantinedMessage struct {
 	ReceivedAt time.Time `json:"received_at"`
 	// Body is the raw, UNVERIFIED body.
 	Body []byte `json:"body"`
+
+	// envelope is the held message without its body (format version 2), or
+	// nil for a version-1 file, which cannot be verified.
+	envelope *Message
 }
 
 // QuarantinePruned names one message the store discarded to stay within its
@@ -211,6 +231,30 @@ type quarantineDoc struct {
 	MessageID  string    `json:"message_id"`
 	ReceivedAt time.Time `json:"received_at"`
 	Body       []byte    `json:"body"`
+	// Envelope is the message as the bus delivered it, with Body empty (the
+	// body is the field above). Set in version 2 only.
+	Envelope *Message `json:"envelope,omitempty"`
+}
+
+// envelopeOf returns m without its body, for the version-2 document.
+func envelopeOf(m Message) *Message {
+	e := m
+	e.Body = nil
+	e.To = append([]string(nil), m.To...)
+	e.BusPath = append([]string(nil), m.BusPath...)
+	return &e
+}
+
+// sameEnvelope reports whether two held envelopes are the same message. It
+// compares the JSON encodings, so every field counts (PLUGIN-58: the
+// idempotency compare covers the whole envelope, invariant 10).
+func sameEnvelope(a, b *Message) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ja, errA := json.Marshal(a)
+	jb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(ja, jb)
 }
 
 // QuarantineStore holds unverifiable bodies in the store directory. Use
@@ -375,8 +419,20 @@ func (q *QuarantineStore) readEntry(path, sender, msgID string) (QuarantinedMess
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return QuarantinedMessage{}, fmt.Errorf("%s is not a quarantine document: %v", path, err)
 	}
-	if d.Version != quarantineFormatVersion {
-		return QuarantinedMessage{}, fmt.Errorf("%s has format version %d, want %d", path, d.Version, quarantineFormatVersion)
+	switch d.Version {
+	case quarantineFormatV1:
+		if d.Envelope != nil {
+			return QuarantinedMessage{}, fmt.Errorf("%s is format version 1 but carries an envelope; refused", path)
+		}
+	case quarantineFormatV2:
+		if d.Envelope == nil {
+			return QuarantinedMessage{}, fmt.Errorf("%s is format version 2 but has no envelope; refused", path)
+		}
+		if d.Envelope.MessageID != msgID || d.Envelope.From != sender || len(d.Envelope.Body) != 0 {
+			return QuarantinedMessage{}, fmt.Errorf("%s has an envelope that does not match its path; refused", path)
+		}
+	default:
+		return QuarantinedMessage{}, fmt.Errorf("%s has format version %d, want %d or %d", path, d.Version, quarantineFormatV1, quarantineFormatV2)
 	}
 	if d.Sender != sender || d.MessageID != msgID {
 		return QuarantinedMessage{}, fmt.Errorf("%s names sender %s message %s, which does not match its path",
@@ -385,7 +441,7 @@ func (q *QuarantineStore) readEntry(path, sender, msgID string) (QuarantinedMess
 	if len(d.Body) > q.lim.MaxBodyBytes {
 		return QuarantinedMessage{}, fmt.Errorf("%s holds a %d-byte body, over the %d-byte bound; refused", path, len(d.Body), q.lim.MaxBodyBytes)
 	}
-	return QuarantinedMessage{Sender: d.Sender, MessageID: d.MessageID, ReceivedAt: d.ReceivedAt, Body: d.Body}, nil
+	return QuarantinedMessage{Sender: d.Sender, MessageID: d.MessageID, ReceivedAt: d.ReceivedAt, Body: d.Body, envelope: d.Envelope}, nil
 }
 
 // msgIDFromName maps a directory entry name to a message id, or "" when the
@@ -413,8 +469,25 @@ func msgIDFromName(name string) string {
 // MaxTotal. Every pruned message is in the result and in Store.Warnings. If
 // pruning fails after the write succeeded, the result has Stored set, lists
 // what was pruned before the failure, and the error is returned with it.
+//
+// Put writes a version-1 document, which holds no signature and so can never
+// be released (PLUGIN-58). The read path uses PutMessage.
 func (q *QuarantineStore) Put(sender, msgID string, body []byte) (QuarantinePutResult, error) {
-	const op = "quarantine put"
+	return q.put("quarantine put", sender, msgID, body, nil)
+}
+
+// PutMessage quarantines m with its envelope (format version 2): everything
+// verifySignedMessage needs to check it once the sender's key is pinned, so
+// Client.Inbox can release it (PLUGIN-58). The rules are Put's, and the
+// idempotency compare covers the body AND the envelope: the same id with any
+// field different is ErrQuarantineConflict. A version-1 file already held
+// under the id with the same body is a Duplicate; it is not upgraded and stays
+// unreleasable.
+func (q *QuarantineStore) PutMessage(m Message) (QuarantinePutResult, error) {
+	return q.put("quarantine put", m.From, m.MessageID, m.Body, envelopeOf(m))
+}
+
+func (q *QuarantineStore) put(op, sender, msgID string, body []byte, env *Message) (QuarantinePutResult, error) {
 	if err := quarantineValidate(op, sender, msgID, true); err != nil {
 		return QuarantinePutResult{}, err
 	}
@@ -450,7 +523,7 @@ func (q *QuarantineStore) Put(sender, msgID string, body []byte) (QuarantinePutR
 				"message "+msgID+" from "+sender+" is already on disk but cannot be read: "+rerr.Error(),
 				"inspect or remove "+path+"; it is not overwritten", rerr)
 		}
-		if bytes.Equal(held.Body, body) {
+		if bytes.Equal(held.Body, body) && (held.envelope == nil || env == nil || sameEnvelope(held.envelope, env)) {
 			return QuarantinePutResult{Duplicate: true, Pruned: []QuarantinePruned{}}, nil
 		}
 		q.warn("", "refused message %s from %s: a different body is already quarantined under that id (invariant 10); the original is kept",
@@ -463,7 +536,10 @@ func (q *QuarantineStore) Put(sender, msgID string, body []byte) (QuarantinePutR
 	}
 
 	now := q.now()
-	doc := quarantineDoc{Version: quarantineFormatVersion, Sender: sender, MessageID: msgID, ReceivedAt: now, Body: body}
+	doc := quarantineDoc{Version: quarantineFormatV1, Sender: sender, MessageID: msgID, ReceivedAt: now, Body: body}
+	if env != nil {
+		doc.Version, doc.Envelope = quarantineFormatV2, env
+	}
 	if body == nil {
 		doc.Body = []byte{}
 	}
@@ -546,7 +622,7 @@ func (q *QuarantineStore) scanLocked(op, root string) ([]quarantineEntry, error)
 			path := filepath.Join(sdir, fe.Name())
 			msgID := msgIDFromName(fe.Name())
 			if msgID == "" {
-				if !strings.Contains(fe.Name(), ".tmp-") {
+				if !strings.Contains(fe.Name(), ".tmp-") && !strings.HasSuffix(fe.Name(), quarantineReleasedSuffix) {
 					q.warn("name:"+path, "skipped %s: not a quarantine file name", path)
 				}
 				continue
@@ -748,4 +824,414 @@ func (q *QuarantineStore) Release(sender string, deliver func([]QuarantinedMessa
 		_ = syncDir(root)
 	}
 	return msgs, nil
+}
+
+// Release on trust (PLUGIN-58).
+//
+// Client.Inbox releases held messages from a sender once a key is pinned for
+// it. Delivery is AT MOST ONCE per message id, in three steps:
+//
+//  1. releaseCollect (under the quarantine lock): every held message of a
+//     sender with a pinned key is checked with verifyReceivedMessage, the
+//     check Read applies (no new cryptography, invariant 9). One that fails
+//     is removed, logged and reported as rejected. A version-1 file has no
+//     signature: it is reported as unreleasable and left for MaxAge.
+//  2. releaseMark (under the lock): each message to be delivered is renamed
+//     from <id>.json to <id>.released and the sender directory is fsynced.
+//     This is the durable "released" marker, written BEFORE the hand-off.
+//  3. The caller hands the messages off, then releaseFinish removes the
+//     .released files. If the hand-off reports an error, releaseUndo renames
+//     them back so a later call delivers them.
+//
+// A process that dies after step 2 leaves .released files. They are never
+// delivered again: releaseCollect removes any older than lockStaleAfter and
+// logs each one, because it cannot tell whether the hand-off happened. A
+// crash between step 2 and the hand-off therefore loses that message (it is
+// logged); a crash after the hand-off does not deliver it twice.
+
+// QuarantineUnreleasable names a held message from a now-trusted sender that
+// can never be released. Its json tags are a contract surface
+// (CONTRACTS-CLI.md, `inbox`).
+type QuarantineUnreleasable struct {
+	Sender     string    `json:"sender"`
+	MessageID  string    `json:"message_id"`
+	ReceivedAt time.Time `json:"received_at"`
+	// Reason is QuarantineUnreleasableNoSignature.
+	Reason string `json:"reason"`
+}
+
+// QuarantineUnreleasableNoSignature: the message was held in format version 1
+// (by Put, or by a client older than PLUGIN-58), which kept the body but not
+// the signature. It cannot be verified, so it is never delivered and never
+// rejected early; it is pruned when it reaches MaxAge.
+const QuarantineUnreleasableNoSignature = "no_signature_held"
+
+// quarantineReleaseSet is what releaseCollect found.
+type quarantineReleaseSet struct {
+	// Verified are messages whose signature verified under the pinned key,
+	// oldest first, with Body set. At most the limit passed in.
+	Verified []Message
+	// Rejected were held and failed verification; their files are removed.
+	Rejected []RejectedMessage
+	// Unreleasable are version-1 files of pinned senders.
+	Unreleasable []QuarantineUnreleasable
+	// Pending is how many held version-2 messages of pinned senders were not
+	// examined because Verified reached the limit.
+	Pending int
+}
+
+// releaseAddressedTo reports whether the reader self (a fully-qualified agent
+// id) may take held message m. The quarantine is shared by every identity in
+// the store, so a held message must only be released to an identity it was
+// addressed to (security gate, PLUGIN-58). The recipient list To is covered
+// by the signature, so a message that names recipients goes only to one of
+// them; a tampered list fails verification. A message with NO recipients (a
+// broadcast) cannot be signed or verified under signing format v1
+// (canonical.go), so it is let through only to be rejected by
+// verifyReceivedMessage, exactly as Read rejects one from a pinned sender; no
+// body of it is ever delivered.
+func releaseAddressedTo(m Message, self string) bool {
+	if self == "" {
+		return false
+	}
+	if len(m.To) == 0 {
+		return true
+	}
+	for _, to := range m.To {
+		if to == self {
+			return true
+		}
+	}
+	return false
+}
+
+// releaseCollect is step 1. self is the reading identity's fully-qualified
+// agent id; ring and ownBus are as for verifyReceivedMessage. Only messages
+// addressed to self are considered (releaseAddressedTo); the rest stay held
+// for the identity they were sent to. delivered names message ids already
+// delivered (the inbox seen-set): a held copy of one is removed without
+// delivery and logged. skip names ids to leave alone this time (the same id
+// was read from the bus in this call).
+func (q *QuarantineStore) releaseCollect(ring KeyRing, self, ownBus string, delivered, skip map[string]bool, limit int) (quarantineReleaseSet, error) {
+	const op = "quarantine release"
+	out := quarantineReleaseSet{Verified: []Message{}, Rejected: []RejectedMessage{}, Unreleasable: []QuarantineUnreleasable{}}
+	if ring == nil {
+		return out, nil
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	release, err := q.s.lockFile(quarantineLock)
+	if err != nil {
+		return out, err
+	}
+	defer release()
+
+	root, ok, err := q.rootDir(op, false)
+	if err != nil || !ok {
+		return out, err
+	}
+	senders, err := os.ReadDir(root)
+	if err != nil {
+		return out, wrapError(KindConfig, op, "cannot read "+root, "check the quarantine is readable", err)
+	}
+	type held struct {
+		m    QuarantinedMessage
+		path string
+	}
+	var cands []held
+	for _, sd := range senders {
+		sender := sd.Name()
+		if _, err := qualifyingBusID(sender); err != nil {
+			continue // reported by scanLocked on the next Put or Prune
+		}
+		sdir, ok, err := q.senderDir(op, root, sender, false)
+		if err != nil {
+			q.warn("type:"+filepath.Join(root, sender), "skipped %s while releasing: %v", filepath.Join(root, sender), err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		q.releaseSweepStale(sdir, sender)
+
+		if _, kerr := ring.MessagingKey(sender); kerr != nil {
+			if !errors.Is(kerr, ErrNoTrustedKey) {
+				// A damaged pin is an operator fault. Held messages are kept,
+				// not rejected, until it is repaired.
+				q.warn("key:"+sender, "not releasing held messages from %s: the pinned key cannot be used: %v", sender, kerr)
+			}
+			continue
+		}
+		msgs, err := q.listSender(op, sender)
+		if err != nil {
+			return out, err
+		}
+		for _, m := range msgs {
+			cands = append(cands, held{m: m, path: filepath.Join(sdir, m.MessageID+quarantineFileSuffix)})
+		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if !cands[i].m.ReceivedAt.Equal(cands[j].m.ReceivedAt) {
+			return cands[i].m.ReceivedAt.Before(cands[j].m.ReceivedAt)
+		}
+		if cands[i].m.Sender != cands[j].m.Sender {
+			return cands[i].m.Sender < cands[j].m.Sender
+		}
+		return cands[i].m.MessageID < cands[j].m.MessageID
+	})
+
+	touched := map[string]bool{}
+	for _, h := range cands {
+		m := h.m
+		switch {
+		case skip[m.MessageID]:
+			continue
+		case m.envelope == nil:
+			out.Unreleasable = append(out.Unreleasable, QuarantineUnreleasable{
+				Sender: m.Sender, MessageID: m.MessageID, ReceivedAt: m.ReceivedAt, Reason: QuarantineUnreleasableNoSignature,
+			})
+			q.warn("v1:"+h.path, "held message %s from %s CANNOT be released: it was quarantined without its signature (format version 1) and cannot be verified; it is not delivered and is pruned when it is %s old",
+				m.MessageID, m.Sender, q.lim.MaxAge)
+			continue
+		case !releaseAddressedTo(*m.envelope, self):
+			// Held for another identity in this store; it stays held.
+			continue
+		case delivered[m.MessageID]:
+			if err := os.Remove(h.path); err == nil || errors.Is(err, fs.ErrNotExist) {
+				touched[filepath.Dir(h.path)] = true
+				q.warn("", "removed held message %s from %s without delivering it: that message id was already delivered", m.MessageID, m.Sender)
+			}
+			continue
+		}
+		if len(out.Verified) >= limit {
+			out.Pending++
+			continue
+		}
+		msg := *m.envelope
+		msg.Body = m.Body
+		// The read path's field checks first (bounded, printable ids, a
+		// well-formed sent_at and bus path, the body against its size and
+		// hash): the file is local, but nothing about it is trusted.
+		var reason RejectionReason
+		var verr error
+		if verr = validateBatch(op, &Batch{Messages: []Message{msg}}); verr != nil {
+			reason = RejectedNotCanonical
+		} else {
+			reason, verr = verifyReceivedMessage(ring, ownBus, msg)
+		}
+		if reason == "" && verr == nil {
+			out.Verified = append(out.Verified, msg)
+			continue
+		}
+		if reason == RejectedNoTrustedKey || reason == RejectedMalformedKey {
+			// The pin went away or broke since the check above: keep it.
+			continue
+		}
+		if reason == "" {
+			reason = RejectedSignatureInvalid
+		}
+		if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return out, wrapError(KindConfig, op, "cannot remove "+h.path+" after it failed verification",
+				"check the quarantine is writable", err)
+		}
+		touched[filepath.Dir(h.path)] = true
+		detail := "verification failed"
+		if verr != nil {
+			detail = verr.Error()
+		}
+		q.warn("", "REJECTED held message %s from %s: it failed verification against the key now pinned for the sender (%s: %s); the body was discarded",
+			m.MessageID, m.Sender, reason, safeText(detail, maxRejectionDetail))
+		out.Rejected = append(out.Rejected, RejectedMessage{
+			MessageID: msg.MessageID, Seq: msg.Seq, From: msg.From, Reason: reason,
+			Detail: safeText("held in quarantine; failed verification against the key now pinned for the sender, body discarded: "+detail, maxRejectionDetail),
+		})
+	}
+	q.syncTouched(root, touched)
+	return out, nil
+}
+
+// releaseSweepStale removes .released files in sdir older than lockStaleAfter:
+// markers left by a process that died after step 2. Each is logged. A younger
+// one may belong to a release in progress in another process and is left.
+func (q *QuarantineStore) releaseSweepStale(sdir, sender string) {
+	files, err := os.ReadDir(sdir)
+	if err != nil {
+		return
+	}
+	now := q.now()
+	removed := false
+	for _, fe := range files {
+		name := fe.Name()
+		if !strings.HasSuffix(name, quarantineReleasedSuffix) {
+			continue
+		}
+		id := strings.TrimSuffix(name, quarantineReleasedSuffix)
+		if _, _, err := parseSignedMessageID(id); err != nil {
+			continue
+		}
+		path := filepath.Join(sdir, name)
+		fi, err := os.Lstat(path)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if now.Sub(fi.ModTime()) <= lockStaleAfter {
+			continue
+		}
+		if os.Remove(path) == nil {
+			removed = true
+			q.warn("", "held message %s from %s was marked released by a run that did not finish; it is NOT delivered again (at most once), and it may not have been delivered at all", id, sender)
+		}
+	}
+	if removed {
+		_ = syncDir(sdir)
+	}
+}
+
+// syncTouched fsyncs each touched sender directory and removes it when empty.
+func (q *QuarantineStore) syncTouched(root string, touched map[string]bool) {
+	for dir := range touched {
+		_ = syncDir(dir)
+		if os.Remove(dir) == nil {
+			_ = syncDir(root)
+		}
+	}
+}
+
+// releasePaths returns m's sender directory, held path and released path.
+func (q *QuarantineStore) releasePaths(m Message) (sdir, heldPath, markPath string, err error) {
+	if err := quarantineValidate("quarantine release", m.From, m.MessageID, true); err != nil {
+		return "", "", "", err
+	}
+	sdir = filepath.Join(q.s.dir, QuarantineDirName, m.From)
+	return sdir, filepath.Join(sdir, m.MessageID+quarantineFileSuffix), filepath.Join(sdir, m.MessageID+quarantineReleasedSuffix), nil
+}
+
+// releaseMark is step 2: the durable released marker, before the hand-off.
+// If any message cannot be marked (it was pruned since releaseCollect, or the
+// rename or fsync failed) every mark made here is undone and an error is
+// returned, so the caller delivers nothing.
+func (q *QuarantineStore) releaseMark(msgs []Message) error {
+	const op = "quarantine release"
+	if len(msgs) == 0 {
+		return nil
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	release, err := q.s.lockFile(quarantineLock)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	dirs := map[string]bool{}
+	var done []Message
+	fail := func(err error) error {
+		q.undoLocked(done)
+		return err
+	}
+	now := q.now()
+	for _, m := range msgs {
+		sdir, held, mark, err := q.releasePaths(m)
+		if err != nil {
+			return fail(err)
+		}
+		fi, err := os.Lstat(held)
+		if err != nil || !fi.Mode().IsRegular() {
+			return fail(wrapError(KindConfig, op, "held message "+m.MessageID+" from "+m.From+" is no longer in the quarantine; nothing was released",
+				"run the read again", err))
+		}
+		if err := os.Rename(held, mark); err != nil {
+			return fail(wrapError(KindConfig, op, "cannot mark held message "+m.MessageID+" as released; nothing was released",
+				"check the quarantine is writable", err))
+		}
+		done = append(done, m)
+		// The marker's age is what releaseSweepStale judges. Left at the
+		// receive time it would look stale at once, so a failure here undoes
+		// the whole mark.
+		if err := os.Chtimes(mark, now, now); err != nil {
+			return fail(wrapError(KindConfig, op, "cannot set the time of the released marker for "+m.MessageID+"; nothing was released",
+				"check the quarantine is writable", err))
+		}
+		dirs[sdir] = true
+	}
+	for dir := range dirs {
+		if err := syncDir(dir); err != nil {
+			return fail(wrapError(KindConfig, op, "cannot flush the released marker in "+dir+" to disk; nothing was released",
+				"check for a full or read-only filesystem", err))
+		}
+	}
+	return nil
+}
+
+// releaseFinish is step 3 after a successful hand-off: the markers go. A
+// marker that cannot be removed is logged; it is never delivered again.
+func (q *QuarantineStore) releaseFinish(msgs []Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	// Removing a marker needs no lock for correctness (no other step reads
+	// a .released file except the stale sweep, which removes it too); the
+	// lock only orders this with a concurrent prune of the same directory.
+	if release, err := q.s.lockFile(quarantineLock); err == nil {
+		defer release()
+	}
+	root := filepath.Join(q.s.dir, QuarantineDirName)
+	touched := map[string]bool{}
+	for _, m := range msgs {
+		sdir, _, mark, perr := q.releasePaths(m)
+		if perr != nil {
+			continue
+		}
+		if rerr := os.Remove(mark); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+			q.warn("", "delivered held message %s from %s but could not remove %s (%v); it is not delivered again", m.MessageID, m.From, mark, rerr)
+		}
+		touched[sdir] = true
+	}
+	q.syncTouched(root, touched)
+}
+
+// releaseUndo is step 3 after a FAILED hand-off: the markers are renamed back
+// so a later call delivers the messages.
+func (q *QuarantineStore) releaseUndo(msgs []Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	release, err := q.s.lockFile(quarantineLock)
+	if err != nil {
+		q.warn("", "could not return %d released message(s) to the quarantine after a failed hand-off (%v); they are not delivered again", len(msgs), err)
+		return
+	}
+	defer release()
+	q.undoLocked(msgs)
+}
+
+func (q *QuarantineStore) undoLocked(msgs []Message) {
+	dirs := map[string]bool{}
+	for _, m := range msgs {
+		sdir, held, mark, err := q.releasePaths(m)
+		if err != nil {
+			continue
+		}
+		if _, lerr := os.Lstat(held); lerr == nil {
+			q.warn("", "could not return held message %s from %s to the quarantine: %s exists; it is not delivered again", m.MessageID, m.From, held)
+			continue
+		}
+		if rerr := os.Rename(mark, held); rerr != nil {
+			q.warn("", "could not return held message %s from %s to the quarantine (%v); it is not delivered again", m.MessageID, m.From, rerr)
+			continue
+		}
+		// releaseMark set the mtime to the mark time; put back the receive
+		// time, which is the prune order and the age bound.
+		if back, rerr := q.readEntry(held, m.From, m.MessageID); rerr == nil && !back.ReceivedAt.IsZero() {
+			_ = os.Chtimes(held, back.ReceivedAt, back.ReceivedAt)
+		}
+		dirs[sdir] = true
+	}
+	for dir := range dirs {
+		_ = syncDir(dir)
+	}
 }

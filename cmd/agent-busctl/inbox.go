@@ -179,8 +179,31 @@ OUTPUT
                 then fails, an ok:false error object follows on stdout and
                 the next run prints the same messages.
     peek        true under --peek
+    released    messages released from the quarantine (see RELEASE FROM
+                QUARANTINE), each in the record shape of messages plus
+                released_from_quarantine: true and verified: true
+    quarantine_unreleasable  held messages from a trusted sender that
+                can never be released (sender, message_id, received_at,
+                reason "no_signature_held")
+    release_pending  held messages from trusted senders left for the
+                next run by --limit
 
-  ` + "`unread > 0`" + ` or ` + "`more`" + ` means another run returns more.
+  ` + "`unread > 0`" + `, ` + "`more`" + ` or ` + "`release_pending > 0`" + ` means another run returns more.
+
+RELEASE FROM QUARANTINE
+  A read without --peek, and the UserPromptSubmit hook when it may deliver
+  bodies, also release held messages from every sender that now has a
+  pinned key (` + "`agent-busctl trust add`" + `). Each is verified again
+  against that key. One that verifies is printed under "released", once:
+  it is marked released on disk before it is printed and never printed
+  again, even if the run dies. A run that dies between the mark and the
+  print loses that message and a later run logs it on stderr. If writing
+  the output fails, the message goes back to the quarantine. One that fails
+  verification is listed under "rejected" and its body is discarded. A
+  message held without its signature (by an older client) is listed under
+  quarantine_unreleasable on every run until it expires (7 days). A removed
+  pin releases nothing. --peek, --wake-read, the Stop hook, SessionStart
+  and a metadata-only UserPromptSubmit release nothing.
 
   Every printed message's signature verified against the key pinned for its
   sender. That proves the sender only as far as the pin does: a key pinned
@@ -215,6 +238,21 @@ type inboxDoc struct {
 	More             bool                      `json:"more"`
 	Cursor           string                    `json:"cursor"`
 	Peek             bool                      `json:"peek"`
+
+	// Released, QuarantineUnreleasable and ReleasePending are PLUGIN-58's
+	// release from quarantine.
+	Released               []releasedRecord                `json:"released"`
+	QuarantineUnreleasable []client.QuarantineUnreleasable `json:"quarantine_unreleasable"`
+	ReleasePending         int                             `json:"release_pending"`
+}
+
+// releasedRecord is one message released from the quarantine: the record
+// shape of `watch`, plus two labels. Both are always true; they are there so a
+// consumer that reads one record without its list can tell where it came from.
+type releasedRecord struct {
+	watchRecord
+	ReleasedFromQuarantine bool `json:"released_from_quarantine"`
+	Verified               bool `json:"verified"`
 }
 
 func runInbox(ctx context.Context, env *cliEnv, args []string) error {
@@ -283,8 +321,11 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 	_, ierr := c.Inbox(ctx, client.InboxOptions{
 		Limit: *limit,
 		Peek:  *peek,
+		// A peek moves nothing, so it releases nothing (PLUGIN-58).
+		ReleaseQuarantine: !*peek,
 		Deliver: func(r client.InboxResult) error {
-			if len(r.Messages) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0 && len(r.QuarantinePruned) == 0 {
+			if len(r.Messages) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0 && len(r.QuarantinePruned) == 0 &&
+				len(r.Released) == 0 && len(r.QuarantineUnreleasable) == 0 {
 				// Nothing to print. The exit-8 result is rendered after
 				// the commit, which only moves the cursor past duplicates.
 				empty = true
@@ -539,10 +580,24 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 		for _, m := range r.Messages {
 			doc.Messages = append(doc.Messages, newWatchRecord(m))
 		}
+		doc.Released = make([]releasedRecord, 0, len(r.Released))
+		for _, m := range r.Released {
+			doc.Released = append(doc.Released, releasedRecord{watchRecord: newWatchRecord(m), ReleasedFromQuarantine: true, Verified: true})
+		}
+		doc.QuarantineUnreleasable = r.QuarantineUnreleasable
+		if doc.QuarantineUnreleasable == nil {
+			doc.QuarantineUnreleasable = []client.QuarantineUnreleasable{}
+		}
+		doc.ReleasePending = r.ReleasePending
 		return env.out.Emit(doc, nil)
 	}
 
 	var buf bytes.Buffer
+	for _, m := range r.Released {
+		fmt.Fprintf(&buf, "released from quarantine: the signature verified against the key now pinned for %s\n",
+			client.TerminalSafe(m.From, false))
+		writeHumanMessage(&buf, m)
+	}
 	for _, m := range r.Messages {
 		writeHumanMessage(&buf, m)
 	}
@@ -568,7 +623,18 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 			client.TerminalSafe(p.Sender, false),
 			client.TerminalSafe(p.Reason, false))
 	}
+	for _, u := range r.QuarantineUnreleasable {
+		fmt.Fprintf(&buf, "quarantine cannot release %s from %s: it was held without its signature and cannot be verified; it is not delivered and is discarded when it expires\n",
+			client.TerminalSafe(u.MessageID, false),
+			client.TerminalSafe(u.Sender, false))
+	}
 	fmt.Fprintf(&buf, "inbox: %d message(s)", len(r.Messages))
+	if len(r.Released) > 0 {
+		fmt.Fprintf(&buf, ", %d released from quarantine", len(r.Released))
+	}
+	if r.ReleasePending > 0 {
+		fmt.Fprintf(&buf, ", %d more held message(s) from trusted senders to release", r.ReleasePending)
+	}
 	if len(r.Rejected) > 0 {
 		fmt.Fprintf(&buf, ", %d rejected on read", len(r.Rejected))
 	}
@@ -578,7 +644,7 @@ func writeInbox(env *cliEnv, r client.InboxResult) error {
 	if r.Duplicates > 0 {
 		fmt.Fprintf(&buf, ", %d duplicate(s) not shown", r.Duplicates)
 	}
-	if r.Unread > 0 || r.More {
+	if r.Unread > 0 || r.More || r.ReleasePending > 0 {
 		buf.WriteString("; more waiting, run `agent-busctl inbox` again")
 	}
 	if r.Peek {
@@ -1102,6 +1168,12 @@ func (h *inboxHook) prompt(ctx context.Context) {
 		// lock makes the second one read the cursor and seen list the first
 		// committed, so a message reaches one session, not both.
 		Exclusive: true,
+		// Bodies may be shown here (a permission mode that prompts), so held
+		// messages from a sender trusted since are released into the same
+		// framed block (PLUGIN-58). Admit gets them first; the renderer's
+		// caps apply to them as to any message, and what it does not admit
+		// stays held.
+		ReleaseQuarantine: true,
 		// The renderer runs here, before Deliver and the cursor save, so the
 		// cursor commits for exactly the messages the block carries. Spill
 		// files are written here too.
@@ -1128,7 +1200,7 @@ func (h *inboxHook) prompt(ctx context.Context) {
 				// Not delivered, so the body is not lost: the cursor stays
 				// and the next prompt tries again.
 				return fmt.Errorf("could not save an over-long message body to a file: %w", spillErr)
-			case len(r.Messages) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0:
+			case len(r.Messages) == 0 && len(r.Released) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0 && len(r.QuarantineUnreleasable) == 0:
 				return nil
 			}
 			return h.emit(hc.Text, hookDeliveryNotice(r, hc))
@@ -1215,7 +1287,7 @@ func hookUnreadCount(n int, more bool) string {
 func hookDeliveryNotice(r client.InboxResult, hc client.HookContext) string {
 	var b strings.Builder
 	b.WriteString("agent-bus: ")
-	switch n := len(r.Messages); n {
+	switch n := len(r.Messages) + len(r.Released); n {
 	case 0:
 		b.WriteString("no messages delivered")
 	case 1:
@@ -1237,8 +1309,14 @@ func hookDeliveryNotice(r client.InboxResult, hc client.HookContext) string {
 	if k := len(hc.SpillErrors); k > 0 {
 		b.WriteString("; " + strconv.Itoa(k) + " long body(ies) not shown")
 	}
+	if k := len(r.Released); k > 0 {
+		b.WriteString("; " + strconv.Itoa(k) + " of them released from quarantine (the sender was trusted and the signature verified)")
+	}
 	if k := len(r.Rejected); k > 0 {
 		b.WriteString("; " + strconv.Itoa(k) + " rejected on read")
+	}
+	if k := len(r.QuarantineUnreleasable); k > 0 {
+		b.WriteString("; " + strconv.Itoa(k) + " held message(s) cannot be released (held without a signature; run `agent-busctl inbox`)")
 	}
 	if k := len(r.Quarantined); k > 0 {
 		// A count only: the sender ids of unverified messages are not put in

@@ -2435,7 +2435,7 @@ sender on ANOTHER bus (`trust add` refuses a cross-bus id), so a relayed message
 verified but, from the CLI, can only be quarantined; an embedder can pin through
 `Client.TrustPeer` or `DirKeyRing.PinIfAbsent`. Peek reads (`inbox --peek`, `--wake-read`, hook
 peeks, `watch --signal`) still write quarantine files; this is idempotent (same id and body is
-`already_held`).
+`already_held`). CORRECTION (`PLUGIN-58`, 2026-11-16): `inbox` now releases held messages once their sender is pinned (see `inbox`, "Releasing held messages"); `watch` still does not.
 
 **When `text` is omitted.** `text` is the body verbatim, or it is absent — it is never rewritten.
 It is **omitted** when the body contains any of: invalid UTF-8; a C0 control other than tab and
@@ -2772,9 +2772,16 @@ write fails or the cursor cannot be stored, the next run prints the same message
   present, `[]` when none. A run that read only quarantined or rejected messages exits `0`, not `8`.
 - `quarantine_pruned` — held messages the quarantine discarded: `sender`, `message_id`,
   `received_at`, `reason`. Always present, `[]` when none.
+- `released` — (`PLUGIN-58`) held messages released because their sender is now pinned and the
+  signature verified: each has the keys of a `messages` entry plus `released_from_quarantine: true` and
+  `verified: true`. Always present, `[]` when none. Each is printed once.
+- `quarantine_unreleasable` — held messages from a now-trusted sender that can never be delivered:
+  `sender`, `message_id`, `received_at`, `reason` (`"no_signature_held"`). They were held without a
+  signature by an older client and are discarded when they expire. Always present, `[]` when none.
+- `release_pending` — held messages from trusted senders left for the next run by `--limit`.
 - `duplicates` — messages read again and not printed (see the seen list below).
 - `unread` — messages read but over `--limit`; they stay unread.
-- `more` — the bus has more beyond what was read. `unread > 0` or `more: true` means another run
+- `more` — the bus has more beyond what was read. `unread > 0`, `more: true` or `release_pending > 0` means another run
   returns something.
 - `cursor` — the stored position after this run (`""` is the start of the retained window). It is
   unchanged under `--peek`. If the cursor then fails to be stored, a second object (the `ok:false`
@@ -2801,7 +2808,9 @@ a pin is only as good as the approval behind it. Messages that did not verify ar
 `quarantined`, never in `messages`. The human output prints `quarantined <id> from <sender>, N bytes:
 no key is pinned for this sender` lines and the summary adds `, N quarantined (...)`.
 
-Exit codes: `0` printed messages or notices (rejected, quarantined); `1` internal error; `2` bad usage; `3` no usable
+**Releasing held messages (`PLUGIN-58`).** After your user pins a sender with `agent-busctl trust add <sender> --fingerprint <hex>`, the next `agent-busctl inbox` (without `--peek`) prints the messages held from that sender under `released`, once. Each was verified again against the new pin. If verification fails, the message is under `rejected` and its body is discarded. `quarantine_unreleasable` entries can never be delivered. `--peek`, `--wake-read` and `watch` release nothing. Never run `trust add` yourself: approving a key is the user's decision, and the store guard refuses a model-run `trust add`.
+
+Exit codes: `0` printed messages or notices (rejected, quarantined, released); `1` internal error; `2` bad usage; `3` no usable
 identity; `4` credential rejected; `5` bus unreachable; `6` the bus reported an error of its own;
 `7` the bus refused the request; `8` the inbox is empty; `9` the bus has no route for this request
 (it is older than this client).
@@ -2930,6 +2939,7 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
 - **Quarantine count.** When messages from senders with no pinned key were held, the
   `UserPromptSubmit` `systemMessage` adds `; N held in quarantine (sender has no pinned key; run
   agent-busctl inbox to see them)`. It is a count only, with no sender ids.
+- **Release (`PLUGIN-58`).** In a permission mode that delivers bodies, the hook also releases held messages from senders pinned since, into the same framed block, and the `systemMessage` adds `; N of them released from quarantine (...)` and `; N held message(s) cannot be released (...)`. In a metadata-only mode it releases nothing.
 - It implies `--persist-session` and bounds its network calls to 3s.
 
 ## Choosing who can wake you: `agent-busctl wake-senders` (PLUGIN-44)
