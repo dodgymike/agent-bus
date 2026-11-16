@@ -5,14 +5,14 @@
 | Public id | `fdd43fce-9756-42af-a792-2e77c3c4fee5` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-08T11:40:49.372356+00:00 |
-| Updated | 2026-11-08T11:40:49.372356+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:40:47.980047+00:00 |
+| Completed | 2026-11-15T23:40:47.980031+00:00 |
 
 ## Proof command
 

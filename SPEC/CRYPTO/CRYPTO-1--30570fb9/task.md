@@ -67,7 +67,6 @@ OUT OF SCOPE: writing any of the implementation. CRYPTO-2..CRYPTO-12 carry that.
 - **blocks** [CRYPTO-12](../CRYPTO-12--eb1827ff/task.md)
 - **blocks** [CRYPTO-2](../CRYPTO-2--0ad37da2/task.md)
 - **blocks** [CRYPTO-3](../CRYPTO-3--dd1066af/task.md)
-- **blocks** [CRYPTO-4](../CRYPTO-4--13f3947e/task.md)
 - **blocks** [CRYPTO-5](../CRYPTO-5--9f3f8065/task.md)
 - **blocks** [CRYPTO-6](../CRYPTO-6--260e6003/task.md)
 - **blocks** [CRYPTO-7](../CRYPTO-7--f90d7889/task.md)

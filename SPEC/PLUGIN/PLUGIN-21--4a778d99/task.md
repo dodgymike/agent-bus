@@ -5,19 +5,19 @@
 | Public id | `4a778d99-8664-4dde-8f87-d5045f9f1285` |
 | Key | PLUGIN-21 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:57.321603+00:00 |
-| Updated | 2026-11-02T07:40:57.321603+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T11:02:40.525216+00:00 |
+| Completed | 2026-11-16T11:02:40.525198+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/doc-check.sh section README.md '<install heading>' '<needle>'
+bash scripts/doc-check.sh section README.md 'Install the Claude Code plugin' 'claude plugin install agent-bus@agent-bus'
 ```
 
 ## Description
@@ -56,6 +56,15 @@ Deps: all Wave 2 tasks (PLUGIN-2, inbox --hook-context, W1-*, W2-B..W2-F).
 
 
 - [PLUGIN-2](../PLUGIN-2--d2e70c97/task.md) — PLUGIN-2: Plan W2-A (narrowed): agent-busctl inbox subcommand \[--json\] \[--peek\] \[--limit… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [d2566ffa-1895-4509-8bef-2b092e9bd237](../PLUGIN-74-MEDIUM-hook-delivers-peer-message-bodies-into--d2566ffa/task.md) — PLUGIN-74 \[MEDIUM\]: hook delivers peer message bodies into every prompt regardless of per… (done)
 
 ---
 

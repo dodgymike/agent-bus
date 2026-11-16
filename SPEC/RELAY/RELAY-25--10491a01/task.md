@@ -95,7 +95,7 @@ three-host run over actual SSH tunnels; the loopback smoke does not substitute f
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (done)
 - [AGENTIF-10](../../AGENTIF/AGENTIF-10--1e837ac9/task.md) — AGENTIF-10: bus-serve pidfile process identity and PID-reuse-safe final stop (todo)
 - [CLI-11](../../UNASSIGNED/CLI-11--bf966c07/task.md) — CLI-11: export the bus signing public key from the operator CLI (done)
 - [CLI-6](../../CLI/CLI-6--47001cb4/task.md) — CLI-6: log -- read the append-only audit log (metadata only; also absorbs the WAL-dumper… (in_progress)

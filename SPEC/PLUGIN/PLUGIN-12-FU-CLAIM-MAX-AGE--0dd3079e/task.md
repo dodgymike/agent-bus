@@ -5,20 +5,24 @@
 | Public id | `0dd3079e-5b1e-4429-a1d4-2daa8967bfcf` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | PLUGIN |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T20:10:33.647824+00:00 |
-| Updated | 2026-11-02T20:10:33.647824+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:04:00.468986+00:00 |
+| Completed | 2026-11-15T23:04:00.468970+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestSessionClaim" ./client
 ```
+
+## Status note
+
+code complete in worktree, awaiting gates and commit
 
 ## Description
 
@@ -31,6 +35,7 @@ client/sessionclaim.go treats a claim as live while its pid is alive, so a reuse
 > task's own field.
 
 
+- **follow-up of** [PLUGIN-46](../PLUGIN-46--10caf679/task.md)
 - **relates to** [PLUGIN-12](../PLUGIN-12--ff4b2692/task.md)
 
 ## Referenced in description (derived, not authoritative)

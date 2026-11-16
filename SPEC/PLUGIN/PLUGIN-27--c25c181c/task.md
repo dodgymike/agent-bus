@@ -5,20 +5,24 @@
 | Public id | `c25c181c-d855-4794-966e-9c8750f3ecc2` |
 | Key | PLUGIN-27 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:41:04.422226+00:00 |
-| Updated | 2026-11-02T07:41:04.422226+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T08:09:53.111034+00:00 |
+| Completed | 2026-11-16T08:09:53.111018+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestStoreReadGuard$" ./tests/plugin
 ```
+
+## Status note
+
+feature-runner implementing in worktree agent-a95ca0945a3cb5e11
 
 ## Description
 
@@ -36,6 +40,15 @@ Deps: W0-A.
 
 
 - **blocked by** [PLUGIN-9](../PLUGIN-9--46837360/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-68](../PLUGIN-68--69d409e5/task.md) — PLUGIN-68: user-only skill /agent-bus:trust &lt;id&gt; (done)
 
 ---
 

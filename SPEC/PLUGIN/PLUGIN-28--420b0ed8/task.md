@@ -5,20 +5,24 @@
 | Public id | `420b0ed8-1c1d-47c3-9a8e-4bf9e6292cbc` |
 | Key | PLUGIN-28 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:41:05.558221+00:00 |
-| Updated | 2026-11-02T07:41:05.558221+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T22:56:16.658370+00:00 |
+| Completed | 2026-11-15T22:56:16.658354+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestInboxHookContextNeverExitsNonZero$" ./cmd/agent-busctl
 ```
+
+## Status note
+
+PLUGIN-28 in progress: inbox --hook-context; implementation underway in worktree agent-a1fb5a7239616e5d3
 
 ## Description
 
@@ -45,6 +49,8 @@ Deps: PLUGIN-2, W1-B, W1-C.
 - **blocks** [PLUGIN-21](../PLUGIN-21--4a778d99/task.md)
 - **blocks** [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md)
 - **blocks** [PLUGIN-25](../PLUGIN-25--0a0b057b/task.md)
+- **follow-up of** [PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS](../PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS--50fc5f45/task.md)
+- **relates to** [PLUGIN-44](../PLUGIN-44--6050cf45/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -54,6 +60,17 @@ Deps: PLUGIN-2, W1-B, W1-C.
 
 
 - [PLUGIN-2](../PLUGIN-2--d2e70c97/task.md) — PLUGIN-2: Plan W2-A (narrowed): agent-busctl inbox subcommand \[--json\] \[--peek\] \[--limit… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-25](../PLUGIN-25--0a0b057b/task.md) — PLUGIN-25: Plan W4-C: Phase 2: sender allowlist for wake (done)
+- [PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS](../PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS--50fc5f45/task.md) — PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS: two Claude Code sessions on one project identity b… (done)
+- [PLUGIN-44](../PLUGIN-44--6050cf45/task.md) — PLUGIN-44: sender allowlist CLI subcommands and AGENT_PROTOCOL entry (PLUGIN-25 CLI half) (done)
 
 ---
 

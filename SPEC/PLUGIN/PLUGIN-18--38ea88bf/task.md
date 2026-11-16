@@ -5,20 +5,24 @@
 | Public id | `38ea88bf-067d-4689-b61d-c030cd2b6b21` |
 | Key | PLUGIN-18 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:53.398351+00:00 |
-| Updated | 2026-11-02T07:40:53.398351+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:34:13.785486+00:00 |
+| Completed | 2026-11-15T23:34:13.785468+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestHookHarnessSmoke$" ./tests/plugin
 ```
+
+## Status note
+
+feature-runner implementing tests/plugin/harness_test.go hook fixture harness
 
 ## Description
 

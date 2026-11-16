@@ -5,19 +5,19 @@
 | Public id | `72e04349-1e3f-45ab-8682-c15b613ed1ed` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-08T11:40:49.832340+00:00 |
-| Updated | 2026-11-08T11:40:49.832340+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:36:13.220138+00:00 |
+| Completed | 2026-11-15T23:36:13.220122+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/doc-check.sh section AGENT_PROTOCOL.md "project-scope" "bind-mount"
+bash scripts/doc-check.sh section AGENT_PROTOCOL.md 'Global `agent-busctl` flags' 'bind-mount aliases'
 ```
 
 ## Description

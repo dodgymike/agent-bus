@@ -60,7 +60,7 @@ Define/version canonical manifest: server-minted transfer ID, sender/recipients,
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (done)
 - [ART-14](../ART-14--46b4219e/task.md) — ART-14: Git patch and bundle adapters with verification-only apply flow (done)
 
 ---

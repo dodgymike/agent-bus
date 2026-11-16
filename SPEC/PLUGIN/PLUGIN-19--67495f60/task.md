@@ -5,20 +5,24 @@
 | Public id | `67495f60-da01-48ab-bb8d-58b067041e71` |
 | Key | PLUGIN-19 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:54.658580+00:00 |
-| Updated | 2026-11-02T07:40:54.658580+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T06:53:12.919677+00:00 |
+| Completed | 2026-11-16T06:53:12.919659+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestPluginE2E" ./tests/plugin
 ```
+
+## Status note
+
+feature-runner: writing tests/plugin/e2e_test.go (end-to-end hook tests)
 
 ## Description
 
@@ -40,6 +44,7 @@ Deps: PLUGIN-2, inbox --hook-context task, W2-B, W2-E.
 - **blocked by** [PLUGIN-2](../PLUGIN-2--d2e70c97/task.md)
 - **blocked by** [PLUGIN-28](../PLUGIN-28--420b0ed8/task.md)
 - **blocks** [PLUGIN-20](../PLUGIN-20--46fc371b/task.md)
+- **relates to** [PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS](../PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS--50fc5f45/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -49,6 +54,15 @@ Deps: PLUGIN-2, inbox --hook-context task, W2-B, W2-E.
 
 
 - [PLUGIN-2](../PLUGIN-2--d2e70c97/task.md) — PLUGIN-2: Plan W2-A (narrowed): agent-busctl inbox subcommand \[--json\] \[--peek\] \[--limit… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS](../PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS--50fc5f45/task.md) — PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS: two Claude Code sessions on one project identity b… (done)
 
 ---
 

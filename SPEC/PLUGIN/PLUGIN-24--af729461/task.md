@@ -5,14 +5,14 @@
 | Public id | `af729461-e462-4a5e-88f4-a56187151230` |
 | Key | PLUGIN-24 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:41:00.942085+00:00 |
-| Updated | 2026-11-02T07:41:00.942085+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T21:49:18.260897+00:00 |
+| Completed | 2026-11-15T21:49:18.260882+00:00 |
 
 ## Proof command
 
@@ -37,6 +37,15 @@ Deps: W0-A.
 
 
 - **blocked by** [PLUGIN-9](../PLUGIN-9--46837360/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-48](../PLUGIN-48--fa4741b8/task.md) — PLUGIN-48: client: intermittent \`go test -race ./client\` failure under high load (flaky t… (todo)
 
 ---
 

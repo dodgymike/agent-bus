@@ -60,7 +60,7 @@ SPLIT 2026-10-01 per the operator's ART-1 Q1 ruling ('Inline now, chunked later'
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (todo)
+- [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) — SIGN: recipients verify message signatures on receive (wait/history/conversation), refusi… (done)
 - [ART-20](../ART-20--cbc4bc76/task.md) — ART-20: Chunked/resumable artifact acceptance -- partition, restart, multi-hop (Phase 2 s… (deferred)
 - [ART-24](../ART-24--9dd6f5a7/task.md) — ART-24: Artifact status/watch/list/download CLI observability (split from ART-15) (deferred)
 - [DOCS-31](../../DOCS/DOCS-31--24c1a931/task.md) — DOCS-31: name the artifact-oversize exit code, fix the exit-6 'survived retries' claim, a… (todo)

@@ -5,20 +5,24 @@
 | Public id | `144d50a0-71e3-4238-baa6-0d9c9d3de1c9` |
 | Key | PLUGIN-23 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:59.821843+00:00 |
-| Updated | 2026-11-02T07:40:59.821843+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T06:51:05.936638+00:00 |
+| Completed | 2026-11-16T06:51:05.936619+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestWatchSignalNoBodyNoCursor$" ./cmd/agent-busctl
 ```
+
+## Status note
+
+feature-runner implementing watch --signal + plugin monitor
 
 ## Description
 
@@ -36,6 +40,17 @@ Deps: W0-A (and decision D2).
 
 
 - **blocked by** [PLUGIN-9](../PLUGIN-9--46837360/task.md)
+- **follow-up** [PLUGIN-71](../PLUGIN-71--89db2a42/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-44](../PLUGIN-44--6050cf45/task.md) — PLUGIN-44: sender allowlist CLI subcommands and AGENT_PROTOCOL entry (PLUGIN-25 CLI half) (done)
+- [PLUGIN-71](../PLUGIN-71--89db2a42/task.md) — PLUGIN-71: plugin monitor command is shell text; quote-breaking project paths (done)
 
 ---
 

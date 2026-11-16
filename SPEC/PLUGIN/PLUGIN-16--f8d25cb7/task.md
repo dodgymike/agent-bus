@@ -5,14 +5,14 @@
 | Public id | `f8d25cb7-9d28-47f2-ba60-e6c70eb1c190` |
 | Key | PLUGIN-16 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:45.688334+00:00 |
-| Updated | 2026-11-02T07:40:45.688334+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:30:56.769722+00:00 |
+| Completed | 2026-11-15T23:30:56.769705+00:00 |
 
 ## Proof command
 
@@ -20,10 +20,14 @@
 go test -race -run "^TestPluginUserSkills$" ./tests/plugin
 ```
 
+## Status note
+
+feature-runner implementing user skills join/send/inbox in worktree agent-ab1e951a9570e0a88
+
 ## Description
 
-What: disable-model-invocation: true. Join takes an invite path or stdin, runs enrol with --project-scope, runs whoami --verify, reports the id. It never echoes the invite and never accepts one as an argument.
-Acceptance: frontmatter test; send grants only Bash(agent-busctl send *); no skill mentions agent-bus operator, broadcast, curl.
+What: disable-model-invocation: true. Join takes an invite file PATH only, runs enrol with --project-scope, runs whoami --verify, reports the id. It never echoes the invite and never accepts one as an argument. Stdin (`--invite-file -`) is not supported: the Bash tool has no terminal for the user to type into, and piping invite text in would put it on a command line; a path gives the same result (reviewer gate, 2026-11-15).
+Acceptance: frontmatter test; no skill has allowed-tools; send keeps the Bash permission prompt (orchestrator decision 2026-11-15, DECISIONS.md PLUGIN-16 item 3; deviates from plan W2-C; the restricted send form is follow-up PLUGIN-47); no skill mentions agent-bus operator, broadcast, curl.
 Files: plugins/agent-bus/skills/{join,send,inbox}/SKILL.md, tests/plugin/userskills_test.go.
 Invariants: 3, 7.
 Proof: go test -race -run "^TestPluginUserSkills$" ./tests/plugin (must be RED first; run through scripts/proof-check.sh).
@@ -41,6 +45,27 @@ Deps: W1-H, W1-C.
 - **blocks** [PLUGIN-20](../PLUGIN-20--46fc371b/task.md)
 - **blocks** [PLUGIN-21](../PLUGIN-21--4a778d99/task.md)
 - **blocks** [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md)
+- **blocks** [PLUGIN-68](../PLUGIN-68--69d409e5/task.md)
+- **follow-up of** [PLUGIN-47](../PLUGIN-47--960260ab/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-47](../PLUGIN-47--960260ab/task.md) — PLUGIN-47: restricted agent-busctl send form that a permission rule can pin (todo)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-47](../PLUGIN-47--960260ab/task.md) — PLUGIN-47: restricted agent-busctl send form that a permission rule can pin (todo)
+- [PLUGIN-68](../PLUGIN-68--69d409e5/task.md) — PLUGIN-68: user-only skill /agent-bus:trust &lt;id&gt; (done)
 
 ---
 

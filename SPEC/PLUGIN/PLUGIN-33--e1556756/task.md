@@ -5,19 +5,19 @@
 | Public id | `e1556756-5995-40ff-8683-876e24414354` |
 | Key | PLUGIN-33 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T08:21:11.230547+00:00 |
-| Updated | 2026-11-02T08:21:11.230547+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T06:58:50.829799+00:00 |
+| Completed | 2026-11-16T06:58:50.829780+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/doc-check.sh section AGENT_PROTOCOL.md '<section heading containing the exit-code table>' '<needle for corrected row 8>'  # PLACEHOLDER: choose needle and heading when text is written
+bash scripts/doc-check.sh section AGENT_PROTOCOL.md '## Exit codes' 'unless it never completed a poll'
 ```
 
 ## Description

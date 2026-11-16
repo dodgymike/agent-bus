@@ -5,14 +5,14 @@
 | Public id | `e52dc127-3e08-48c8-9ee6-9ce0e30a2618` |
 | Key | PLUGIN-30 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T08:15:30.420585+00:00 |
-| Updated | 2026-11-02T08:15:30.420585+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T07:02:03.863085+00:00 |
+| Completed | 2026-11-16T07:02:03.863068+00:00 |
 
 ## Proof command
 

@@ -50,7 +50,7 @@ Follow-up from PLUGIN-4. CreateConversation (client/conversation.go:135-143) and
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-29](../PLUGIN-29--aa49b83b/task.md) — PLUGIN-29: client: wrap conversation create/membership refusals in writeFailed so the ide… (todo)
+- [PLUGIN-29](../PLUGIN-29--aa49b83b/task.md) — PLUGIN-29: client: wrap conversation create/membership refusals in writeFailed so the ide… (done)
 
 ---
 

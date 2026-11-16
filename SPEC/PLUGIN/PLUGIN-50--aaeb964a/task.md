@@ -1,0 +1,77 @@
+# PLUGIN-50: DECISIONS.md: record the sender-trust user consent
+
+| Field | Value |
+| --- | --- |
+| Public id | `aaeb964a-8186-442c-abb1-e17f0834bf9f` |
+| Key | PLUGIN-50 |
+| Epic | [PLUGIN](../epic.md) |
+| Status | done |
+| Priority | P1 |
+| Component | docs |
+| Section | backlog |
+| Tags | — |
+| Created | 2026-11-15T23:09:55.844076+00:00 |
+| Updated | 2026-11-16T07:08:27.932224+00:00 |
+| Completed | 2026-11-16T07:08:27.932207+00:00 |
+
+## Proof command
+
+```sh
+bash scripts/doc-check.sh section DECISIONS.md '2026-11-15 — Sender trust: quarantine unknown senders, user-approved TOFU for peer messaging keys' 'held in a local 0600 quarantine' 'does NOT touch invariant 11'
+```
+
+## Status note
+
+documentation in progress, worktree agent-a736af02c77fc171f
+
+## Description
+
+PLUGIN-50 (plan label) of the sender-trust round, plan by planner 2026-11-15.
+
+DECISIONS.md: record the sender-trust user consent. P1, docs. Files: DECISIONS.md, AGENT_LOG.md. Content: decisions (a) and (b) verbatim; the inv-9/inv-11 non-engagement paragraph above; fingerprint format (lowercase hex SHA-256 of the raw 32-byte key); `trust add` refuses to replace a DIFFERENT pinned key (user runs `trust remove` first), so a key change is never re-pinned by one command; the no-TOFU text in client/keyring.go and the SIGN-6 DECISIONS entry ("no TOFU, no trust the key the bus handed over") is superseded for peer messaging keys only. Heading: "## 2026-11-15 — Sender trust: quarantine unknown senders, user-approved TOFU for peer messaging keys". Invariants: 9, 11, 3, 10. Deps: none. Proof: bash scripts/doc-check.sh section DECISIONS.md '2026-11-15 — Sender trust: quarantine unknown senders, user-approved TOFU for peer messaging keys' 'held in a local 0600 quarantine' 'does NOT touch invariant 11'  (RED today: heading absent).
+
+Proof must be observed RED (FAIL or VACUOUS) before the fix and run through scripts/proof-check.sh.
+
+WHY THIS DOES NOT ENGAGE INVARIANT 9 (read in full). No cipher, hash, MAC, KDF, signature scheme, padding, nonce or construction is added. Verification is the existing verifySignedMessage (client/canonical.go:571), which calls crypto/ed25519.Verify after its length checks; this round only adds CALLERS of that seam. The messaging-key fingerprint is lowercase hex of crypto/sha256 over the raw 32-byte public key -- the same convention BusFingerprint already uses (client/pin.go: BusFingerprintSize = sha256.Size, String() = hex) -- used only for human comparison, never as a key or MAC. Bundle attestation is CRYPTO-4's scope and already specified there as crypto/ed25519.
+
+WHY THIS DOES NOT ENGAGE INVARIANT 11 (read in full). No change to crypto/tls config, client/pin.go, client/pinset.go or client/guard_test.go. The bus certificate stays pinned from the invite fingerprint with no TOFU. The TOFU consented in (b) is an application-layer trust store for PEER MESSAGING keys (client/keyring.go trusted-keys/), fetched over the already-pinned mTLS channel and pinned only after the user approves a fingerprint.
+
+One commit.
+
+## Relations (authoritative)
+
+> Authoritative, from the Spec Server's relations resource. `blocks` is inert
+> metadata — it never changes a task's status, so the status shown is always the
+> task's own field.
+
+
+- **blocks** [PLUGIN-52](../PLUGIN-52--c399125b/task.md)
+- **blocks** [PLUGIN-54](../PLUGIN-54--7d3740cc/task.md)
+- **blocks** [PLUGIN-62](../PLUGIN-62--feb6590b/task.md)
+- **relates to** [37d8fd74-5338-4c0c-8ab3-936832336e62](../../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CRYPTO-4](../../CRYPTO/CRYPTO-4--13f3947e/task.md) — CRYPTO-4: Key-distribution endpoint -- server-attested messaging key bundles (done)
+- [SIGN-6](../../SIGN/SIGN-6--c9e4aea1/task.md) — SIGN-6: A signature is MANDATORY on the wire -- ingest policy and fail-closed handling of… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [CRYPTO-4](../../CRYPTO/CRYPTO-4--13f3947e/task.md) — CRYPTO-4: Key-distribution endpoint -- server-attested messaging key bundles (done)
+- [PLUGIN-52](../PLUGIN-52--c399125b/task.md) — PLUGIN-52: client: quarantine store for bodies from senders with no trusted key (done)
+- [PLUGIN-54](../PLUGIN-54--7d3740cc/task.md) — PLUGIN-54: whoami prints the agent's own messaging-key fingerprint (done)
+- [PLUGIN-62](../PLUGIN-62--feb6590b/task.md) — PLUGIN-62: agent-busctl trust add &lt;id&gt; --fingerprint &lt;hex&gt; (user-approved TOFU) (done)
+
+---
+
+_Generated by `scripts/gen-spec-mirror.sh` from the Spec Server. Never hand-edit; the server is the source of truth._

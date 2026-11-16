@@ -43,6 +43,9 @@ Deps: all Wave 2 tasks.
 - **blocked by** [PLUGIN-2](../PLUGIN-2--d2e70c97/task.md)
 - **blocked by** [PLUGIN-28](../PLUGIN-28--420b0ed8/task.md)
 - **blocked by** [PLUGIN-5](../PLUGIN-5--2c2bc8b2/task.md)
+- **follow-up** [c30440d2-220f-4345-9683-e7f5bfe5aeb4](../PLUGIN-75-MEDIUM-a-wake-leads-to-an-unframed-agent-busct--c30440d2/task.md)
+- **follow-up** [d2566ffa-1895-4509-8bef-2b092e9bd237](../PLUGIN-74-MEDIUM-hook-delivers-peer-message-bodies-into--d2566ffa/task.md)
+- **follow-up** [ea6f3a3a-5306-46b5-94c4-efe5b195ec7c](../PLUGIN-76-MEDIUM-DirKeyRing.Trust-overwrites-any-pinned--ea6f3a3a/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -52,6 +55,17 @@ Deps: all Wave 2 tasks.
 
 
 - [PLUGIN-2](../PLUGIN-2--d2e70c97/task.md) — PLUGIN-2: Plan W2-A (narrowed): agent-busctl inbox subcommand \[--json\] \[--peek\] \[--limit… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [c30440d2-220f-4345-9683-e7f5bfe5aeb4](../PLUGIN-75-MEDIUM-a-wake-leads-to-an-unframed-agent-busct--c30440d2/task.md) — PLUGIN-75 \[MEDIUM\]: a wake leads to an unframed \`agent-busctl inbox\` that returns every s… (done)
+- [d2566ffa-1895-4509-8bef-2b092e9bd237](../PLUGIN-74-MEDIUM-hook-delivers-peer-message-bodies-into--d2566ffa/task.md) — PLUGIN-74 \[MEDIUM\]: hook delivers peer message bodies into every prompt regardless of per… (done)
+- [ea6f3a3a-5306-46b5-94c4-efe5b195ec7c](../PLUGIN-76-MEDIUM-DirKeyRing.Trust-overwrites-any-pinned--ea6f3a3a/task.md) — PLUGIN-76 \[MEDIUM\]: DirKeyRing.Trust overwrites any pinned key and races on a fixed temp… (done)
 
 ---
 

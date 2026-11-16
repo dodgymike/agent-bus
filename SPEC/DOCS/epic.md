@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**47 open / 54 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
+**47 open / 55 total.** Full records live in `SPEC/DOCS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -58,7 +58,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DOCS-33 | DOCS-33: CONTRACTS-HTTP.md still claims enrolment is NOT invite-gated, contradicting 3ced… | todo | P3 | [task.md](DOCS-33--925165b2/task.md) | follow-up of [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | [AUTH-2-FU-POLLEXPIRY](../AUTH/AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) [AUTH-12](../AUTH/AUTH-12--1b4f2162/task.md) |
 | INVARIANTS-CITE-CANONICAL-LINES | INVARIANTS-CITE-CANONICAL-LINES: INVARIANTS.md:49-50 line citations went stale after 0af4… | todo | P3 | [task.md](INVARIANTS-CITE-CANONICAL-LINES--1c31c711/task.md) | relates to [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) | [ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY](../ACK/ACK-12-FU-WATCH-CORRELATION-KEY-FU-RELAYVERIFY--7e23e90f/task.md) |
 
-## Closed tasks (7) — done, cancelled, superseded
+## Closed tasks (8) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -68,6 +68,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | DOCS-22 | DOCS-22: The four agent ENTRY POINTS the invite gate missed — \`README\` Quickstart, \`agent… | done | P1 | [task.md](DOCS-22--2f8ae959/task.md) | — | [AUTH-7](../AUTH/AUTH-7--4ba67a7b/task.md) [CONTEXT-STALE-NOTYET](../CONTEXT/CONTEXT-STALE-NOTYET--67b42913/task.md) |
 | LISTENADDR-FU-CONTRACTS | LISTENADDR-FU-CONTRACTS: CONTRACTS.md CLI-flag table still shows -listen default :8080 | done | P1 | [task.md](LISTENADDR-FU-CONTRACTS--b0a5630b/task.md) | — | [AUTH-1-FU-LISTENADDR](../AUTH/AUTH-1-FU-LISTENADDR--c27f9439/task.md) [AUTH-1-FU-PENDINGCAP](../AUTH/AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) |
 | CONTRACTS-CLI-1632-STALE | CONTRACTS-CLI.md:1632 states a false fact and dangles a reference to a comment the invite… | done | P2 | [task.md](CONTRACTS-CLI-1632-STALE--ae5011bf/task.md) | relates to [INVITE-CLIENT-FU-PRUNETTL-RACE](../INVITE/INVITE-CLIENT-FU-PRUNETTL-RACE--da0b3a39/task.md) | [INVITE-CLIENT-FU-PENDINGINVITE](../INVITE/INVITE-CLIENT-FU-PENDINGINVITE--7bb6edf0/task.md) [INVITE-CLIENT-FU-EXIT9](../INVITE/INVITE-CLIENT-FU-EXIT9--970e2a81/task.md) [INVITE-CLIENT-FU-EXIT9](../INVITE/INVITE-CLIENT-FU-EXIT9--9c85d8df/task.md) [INVITE-CLIENT-FU-PRUNETTL-RACE](../INVITE/INVITE-CLIENT-FU-PRUNETTL-RACE--da0b3a39/task.md) |
+| SIGN-9-FU-DOC-TWINS | SIGN-9-FU-DOC-TWINS: remove stale recipients-do-not-verify-signatures claims | done | P2 | [task.md](SIGN-9-FU-DOC-TWINS--bd820d75/task.md) | follow-up [37d8fd74-5338-4c0c-8ab3-936832336e62](../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) | — |
 | DOCS-4 | DOCS-4: CLAUDE.md is stale on invariant 3 -- enrolment IS invite-gated at HEAD | done | P3 | [task.md](DOCS-4--a24c33cd/task.md) | follow-up of [DOCS-4-FU-BUDGET](../CONTEXT/DOCS-4-FU-BUDGET--721b51ef/task.md) | [DEPLOY-6](../DEPLOY/DEPLOY-6--e12b75cd/task.md) |
 
 ## Epic description

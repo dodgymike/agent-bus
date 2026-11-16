@@ -51,7 +51,7 @@ The AGENT-SIDE half of CRYPTO-3, which is server-side only (it registers a publi
 - [CORE-10](../../CORE/CORE-10--27ad23ef/task.md) — CORE-10: .gitignore has no secret patterns while the stop hook stages with \`git add -A\` (done)
 - [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [CRYPTO-3](../../CRYPTO/CRYPTO-3--dd1066af/task.md) — CRYPTO-3: Enrolment mints and registers the second (messaging) keypair, bound to the serv… (todo)
-- [CRYPTO-4](../../CRYPTO/CRYPTO-4--13f3947e/task.md) — CRYPTO-4: Key-distribution endpoint -- server-attested messaging key bundles (todo)
+- [CRYPTO-4](../../CRYPTO/CRYPTO-4--13f3947e/task.md) — CRYPTO-4: Key-distribution endpoint -- server-attested messaging key bundles (done)
 
 ## Referenced by other tasks (derived, not authoritative)
 

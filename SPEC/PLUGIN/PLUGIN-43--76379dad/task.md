@@ -1,29 +1,30 @@
-# PLUGIN-43: Dockerfile and scripts/fed-smoke.sh build agent-busctl without -X main.version
+# PLUGIN-43: scripts/fed-smoke.sh builds agent-busctl without -X main.version
 
 | Field | Value |
 | --- | --- |
 | Public id | `76379dad-d177-420b-bf8a-c4d1e35480fc` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
-| Priority | P2 |
+| Status | done |
+| Priority | P3 |
 | Component | deploy |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-08T11:40:50.235162+00:00 |
-| Updated | 2026-11-08T11:40:50.235162+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:35:10.308338+00:00 |
+| Completed | 2026-11-15T23:35:10.308322+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n "main.version" Dockerfile scripts/fed-smoke.sh
+grep -nE 'go build .*-X main.version=.* \./cmd/agent-busctl' scripts/fed-smoke.sh
 ```
 
 ## Description
 
-What: the Dockerfile and scripts/fed-smoke.sh build agent-busctl without `-ldflags "-X main.version=..."`, so those binaries report client_version "unversioned".
-Acceptance: both stamp the git sha or tag; `agent-busctl status --json` from each build shows it.
+What: scripts/fed-smoke.sh:628 builds agent-busctl with `go build -o "$CTL" ./cmd/agent-busctl`, without `-ldflags "-X main.version=..."`, so the smoke-test binary reports client_version "unversioned".
+Acceptance: fed-smoke.sh stamps the git sha or tag; `agent-busctl status --json` from that build shows it.
+Correction: the Dockerfile already stamps it (Dockerfile:103-109, `-ldflags "-s -w -X main.version=${VERSION}"`, `ARG VERSION=dev` at line 57). Only fed-smoke.sh is affected. P3 because it is a smoke-test binary.
 Source: PLUGIN-13.
 
 ## Relations (authoritative)
@@ -34,6 +35,7 @@ Source: PLUGIN-13.
 
 
 - **follow-up** [PLUGIN-13](../PLUGIN-13--738902a3/task.md)
+- **follow-up of** [PLUGIN-45](../PLUGIN-45--b861bb88/task.md)
 
 ## Referenced in description (derived, not authoritative)
 

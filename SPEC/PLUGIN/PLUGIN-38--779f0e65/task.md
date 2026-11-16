@@ -5,14 +5,14 @@
 | Public id | `779f0e65-596c-4627-aa71-3d56b185748f` |
 | Key | PLUGIN-38 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T20:31:14.753863+00:00 |
-| Updated | 2026-11-02T20:31:14.753863+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T06:55:08.114856+00:00 |
+| Completed | 2026-11-16T06:55:08.114838+00:00 |
 
 ## Proof command
 
@@ -35,6 +35,8 @@ Follow-up of PLUGIN-14. Security review required: control text.
 
 
 - **follow-up** [PLUGIN-14](../PLUGIN-14--ad0ef1f7/task.md)
+- **follow-up of** [PLUGIN-73](../PLUGIN-73--e90d83a9/task.md)
+- **relates to** [PLUGIN-64](../PLUGIN-64--f663f3fa/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -44,6 +46,16 @@ Follow-up of PLUGIN-14. Security review required: control text.
 
 
 - [PLUGIN-14](../PLUGIN-14--ad0ef1f7/task.md) — PLUGIN-14: Plan W1-H: Wave 1: plugin manifest, marketplace and protocol skill (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-64](../PLUGIN-64--f663f3fa/task.md) — PLUGIN-64: inbox --json and --hook-context label each message verified / new_sender / key… (done)
+- [PLUGIN-73](../PLUGIN-73--e90d83a9/task.md) — PLUGIN-73: client.Read must not accept a bus-sent rejected array (todo)
 
 ---
 

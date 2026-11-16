@@ -5,14 +5,14 @@
 | Public id | `9e189cd5-8f4f-4c5e-bb09-72734090465f` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-08T11:40:48.872382+00:00 |
-| Updated | 2026-11-08T11:40:48.872382+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:12:42.757815+00:00 |
+| Completed | 2026-11-15T23:12:42.757798+00:00 |
 
 ## Proof command
 
@@ -33,6 +33,7 @@ Source: PLUGIN-11.
 > task's own field.
 
 
+- **blocks** [PLUGIN-54](../PLUGIN-54--7d3740cc/task.md)
 - **follow-up** [PLUGIN-11](../PLUGIN-11--9b2461b0/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -43,6 +44,15 @@ Source: PLUGIN-11.
 
 
 - [PLUGIN-11](../PLUGIN-11--9b2461b0/task.md) — PLUGIN-11: Plan W1-C: Wave 1: --project-scope global flag (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-54](../PLUGIN-54--7d3740cc/task.md) — PLUGIN-54: whoami prints the agent's own messaging-key fingerprint (done)
 
 ---
 

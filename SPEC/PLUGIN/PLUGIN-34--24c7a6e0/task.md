@@ -5,20 +5,24 @@
 | Public id | `24c7a6e0-2214-4545-8c57-01d1e5da14af` |
 | Key | PLUGIN-34 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T08:21:11.455295+00:00 |
-| Updated | 2026-11-02T08:21:11.455295+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T22:23:54.853401+00:00 |
+| Completed | 2026-11-15T22:23:54.853385+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestWatchPinMismatchIsFatal$" ./cmd/agent-busctl
 ```
+
+## Status note
+
+feature-runner implementing: watchShouldRetry treats pin/cert failures as fatal
 
 ## Description
 

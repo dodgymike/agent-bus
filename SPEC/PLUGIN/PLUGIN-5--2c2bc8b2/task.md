@@ -61,7 +61,7 @@ Deps: W1-F (blocked by task 3; same AGENT_PROTOCOL.md section).
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-32](../PLUGIN-32--bd26157d/task.md) — client: error remedies name nonexistent keygen/trust subcommands (todo)
+- [PLUGIN-32](../PLUGIN-32--bd26157d/task.md) — client: error remedies name nonexistent keygen/trust subcommands (done)
 
 ---
 

@@ -53,8 +53,8 @@ Deps: none.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-33](../PLUGIN-33--e1556756/task.md) — docs: general exit-code table row 8 omits the bounded-watch exception (todo)
-- [PLUGIN-34](../PLUGIN-34--24c7a6e0/task.md) — watch: unbounded watch retries a certificate-pin mismatch forever (todo)
+- [PLUGIN-33](../PLUGIN-33--e1556756/task.md) — docs: general exit-code table row 8 omits the bounded-watch exception (done)
+- [PLUGIN-34](../PLUGIN-34--24c7a6e0/task.md) — watch: unbounded watch retries a certificate-pin mismatch forever (done)
 
 ---
 

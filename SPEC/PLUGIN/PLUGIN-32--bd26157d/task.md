@@ -5,20 +5,24 @@
 | Public id | `bd26157d-0347-4bee-8a09-f34548380c59` |
 | Key | PLUGIN-32 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T08:21:10.958962+00:00 |
-| Updated | 2026-11-02T08:21:10.958962+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T23:04:00.072564+00:00 |
+| Completed | 2026-11-15T23:04:00.072548+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestNoRemedyNamesMissingSubcommand$" ./client
 ```
+
+## Status note
+
+work started
 
 ## Description
 

@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**13 open / 22 total.** Full records live in `SPEC/UNASSIGNED/<task>/task.md`.
+**13 open / 26 total.** Full records live in `SPEC/UNASSIGNED/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -24,7 +24,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | 19595b60-16c8-4ce2-a67a-dcb8a1804ce1 | store.Message.WithOriginMessageID's doc undercounts what the returned copy shares: it say… | todo | — | [task.md](store.Message.WithOriginMessageID-s-doc-undercounts-what--19595b60/task.md) | — | [RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY](../RELAY/RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY--6e13a7d9/task.md) [88255314-6658-4bba-b1cd-76ebeec9806a](store.Append-retains-the-CALLER-s-slice-headers-and-hub--88255314/task.md) |
 | 88255314-6658-4bba-b1cd-76ebeec9806a | store.Append retains the CALLER's slice headers, and hub.publish keeps using the same Mes… | todo | — | [task.md](store.Append-retains-the-CALLER-s-slice-headers-and-hub--88255314/task.md) | — | [RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY](../RELAY/RELAY-24-FU-STOREMSGLOOKUP-SIGCOPY--6e13a7d9/task.md) [RELAY-24-FU-STOREMSGLOOKUP](../RELAY/RELAY-24-FU-STOREMSGLOOKUP--c6530638/task.md) |
 
-## Closed tasks (9) — done, cancelled, superseded
+## Closed tasks (13) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,10 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | 017304e6-a088-40c9-b6c2-5cac4bc0fb66 | proof-check.sh head_token word-splits the LITERAL text of a VAR=$(...) proof_cmd, mis-ref… | done | P2 | [task.md](proof-check.sh-head_token-word-splits-the-LITERAL-text-o--017304e6/task.md) | — | [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) |
 | CLI-ENROL-E2E-SIGTERM-STARTUP-RACE | TestCLIEnrolEndToEnd SIGTERMs the priming bus ~1300 lines before its signal handler exists | superseded | P2 | [task.md](CLI-ENROL-E2E-SIGTERM-STARTUP-RACE--1691873b/task.md) | superseded by [23d4e264-a6ae-4fd6-ae4f-1a41a56097de](../ACK/TestCLIEnrolEndToEnd-flakes-1-3-under-race--23d4e264/task.md) | [ACK-5](../ACK/ACK-5--5991ee1a/task.md) |
 | CONV-TRACK-WIRE-FU-SENDROUTING-XBUS | CONV-TRACK-WIRE-FU-SENDROUTING-XBUS: deliver a conversation-send into a peer-originated (… | superseded | P2 | [task.md](CONV-TRACK-WIRE-FU-SENDROUTING-XBUS--74156b75/task.md) | superseded by [CONV-XBUS-POLICY](../CONV/CONV-XBUS-POLICY--f4963afd/task.md) | [CONV-TRACK-WIRE-FU-SENDROUTING](../CONV/CONV-TRACK-WIRE-FU-SENDROUTING--71f63368/task.md) [SIGN-6](../SIGN/SIGN-6--c9e4aea1/task.md) |
+| bd53aa11-2d53-415e-8b4f-4d4c69ae082f | TestLogRepairPredicateCatchesEveryLossyTruncation leaves about 800MB in /tmp per killed r… | done | P2 | [task.md](TestLogRepairPredicateCatchesEveryLossyTruncation-leaves--bd53aa11/task.md) | relates to [PLUGIN-48](../PLUGIN/PLUGIN-48--fa4741b8/task.md) | [PLUGIN-48](../PLUGIN/PLUGIN-48--fa4741b8/task.md) |
+| PLUGIN-75-FU-WAKEREAD-UNAVAILABLE-TEST-AND-DOC | PLUGIN-75-FU-WAKEREAD-UNAVAILABLE-TEST-AND-DOC: no CLI test reaches the unavailable agent… | done | P3 | [task.md](PLUGIN-75-FU-WAKEREAD-UNAVAILABLE-TEST-AND-DOC--e330ce7a/task.md) | follow-up [PLUGIN-75-FU-WAKEREAD](../PLUGIN/PLUGIN-75-FU-WAKEREAD--bf03dc02/task.md) | — |
+| SIGN-9-FU-OWNBUS-CASE-REFUSAL | SIGN-9-FU-OWNBUS-CASE-REFUSAL: trust show, trust remove and DirKeyRing.path accept an own… | done | P3 | [task.md](SIGN-9-FU-OWNBUS-CASE-REFUSAL--10d7ddfe/task.md) | follow-up [5e00c719-7bd3-4c61-a4da-579a5b5d1b00](../SIGN/FetchKeyBundle-bus-id-case-handling-keybundle.go-208--5e00c719/task.md)<br>follow-up of [3620e131-fb19-4482-af70-b3875d1cf572](../SIGN/Embedder-trust-APIs-skip-the-own-bus-case-check-that-run--3620e131/task.md) | — |
+| SIGN-9-FU-READ-RECIPIENT-WARN-CAP | SIGN-9-FU-READ-RECIPIENT-WARN-CAP: misaddressed-message warnings share the 256-warning ca… | done | P3 | [task.md](SIGN-9-FU-READ-RECIPIENT-WARN-CAP--dae26e40/task.md) | follow-up [SIGN-9-FU-READ](../SIGN/SIGN-9-FU-READ--02ace8b6/task.md) | — |
 | ZZ-LOCKTEST | ZZ-LOCKTEST: verify If-Match CAS | cancelled | P3 | [task.md](ZZ-LOCKTEST--e091e451/task.md) | — | — |
 | ZZB-firsthal | probe | cancelled | — | [task.md](ZZB-firsthal--74cb9c06/task.md) | — | [ORCH-1](../ORCH/ORCH-1--e22449ec/task.md) [DEPLOY-1](../DEPLOY/DEPLOY-1--fa0c5a4e/task.md) [DEPLOY-2](../DEPLOY/DEPLOY-2--14f8ec3b/task.md) [DEPLOY-2-FU-CONTAINERNAME](../DEPLOY/DEPLOY-2-FU-CONTAINERNAME--e9dd20b4/task.md) [DEPLOY-REDEPLOY](../DEPLOY/DEPLOY-REDEPLOY--f801d128/task.md) |
 | ZZB-secondha | probe | cancelled | — | [task.md](ZZB-secondha--95c580aa/task.md) | — | [CLI-BUSCTL-IMAGE](../CLI/CLI-BUSCTL-IMAGE--9be2105d/task.md) |

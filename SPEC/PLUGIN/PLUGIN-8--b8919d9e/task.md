@@ -50,7 +50,7 @@ Follow-up from PLUGIN-4. Neutralise agent names in human output at enrol.go:230,
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-36](../PLUGIN-36--b6dbe36b/task.md) — client: validate server agent_id on leave; store.load does not re-validate stored ids (todo)
+- [PLUGIN-36](../PLUGIN-36--b6dbe36b/task.md) — client: validate server agent_id on leave; store.load does not re-validate stored ids (done)
 
 ---
 

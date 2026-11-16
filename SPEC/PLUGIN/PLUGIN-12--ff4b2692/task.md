@@ -50,7 +50,8 @@ Deps: none.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-12-FU-CLAIM-MAX-AGE](../PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md) — PLUGIN-12-FU-CLAIM-MAX-AGE: optional max age for session claim (todo)
+- [PLUGIN-12-FU-CLAIM-MAX-AGE](../PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md) — PLUGIN-12-FU-CLAIM-MAX-AGE: optional max age for session claim (done)
+- [PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS](../PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS--50fc5f45/task.md) — PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS: two Claude Code sessions on one project identity b… (done)
 
 ---
 

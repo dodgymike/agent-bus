@@ -5,14 +5,14 @@
 | Public id | `aa49b83b-f85a-40ec-9f44-3f112aeb2b5c` |
 | Key | PLUGIN-29 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T08:05:38.098995+00:00 |
-| Updated | 2026-11-02T08:05:38.098995+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T22:31:12.463404+00:00 |
+| Completed | 2026-11-15T22:31:12.463388+00:00 |
 
 ## Proof command
 
@@ -41,6 +41,15 @@ Follow-up from PLUGIN-6 (af4421b). Refusal sites in client/conversation.go and c
 
 
 - [PLUGIN-6](../PLUGIN-6--6586b539/task.md) — PLUGIN-6: client: validate bus-returned fields on conversation create and membership chan… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-48](../PLUGIN-48--fa4741b8/task.md) — PLUGIN-48: client: intermittent \`go test -race ./client\` failure under high load (flaky t… (todo)
 
 ---
 

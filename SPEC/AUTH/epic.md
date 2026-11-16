@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**24 open / 52 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
+**25 open / 53 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (24)
+## Open tasks (25)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -34,6 +34,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-21 | AUTH-21: AUTH-17 non-blocking nits — assert the 503 body, store stays unattached after a… | todo | P3 | [task.md](AUTH-21--c5d161e4/task.md) | follow-up of [AUTH-17](AUTH-17--3b1ab527/task.md) | [AUTH-17](AUTH-17--3b1ab527/task.md) [AUTH-16](AUTH-16--3edc835c/task.md) |
 | AUTH-22 | AUTH-22: tombstone liveness when a Leave's durable write fails after commit | todo | P3 | [task.md](AUTH-22--109a4c79/task.md) | follow-up of [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) | [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) [LIVE-23](../LIVE/LIVE-23--943c294b/task.md) [LIVE-24](../LIVE/LIVE-24--440a1a80/task.md) |
 | AUTH-8-FU-POSTURE-DOCS | AUTH-8-FU-POSTURE-DOCS: document the composed anonymous-surface abuse posture (what each… | todo | P3 | [task.md](AUTH-8-FU-POSTURE-DOCS--46ede035/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-8-FU-RATELIMIT-SHAREDSRC](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) |
+| CRYPTO-4-FU-ROUTE-AUTH-FIXTURE | CRYPTO-4-FU-ROUTE-AUTH-FIXTURE: TestEveryRouteRequiresAuth fixture does not mount optiona… | todo | P3 | [task.md](CRYPTO-4-FU-ROUTE-AUTH-FIXTURE--9dcb344b/task.md) | follow-up of [CRYPTO-4](../CRYPTO/CRYPTO-4--13f3947e/task.md) | [CRYPTO-4](../CRYPTO/CRYPTO-4--13f3947e/task.md) |
 
 ## Closed tasks (28) — done, cancelled, superseded
 

@@ -5,14 +5,14 @@
 | Public id | `5cb1f040-3f24-44c3-bc01-fda93420e06a` |
 | Key | PLUGIN-15 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:44.385166+00:00 |
-| Updated | 2026-11-02T07:40:44.385166+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T00:07:31.614151+00:00 |
+| Completed | 2026-11-16T00:07:31.614134+00:00 |
 
 ## Proof command
 

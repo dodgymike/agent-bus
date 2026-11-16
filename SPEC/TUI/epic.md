@@ -2,14 +2,15 @@
 
 [← all epics](../../SPEC.md)
 
-**7 open / 52 total.** Full records live in `SPEC/TUI/<task>/task.md`.
+**8 open / 53 total.** Full records live in `SPEC/TUI/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (7)
+## Open tasks (8)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
+| SIGN-9-FU-TUI-QUARANTINE | SIGN-9-FU-TUI-QUARANTINE: show quarantined message count in the TUI | todo | P2 | [task.md](SIGN-9-FU-TUI-QUARANTINE--718f0b7c/task.md) | follow-up [37d8fd74-5338-4c0c-8ab3-936832336e62](../SIGN/SIGN-recipients-verify-message-signatures-on-receive-wai--37d8fd74/task.md) | — |
 | TUI-19-DEPLOY | TUI-19-DEPLOY: rebuild + redeploy bus and every agent's CLI/TUI, then verify conversation… | todo | P2 | [task.md](TUI-19-DEPLOY--74a92b82/task.md) | follow-up of [TUI-19](TUI-19--8228d24a/task.md) | [TUI-19](TUI-19--8228d24a/task.md) |
 | 4eef3dc6-32ac-45de-a84f-36149f2045db | TUI non-member marker skips broadcasts; revisit once SIGN-3 allows relayed broadcasts wit… | blocked | P3 | [task.md](TUI-non-member-marker-skips-broadcasts-revisit-once-SIGN--4eef3dc6/task.md) | blocked by [SIGN-3](../SIGN/SIGN-3--f2daa6bc/task.md)<br>follow-up [TUI-19-FU-NONMEMBERMARKER](TUI-19-FU-NONMEMBERMARKER--cd25d32a/task.md) | [TUI-19-FU-NONMEMBERMARKER](TUI-19-FU-NONMEMBERMARKER--cd25d32a/task.md) [SIGN-3](../SIGN/SIGN-3--f2daa6bc/task.md) |
 | TUI-23 | TUI-23: TUI monitor: render node telemetry once ADMIN-C3 lands | blocked | P3 | [task.md](TUI-23--677db9a9/task.md) | blocked by [ADMIN-C3](../ADMIN/ADMIN-C3--ca0653e3/task.md)<br>follow-up of [TUI-4](TUI-4--11898d9b/task.md) | [TUI-4](TUI-4--11898d9b/task.md) [ADMIN-C3](../ADMIN/ADMIN-C3--ca0653e3/task.md) |

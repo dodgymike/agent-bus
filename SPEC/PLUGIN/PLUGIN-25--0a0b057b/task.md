@@ -5,14 +5,14 @@
 | Public id | `0a0b057b-f750-4ade-8c0c-7553e887980e` |
 | Key | PLUGIN-25 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:41:02.018228+00:00 |
-| Updated | 2026-11-02T07:41:02.018228+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T06:37:17.683432+00:00 |
+| Completed | 2026-11-16T06:37:17.683415+00:00 |
 
 ## Proof command
 
@@ -20,10 +20,14 @@
 go test -race -run "^TestSenderPolicy" ./client
 ```
 
+## Status note
+
+feature-runner 2026-11-15: client half only (client/senderpolicy.go + _test.go). cmd/agent-busctl/inbox.go is owned by PLUGIN-28 this round; the CLI surface moves to follow-up PLUGIN-44.
+
 ## Description
 
 What: explicit sender allowlist, off by default, required only for wake (D7). Blocked senders: metadata only.
-Files: client/senderpolicy.go, client/senderpolicy_test.go, cmd/agent-busctl/inbox.go.
+Files: client/senderpolicy.go, client/senderpolicy_test.go. (cmd/agent-busctl/inbox.go moved to follow-up PLUGIN-44 on 2026-11-15; PLUGIN-28 owns inbox.go this round.)
 Invariants: 2, 3, 7.
 Proof: go test -race -run "^TestSenderPolicy" ./client (must be RED first; run through scripts/proof-check.sh).
 Deps: W0-A.
@@ -38,6 +42,28 @@ Deps: W0-A.
 - **blocked by** [PLUGIN-28](../PLUGIN-28--420b0ed8/task.md)
 - **blocked by** [PLUGIN-9](../PLUGIN-9--46837360/task.md)
 - **blocks** [PLUGIN-26](../PLUGIN-26--f67ad54a/task.md)
+- **blocks** [PLUGIN-70](../PLUGIN-70--ac4900b9/task.md)
+- **follow-up of** [PLUGIN-44](../PLUGIN-44--6050cf45/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-28](../PLUGIN-28--420b0ed8/task.md) — PLUGIN-28: inbox --hook-context mode (done)
+- [PLUGIN-44](../PLUGIN-44--6050cf45/task.md) — PLUGIN-44: sender allowlist CLI subcommands and AGENT_PROTOCOL entry (PLUGIN-25 CLI half) (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-44](../PLUGIN-44--6050cf45/task.md) — PLUGIN-44: sender allowlist CLI subcommands and AGENT_PROTOCOL entry (PLUGIN-25 CLI half) (done)
+- [PLUGIN-70](../PLUGIN-70--ac4900b9/task.md) — PLUGIN-70: sender allowlist keyed to trusted keys, not bus-asserted ids (done)
 
 ---
 

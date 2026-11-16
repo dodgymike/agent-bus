@@ -48,7 +48,8 @@ Correction 2026-11-08: shipped default is "unversioned", not "dev"; cmd/agent-bu
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-43](../PLUGIN-43--76379dad/task.md) — PLUGIN-43: Dockerfile and scripts/fed-smoke.sh build agent-busctl without -X main.version (todo)
+- [PLUGIN-43](../PLUGIN-43--76379dad/task.md) — PLUGIN-43: scripts/fed-smoke.sh builds agent-busctl without -X main.version (done)
+- [PLUGIN-45](../PLUGIN-45--b861bb88/task.md) — PLUGIN-45: bus-serve.sh builds the server without -X main.version (done)
 
 ---
 

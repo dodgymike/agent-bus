@@ -50,9 +50,9 @@ Deps: none.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-40](../PLUGIN-40--9e189cd5/task.md) — PLUGIN-40: whoami/flag to print a project scope's store path (todo)
-- [PLUGIN-41](../PLUGIN-41--fdd43fce/task.md) — PLUGIN-41: client.SameStoreDir refuses AGENT_BUS_IDENTITY reaching the scope store via a… (todo)
-- [PLUGIN-42](../PLUGIN-42--72e04349/task.md) — PLUGIN-42: two bind-mount aliases of one project directory get two stores (todo)
+- [PLUGIN-40](../PLUGIN-40--9e189cd5/task.md) — PLUGIN-40: whoami/flag to print a project scope's store path (done)
+- [PLUGIN-41](../PLUGIN-41--fdd43fce/task.md) — PLUGIN-41: client.SameStoreDir refuses AGENT_BUS_IDENTITY reaching the scope store via a… (done)
+- [PLUGIN-42](../PLUGIN-42--72e04349/task.md) — PLUGIN-42: two bind-mount aliases of one project directory get two stores (done)
 
 ---
 

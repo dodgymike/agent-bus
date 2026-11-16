@@ -5,19 +5,19 @@
 | Public id | `46837360-5fbf-42e4-943c-ee8c0c1b965c` |
 | Key | PLUGIN-9 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | docs |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:36.130118+00:00 |
-| Updated | 2026-11-02T07:40:36.130118+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T21:24:48.094291+00:00 |
+| Completed | 2026-11-15T21:24:48.094274+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/doc-check.sh section DECISIONS.md '<spike heading>' 'asyncRewake'
+bash scripts/doc-check.sh section DECISIONS.md '2026-11-02 — PLUGIN-9 spike: idle-wake mechanisms' 'asyncRewake'
 ```
 
 ## Description

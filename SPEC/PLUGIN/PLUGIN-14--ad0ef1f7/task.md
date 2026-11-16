@@ -54,8 +54,8 @@ Deps: none. Security review required: control text.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-37](../PLUGIN-37--be1fc8c5/task.md) — PLUGIN-37: allow-list marketplace plugin entry keys in skill test (todo)
-- [PLUGIN-38](../PLUGIN-38--779f0e65/task.md) — PLUGIN-38: SKILL.md describes the rejected array in inbox --json (todo)
+- [PLUGIN-37](../PLUGIN-37--be1fc8c5/task.md) — PLUGIN-37: allow-list marketplace plugin entry keys in skill test (done)
+- [PLUGIN-38](../PLUGIN-38--779f0e65/task.md) — PLUGIN-38: SKILL.md describes the rejected array in inbox --json (done)
 
 ---
 

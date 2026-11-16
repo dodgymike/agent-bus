@@ -5,13 +5,13 @@
 | Public id | `46fc371b-a2a6-4641-abfe-9eea05f1f1a7` |
 | Key | PLUGIN-20 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:55.958251+00:00 |
-| Updated | 2026-11-02T07:40:55.958251+00:00 |
+| Updated | 2026-11-16T06:54:03.793981+00:00 |
 | Completed | — |
 
 ## Proof command
@@ -19,6 +19,10 @@
 ```sh
 bash scripts/plugin-live-check.sh
 ```
+
+## Status note
+
+feature-runner implementing scripts/plugin-live-check.sh
 
 ## Description
 

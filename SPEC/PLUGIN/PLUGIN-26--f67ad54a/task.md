@@ -5,20 +5,24 @@
 | Public id | `f67ad54a-3641-4f32-9470-87de8a39f50a` |
 | Key | PLUGIN-26 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:41:03.258601+00:00 |
-| Updated | 2026-11-02T07:41:03.258601+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T10:52:21.349953+00:00 |
+| Completed | 2026-11-16T10:52:21.349936+00:00 |
 
 ## Proof command
 
 ```sh
 go test -race -run "^TestStopHookNoLoop$" ./tests/plugin
 ```
+
+## Status note
+
+in progress: feature-runner implementing Stop hook metadata-only delivery on HEAD 0f7b80b
 
 ## Description
 
@@ -35,8 +39,18 @@ Deps: W0-A, W4-C.
 > task's own field.
 
 
+- **blocked by** [PLUGIN-72](../PLUGIN-72--31b340fa/task.md)
 - **blocked by** [PLUGIN-25](../PLUGIN-25--0a0b057b/task.md)
 - **blocked by** [PLUGIN-9](../PLUGIN-9--46837360/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-72](../PLUGIN-72--31b340fa/task.md) — PLUGIN-72: No-prompt guard: allow a bounded, non-TTY stdin read for \`inbox --hook-context… (done)
 
 ---
 

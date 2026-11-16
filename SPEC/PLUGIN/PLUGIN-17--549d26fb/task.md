@@ -5,20 +5,24 @@
 | Public id | `549d26fb-3321-4705-aebb-3aa405f53125` |
 | Key | PLUGIN-17 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:52.209384+00:00 |
-| Updated | 2026-11-02T07:40:52.209384+00:00 |
-| Completed | — |
+| Updated | 2026-11-15T21:43:34.593697+00:00 |
+| Completed | 2026-11-15T21:43:34.593682+00:00 |
 
 ## Proof command
 
 ```sh
 bash scripts/build-plugin-release.sh --check
 ```
+
+## Status note
+
+implementing release build script and bin shim; code-only, hosting decision D6 open
 
 ## Description
 

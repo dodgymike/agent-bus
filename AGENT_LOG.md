@@ -11543,3 +11543,35 @@ Nothing skipped.
 - Full `go test -race ./...`: EXIT=1 from load timeouts only, in client, internal/httpapi, cmd/agent-bus and cmd/agent-busctl. Each named failure passes alone; cmd/agent-busctl is ok with -timeout 40m. No Go package outside tests/plugin changed.
 - Security NOT skipped (store-guard.sh and the storeguard tests are GUARD files).
 - Not done: SESSION_REPORT.md (outside the documentation boundary).
+
+## 2026-11-16 — Orchestrator: PLUGIN fan-out wrap-up (sender trust and follow-ups)
+
+Orchestrator (main session). Process record only; per-task work is in each task's own entry above.
+
+- Sender-trust chain landed: PLUGIN-62 `18880b6`, PLUGIN-74 `1910d68`, PLUGIN-68 `74e56fa`, SIGN-9 `b4c5cec`,
+  SIGN-9-FU-DOC-TWINS `c57591a`, PLUGIN-58 `6f0f04a`, PLUGIN-60 `0983b5b`, PLUGIN-64 `82f4518`, XBUS-PIN `081e6b5`
+  (user decision: user supplies the key), PLUGIN-70 `74eb9dd`, PLUGIN-75-FU `ed42c46`, ORIGIN-DEDUPE `3643620`,
+  PLUGIN-66 `6b2da68`. Follow-ups after it: `7683605`, `1c517d2`, `1533a61`, `80debe2`, `697e0da`, `d6c97f8`,
+  `0bd9890`, `bffed80`, `c981bac`, `4b2aa98`, `76e22d6`, `d6e00da`, `e069135`, `77c789d`, `7da3b2f`, `d28cf28`,
+  `8569799`, `657dbf9`, `b3b6e1b`, `82c9c55`.
+- Orchestrator edits made after a task's gates, each recorded in that commit's body and re-gated where it
+  changed meaning: SIGN-9 TUI fixture patch (reviewer's condition, applied verbatim); PLUGIN-75-FU
+  `allowSenderIn` pin line (delta reviewer PASS); READ-RECIPIENT `wakeReadStubTo` fixture (delta reviewer PASS);
+  DOC-TWINS README "after a restart" restored; CONTRACTS-CLI stale guard sentences in `0bd9890` and `b3b6e1b`
+  (final reviewer PASS on the latter); AGENT_PROTOCOL.md:4303 `wake-senders remove` in `4b2aa98`.
+- Incident: PLUGIN-46 was committed on a runner-claimed security PASS with no security note; a security review
+  was run afterwards (PASS). Rule since: the orchestrator and the integrator read gate verdicts from the gate
+  agents' own task notes.
+- Incident: the `1a93cd1` (PLUGIN-54) commit message says the security MEDIUM is unaddressed; it was fixed in
+  that commit. A correction note is on the task.
+- Incident: the READ-RECIPIENT integrator (`d6c97f8`) took gate verdicts from the brief instead of the task
+  notes. The runner had read them back, so the commit stands. Later integrator briefs require reading the
+  notes; all later commits did.
+- Incident: the EQUALFOLD integrator reported its commit `1c517d2` as on a worktree branch; it was on `main`
+  (checked with `git branch --contains`). Later briefs require `git -C <repo>` and `branch --show-current`.
+- Incident: root disk filled to 100% from 15 leaked `/tmp/TestLogRepairPredicateCatchesEveryLossyTruncation*`
+  trees (about 800MB each) left by killed test runs. User approved deleting them; fixed in `7da3b2f`
+  (PITFALLS.md section 9). Test runs since use `TMPDIR=/mnt/sdb4/claude-tmp/gotmp`.
+- Not done: PLUGIN-22 (plugin security review) is still open. Its proof was note-only; completing it on behalf
+  of its owner was blocked by the permission classifier and needs the user's decision. PLUGIN-20 needs a
+  credentialed run by the user. Nothing was pushed; the live bus was not rebuilt or restarted.
