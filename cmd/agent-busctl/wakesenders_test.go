@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dodgymike/agent-bus/client"
+)
+
+// PLUGIN-44: `agent-busctl wake-senders list|add|remove`, the CLI half of the
+// PLUGIN-25 wake sender allowlist.
+
+func wakeRun(t *testing.T, args ...string) cliResult {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), args, &stdout, &stderr, emptyEnv)
+	return cliResult{Code: code, Stdout: stdout.String(), Stderr: stderr.String()}
+}
+
+func wakeJSON(t *testing.T, res cliResult) map[string]interface{} {
+	t.Helper()
+	var m map[string]interface{}
+	if err := json.Unmarshal([]byte(res.Stdout), &m); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v (%q)", err, res.Stdout)
+	}
+	return m
+}
+
+func wakeSenders(m map[string]interface{}) []string {
+	var out []string
+	for _, v := range m["senders"].([]interface{}) {
+		out = append(out, v.(string))
+	}
+	return out
+}
+
+func TestSenderPolicyCLIListAddRemove(t *testing.T) {
+	dir := t.TempDir()
+	cmd := func(rest ...string) cliResult {
+		return wakeRun(t, append([]string{"--identity", dir}, rest...)...)
+	}
+
+	// Default: empty list, exit 0, senders is [] not null.
+	res := cmd("wake-senders", "list", "--json")
+	if res.Code != client.ExitOK {
+		t.Fatalf("list exit = %d; %q %q", res.Code, res.Stdout, res.Stderr)
+	}
+	m := wakeJSON(t, res)
+	if s, ok := m["senders"].([]interface{}); !ok || len(s) != 0 {
+		t.Fatalf("senders = %#v, want []", m["senders"])
+	}
+
+	res = cmd("wake-senders", "add", "bus1.zed", "--json")
+	if res.Code != 0 {
+		t.Fatalf("add exit = %d; %q %q", res.Code, res.Stdout, res.Stderr)
+	}
+	m = wakeJSON(t, res)
+	if m["changed"] != true || m["action"] != "add" {
+		t.Fatalf("add result = %v", m)
+	}
+	cmd("wake-senders", "add", "bus1.alice")
+
+	// Re-adding is a clean no-op.
+	res = cmd("wake-senders", "add", "bus1.alice", "--json")
+	if res.Code != 0 || wakeJSON(t, res)["changed"] != false {
+		t.Fatalf("re-add: code=%d %q", res.Code, res.Stdout)
+	}
+
+	res = cmd("wake-senders", "list", "--json")
+	got := wakeSenders(wakeJSON(t, res))
+	if strings.Join(got, ",") != "bus1.alice,bus1.zed" {
+		t.Fatalf("list = %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sender-policy.json")); err != nil {
+		t.Fatalf("policy file not written: %v", err)
+	}
+
+	res = cmd("wake-senders", "remove", "bus1.zed", "--json")
+	if res.Code != 0 || wakeJSON(t, res)["changed"] != true {
+		t.Fatalf("remove: code=%d %q", res.Code, res.Stdout)
+	}
+	// Removing an absent sender is a clean no-op.
+	res = cmd("wake-senders", "remove", "bus1.zed", "--json")
+	if res.Code != 0 || wakeJSON(t, res)["changed"] != false {
+		t.Fatalf("re-remove: code=%d %q", res.Code, res.Stdout)
+	}
+
+	res = cmd("wake-senders", "list")
+	if !strings.Contains(res.Stdout, "bus1.alice") || strings.Contains(res.Stdout, "bus1.zed") {
+		t.Fatalf("human list = %q", res.Stdout)
+	}
+}
+
+func TestSenderPolicyCLIRefusesUnqualified(t *testing.T) {
+	dir := t.TempDir()
+	for _, id := range []string{"alice", " bus1.alice", "bus1.alice\n", "bus1.", ".alice", ""} {
+		for _, action := range []string{"add", "remove"} {
+			res := wakeRun(t, "--identity", dir, "wake-senders", action, id, "--json")
+			if res.Code != client.ExitUsage {
+				t.Errorf("%s %q: exit = %d, want 2; %q", action, id, res.Code, res.Stdout)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sender-policy.json")); err == nil {
+		t.Fatalf("a refused id created a policy file")
+	}
+	// Argument count and unknown action.
+	for _, args := range [][]string{
+		{"wake-senders"}, {"wake-senders", "add"}, {"wake-senders", "list", "x"},
+		{"wake-senders", "add", "a.b", "c.d"}, {"wake-senders", "frob"},
+	} {
+		res := wakeRun(t, append([]string{"--identity", dir}, args...)...)
+		if res.Code != client.ExitUsage {
+			t.Errorf("%v: exit = %d, want 2", args, res.Code)
+		}
+	}
+}
+
+func TestSenderPolicyCLIDamagedFileIsConfigError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sender-policy.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range [][]string{{"list"}, {"add", "bus1.alice"}} {
+		res := wakeRun(t, append([]string{"--identity", dir, "wake-senders"}, action...)...)
+		if res.Code != client.ExitConfig {
+			t.Errorf("%v: exit = %d, want 3; %q %q", action, res.Code, res.Stdout, res.Stderr)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "sender-policy.json"))
+	if string(b) != "{not json" {
+		t.Fatalf("damaged file was overwritten: %q", b)
+	}
+}
+
+func TestSenderPolicyCLIProjectScope(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	proj := t.TempDir()
+	want, err := client.ProjectScopeDir(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := wakeRun(t, "--project-scope", proj, "wake-senders", "add", "bus1.alice", "--json")
+	if res.Code != 0 {
+		t.Fatalf("add: %d %q %q", res.Code, res.Stdout, res.Stderr)
+	}
+	if got, _ := wakeJSON(t, res)["store_dir"].(string); got != want {
+		t.Fatalf("store_dir = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(want, "sender-policy.json")); err != nil {
+		t.Fatalf("not written in the project store: %v", err)
+	}
+	// A different store does not see it.
+	res = wakeRun(t, "--identity", t.TempDir(), "wake-senders", "list", "--json")
+	if s := wakeSenders(wakeJSON(t, res)); len(s) != 0 {
+		t.Fatalf("other store sees %v", s)
+	}
+}
+
+func TestSenderPolicyCLIOutputIsTerminalSafe(t *testing.T) {
+	dir := t.TempDir()
+	// A damaged file holding an escape sequence must not reach the terminal
+	// raw, in the error or anywhere else.
+	bad := "{\"allowed\":[\"bus1.\\u001b[31mred\"]}"
+	if err := os.WriteFile(filepath.Join(dir, "sender-policy.json"), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := wakeRun(t, "--identity", dir, "wake-senders", "list")
+	if strings.ContainsRune(res.Stdout+res.Stderr, 0x1b) {
+		t.Fatalf("raw ESC reached the terminal: %q %q", res.Stdout, res.Stderr)
+	}
+	if res.Code == client.ExitOK {
+		t.Fatalf("damaged list exited 0")
+	}
+}

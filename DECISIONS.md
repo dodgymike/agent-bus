@@ -11609,3 +11609,22 @@ Decision: canonicalStoreDir walks the path component by component. Existing comp
 - It always exits 0, with stdin, stdout and stderr on `/dev/null` (SessionStart stdout becomes model context).
 
 **Known gap (security L1, Low).** `agent-busctl whoami` opens the store, so it creates an empty 0700 `<config>/agent-bus/projects/<sha256>` directory for every project the plugin opens, even with no identity. Fixing it needs a CLI change, which is out of scope here; filed as a follow-up.
+
+## 2026-11-15 - PLUGIN-44: `wake-senders` subcommand for the wake allowlist
+
+- Name: `agent-busctl wake-senders list|add|remove`. It names what the list gates (who may wake a
+  session), which `allow` or `trust` would not: `trust` suggests message-signature trust (a
+  separate, unbuilt capability), and `allow` does not say what is allowed. The `pin` command's
+  `list|add|remove` shape is reused.
+- Local only. It opens the identity store through `env.client()` and uses `Client.Store()`; no
+  bus call, no enrolled identity needed beyond store resolution. `--identity`, `--project-scope`
+  and `AGENT_BUS_IDENTITY` work through the existing `resolveIdentityDir`.
+- `add` of a present id and `remove` of an absent id exit 0 with `changed:false`, matching the
+  client API (`added`/`removed` false, not an error). Malformed ids exit 2; a damaged file exits 3
+  and is not overwritten.
+- JSON fields (`action`, `changed`, `sender`, `senders`, `count`, `store_dir`) are a flat object
+  so later per-entry data can be added without breaking readers.
+- Wiring `Decide` into the wake path (`watch --signal`), including "LoadSenderPolicy error means
+  no wake, shown to the operator" and the BusPath-origin check from the PLUGIN-25 security review,
+  is NOT done here. `watch.go` is owned by PLUGIN-23 this round, which carries that wiring. The three requirements were posted to PLUGIN-23 (144d50a0-71e3-4238-baa6-0d9c9d3de1c9) as a `kind=request` note by spec-keeper, created_at 2026-11-15T23:57:52Z, and PLUGIN-44's description carries a dated correction saying so.
+  Until PLUGIN-23 lands, the list can be managed but nothing consults it.

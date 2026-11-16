@@ -246,6 +246,7 @@ func commands() []command {
 		useCommand(),
 		logoutCommand(),
 		leaveCommand(),
+		wakeSendersCommand(),
 		sessionCommand(),
 		pinCommand(),
 		clientCertCommand(),

@@ -10855,3 +10855,8 @@ Gates (opus): reviewer COMPLETED PASS; security COMPLETED PASS, with L1 (`whoami
 Harness: `tests/plugin/harness_test.go` (PLUGIN-18) is not on main, so `TestHookHarnessSmoke` was not run; hook arg substitution is unobserved (see DECISIONS.md).
 Full suite: `go test -race ./...` @ 564b444 + staged gave 22 packages ok; cmd/agent-bus and cmd/agent-busctl hit the 10m timeout under load average about 17. Re-run `go test -race -count=1 -timeout 45m ./cmd/agent-bus ./cmd/agent-busctl`: both ok (1015.6s, 1159.5s), exit 0. The 10m failures were timeouts under load, not test failures.
 Skipped chain steps: none.
+
+## 2026-11-15 - PLUGIN-44 (6050cf45-192d-4c37-ab7c-76da73077c1a) feature-runner
+New `cmd/agent-busctl/wakesenders.go` (+ `wakesenders_test.go`), registered in `root.go`: `wake-senders list|add|remove`, `--json`, exit 0/2/3, ids refused unless fully qualified, TerminalSafe on human output, works with `--project-scope`. Docs: AGENT_PROTOCOL.md section, CONTRACTS-CLI.md command row and `sender-policy.json`/`.lock` Credential-storage rows, DECISIONS.md. Not done here: wiring Decide into watch (PLUGIN-23 owns watch.go).
+Gates: reviewer (opus) first round CHANGES-REQUIRED (docs implied wake gating live; spec scope): docs and help text fixed, PLUGIN-44 description corrected, wiring requirements posted to PLUGIN-23; reviewer re-run on the final diff (verdict recorded in the task notes). Security (opus) PASS, 3 lows. Suite: go test -race ./cmd/agent-busctl ok (1213s) on working-tree @ a81ed68, before the final help/docs-only edit.
+Skipped tiers: none.
