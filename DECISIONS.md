@@ -11678,3 +11678,38 @@ lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as 
   `agent-busctl inbox` stalls and does not act. The user opts in with a narrow `agent-busctl inbox`
   allow rule. Who can wake is limited to the sender allowlist; its CLI is PLUGIN-44.
 - Invariants read: 3, 7.
+
+## 2026-11-16 — PLUGIN-19: end-to-end tests through the plugin hooks (tests/plugin/e2e_test.go)
+- **Harness unchanged.** The ten cases use `newHookHarness`, `runHook` and `soleHook` from
+  `tests/plugin/harness_test.go`. Where a case needs to run the UserPromptSubmit hook with stdout on
+  `/dev/full`, with a different stdin, or from two goroutines, `e2e_test.go` builds the same argv
+  and environment itself (`promptArgv`, `e2eRunHook`). That helper returns errors instead of
+  calling `t`, so it is safe from a goroutine.
+- **SessionStart runs env.sh too.** The harness plugin root has only `bin/` and `libexec/`;
+  `installEnvSh` copies `plugins/agent-bus/hooks/env.sh` into it so both SessionStart hooks run.
+  The harness does not set `CLAUDE_ENV_FILE`, so env.sh exits 0 having written nothing.
+- **Duplicates (case 2) are produced through the CLI, not by editing store files.** A sender retry
+  under the same `--idempotency-key` returns the original message id and is delivered once. A
+  `watch --replay --limit 1 --count 1` on the receiver's identity moves the shared cursor back over a
+  delivered message; the next hook delivers nothing because `inbox-seen.json` holds the id. The
+  cursor move is confirmed with `watch --no-cursor`, because `inbox --peek` applies the seen list and
+  would report the message as a duplicate, not as unread.
+- **Cursor after a failed write (case 3).** The hook's stdout is `/dev/full`, so the write fails with
+  ENOSPC. The test requires that failure on stderr before it checks the cursor, so it cannot pass
+  because the write was never attempted.
+- **Bus restart (case 7)** is shown by the persisted session token (`session-<agent-id>.json` in the
+  project store) being reused while the bus is up and replaced after a restart, with delivery
+  continuing.
+- **Pin mismatch (case 9)** is produced by stopping the bus and starting a fresh data directory on the
+  same address; the new bus mints a new certificate. No certificate is generated in the test.
+- **Two sessions on one identity (case 10).** Two sessions in one project share one identity, one
+  cursor and one seen list; hook mode reads no stdin and the session claim is unwired (PLUGIN-28),
+  so the hook cannot tell sessions apart. Sequential prompts: the first session to prompt gets the
+  message and the other never sees it (asserted). Concurrent prompts: in every observed run all 10
+  of 10 messages were delivered to BOTH sessions, because both read before either records the seen
+  ids and the cursor store has no compare-and-set. This is at-least-once delivery as documented, so
+  the test asserts only that no message is lost and logs the duplicate count. Filed as
+  PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS (`50fc5f45-be3b-4f89-ac7d-6de30219ffe9`, follow_up of PLUGIN-28).
+- **Mutation checks (RED first).** In a HEAD overlay: making the prompt path ignore a failed stdout
+  write fails case 3 at the cursor check; removing the failure-streak gate fails cases 6 and 9;
+  writing bodies unencoded fails case 5 on the forged close line.
