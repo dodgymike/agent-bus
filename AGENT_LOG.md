@@ -11525,3 +11525,10 @@ DECISIONS.md, AGENT_LOG.md. Proof: `TestStoreGuardWakeSendersVerbAdjacent` RED o
 Full `go test -race ./...`: cmd/agent-bus, cmd/agent-busctl and tests/e2e failed or timed out at
 the default timeout under load and passed with `-timeout 30m`; none reads the changed files.
 Nothing skipped.
+
+## 2026-11-16 - CONTRACTS-CLI guard list (7b83fb2e-66da-4f66-8bdf-0397b310a8b3)
+- Changed: CONTRACTS-CLI.md, tests/plugin/contracts_denies_test.go (new), DECISIONS.md, AGENT_LOG.md.
+- Proof: `bash scripts/proof-check.sh` on TestContractsListsGuardDenies: verdict=PASS tests_run=1 (RED first: heading not found). doc-check budget PASS.
+- SKIPPED tier: security. Docs-and-tests-only change; paths covered: CONTRACTS-CLI.md,
+  tests/plugin/contracts_denies_test.go, DECISIONS.md, AGENT_LOG.md. None is a guard file (the test
+  reads a markdown file as text, no go/ast, no TLS, removing it disables no invariant check) and none is control plane.

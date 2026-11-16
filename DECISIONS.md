@@ -13562,3 +13562,16 @@ PLUGIN-70-FU-GUARD-WAKE-SENDERS and PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER (`77c78
 - **Gates.** Reviewer PASS (opus): LOW-1 AGENT_PROTOCOL wording, LOW-2 this DECISIONS section.
   Security PASS (opus): LOW, the nullglob / zsh `(N)` gap was undocumented; fixed by the test rows
   and `AGENT_PROTOCOL.md`.
+
+## 2026-11-16 - CONTRACTS-CLI.md lists every store-guard deny (task 7b83fb2e-66da-4f66-8bdf-0397b310a8b3)
+
+`CONTRACTS-CLI.md` now has a "Store guard deny list" paragraph after the `trust` section. It lists the
+denies as "model-run `trust add`/`trust remove` (quoted verb included)" and "model-run
+`wake-senders add`/`remove`", the store path rules, the allowed `list`/`show` forms, and the known gaps
+from GUARD-WAKE-SENDERS and GUARD-TRUST-LINEAR, and states the guard is best-effort and fails open.
+It does not describe matching rules, so it stays correct when task 88acff94 requires the verb directly
+after `wake-senders` (WAKE-SENDERS-FLAG-ORDER follow-up). Doc plus test only; `store-guard.sh` unchanged.
+`TestContractsListsGuardDenies` (`tests/plugin/contracts_denies_test.go`) checks the list items inside
+that paragraph only. RED before the edit (heading not found), PASS after.
+
+Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as `657dbf9`. The paragraph was then updated to describe the current matching: the guard requires the verb directly after `wake-senders`, a flag between is left to the CLI (exit `2`), and a lone `--`/`--%` is still denied. The statement above that the paragraph "does not describe matching rules" is superseded for that one point.
