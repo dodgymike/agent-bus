@@ -286,6 +286,10 @@ func (r *DirKeyRing) List() ([]TrustedKey, error) {
 // maxTrustedKeyFileBytes is read; anything else is reported as damaged.
 // os.Remove deletes only the link.
 //
+// Before the pin is moved, its fingerprint is recorded durably in a tombstone
+// (see Tombstone); if that write fails the pin is left in place. Remove never
+// deletes a tombstone.
+//
 // agentID is validated by path() first; an unqualified or traversal id is a
 // usage error and nothing is touched.
 func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, err error) {
@@ -301,6 +305,16 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 	if _, rerr := rand.Read(nonce[:]); rerr != nil {
 		return TrustedKey{}, false, wrapError(KindInternal, "trust", "cannot generate a staging name", "re-run the command", rerr)
 	}
+	// The tombstone is written BEFORE the pin is moved, so no crash can leave
+	// the pin gone with nothing recording it (PLUGIN-56-FU-REMOVE-DOWNGRADE).
+	// If the tombstone cannot be written, nothing is removed.
+	pre, preExists := readPinFile(path)
+	if preExists {
+		if terr := r.writeTombstone(agentID, pre); terr != nil {
+			return TrustedKey{}, false, wrapError(KindConfig, "trust", "cannot record a tombstone for "+safeText(agentID, 60)+"; the pin was NOT removed",
+				"check the trust store directory is writable and the filesystem is not full, then re-run", terr)
+		}
+	}
 	staging := filepath.Join(r.dir, ".removing-"+hex.EncodeToString(nonce[:]))
 	if rerr := os.Rename(path, staging); rerr != nil {
 		if errors.Is(rerr, fs.ErrNotExist) {
@@ -311,11 +325,14 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 	}
 	// Read as MessagingKey does: follow a symlink, regular file only, size
 	// bounded. Anything else is reported as damaged and deleted.
-	if info, lerr := os.Stat(staging); lerr == nil && info.Mode().IsRegular() && info.Size() <= maxTrustedKeyFileBytes {
-		if raw, rerr := os.ReadFile(staging); rerr == nil {
-			if pub, derr := decodeMessagingPublicKey(strings.TrimSpace(string(raw))); derr == nil {
-				removed.PublicKey = base64.StdEncoding.EncodeToString(pub)
-			}
+	removed.PublicKey, _ = readPinFile(staging)
+	// A concurrent Trust may have replaced the pin between the first read and
+	// the rename. Record the key actually removed; the staged file is not
+	// deleted until that record is durable.
+	if !preExists || removed.PublicKey != pre {
+		if terr := r.writeTombstone(agentID, removed.PublicKey); terr != nil {
+			return TrustedKey{}, false, wrapError(KindConfig, "trust", "the trust store entry for "+safeText(agentID, 60)+" was moved aside to "+staging+" but its tombstone could not be written",
+				"check for a full or read-only filesystem; the moved-aside file is no longer read as a pin", terr)
 		}
 	}
 	if derr := os.Remove(staging); derr != nil && !errors.Is(derr, fs.ErrNotExist) {
@@ -327,6 +344,206 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 			"check for a full or read-only filesystem, then re-run; removal is idempotent", serr)
 	}
 	return removed, true, nil
+}
+
+// readPinFile reads a pin file the way Remove reports it: follow a symlink,
+// regular file only, at most maxTrustedKeyFileBytes. pub is the standard
+// base64 of the key, or "" when the file holds no valid key. exists is false
+// only when nothing is at path.
+func readPinFile(path string) (pub string, exists bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if _, lerr := os.Lstat(path); lerr != nil {
+			return "", false
+		}
+		return "", true // a dangling symlink: a damaged pin
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxTrustedKeyFileBytes {
+		return "", true
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", true
+	}
+	key, err := decodeMessagingPublicKey(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return "", true
+	}
+	return base64.StdEncoding.EncodeToString(key), true
+}
+
+// Tombstones (PLUGIN-56-FU-REMOVE-DOWNGRADE).
+//
+// Remove records the fingerprint of every pin it deletes in a tombstone:
+// "<trust store>/.removed/<agent-id>.fpr", one line holding the lowercase hex
+// SHA-256 fingerprint (MessagingKeyFingerprint) of the removed key, or the
+// word "unknown" when the removed pin file held no valid key. Without it, a
+// pin removed by mistake or by a prompt-injected model would make a later
+// approval of a DIFFERENT key look like a first contact rather than a key
+// change; with it, `trust add` (PLUGIN-62) can show the old fingerprint
+// against the new one.
+//
+// Tombstones have no expiry and nothing in this package deletes one: Remove
+// only replaces it with the fingerprint of a newer removed key, and never
+// replaces a known fingerprint with "unknown". An expiry would reopen the
+// downgrade after the window. A tombstone is removed only by hand (`rm`).
+//
+// The directory is dot-prefixed and the suffix is not ".pub", so a tombstone
+// is never read as a pin. The name is no longer than the pin's, so every id
+// that can be pinned can be tombstoned.
+
+// TrustTombstoneDirName is the tombstone directory inside the trust store.
+const TrustTombstoneDirName = ".removed"
+
+const (
+	trustTombstoneSuffix  = ".fpr"
+	trustTombstoneUnknown = "unknown"
+)
+
+// TrustTombstone records that a pin for AgentID was removed. Its json tags
+// are a contract surface (CONTRACTS-CLI.md).
+type TrustTombstone struct {
+	AgentID string `json:"agent_id"`
+	// Fingerprint is the lowercase hex SHA-256 of the last removed key, or ""
+	// when that pin was damaged or the tombstone itself is unreadable. A
+	// tombstone with an empty Fingerprint still means "not a first contact".
+	Fingerprint string `json:"fingerprint"`
+}
+
+func (r *DirKeyRing) tombstonePath(agentID string) (string, error) {
+	if _, err := r.path(agentID); err != nil {
+		return "", err
+	}
+	return filepath.Join(r.dir, TrustTombstoneDirName, agentID+trustTombstoneSuffix), nil
+}
+
+// Tombstone reports whether a pin for agentID has ever been removed through
+// Remove, and the fingerprint of the last removed key ("" if unknown). It
+// does not look at the current pin: an id can be pinned AND tombstoned after
+// a re-pin. A missing store or tombstone is (removed=false, nil error).
+func (r *DirKeyRing) Tombstone(agentID string) (fingerprint string, removed bool, err error) {
+	if r == nil || r.dir == "" {
+		return "", false, nil
+	}
+	p, err := r.tombstonePath(agentID)
+	if err != nil {
+		return "", false, err
+	}
+	fingerprint, removed = readTombstoneFile(p)
+	return fingerprint, removed, nil
+}
+
+// Tombstones lists every tombstone, sorted by agent id.
+func (r *DirKeyRing) Tombstones() ([]TrustTombstone, error) {
+	if r == nil || r.dir == "" {
+		return []TrustTombstone{}, nil
+	}
+	dir := filepath.Join(r.dir, TrustTombstoneDirName)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []TrustTombstone{}, nil
+	}
+	if err != nil {
+		return nil, wrapError(KindConfig, "trust", "cannot read the trust store tombstone directory "+dir,
+			"check the directory is readable by this user", err)
+	}
+	out := make([]TrustTombstone, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, trustTombstoneSuffix) {
+			continue
+		}
+		fp, _ := readTombstoneFile(filepath.Join(dir, name))
+		out = append(out, TrustTombstone{AgentID: strings.TrimSuffix(name, trustTombstoneSuffix), Fingerprint: fp})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].AgentID < out[j].AgentID })
+	return out, nil
+}
+
+// readTombstoneFile reads one tombstone. Anything present but unreadable or
+// malformed is reported as removed with an unknown fingerprint, so it fails
+// toward "key change" and never toward "first contact".
+func readTombstoneFile(p string) (fingerprint string, removed bool) {
+	if _, err := os.Lstat(p); err != nil {
+		return "", false
+	}
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxTrustedKeyFileBytes {
+		return "", true
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return "", true
+	}
+	v := strings.TrimSpace(string(raw))
+	if len(v) == 64 && strings.Trim(v, "0123456789abcdef") == "" {
+		return v, true
+	}
+	return "", true
+}
+
+// writeTombstone records pubB64 (standard base64, "" for a damaged pin) as
+// the last removed key for agentID: temp file, fsync, rename, fsync the
+// directory. A damaged pin does not overwrite an existing tombstone.
+func (r *DirKeyRing) writeTombstone(agentID, pubB64 string) error {
+	p, err := r.tombstonePath(agentID)
+	if err != nil {
+		return err
+	}
+	body := trustTombstoneUnknown
+	if pubB64 != "" {
+		pub, derr := decodeMessagingPublicKey(pubB64)
+		if derr != nil {
+			return wrapError(KindInternal, "trust", "cannot fingerprint the removed key for "+safeText(agentID, 60), "re-run the command", derr)
+		}
+		body = MessagingKeyFingerprint(pub)
+	} else if _, had := readTombstoneFile(p); had {
+		return nil
+	}
+	fail := func(msg string, e error) error {
+		return wrapError(KindConfig, "trust", msg+" for "+safeText(agentID, 60),
+			"check the trust store directory is writable and the filesystem is not full", e)
+	}
+	dir := filepath.Dir(p)
+	if err := os.Mkdir(dir, trustedKeyDirMode); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fail("cannot create the tombstone directory", err)
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		if err == nil {
+			err = errors.New(dir + " is not a directory")
+		}
+		return fail("cannot use the tombstone directory", err)
+	}
+	if err := syncTrustDir(r.dir); err != nil {
+		return fail("cannot flush the trust store directory", err)
+	}
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return fail("cannot generate a temporary name", err)
+	}
+	tmp := filepath.Join(dir, ".tmp-"+hex.EncodeToString(nonce[:]))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, trustedKeyFileMode)
+	if err != nil {
+		return fail("cannot write the tombstone", err)
+	}
+	_, werr := f.WriteString(body + "\n")
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(tmp, p)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp)
+		return fail("cannot write the tombstone", werr)
+	}
+	if err := syncTrustDir(dir); err != nil {
+		return fail("cannot flush the tombstone directory", err)
+	}
+	return nil
 }
 
 // syncTrustDir fsyncs a directory so a rename or unlink in it is durable. It

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 
 	"github.com/dodgymike/agent-bus/client"
 )
@@ -48,7 +49,13 @@ WHAT IT DOES
   remove  delete the pin for one fully-qualified id and print the
           fingerprint that was removed. Removing an id that has no pin
           succeeds with "removed": false, so a retry is safe. A damaged pin
-          is removed too.
+          is removed too. The removed fingerprint is kept in a tombstone
+          (trusted-keys/.removed/<agent-id>.fpr), which remove never deletes.
+
+  A removed id stays visible: list and show report it as REMOVED with its
+  previous fingerprint, so a later pin of a different key for that peer is
+  a KEY CHANGE, not a first contact. Check "pinned" in --json; show exits 0
+  for a removed id.
 
   None of these contact the bus. None of them pin a key: pinning requires a
   separate, deliberate approval of the fingerprint. No subcommand prompts.
@@ -62,8 +69,8 @@ EXIT CODES
   2  bad usage: not a fully-qualified id, or a wrong number of arguments
   3  the trust store cannot be read or written, or the pinned key file is
      damaged (show)
-  8  nothing to report: no key is pinned for that id (show), or no keys
-     are pinned at all (list)
+  8  nothing to report: no key is pinned and none was ever removed for that
+     id (show), or the store holds no pins and no removed ids (list)
 `,
 		run: runTrust,
 	}
@@ -78,10 +85,17 @@ type trustEntry struct {
 	// Damaged is true when the pin file exists but holds no valid key;
 	// PublicKey and Fingerprint are then "".
 	Damaged bool `json:"damaged"`
+	// Pinned is false for an id whose pin was removed and not re-pinned.
+	Pinned bool `json:"pinned"`
+	// RemovedBefore is true when a pin for this id was removed at least once
+	// (a tombstone exists); PreviousFingerprint is the last removed key's
+	// fingerprint, "" when it was unknown (a damaged pin).
+	RemovedBefore       bool   `json:"removed_before"`
+	PreviousFingerprint string `json:"previous_fingerprint"`
 }
 
 func newTrustEntry(k client.TrustedKey) trustEntry {
-	e := trustEntry{AgentID: k.AgentID, PublicKey: k.PublicKey, Damaged: k.PublicKey == ""}
+	e := trustEntry{AgentID: k.AgentID, PublicKey: k.PublicKey, Damaged: k.PublicKey == "", Pinned: true}
 	if raw, err := base64.StdEncoding.Strict().DecodeString(k.PublicKey); err == nil && len(raw) == client.MessagingPublicKeySize {
 		e.Fingerprint = client.MessagingKeyFingerprint(raw)
 	} else {
@@ -96,7 +110,22 @@ type trustListResult struct {
 
 type trustShowResult struct {
 	trustEntry
-	Pinned bool `json:"pinned"`
+}
+
+// trustTombstoneRing returns the client's trust store when it is the local
+// directory store, the only one that keeps tombstones. A nil *DirKeyRing
+// reports no tombstones.
+func trustTombstoneRing(c *client.Client) *client.DirKeyRing {
+	ring, _ := c.Config().KeyRing.(*client.DirKeyRing)
+	return ring
+}
+
+// previousLine is the human text for a tombstone.
+func previousLine(fp string) string {
+	if fp == "" {
+		return "previous fingerprint unknown (the removed pin was damaged)"
+	}
+	return "previous fingerprint " + fp
 }
 
 type trustRemoveResult struct {
@@ -168,7 +197,11 @@ func trustList(env *cliEnv, c *client.Client) error {
 	if err != nil {
 		return err
 	}
-	if len(keys) == 0 {
+	tombs, err := trustTombstoneRing(c).Tombstones()
+	if err != nil {
+		return err
+	}
+	if len(keys) == 0 && len(tombs) == 0 {
 		return &client.Error{
 			Kind:    client.KindEmpty,
 			Op:      "trust",
@@ -176,14 +209,28 @@ func trustList(env *cliEnv, c *client.Client) error {
 			Remedy:  "compare a peer's fingerprint with `agent-busctl key-bundle <id>` and confirm it with the peer's owner out of band before pinning it",
 		}
 	}
-	res := trustListResult{Trusted: make([]trustEntry, 0, len(keys))}
+	byID := make(map[string]int, len(keys)+len(tombs))
+	res := trustListResult{Trusted: make([]trustEntry, 0, len(keys)+len(tombs))}
 	for _, k := range keys {
+		byID[k.AgentID] = len(res.Trusted)
 		res.Trusted = append(res.Trusted, newTrustEntry(k))
 	}
+	for _, t := range tombs {
+		i, ok := byID[t.AgentID]
+		if !ok {
+			i = len(res.Trusted)
+			res.Trusted = append(res.Trusted, trustEntry{AgentID: t.AgentID})
+		}
+		res.Trusted[i].RemovedBefore, res.Trusted[i].PreviousFingerprint = true, t.Fingerprint
+	}
+	sort.Slice(res.Trusted, func(i, j int) bool { return res.Trusted[i].AgentID < res.Trusted[j].AgentID })
 	return env.out.Emit(res, func(w io.Writer) {
 		for _, e := range res.Trusted {
 			fp := e.Fingerprint
-			if e.Damaged {
+			switch {
+			case !e.Pinned:
+				fp = "REMOVED, " + previousLine(e.PreviousFingerprint)
+			case e.Damaged:
 				fp = "DAMAGED (no valid key in the pin file; `agent-busctl trust remove` it)"
 			}
 			fmt.Fprintf(w, "%s  %s\n", client.TerminalSafe(e.AgentID, false), fp)
@@ -204,6 +251,16 @@ func trustShow(env *cliEnv, c *client.Client, agentID string) error {
 		case errors.As(err, &ce):
 			return err
 		case errors.Is(err, client.ErrNoTrustedKey):
+			if prev, removed, terr := trustTombstoneRing(c).Tombstone(agentID); terr != nil {
+				return terr
+			} else if removed {
+				res := trustShowResult{trustEntry: trustEntry{AgentID: agentID, RemovedBefore: true, PreviousFingerprint: prev}}
+				return env.out.Emit(res, func(w io.Writer) {
+					fmt.Fprintf(w, "agent         %s\n", client.TerminalSafe(agentID, false))
+					fmt.Fprintf(w, "REMOVED       no key is pinned; %s\n", previousLine(prev))
+					fmt.Fprintf(w, "a key pinned for this agent later is a KEY CHANGE from the removed key, not a first contact\n")
+				})
+			}
 			return &client.Error{
 				Kind:    client.KindEmpty,
 				Op:      "trust",
@@ -224,13 +281,21 @@ func trustShow(env *cliEnv, c *client.Client, agentID string) error {
 			AgentID:     agentID,
 			PublicKey:   base64.StdEncoding.EncodeToString(pub),
 			Fingerprint: client.MessagingKeyFingerprint(pub),
+			Pinned:      true,
 		},
-		Pinned: true,
+	}
+	if prev, removed, terr := trustTombstoneRing(c).Tombstone(agentID); terr != nil {
+		return terr
+	} else if removed {
+		res.RemovedBefore, res.PreviousFingerprint = true, prev
 	}
 	return env.out.Emit(res, func(w io.Writer) {
 		fmt.Fprintf(w, "agent         %s\n", client.TerminalSafe(res.AgentID, false))
 		fmt.Fprintf(w, "fingerprint   %s\n", res.Fingerprint)
 		fmt.Fprintf(w, "messaging key %s\n", res.PublicKey)
+		if res.RemovedBefore {
+			fmt.Fprintf(w, "removed before: %s\n", previousLine(res.PreviousFingerprint))
+		}
 		fmt.Fprintf(w, "this is the key PINNED locally; compare it with `agent-busctl key-bundle` and with the agent's owner out of band\n")
 	})
 }
@@ -254,6 +319,9 @@ func trustRemove(env *cliEnv, c *client.Client, agentID string) error {
 			fmt.Fprintf(w, "removed the damaged pin for %s\n", id)
 		default:
 			fmt.Fprintf(w, "removed the pin for %s\nfingerprint   %s\n", id, res.Fingerprint)
+		}
+		if existed {
+			fmt.Fprintf(w, "the removed fingerprint is kept; a later pin of a different key is shown as a key change\n")
 		}
 	})
 }

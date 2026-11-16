@@ -329,6 +329,60 @@ func TestStoreReadGuard(t *testing.T) {
 	}
 }
 
+// TestTrustRemoveGuard (PLUGIN-56-FU-REMOVE-DOWNGRADE): the guard denies a
+// model-run `agent-busctl trust remove`, in the same forms it denies
+// `trust add`. A removed pin makes a later key change look like a first
+// contact. Best-effort, like the rest of the guard: the known-gap row stays
+// allowed.
+func TestTrustRemoveGuard(t *testing.T) {
+	root := repoRoot(t)
+	script := filepath.Join(root, storeGuardRel)
+	home := "/home/u"
+	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=/srv/cfg"}
+	cases := []guardCase{
+		bashCase("trust remove", "agent-busctl trust remove bus-y.a", true),
+		bashCase("trust remove with global flag", "agent-busctl --json trust  remove bus-y.a", true),
+		bashCase("trust remove by path", "/opt/plugin/bin/agent-busctl trust\tremove bus-y.a", true),
+		bashCase("trust remove after another command", "cd /tmp && agent-busctl trust remove bus-y.a", true),
+		bashCase("trust remove quoted plugin path", `"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" trust remove bus-y.a`, true),
+		bashCase("trust remove then semicolon", "agent-busctl trust remove; echo done", true),
+		bashCase("trust remove with trailing flag", "agent-busctl trust remove bus-y.a --json", true),
+		{name: "PowerShell trust remove .exe", tool: "PowerShell", input: map[string]any{"command": `agent-busctl.exe trust remove bus-y.a`}, deny: true},
+
+		bashCase("trust show", "agent-busctl trust show bus-y.a", false),
+		bashCase("trust list", "agent-busctl trust list --json", false),
+		bashCase("echo trust remove", "echo trust remove", false),
+		bashCase("trust removed", "agent-busctl trust removed", false),
+		bashCase("known gap: quoted subcommand", `agent-busctl "trust" remove bus-y.a`, false),
+	}
+	for awkName, dir := range guardAwks(t) {
+		t.Run(awkName, func(t *testing.T) {
+			for _, c := range cases {
+				t.Run(c.name, func(t *testing.T) {
+					r := runStoreGuard(t, script, dir, guardStdin(c.tool, c.input, home), env)
+					if r.stdout != "" {
+						t.Errorf("stdout = %q, want empty", r.stdout)
+					}
+					if !c.deny {
+						if r.code != 0 || r.stderr != "" {
+							t.Errorf("exit %d stderr %q, want exit 0 and no output (allow)", r.code, r.stderr)
+						}
+						return
+					}
+					if r.code != 2 {
+						t.Fatalf("exit %d, want 2 (deny); stderr %q", r.code, r.stderr)
+					}
+					// Denied for the right reason: the trust remove rule, not
+					// the credential-store rule.
+					if !strings.Contains(r.stderr, "`agent-busctl trust remove` must be run by the user") || !strings.Contains(r.stderr, "Best-effort") {
+						t.Errorf("deny reason = %q, want the trust remove guard message", r.stderr)
+					}
+				})
+			}
+		})
+	}
+}
+
 // testStoreGuardEntry checks hooks.json runs the guard on PreToolUse, in the
 // exec form, with the expected matcher and without onFailure (a failure must
 // not block the tool call).

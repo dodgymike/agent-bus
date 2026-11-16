@@ -12119,3 +12119,46 @@ Accepted limits of the plugin (PLUGIN-21):
 
 - **Hook mode caches a bearer token on disk.** `env.sh` exports `AGENT_BUS_PERSIST_SESSION=1` and hook-mode `inbox` implies `--persist-session`, so a session token is written to the credential store (`0600`). Accepted so each hook process need not redo the handshake. A server-side certificate binding limits use of a stolen token; this is unconfirmed for agents enrolled without a binding (plugin plan, risk 4).
 - **Delivery-loss window.** `inbox --hook-context` writes its output to stdout and then saves the cursor. If Claude Code does not pass that output to the model, the messages are past the cursor and `inbox` does not deliver them again. Accepted; the alternative (advance the cursor after the model acts) cannot be observed from a hook.
+
+## 2026-11-16 — PLUGIN-56-FU-REMOVE-DOWNGRADE: tombstone on `trust remove`, and store-guard denies a model-run `trust remove`
+
+Context: the PLUGIN-56 "Residual risk" above. A model-run `trust remove` erased the pin, so a later
+approval of a different key for that peer would look like a first contact. Both fixes were applied.
+
+- **(a) Tombstone.** `DirKeyRing.Remove` records the removed key's fingerprint in
+  `trusted-keys/.removed/<agent-id>.fpr`: one line, the lowercase hex SHA-256 fingerprint
+  (`MessagingKeyFingerprint`), or the word `unknown` when the removed pin file held no valid key.
+  Exposed as `DirKeyRing.Tombstone(id) (fingerprint string, removed bool, err error)`,
+  `DirKeyRing.Tombstones()` and `client.TrustTombstoneDirName`. `PLUGIN-62`'s `trust add` must call
+  `Tombstone` when no pin exists and present a different key as a KEY CHANGE (old fingerprint against
+  new), not as a first contact. An unknown fingerprint still means "not a first contact".
+- **Write order.** The tombstone is written (temp file `O_EXCL`, fsync, rename, fsync directory)
+  BEFORE the pin is renamed aside. If that write fails, nothing is removed and the command exits `3`
+  ("the pin was NOT removed"). After the rename the staged key is read again; if it differs from the
+  first read (a concurrent `Trust` replaced the pin), the tombstone is rewritten with the key actually
+  removed before the staged file is deleted. A crash can therefore not leave a removed pin with no
+  tombstone, except in that concurrent-replace window, where the staged `.removing-*` file still holds
+  the key.
+- **Lifetime: none. Tombstones never expire.** `Remove` never deletes a tombstone; it only replaces it
+  with the fingerprint of a newer removed key, and a damaged pin never replaces a known fingerprint
+  with `unknown`. An expiry would reopen the downgrade after the window, and the cost is one small file
+  per peer ever removed. A tombstone is removed only by hand (`rm`). Re-pinning does not clear it;
+  `trust show` then reports both the pin and `previous_fingerprint`.
+- **Naming.** The directory is dot-prefixed and the suffix is `.fpr`, not `.pub`, so `List` and
+  `MessagingKey` never read a tombstone as a pin. `.fpr` has the same length as `.pub`, so every id
+  that can be pinned can be tombstoned. The body is a fingerprint, not a key, so a tombstone copied
+  back as a pin is damaged rather than trusted.
+- **A malformed or unreadable tombstone reads as removed with an unknown fingerprint.** It fails
+  toward "key change", never toward "first contact".
+- **`trust show` of a removed id now exits `0`** with `pinned: false`, `removed_before: true` and
+  `previous_fingerprint`, instead of `8`. Exit `8` now means no pin AND no tombstone. `trust list`
+  includes removed ids and exits `8` only when the store holds neither pins nor tombstones. Every list
+  and show entry carries `pinned`, `removed_before` and `previous_fingerprint`. An agent that read
+  exit `0` from `show` as "pinned" must read `pinned` instead; documented in the help text,
+  `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md`.
+- **(b) store-guard.** `plugins/agent-bus/hooks/store-guard.sh` denies a model-run
+  `agent-busctl ... trust remove` with the same regex forms it uses for `trust add` (new function
+  `trust_remove`, new verdict `untrust`, its own reason). The existing `trust add` and store rules
+  are unchanged. Best-effort, like the rest of the guard: `agent-busctl "trust" remove`, a variable or
+  a script file bypasses it, and a test row records the quoted-subcommand gap as allowed. The
+  tombstone (a) is the control that does not depend on text matching.

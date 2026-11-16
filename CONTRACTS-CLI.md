@@ -3113,7 +3113,7 @@ damaged.
 | `conversation show <conversation-id>` | (`CONV-LIST-CLI`, added 2026-09-19) Show one conversation's record — id, name, creator, members, creation time — IF you are a participant. Pure READ. A conversation you are NOT a member of and a nonexistent one both answer the SAME leak-less way (exit `7`, `KindRejected` — the client maps show's byte-identical `404` to a per-resource refusal, not a version-skew hint), so you cannot tell them apart or probe for ids. A missing id is exit `2` (local usage); a malformed id is refused by the bus (`400`). `--json`: `{"conversation_id","name","creator","recipients","created_at"}`. | yes — `GET /v1/conversations/show` |
 | `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
 | `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `PLUGIN-62`'s future `trust add`; `trust list|show|remove` exist since `PLUGIN-56`, see the next row). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
-| `trust list` / `trust show <id>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16) Inspect and prune the LOCAL trust store of pinned peer messaging keys. Never contacts the bus, never pins, never prompts. Exit codes `0`/`2`/`3`/`8` (no new code; `8` = `client.ExitEmpty`) — see "`trust`" below. `trust add` is not implemented (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
+| `trust list` / `trust show <id>` / `trust remove <id>` `[--json]` | (`PLUGIN-56`, added 2026-11-16) Inspect and prune the LOCAL trust store of pinned peer messaging keys. Never contacts the bus, never pins, never prompts. Exit codes `0`/`2`/`3`/`8` (no new code; `8` = `client.ExitEmpty`) — see "`trust`" below. `remove` records a tombstone (`trusted-keys/.removed/<id>.fpr`, 2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`); `list`/`show` report removed ids and `show` of one exits `0`. `trust add` is not implemented (`PLUGIN-62`). Source: `cmd/agent-busctl/trust.go` | no (local) |
 
 **There is no `agent-busctl keygen`. CORRECTED 2026-11-16 (`PLUGIN-56`): `agent-busctl trust list|show|remove` now exist (`trust add`, i.e. pinning, is still `PLUGIN-62`), and `commands()` in `cmd/agent-busctl/root.go` registers twenty-two commands (the twenty-one below plus `trust`).** The text below is the earlier record. `cmd/agent-busctl/root.go`
 registers **twenty-one** commands as of 2026-11-16 (`CRYPTO-4`): the nineteen counted below, plus
@@ -3380,16 +3380,34 @@ Local only: no HTTP call, no session, no prompt, and nothing here creates a pin 
 under the credential store directory (`client/keyring.go`). The fingerprint is
 `client.MessagingKeyFingerprint` (lowercase hex SHA-256 of the raw 32-byte key), the value
 `key-bundle` prints. `remove` is idempotent. `store-guard.sh` (`PLUGIN-27`) refuses a model-run
-`trust add` and allows `list`/`show`/`remove`.
+`trust add`; since 2026-11-16 (`PLUGIN-56-FU-REMOVE-DOWNGRADE`) it also refuses a model-run
+`trust remove`, matched the same way, and allows `list`/`show`. This is best-effort text matching:
+`agent-busctl "trust" remove`, a variable or a script bypasses it.
+
+**Tombstone (2026-11-16, `PLUGIN-56-FU-REMOVE-DOWNGRADE`).** `remove` records the removed key in
+`trusted-keys/.removed/<agent-id>.fpr` (`client.TrustTombstoneDirName`; directory `0700`, file `0600`).
+The file holds one line: the lowercase hex SHA-256 fingerprint of the removed key, or `unknown` when
+the removed pin was damaged. It is written durably before the pin is removed; if it cannot be written
+the pin is NOT removed and the command exits `3`. Tombstones never expire and no subcommand deletes
+one; delete one only by hand. A damaged pin never replaces a known fingerprint. A malformed tombstone
+reads as removed with an unknown fingerprint. A re-pin does not clear it. The dot-prefixed directory
+and the `.fpr` suffix keep `List` and `MessagingKey` from reading a tombstone as a pin.
+
+JSON and human output: every `list` and `show` entry carries `agent_id`, `public_key`, `fingerprint`,
+`damaged`, `pinned`, `removed_before` and `previous_fingerprint` (`""` when unknown or absent). `list`
+includes removed ids. Human `list` prints `REMOVED, previous fingerprint <hex>` (or `previous
+fingerprint unknown (the removed pin was damaged)`); `show` prints a `REMOVED` line for a removed id
+and a `removed before:` line for an id that is pinned again. The `remove` JSON is unchanged; its human
+output has one new line saying the removed fingerprint is kept.
 
 | Exit | Meaning |
 | --- | --- |
-| `0` | ok (`remove` also when nothing was pinned: `removed` is `false`) |
+| `0` | ok (`remove` also when nothing was pinned: `removed` is `false`; `show` also for a removed id, with `pinned:false`) |
 | `2` | usage: unqualified id, wrong argument count, unknown subcommand |
-| `3` | the trust store cannot be read or written, or the pinned key file is damaged (`show`) |
-| `8` | nothing to report: no pin for that id (`show`) or no pins at all (`list`) |
+| `3` | the trust store cannot be read or written, the pinned key file is damaged (`show`), or the tombstone cannot be written (`remove`; the pin is kept) |
+| `8` | nothing to report: no pin and no tombstone for that id (`show`), or no pins and no tombstones (`list`) |
 
-No exit code was reserved for this command; `8` is `client.ExitEmpty`.
+No exit code was reserved for this command; `8` is `client.ExitEmpty`. **CHANGED 2026-11-16:** `show` of a removed id exits `0` (`pinned:false`); the earlier `PLUGIN-56` text above said `8`.
 
 Embedding API: `DirKeyRing.Remove(agentID) (TrustedKey, existed bool, error)` renames `<id>.pub` to
 a random `.removing-<16 hex>` name in the same directory, reads it the way `MessagingKey` reads a pin
@@ -3397,7 +3415,12 @@ a random `.removing-<16 hex>` name in the same directory, reads it the way `Mess
 removed, not its target), then fsyncs the trust-store directory. A crash between rename and delete
 leaves a `.removing-*` file that is never read as a pin. An absent pin returns `existed=false` and a nil
 error; an unqualified or traversal id returns `KindUsage` and touches nothing. `Client.UntrustPeer`
-wraps it and refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`.
+wraps it and refuses (`KindConfig`) when the `KeyRing` is not a `*DirKeyRing`. Since 2026-11-16 `Remove`
+first writes the tombstone (temp file, fsync, rename, fsync directory) and then renames the pin; after
+the rename it re-reads the staged key and rewrites the tombstone if a concurrent `Trust` replaced the
+pin. Read API: `DirKeyRing.Tombstone(id) (fingerprint string, removed bool, err error)`,
+`DirKeyRing.Tombstones() ([]TrustTombstone, error)`, `TrustTombstone{AgentID, Fingerprint}`.
+`PLUGIN-62`'s `trust add` must call `Tombstone` and present a re-pin after removal as a key change.
 
 ### Signed sends: `agent-busctl send` makes TWO calls (SIGN-2/SIGN-6, 2026-08-07)
 
@@ -3930,7 +3953,7 @@ No code changes meaning; some commands give one a more specific sense:
 | `leave` | (added 2026-08-22, `AUTH-4`) `agent_id`, `server_notified` (always `true` — the opposite of `logout`'s), `already_left`, `sessions_dropped`, `locally_removed` (array of agent ids), `current_agent_id` |
 | `pin` (`list`/`add`/`remove`) | `agent_id`, `bus_url`, `bus_fingerprints` (array, **never null** — an empty accept-set prints `[]`), `max_bus_fingerprints` (int, `client.MaxBusPins`). See "Certificate pinning" above. |
 | `key-bundle` | (`CRYPTO-4`, 2026-11-16) `ok`, `agent_id`, `messaging_public_key` (base64), `fingerprint` (lowercase hex SHA-256 of the raw 32-byte key), `key_epoch` (enrolment epoch, Unix ms), `issued_at`, `not_after`, `pinned` (bool: the same key is already pinned locally). Failures 15/16 write the standard `{"ok":false,"error","remedy","exit_code"}` object to stdout with `exit_code` 15 or 16. |
-| `trust` | (`PLUGIN-56`, 2026-11-16) `list`: `{"ok":true,"trusted":[{"agent_id","public_key","fingerprint","damaged"}]}` sorted by `agent_id`. `show`: `{"ok":true,"agent_id","public_key","fingerprint","damaged":false,"pinned":true}`. `remove`: `{"ok":true,"agent_id","removed","public_key","fingerprint","damaged"}` (`public_key`/`fingerprint` are `""` when nothing was pinned or the pin was damaged). Failures use the standard `{"ok":false,...,"kind","exit_code"}` object. |
+| `trust` | (`PLUGIN-56`, 2026-11-16) `list`: `{"ok":true,"trusted":[{"agent_id","public_key","fingerprint","damaged","pinned","removed_before","previous_fingerprint"}]}` sorted by `agent_id`, removed ids included (`pinned:false`; fields added 2026-11-16). `show`: the same fields for one id. `remove`: `{"ok":true,"agent_id","removed","public_key","fingerprint","damaged"}` (`public_key`/`fingerprint` are `""` when nothing was pinned or the pin was damaged). Failures use the standard `{"ok":false,...,"kind","exit_code"}` object. |
 | `pin bootstrap` | Same fields as `pin`, plus `client_cert_fingerprint`, `bound_at`, `already_bound`, `idempotency_key`. |
 | `agents` | `agents` (array of `agent_id`/`bus_id`/`name`/`enrolled_at`), `count`, `ok` |
 | `send`, `broadcast` | `message_id`, `seq`, `from`, `broadcast`, `to`, `sent_at`, `content_sha256`, `replayed`, `idempotency_key`, `ok` |
@@ -4198,7 +4221,7 @@ duplicate the caller already has to tolerate.
 | `<identity-dir>/` | `0700` | The store. Tightened on open if it already exists looser. |
 | `<identity-dir>/identities.json` | `0600` | Format version `1` (**not bumped by `MTLS-ROTATE`** — see below). Enrolled identities **including TWO Ed25519 private-key seeds each** (`private_key_seed` and, since 2026-08-07, `messaging_key_seed`), the pinned `bus_fingerprints` **array** (up to `MaxBusPins` = 2, `omitempty`; a single-pin `MTLS-PIN` store is migrated on load — see below), the current selection, and in-flight (`pending`) enrolments. |
 | `<identity-dir>/identities.lock` | `0600` | Exclusive lock for read-modify-write; treated as abandoned after 30s. |
-| `<identity-dir>/trusted-keys/` | `0700` | (added 2026-08-07) The local trust store — `client.TrustedKeysDirName`. One `0600` file per peer, **named `<fully-qualified-agent-id>.pub`**, holding the standard base64 of that peer's 32-byte Ed25519 **messaging** public key. Deliberately the dullest format that works: one key, one file, no index, so an operator can inspect/add/remove with `cat`/`cp`/`rm` during an incident and a damaged file costs trust in one peer rather than all. A file over `4 KiB` is refused unread. The `0600`/`0700` modes protect **INTEGRITY, not secrecy** — these are public keys; whoever can write this directory decides whose signatures this agent accepts. |
+| `<identity-dir>/trusted-keys/` | `0700` | (added 2026-08-07) The local trust store — `client.TrustedKeysDirName`. One `0600` file per peer, **named `<fully-qualified-agent-id>.pub`**, holding the standard base64 of that peer's 32-byte Ed25519 **messaging** public key. Deliberately the dullest format that works: one key, one file, no index, so an operator can inspect/add/remove with `cat`/`cp`/`rm` during an incident and a damaged file costs trust in one peer rather than all. A file over `4 KiB` is refused unread. The `0600`/`0700` modes protect **INTEGRITY, not secrecy** — these are public keys; whoever can write this directory decides whose signatures this agent accepts. Since 2026-11-16 (`PLUGIN-56-FU-REMOVE-DOWNGRADE`) the directory also holds `.removed/` (`0700`, `client.TrustTombstoneDirName`): `<agent-id>.fpr` files (`0600`), one line each, the fingerprint of a key removed with `trust remove` or `unknown`. Never expires, never read as a pin; see "`trust`" above. |
 | `<identity-dir>/cursors.json` | `0600` | Format version `1` — **unchanged, and deliberately so, even though every cursor it stores changed meaning on 2026-08-14** (`SIGN-1-FU-REORDER-WATERMARK`): the cursor is an OPAQUE server token, so the file's own schema is untouched and an older `agent-busctl` reading this file does not throw it away. The token inside moved from a sequence to a delivery position and its internal version moved `v1` → `v2`, so **every cursor written by an older build is remapped by the bus to the start of the retained window and replays once** — accepted and remapped, never rejected, because a rejected cursor would never be cleared and would be re-presented for ever. One `watch` read position per (`agent_id`, `bus_id`) pair — **`bus_id`, the server-minted one, NOT the bus URL, since `CLI-3-FU-URLKEY` (2026-08-08)**; see below. No key material. Capped at 256 records, and 512 bytes per stored cursor, so a bus cannot grow the file without bound. |
 | `<identity-dir>/cursors.lock` | `0600` | A **separate** exclusive lock from `identities.lock` — a cursor advances far more often than a credential changes, and sharing one lock would put `watch` in needless contention with `enrol`/`use`/`logout`. |
 | `<identity-dir>/inbox-seen.json` | `0600` | (added 2026-11-02, `PLUGIN-1`) Format version `1` (its own schema version, separate from `cursors.json`; a file with any other version is ignored with a store warning). The message ids `inbox` has printed, per (`agent_id`, `bus_id`): `{"version":1,"records":[{"agent_id","bus_id","message_ids","updated_at"}]}`. At most 1024 ids per record (oldest dropped first), 64 records (least recently updated evicted), 256 bytes per id. Written through the store's atomic save. No key material, no bodies. **Fails open**: a missing file is empty; an unreadable, non-JSON or other-version file is treated as empty with a store warning. |

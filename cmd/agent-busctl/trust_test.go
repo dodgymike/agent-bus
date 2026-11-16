@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,14 +211,15 @@ func TestTrustCLILocalRemove(t *testing.T) {
 		if res := trustRun(t, dir, "trust", "show", trustPeerB, "--json"); res.Code != client.ExitOK || trustDecode(t, res.Stdout)["fingerprint"] != fpB {
 			t.Fatalf("remove touched another pin: %d %s", res.Code, res.Stdout)
 		}
-		// No leftover scratch in the trust store.
+		// No leftover scratch in the trust store: only peer-b's pin and the
+		// tombstone directory (PLUGIN-56-FU-REMOVE-DOWNGRADE).
 		entries, _ := os.ReadDir(filepath.Join(dir, client.TrustedKeysDirName))
-		if len(entries) != 1 {
-			var names []string
-			for _, e := range entries {
-				names = append(names, e.Name())
-			}
-			t.Fatalf("trust store holds %v, want only %s.pub", names, trustPeerB)
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if strings.Join(names, ",") != client.TrustTombstoneDirName+","+trustPeerB+".pub" {
+			t.Fatalf("trust store holds %v, want only %s and %s.pub", names, client.TrustTombstoneDirName, trustPeerB)
 		}
 	})
 
@@ -236,9 +238,16 @@ func TestTrustCLILocalRemove(t *testing.T) {
 		}
 	})
 
-	t.Run("show after remove: exit 8", func(t *testing.T) {
-		if res := trustRun(t, dir, "trust", "show", trustPeerA, "--json"); res.Code != client.ExitEmpty {
-			t.Fatalf("exit %d, want 8", res.Code)
+	// CHANGED by PLUGIN-56-FU-REMOVE-DOWNGRADE: a removed id is reported
+	// (exit 0, pinned=false) rather than exit 8. TestTrustRemoveTombstone
+	// covers the detail.
+	t.Run("show after remove: not pinned, removed before", func(t *testing.T) {
+		res := trustRun(t, dir, "trust", "show", trustPeerA, "--json")
+		if res.Code != client.ExitOK {
+			t.Fatalf("exit %d, want 0", res.Code)
+		}
+		if m := trustDecode(t, res.Stdout); m["pinned"] != false || m["removed_before"] != true {
+			t.Fatalf("got %v", m)
 		}
 	})
 
@@ -322,6 +331,186 @@ func TestTrustCLILocalHumanOutputIsTerminalSafe(t *testing.T) {
 	}
 }
 
+// TestTrustRemoveTombstone (PLUGIN-56-FU-REMOVE-DOWNGRADE): `trust remove`
+// records the removed fingerprint in a tombstone, so a later pin of a
+// different key can be shown as a KEY CHANGE rather than a first contact.
+func TestTrustRemoveTombstone(t *testing.T) {
+	ringOf := func(dir string) *client.DirKeyRing {
+		return client.NewDirKeyRing(filepath.Join(dir, client.TrustedKeysDirName))
+	}
+
+	t.Run("remove records the fingerprint; show and list report REMOVED", func(t *testing.T) {
+		dir := t.TempDir()
+		_, fpA := trustPin(t, dir, trustPeerA)
+		if res := trustRun(t, dir, "trust", "remove", trustPeerA, "--json"); res.Code != client.ExitOK {
+			t.Fatalf("remove: exit %d %s", res.Code, res.Stdout)
+		}
+		fp, removed, err := ringOf(dir).Tombstone(trustPeerA)
+		if err != nil || !removed || fp != fpA {
+			t.Fatalf("Tombstone = %q %v %v, want %s true nil", fp, removed, err, fpA)
+		}
+		tomb := filepath.Join(dir, client.TrustedKeysDirName, client.TrustTombstoneDirName, trustPeerA+".fpr")
+		info, err := os.Stat(tomb)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("tombstone file %s: %v %v, want mode 0600", tomb, info, err)
+		}
+		if dinfo, err := os.Stat(filepath.Dir(tomb)); err != nil || dinfo.Mode().Perm() != 0o700 {
+			t.Fatalf("tombstone dir: %v %v, want mode 0700", dinfo, err)
+		}
+		if raw, _ := os.ReadFile(tomb); string(raw) != fpA+"\n" {
+			t.Fatalf("tombstone body %q, want %q", raw, fpA+"\n")
+		}
+
+		show := trustRun(t, dir, "trust", "show", trustPeerA, "--json")
+		if show.Code != client.ExitOK {
+			t.Fatalf("show: exit %d %s", show.Code, show.Stdout)
+		}
+		m := trustDecode(t, show.Stdout)
+		if m["pinned"] != false || m["removed_before"] != true || m["previous_fingerprint"] != fpA || m["fingerprint"] != "" {
+			t.Fatalf("show = %v, want pinned=false removed_before=true previous_fingerprint=%s", m, fpA)
+		}
+		human := trustRun(t, dir, "trust", "show", trustPeerA)
+		if human.Code != client.ExitOK || !strings.Contains(human.Stdout, "REMOVED") || !strings.Contains(human.Stdout, "previous fingerprint "+fpA) {
+			t.Fatalf("human show: exit %d %s", human.Code, human.Stdout)
+		}
+
+		// A store holding only a tombstone is not empty: exit 0.
+		list := trustRun(t, dir, "trust", "list", "--json")
+		if list.Code != client.ExitOK {
+			t.Fatalf("list: exit %d %s", list.Code, list.Stdout)
+		}
+		entries, _ := trustDecode(t, list.Stdout)["trusted"].([]interface{})
+		if len(entries) != 1 {
+			t.Fatalf("list = %v, want one entry", entries)
+		}
+		e := entries[0].(map[string]interface{})
+		if e["agent_id"] != trustPeerA || e["pinned"] != false || e["removed_before"] != true || e["previous_fingerprint"] != fpA {
+			t.Fatalf("list entry = %v", e)
+		}
+		hl := trustRun(t, dir, "trust", "list")
+		if !strings.Contains(hl.Stdout, "REMOVED, previous fingerprint "+fpA) {
+			t.Fatalf("human list: %s", hl.Stdout)
+		}
+	})
+
+	t.Run("re-pin a different key: pinned, previous fingerprint kept; next remove updates it", func(t *testing.T) {
+		dir := t.TempDir()
+		_, fpA := trustPin(t, dir, trustPeerA)
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		_, fpB := trustPin(t, dir, trustPeerA)
+		m := trustDecode(t, trustRun(t, dir, "trust", "show", trustPeerA, "--json").Stdout)
+		if m["pinned"] != true || m["fingerprint"] != fpB || m["removed_before"] != true || m["previous_fingerprint"] != fpA {
+			t.Fatalf("show after re-pin = %v, want fingerprint %s previous %s", m, fpB, fpA)
+		}
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		if fp, _, _ := ringOf(dir).Tombstone(trustPeerA); fp != fpB {
+			t.Fatalf("tombstone after second remove = %q, want %s", fp, fpB)
+		}
+	})
+
+	t.Run("remove of an absent pin never deletes the tombstone", func(t *testing.T) {
+		dir := t.TempDir()
+		_, fpA := trustPin(t, dir, trustPeerA)
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		for i := 0; i < 2; i++ {
+			if res := trustRun(t, dir, "trust", "remove", trustPeerA, "--json"); res.Code != client.ExitOK || trustDecode(t, res.Stdout)["removed"] != false {
+				t.Fatalf("idempotent remove: %d %s", res.Code, res.Stdout)
+			}
+		}
+		if fp, removed, _ := ringOf(dir).Tombstone(trustPeerA); !removed || fp != fpA {
+			t.Fatalf("tombstone lost: %q %v", fp, removed)
+		}
+	})
+
+	t.Run("damaged pin: unknown without a prior tombstone, prior fingerprint kept with one", func(t *testing.T) {
+		dir := t.TempDir()
+		pin := filepath.Join(dir, client.TrustedKeysDirName, trustPeerA+".pub")
+		trustPin(t, dir, trustPeerA)
+		if err := os.WriteFile(pin, []byte("AAAA\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		if fp, removed, _ := ringOf(dir).Tombstone(trustPeerA); !removed || fp != "" {
+			t.Fatalf("damaged-only tombstone = %q %v, want removed with unknown fingerprint", fp, removed)
+		}
+		if h := trustRun(t, dir, "trust", "show", trustPeerA); h.Code != client.ExitOK || !strings.Contains(h.Stdout, "unknown") {
+			t.Fatalf("human show of unknown tombstone: %d %s", h.Code, h.Stdout)
+		}
+
+		_, fpA := trustPin(t, dir, trustPeerA)
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		trustPin(t, dir, trustPeerA)
+		if err := os.WriteFile(pin, []byte("AAAA\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		if fp, _, _ := ringOf(dir).Tombstone(trustPeerA); fp != fpA {
+			t.Fatalf("a damaged pin overwrote a known fingerprint: got %q, want %s", fp, fpA)
+		}
+	})
+
+	t.Run("tombstone cannot be written: exit 3, pin NOT removed", func(t *testing.T) {
+		dir := t.TempDir()
+		_, fpA := trustPin(t, dir, trustPeerA)
+		// Fault injection: a regular file where the tombstone directory goes.
+		if err := os.WriteFile(filepath.Join(dir, client.TrustedKeysDirName, client.TrustTombstoneDirName), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res := trustRun(t, dir, "trust", "remove", trustPeerA, "--json")
+		if res.Code != client.ExitConfig {
+			t.Fatalf("exit %d, want 3; %s", res.Code, res.Stdout)
+		}
+		if !strings.Contains(res.Stdout, "NOT removed") {
+			t.Fatalf("error does not say the pin was kept: %s", res.Stdout)
+		}
+		if m := trustDecode(t, trustRun(t, dir, "trust", "show", trustPeerA, "--json").Stdout); m["pinned"] != true || m["fingerprint"] != fpA {
+			t.Fatalf("pin lost after a failed tombstone write: %v", m)
+		}
+	})
+
+	t.Run("a tombstone is never read as a pin", func(t *testing.T) {
+		dir := t.TempDir()
+		trustPin(t, dir, trustPeerA)
+		trustRun(t, dir, "trust", "remove", trustPeerA)
+		if _, err := ringOf(dir).MessagingKey(trustPeerA); !errors.Is(err, client.ErrNoTrustedKey) {
+			t.Fatalf("MessagingKey after remove = %v, want ErrNoTrustedKey", err)
+		}
+		keys, err := ringOf(dir).List()
+		if err != nil || len(keys) != 0 {
+			t.Fatalf("List = %v %v, want no pins", keys, err)
+		}
+	})
+
+	t.Run("longest pinnable id can be tombstoned", func(t *testing.T) {
+		dir := t.TempDir()
+		long := "bus-x." + strings.Repeat("a", 247-len("bus-x."))
+		_, fp := trustPin(t, dir, long)
+		if res := trustRun(t, dir, "trust", "remove", long, "--json"); res.Code != client.ExitOK {
+			t.Fatalf("exit %d %s", res.Code, res.Stdout)
+		}
+		if got, removed, _ := ringOf(dir).Tombstone(long); !removed || got != fp {
+			t.Fatalf("tombstone = %q %v, want %s", got, removed, fp)
+		}
+	})
+
+	t.Run("malformed tombstone reads as removed, fingerprint unknown", func(t *testing.T) {
+		dir := t.TempDir()
+		tdir := filepath.Join(dir, client.TrustedKeysDirName, client.TrustTombstoneDirName)
+		if err := os.MkdirAll(tdir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tdir, trustPeerA+".fpr"), []byte("garbage\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if fp, removed, err := ringOf(dir).Tombstone(trustPeerA); err != nil || !removed || fp != "" {
+			t.Fatalf("Tombstone = %q %v %v, want removed, unknown", fp, removed, err)
+		}
+		if _, _, err := ringOf(dir).Tombstone("../x"); err == nil {
+			t.Fatalf("Tombstone accepted a traversal id")
+		}
+	})
+}
+
 // TestTrustCLILocalRemoveEdgeCases covers two security-review findings: a pin
 // for a long id that Trust can create must also be removable (a fixed suffix on
 // the staging name once overflowed the 255-byte filename limit), and a
@@ -365,8 +554,8 @@ func TestTrustCLILocalRemoveEdgeCases(t *testing.T) {
 		if _, err := os.Stat(target); err != nil {
 			t.Fatalf("the symlink target outside the store was touched: %v", err)
 		}
-		if entries, _ := os.ReadDir(store); len(entries) != 0 {
-			t.Fatalf("trust store not empty after remove: %d entries", len(entries))
+		if entries, _ := os.ReadDir(store); len(entries) != 1 || entries[0].Name() != client.TrustTombstoneDirName {
+			t.Fatalf("trust store holds %d entries after remove, want only the tombstone directory", len(entries))
 		}
 	})
 }
