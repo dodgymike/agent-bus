@@ -12856,3 +12856,47 @@ SIGN-9 (verify on read) and PLUGIN-60 (key_changed).
 - **Invariant 9.** No crypto added: callers of `verifySignedMessage` and `MessagingKeyFingerprint`
   only. Fingerprints are public and compared with `==`.
 - **Invariant 10.** Nothing disconnects; a non-waking decision is not a protocol event.
+
+## 2026-11-16 — PLUGIN-75-FU-PROJECT-SCOPE: the wake line stays bare; env.sh's AGENT_BUS_IDENTITY selects the store (feature-runner)
+
+Task `f75aaef2-c7c2-40ee-80cc-9d9524038e0a`, from the PLUGIN-75 security review. Invariants read: 2, 3, 7.
+
+Question: the wake line (`watch --signal`, the `Stop` hook, metadata-only `UserPromptSubmit`) says
+`Run agent-busctl inbox --wake-read to read them.` with no store flag. Does the woken model's command
+read the store that produced the wake? No project path may appear in the line (PLUGIN-71).
+
+Options:
+- (a) Print `--project-scope .` when the wake came from a project-scoped store. Rejected.
+- (b) Keep the bare command and rely on `plugins/agent-bus/hooks/env.sh`, which at `SessionStart`
+  appends `export AGENT_BUS_IDENTITY='<project store>'` to `CLAUDE_ENV_FILE`; Claude Code sources that
+  file before each Bash command. Chosen. No code change.
+
+Evidence:
+- `AGENT_BUS_IDENTITY` does not depend on the Bash working directory. `--project-scope .` does: the
+  Bash tool keeps the directory a `cd` left, and `resolveIdentityDir` (`cmd/agent-busctl/root.go`)
+  refuses `--project-scope` with exit 2 when `AGENT_BUS_IDENTITY` names a different store. So in every
+  session where env.sh exported the identity, (a) fails after any `cd` into a subdirectory, and (b)
+  reads the right store. Observed: with `wakeReadCommand` changed to
+  `agent-busctl inbox --wake-read --project-scope .`, `TestWakeLineSelectsWakingStore` fails with
+  exit 2, "--project-scope selects ... but AGENT_BUS_IDENTITY names a different store".
+- (b) is load-bearing on the export. With the export removed from the test's environment, the same
+  test fails: the command read the default store's identity (the "WRONG STORE" body).
+- `tests/plugin/wakescope_test.go` (`TestWakeLineReadsWakingStorePlugin`) runs the real env.sh from
+  hooks.json with a `CLAUDE_ENV_FILE`, the real `Stop` hook, then the wake line's command through
+  `/bin/sh` with the env file sourced, the plugin `bin/` on PATH and the working directory a
+  subdirectory of the project. It prints the project store's message, not the default store's (a
+  different enrolled identity). store-guard.sh allows that exact command and still denies
+  `trust add`, `$AGENT_BUS_IDENTITY` expansion and a store path; the guard is unchanged.
+
+Accepted gap (documented in AGENT_PROTOCOL.md and CONTRACTS-CLI.md, pinned by a subtest): when env.sh
+exported nothing, the bare command reads the default store. That happens when the identity was
+enrolled after `SessionStart` (the `/agent-bus:join` skill enrols in-session) or Claude Code gave the
+hook no `CLAUDE_ENV_FILE`. The read then fails or shows a different identity's messages, filtered by
+that identity's own allowlist; no unfiltered text. Remedy: start a new session after enrolling. (a)
+would cover that case only while the working directory is unchanged, at the cost of the common case.
+
+The task description also asked for a narrower allow rule. None is needed: the line names the bare
+command, which `Bash(agent-busctl inbox --wake-read)` matches exactly. No broad rule was added.
+
+Stored proof: `go test -race -count=1 -run "^TestWakeLineSelectsWakingStore$" ./cmd/agent-busctl`. It
+passes on HEAD because (b) changes no code; RED was observed against the two mutations above.

@@ -11192,3 +11192,21 @@ build), then proof-check verdict=PASS tests_run=7. Gates: reviewer (opus) PASS w
 reported as not-verified: fixed with reason pin-unreadable); security (opus) PASS with M1/L1/L2/Info,
 M1 and L1 fixed in docs, re-verify PASS; follow-up PLUGIN-70-FU-GUARD-WAKE-SENDERS
 (7e27c713-27a5-4ae3-b14c-30af85803b48). documentation (sonnet) ran. No tier skipped.
+
+## 2026-11-16 — PLUGIN-75-FU-PROJECT-SCOPE: wake line store selection verified, docs only (feature-runner)
+
+Task f75aaef2-c7c2-40ee-80cc-9d9524038e0a. Base 82f4518. Invariants read: 2, 3, 7.
+Decision (b): the wake line stays `Run agent-busctl inbox --wake-read to read them.`; env.sh's
+AGENT_BUS_IDENTITY export selects the project store in Bash, independent of cwd. (a)
+`--project-scope .` rejected: after a `cd` resolveIdentityDir refuses it (exit 2) when
+AGENT_BUS_IDENTITY names another store. No product code changed (inbox.go, watch.go, store-guard.sh,
+hooks untouched). Files: cmd/agent-busctl/wakeline_scope_test.go (new), tests/plugin/wakescope_test.go
+(new), AGENT_PROTOCOL.md, CONTRACTS-CLI.md, DECISIONS.md, AGENT_LOG.md.
+Proof `go test -race -count=1 -run "^TestWakeLineSelectsWakingStore$" ./cmd/agent-busctl`: passes on
+HEAD because (b) changes no code; RED observed against two mutations (wake line with
+`--project-scope .`: exit 2; export removed: read the default store). proof-check in a clean HEAD
+overlay: verdict=PASS tests_run=1. Suite `go test -race -count=1 -timeout 45m ./cmd/agent-busctl
+./tests/plugin` working tree @ 82f4518: ok / ok, exit 0. Gates: reviewer (opus) PASS; security (opus)
+PASS with 1 LOW (the wake read does not name the identity it read, so in the no-export gap the model
+cannot tell it read a different identity; suggested follow-up). documentation (sonnet) ran, no change
+needed, doc-check budget PASS. No tier skipped.

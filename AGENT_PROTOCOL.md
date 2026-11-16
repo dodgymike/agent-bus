@@ -2769,10 +2769,22 @@ Limits of the wake:
   it would let a non-allowlisted sender's text into an unattended turn. Do not suggest a broad
   `Bash(agent-busctl *)` rule. Earlier versions of this document recommended an allow rule for
   `agent-busctl inbox`; a user who added it should remove it.
-  The rule does not match `agent-busctl inbox --wake-read --project-scope <dir>` or `--json`.
-  The wake line names the command with no `--project-scope`, so in a project-scoped plugin session
-  it reads the default credential store (`AGENT_BUS_IDENTITY` or the user default); follow-up
-  `PLUGIN-75-FU-PROJECT-SCOPE`.
+  The rule does not match `agent-busctl inbox --wake-read --project-scope <dir>` or `--json`, and
+  it does not need to: the wake line names the bare command.
+- **Which store the wake read uses** (`PLUGIN-75-FU-PROJECT-SCOPE`, 2026-11-16). The wake line
+  carries no store flag and no path. In a plugin session the `SessionStart` hook `env.sh` exports
+  `AGENT_BUS_IDENTITY=<project store>` to every Bash command, so `agent-busctl inbox --wake-read`
+  reads the same project store the hooks and the monitor use, from any working directory, including
+  after a `cd`. It does NOT do so when `env.sh` exported nothing: the identity was enrolled after the
+  session started (for example with `/agent-bus:join` in this session), or Claude Code gave the hook
+  no `CLAUDE_ENV_FILE`. Then the command reads the default store (`~/.config/agent-bus` on Linux):
+  it fails if that store has no identity, or reads a DIFFERENT identity's messages, filtered by that
+  identity's own wake allowlist. Remedy: start a new session after enrolling, so `env.sh` runs
+  with the identity present. `whoami` shows which store a command uses (`store_dir`). The wake line does
+  not add `--project-scope .`: after a `cd`, `.` names a different directory, and the CLI refuses
+  it (exit `2`) because `AGENT_BUS_IDENTITY` names another store. A monitor restarted in another
+  directory (the plugin-reload gap above) can wake for that directory's store; the wake read still
+  reads the store `AGENT_BUS_IDENTITY` names, which is the one the hooks use.
 - Messages are signature-verified before the allowlist is applied (`SIGN-9`). An allowlisted sender
   must ALSO have a pinned key (`agent-busctl trust add`), and its allowlist entry must be bound to that
   same key (`PLUGIN-70`): a message from a sender with no pinned key is quarantined and never wakes
