@@ -13417,3 +13417,23 @@ the guard cannot see also cannot run. `wake-senders --json list` is no longer va
 `wake-senders list --json`. Flags after the action or id, global flags before `wake-senders`, and
 `--help` are unchanged. `store-guard.sh` is deliberately not changed here. Follow-up: tighten the
 guard to require the verb directly after `wake-senders` and remove its accepted-gap test.
+
+## 2026-11-16 - Bound the temp use of the log-repair truncation sweep (bd53aa11-2d53-415e-8b4f-4d4c69ae082f)
+
+- **Cause.** `TestLogRepairPredicateCatchesEveryLossyTruncation` made one data-directory copy per
+  truncation offset (about 18365 offsets; the count varies a few bytes per seed) with `copyDataDir`, which uses `t.TempDir()`. Go removes those
+  only when the test ends, so all copies lived at once: measured peak 1025 MB (`du -sm`), 381 s.
+  `t.TempDir` was already in use; a run killed by timeout or SIGKILL leaves the whole tree behind.
+  15 such trees filled the root disk on 2026-11-16.
+- **Choice.** Remove each offset's copy before making the next one, so one copy exists at a time.
+  The sweep, offsets and assertions are unchanged (still every offset 0..size inclusive, same
+  fired / silent / known-gap counts). The fixture size is NOT reduced: 300 mints is the smallest
+  count past an index-floor batch (`mintsPastABatch`), and the offsets are the coverage. Per-copy
+  size was not the problem, retention was.
+- **SIGKILL.** Nothing in-process can clean up. Rather than a fixed directory swept at next start
+  (which needs a prefix convention and races with parallel runs), the footprint is bounded: seed
+  plus one copy. A killed run now leaves at most one seed and one copy (well under 1 MB of data
+  each) instead of about 1 GB.
+- **Proof.** `TestLogRepairPredicateTempBounded` runs the last 300 offsets of the same loop (shared function
+  `sweepEveryLossyTruncation`) with `TMPDIR` set to a private dir, samples its size, asserts peak
+  under 4 MB over the last 300 offsets and nothing left after. Test-only change; no production code touched.

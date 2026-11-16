@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dodgymike/agent-bus/internal/hub"
 	"github.com/dodgymike/agent-bus/internal/wal"
@@ -95,7 +96,16 @@ func TestLogRepairPredicateCatchesEveryLossyTruncation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens the log once per byte offset")
 	}
+	sweepEveryLossyTruncation(t, 0)
+}
 
+// sweepEveryLossyTruncation is the body of the test above, split out so
+// TestLogRepairPredicateTempBounded can run the identical loop and measure
+// its disk use. limit 0 sweeps every offset (the real test); a positive limit
+// sweeps only the last that many offsets and skips the whole-sweep assertions, and is
+// for the disk-bound test only.
+func sweepEveryLossyTruncation(t *testing.T, limit int64) {
+	t.Helper()
 	seed := t.TempDir()
 	_, pristineHigh := seedMintedSequences(t, seed, mintsPastABatch)
 	if err := os.Remove(filepath.Join(seed, hub.SeqFloorFileName)); err != nil {
@@ -120,8 +130,24 @@ func TestLogRepairPredicateCatchesEveryLossyTruncation(t *testing.T) {
 	// data directory. Keeping it inside the same loop means it is measured by
 	// exactly the same code path as the damaged cases.
 	var fired, safeWithoutFiring, missedRecordBoundary int
-	for off := int64(0); off <= size; off++ {
+	var prevCopy string
+	first := int64(0)
+	if limit > 0 && size-limit+1 > 0 {
+		// The disk-bound test takes the LAST limit offsets: copies of a nearly
+		// whole log are the large ones, so retaining them is visible.
+		first = size - limit + 1
+	}
+	for off := first; off <= size; off++ {
+		// The previous offset's copy is removed before the next is made, so at
+		// most one copy exists at a time. Left to t.TempDir, 18365 copies lived
+		// until the test ended (about 1GB by du) and leaked in full when the run was
+		// killed. copyDataDir's copy sits in its own t.TempDir() subdirectory, so
+		// the parent is what gets removed.
+		if prevCopy != "" {
+			_ = os.RemoveAll(prevCopy)
+		}
 		dir := copyDataDir(t, seed)
+		prevCopy = filepath.Dir(dir)
 		if err := os.Truncate(filepath.Join(dir, wal.WALFileName), off); err != nil {
 			t.Fatalf("truncating to %d: %v", off, err)
 		}
@@ -171,6 +197,13 @@ func TestLogRepairPredicateCatchesEveryLossyTruncation(t *testing.T) {
 		safeWithoutFiring++
 	}
 
+	if prevCopy != "" {
+		_ = os.RemoveAll(prevCopy)
+	}
+	if limit != 0 {
+		return
+	}
+
 	t.Logf("swept every one of %d truncation offsets plus the untruncated log: %d reported loss, %d were silent and provably lossless, %d were the KNOWN record-boundary gap (needs a wal field: the highest index a record actually consumed)",
 		size, fired, safeWithoutFiring, missedRecordBoundary)
 	if fired == 0 {
@@ -183,4 +216,89 @@ func TestLogRepairPredicateCatchesEveryLossyTruncation(t *testing.T) {
 	if safeWithoutFiring == 0 {
 		t.Fatalf("not one offset was silent, not even the untruncated log; the false-positive guard did not run")
 	}
+}
+
+// tempTreeBytes sums the sizes of regular files under root; a missing root is 0.
+func tempTreeBytes(root string) int64 {
+	var n int64
+	_ = filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, ierr := d.Info(); ierr == nil {
+			n += info.Size()
+		}
+		return nil
+	})
+	return n
+}
+
+// maxSweepTempBytes bounds the peak temp use of the truncation sweep: the seed
+// data directory plus one working copy, with headroom. Before the fix the peak
+// was about 1GB (du) because every offset's copy was kept until the test ended.
+const maxSweepTempBytes = 4 << 20
+
+// boundedSweepOffsets is how many offsets the disk-bound test sweeps. Each copy is
+// about 19KB of file data, so keeping 300 of them (the old behaviour) is about
+// 5.6MB, over the bound.
+const boundedSweepOffsets = 300
+
+// TestLogRepairPredicateTempBounded runs the last boundedSweepOffsets offsets of the same loop with TMPDIR pointed
+// at a private directory, samples that directory's size while it runs, and
+// asserts (a) the peak stayed under maxSweepTempBytes and (b) nothing is left
+// once the sweep's subtest has finished. SIGKILL cannot be handled in-process;
+// the bound on peak size is what limits what a killed run leaves behind. The
+// full sweep takes minutes under -race, so this runs a tail of it.
+func TestLogRepairPredicateTempBounded(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs 300 truncation offsets with the race detector")
+	}
+	base, err := os.MkdirTemp("", "logrepair-bounded-")
+	if err != nil {
+		t.Fatalf("creating the measured temp root: %v", err)
+	}
+	defer os.RemoveAll(base)
+	t.Setenv("TMPDIR", base)
+
+	var peak int64
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if n := tempTreeBytes(base); n > peak {
+				peak = n
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
+
+	ok := t.Run("sweep", func(t *testing.T) { sweepEveryLossyTruncation(t, boundedSweepOffsets) })
+	close(stop)
+	<-done
+	if !ok {
+		t.Fatalf("the truncation sweep itself failed; the bound is meaningless")
+	}
+
+	if peak == 0 {
+		t.Fatalf("measured no temp use at all; TMPDIR was not honoured or the sampler saw nothing, so the bound proves nothing")
+	}
+	if peak > maxSweepTempBytes {
+		t.Errorf("peak temp use %d bytes exceeds the bound %d", peak, int64(maxSweepTempBytes))
+	}
+	var left []string
+	_ = filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
+		if err == nil && p != base {
+			left = append(left, p)
+		}
+		return nil
+	})
+	if len(left) > 0 {
+		t.Errorf("%d entries left under the temp root after the sweep, e.g. %s", len(left), left[0])
+	}
+	t.Logf("peak temp use %d bytes (bound %d)", peak, int64(maxSweepTempBytes))
 }

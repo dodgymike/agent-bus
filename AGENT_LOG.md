@@ -11462,3 +11462,13 @@ CONTRACTS-CLI.md, DECISIONS.md updated. No existing test, plugin doc or skill us
 `wake-senders <flag> <action>` against the CLI (only store-guard string fixtures in
 tests/plugin/storeguard_wake_test.go, which test the guard, not the CLI). store-guard.sh untouched.
 Nothing skipped: reviewer and security run.
+
+## 2026-11-16 - feature-runner - bd53aa11 log-repair sweep temp bound
+- Changed `cmd/agent-bus/logrepair_test.go` only (plus DECISIONS.md, AGENT_LOG.md, PITFALLS.md
+  appends). Sweep now deletes each offset's data-dir copy before making the next; sweep body split
+  into `sweepEveryLossyTruncation`; new `TestLogRepairPredicateTempBounded`.
+- Chain: spec-keeper in_progress; implementer (self); reviewer: see below.
+- Security: NOT skipped. logrepair_test.go is the exhaustive invariant-1 sweep, so it is treated as
+  a possible guard file and security (opus) ran on it; reviewer (opus) ran and its findings (comment
+  figures, peak>0 assert, security gate) were fixed. DECISIONS.md, AGENT_LOG.md, PITFALLS.md are not
+  control plane.

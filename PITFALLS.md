@@ -529,3 +529,11 @@ down here is stale by the next read. Snapshot only, 2026-08-22: the two counts a
 `git ls-files` gave 16 / 5 both times. Treat those figures as an illustration of the spread, not as
 current; re-measure with `git ls-files` when you need a number. (Same trap as the CLAUDE.md byte
 count in `docs/doc-budgets.tsv`: "do not trust that number: run the check".)
+
+## 9. A test that keeps every fixture until it ends (2026-11-16)
+
+`TestLogRepairPredicateCatchesEveryLossyTruncation` called `copyDataDir` (which uses `t.TempDir`)
+once per byte offset, 18365 times. `t.TempDir` is removed only when the test finishes, so all copies
+coexisted: peak 1025 MB. Runs killed by a timeout left the tree in /tmp; 15 of them filled the root
+disk. Rule: a loop that makes a fixture per iteration removes it per iteration; `t.TempDir` is not a
+bound on peak size, and nothing in-process cleans up after SIGKILL, so bound the footprint instead.
