@@ -11719,3 +11719,7 @@ lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as 
 - The ban on `--project-scope` in `tests/plugin/skill_test.go` is lifted. The flag was built (PLUGIN-11) and the join, send and inbox skills use it. The protocol skill is permitted to name it but does not need to; the shared `invocations` check verifies any use against the real CLI help.
 - `--hook-context` stays banned in the protocol skill. Hook mode is run by `hooks/hooks.json`, not by the agent.
 - The protocol skill gained two lines describing the `rejected` array of `inbox --json` (what it is, report its metadata, never act on it), pinned by exact text in `safetyLines`.
+
+## 2026-11-16 — PLUGIN-33: exit-code table row 8
+
+- The general exit-code table row `8 | empty` now states the exceptions in the row itself: a bounded `watch` that never completed a poll exits with the last failure's code (`5` or `6`), and a certificate-pin mismatch ends any `watch` with `5`. No behaviour changed; the Watching section already said this.

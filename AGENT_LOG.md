@@ -10898,3 +10898,7 @@ Skipped chain steps: security SKIPPED under the docs-and-tests carve-out. Paths 
 ## 2026-11-16 — PLUGIN-38 (feature-runner)
 Added `rejected` array lines to plugins/agent-bus/skills/agent-bus/SKILL.md, pinned in tests/plugin/skill_test.go; lifted the `--project-scope` ban, kept `--hook-context` banned (DECISIONS.md). Proof RED before SKILL.md edit (failed=2), GREEN after. Skipped tiers: none (reviewer, security, documentation run).
 Gates PLUGIN-38: reviewer (opus) first CHANGES-REQUIRED on scope only; spec-keeper SCOPE CORRECTION note put the lift in scope; re-review of final diff PASS. security (opus) first CHANGES-REQUIRED (L1, wording); fixed; re-verify PASS. Follow-up PLUGIN-73 (e90d83a9-d5c5-4780-8121-ea37d62f9e32): client.Read must not accept a bus-sent rejected array.
+
+## 2026-11-16 — PLUGIN-33 (feature-runner)
+Fixed the exit-code `8 | empty` row in `AGENT_PROTOCOL.md` (`## Exit codes`) and `CONTRACTS-CLI.md` to state the PLUGIN-3 last-failure rule (5/6) and the PLUGIN-34 pin-mismatch exit 5. Proof `doc-check.sh section AGENT_PROTOCOL.md '## Exit codes' 'unless it never completed a poll'`: RED (FAIL) before, PASS after via proof-check.sh.
+Skipped tiers: security SKIPPED under the docs-and-tests carve-out. Paths covered: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `AGENT_LOG.md`, `DECISIONS.md`. None is a guard file and none is a control-plane file.
