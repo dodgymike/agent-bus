@@ -286,14 +286,21 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 		}
 
 		var market struct {
-			Plugins []struct {
-				Name   string          `json:"name"`
-				Source json.RawMessage `json:"source"`
-			} `json:"plugins"`
+			Plugins []map[string]json.RawMessage `json:"plugins"`
 		}
 		readJSON(t, filepath.Join(root, ".claude-plugin", "marketplace.json"), &market)
-		if len(market.Plugins) != 1 || market.Plugins[0].Name != "agent-bus" || string(market.Plugins[0].Source) != `"./plugins/agent-bus"` {
+		if len(market.Plugins) != 1 || string(market.Plugins[0]["name"]) != `"agent-bus"` || string(market.Plugins[0]["source"]) != `"./plugins/agent-bus"` {
 			t.Errorf("marketplace.json must list exactly the agent-bus plugin with source \"./plugins/agent-bus\"; got %+v", market.Plugins)
+		}
+		// Allow-list the entry's keys: a hooks, mcpServers or any other key on
+		// the marketplace entry would add behaviour the plugin.json check never sees.
+		marketKeys := map[string]bool{"name": true, "description": true, "version": true, "source": true, "category": true}
+		for _, entry := range market.Plugins {
+			for k := range entry {
+				if !marketKeys[k] {
+					t.Errorf("marketplace.json plugin entry has key %q, which is not on the allow-list", k)
+				}
+			}
 		}
 	})
 

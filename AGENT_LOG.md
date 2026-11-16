@@ -10956,3 +10956,7 @@ Gates:
 - security (opus): pass 1 CHANGES-REQUESTED (M1 quadratic unescape under mawk/busybox; L1 trust-add misses quoted path, .exe, `;`; L2 `//`, `/./`, case; L3 Grep on the parent; L4 doc overstatement). All fixed. Re-verify of the final diff: PASS.
 - documentation (sonnet): COMPLETED. It corrected one sentence in the DECISIONS.md section and proposed out-of-boundary additions to CONTRACTS-AGENT.md, AGENT_PROTOCOL.md and optionally SKILL.md (not made; follow-up).
 Skipped chain steps: none.
+
+## 2026-11-16 — PLUGIN-37 (feature-runner)
+Marketplace plugin entry keys in `.claude-plugin/marketplace.json` are now allow-listed (name, description, version, source, category) in `tests/plugin/skill_test.go`. Test-only change.
+SKIPPED: security tier. Covered paths: `tests/plugin/skill_test.go`, `DECISIONS.md`, `AGENT_LOG.md`. Carve-out (docs and tests only). `skill_test.go` is not a guard file by content: it has no `go/ast`, `go/parser`, `InsecureSkipVerify` or `VerifyPeerCertificate`, and removing it does not disable an invariant check. No control-plane file is touched.
