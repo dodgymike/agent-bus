@@ -90,13 +90,21 @@ func (s *Store) claimSession(sessionID string, pid int) (ClaimResult, error) {
 // ClaimSessionMaxAge is ClaimSession with an opt-in maximum claim age. A claim
 // held by another session whose ClaimedAt is older than maxAge is treated as
 // stale and replaced even if its pid is alive (the pid may have been reused by
-// an unrelated process). A ClaimedAt in the future (clock skew or a tampered
-// file) is also treated as stale, so it cannot make a claim permanent.
+// an unrelated process). A ClaimedAt more than claimSkewTolerance in the
+// future (clock skew or a tampered file) is also treated as stale, so it cannot
+// make a claim permanent; a smaller backwards step of the wall clock is
+// tolerated so it does not make a live holder's claim replaceable.
 // maxAge <= 0 disables the check and behaves exactly like ClaimSession. A live
 // session that outlives maxAge must call this again to refresh ClaimedAt.
 func (s *Store) ClaimSessionMaxAge(sessionID string, maxAge time.Duration) (ClaimResult, error) {
 	return s.claimSessionAge(sessionID, os.Getpid(), maxAge)
 }
+
+// claimSkewTolerance is how far in the future a claim's ClaimedAt may be before
+// it is treated as stale. It absorbs small backwards steps of the wall clock
+// (for example NTP adjustments) without letting a skewed clock make a claim
+// permanent.
+const claimSkewTolerance = 5 * time.Second
 
 // claimExpired reports whether c is stale by age. Disabled when maxAge <= 0.
 func claimExpired(c *SessionClaim, maxAge time.Duration, now time.Time) bool {
@@ -104,7 +112,7 @@ func claimExpired(c *SessionClaim, maxAge time.Duration, now time.Time) bool {
 		return false
 	}
 	age := now.Sub(c.ClaimedAt)
-	return age < 0 || age > maxAge
+	return age < -claimSkewTolerance || age > maxAge
 }
 
 func (s *Store) claimSessionAge(sessionID string, pid int, maxAge time.Duration) (ClaimResult, error) {

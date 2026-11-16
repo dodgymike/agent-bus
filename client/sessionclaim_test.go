@@ -228,6 +228,36 @@ func TestSessionClaimMaxAgeFutureClaimIsNotPermanent(t *testing.T) {
 	}
 }
 
+func TestSessionClaimMaxAgeSkewTolerance(t *testing.T) {
+	setAlive(t, func(int) bool { return true })
+	for _, tc := range []struct {
+		name    string
+		offset  time.Duration // ClaimedAt relative to now
+		claimed bool          // true: claim replaced (stale)
+	}{
+		{"one second ahead holds", time.Second, false},
+		{"just inside tolerance holds", claimSkewTolerance - time.Second, false},
+		{"beyond tolerance is stale", claimSkewTolerance + time.Minute, true},
+		{"far future is stale", 1000 * time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := claimStore(t)
+			writeClaimAt(t, s, time.Now().Add(tc.offset))
+			r, err := s.claimSessionAge("s2", 222, time.Hour)
+			if err != nil || r.Claimed != tc.claimed {
+				t.Fatalf("got %+v %v, want Claimed=%v", r, err, tc.claimed)
+			}
+		})
+	}
+	// maxAge <= 0 unchanged: even a far-future claim holds.
+	s := claimStore(t)
+	writeClaimAt(t, s, time.Now().Add(1000*time.Hour))
+	r, err := s.claimSessionAge("s2", 222, 0)
+	if err != nil || r.Claimed {
+		t.Fatalf("maxAge 0 must not change: %+v %v", r, err)
+	}
+}
+
 func TestSessionClaimMaxAgePublicWrapper(t *testing.T) {
 	s := claimStore(t)
 	setAlive(t, func(int) bool { return true })

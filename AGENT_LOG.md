@@ -10844,3 +10844,6 @@ Gate update (PLUGIN-41, final code working-tree @ 589743e): reviewer re-run APPR
 - client/leave.go: validate non-empty body.AgentID before local removal. New test client/leave_hostile_test.go (RED before fix, PASS after).
 - cmd/agent-busctl/{leave,use,pin}.go: TerminalSafe at human-output print sites for store-derived ids/URLs.
 - Choices recorded in DECISIONS.md (2026-11-15 PLUGIN-36).
+
+## 2026-11-15 — feature-runner: PLUGIN-46 claim skew tolerance
+Added `claimSkewTolerance` (5s) and changed `claimExpired` to `age < -claimSkewTolerance || age > maxAge` in `client/sessionclaim.go`; added `TestSessionClaimMaxAgeSkewTolerance` in `client/sessionclaim_test.go` (RED first: 1s-ahead and inside-tolerance cases failed). Decision in DECISIONS.md. Documentation tier: no CONTRACTS/AGENT_PROTOCOL change; no CLI or agent surface exposes the option, recorded in DECISIONS.md only.
