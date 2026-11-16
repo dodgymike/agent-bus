@@ -2228,6 +2228,11 @@ func run(cfg Config) error {
 		// it logs an ERROR instead. TestOperatorInviteMintMounted pins this
 		// line against the compiled binary.
 		BusCertFingerprint: busMaterial.Fingerprint(),
+		// Registers GET /v1/keys/bundle (CRYPTO-4): the bus-attested messaging
+		// key bundle, signed with the BUS SIGNING key through attest.Sign and read
+		// from the live roster. Its public half is also what the online invite
+		// mint returns as bus_signing_public_key.
+		KeyBundles: &httpapi.KeyBundleOptions{SigningKey: busMaterial.SigningPrivateKey(), Roster: authRoster},
 		// The roster size GET /v1/operator/status (ADMIN-8) reports as
 		// agents.enrolled. A count only: the route never sees the roster.
 		RosterSize: authRoster.Len,

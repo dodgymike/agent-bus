@@ -36,6 +36,8 @@ package main
 // wrong conclusion to draw from a working mint command.
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -297,7 +299,7 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 	}
 
 	lg := logging.New(stderr, lvl)
-	minted, fp, busID, mintErr := mintInvite(dataDir, ttl, label, count, lg)
+	minted, trust, busID, mintErr := mintInvite(dataDir, ttl, label, count, lg)
 	if len(minted) == 0 {
 		// Nothing durable is reported, so this is exit 1 (or a more specific
 		// code) with the failure shape unchanged from the single-invite command.
@@ -313,7 +315,7 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 
 	blobs := make([]inviteBlob, len(minted))
 	for i, m := range minted {
-		blobs[i] = newInviteBlob(m, busID, busURL, fp)
+		blobs[i] = newInviteBlob(m, busID, busURL, trust)
 	}
 	if strings.HasPrefix(busURL, "http://") {
 		// Invariant 11: TLS is the required transport, and the LISTENER is TLS —
@@ -364,17 +366,42 @@ func runInviteMint(args []string, stdout, stderr io.Writer) int {
 	return exitInviteOK
 }
 
+// inviteTrust is what an invite blob tells the redeeming client to trust: the
+// bus TLS certificate fingerprint (invariant 11) and the bus SIGNING public key
+// (CRYPTO-4). Both are PUBLIC; the signing PRIVATE key never leaves
+// buscert.Material here.
+type inviteTrust struct {
+	fp         buscert.Fingerprint
+	signingPub ed25519.PublicKey
+}
+
+// inviteTrustOf reads both values from the bus material. Only
+// Material.SigningPublicKey is called — never SigningPrivateKey.
+func inviteTrustOf(m *buscert.Material) inviteTrust {
+	return inviteTrust{fp: m.Fingerprint(), signingPub: m.SigningPublicKey()}
+}
+
+// signingPublicKeyB64 is the blob spelling of the signing key, or "" when the
+// material had none of the right length (never a partial key).
+func (t inviteTrust) signingPublicKeyB64() string {
+	if len(t.signingPub) != ed25519.PublicKeySize {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(t.signingPub)
+}
+
 // newInviteBlob builds the operator-facing blob for one durable invite.
-func newInviteBlob(m invite.Minted, busID, busURL string, fp buscert.Fingerprint) inviteBlob {
+func newInviteBlob(m invite.Minted, busID, busURL string, trust inviteTrust) inviteBlob {
 	return inviteBlob{
 		OK: true,
 
 		InviteID: m.ID,
 
-		BusID:              busID,
-		BusAddress:         busURL,
-		BusCertFingerprint: fp.String(),
-		InviteSecret:       m.Secret,
+		BusID:               busID,
+		BusAddress:          busURL,
+		BusCertFingerprint:  trust.fp.String(),
+		BusSigningPublicKey: trust.signingPublicKeyB64(),
+		InviteSecret:        m.Secret,
 
 		CreatedAt: m.CreatedAt.UTC().Format(time.RFC3339Nano),
 		ExpiresAt: m.ExpiresAt.UTC().Format(time.RFC3339Nano),
@@ -452,6 +479,19 @@ type inviteBlob struct {
 	BusID              string `json:"bus_id"`
 	BusAddress         string `json:"bus_address"`
 	BusCertFingerprint string `json:"bus_cert_fingerprint"`
+
+	// BusSigningPublicKey is this bus's Ed25519 BUS SIGNING public key,
+	// standard padded base64 (44 characters) — the same value `agent-bus key
+	// export-public` prints. A client stores it at enrolment and verifies
+	// GET /v1/keys/bundle attestations with it (CRYPTO-4). It travels in the
+	// invite so the invite stays the client's ONLY trust anchor; the client
+	// never fetches it from the bus (user decision 2026-11-16, DECISIONS.md).
+	//
+	// omitempty and ADDITIVE: an invite minted before CRYPTO-4 has none and
+	// still enrols; that agent simply cannot verify key bundles until it
+	// re-enrols. No format version is involved — the blob carries none, and
+	// client.Invite ignores keys it does not know.
+	BusSigningPublicKey string `json:"bus_signing_public_key,omitempty"`
 
 	// InviteSecret is the PLAINTEXT BEARER CREDENTIAL, printed exactly once.
 	// Only its SHA-256 digest is durable, so a lost secret is not recoverable —
@@ -563,6 +603,9 @@ func writeInviteFields(w io.Writer, b inviteBlob, label string) {
 	fmt.Fprintf(w, "  bus id                %s\n", b.BusID)
 	fmt.Fprintf(w, "  bus address           %s\n", b.BusAddress)
 	fmt.Fprintf(w, "  bus cert fingerprint  %s\n", b.BusCertFingerprint)
+	if b.BusSigningPublicKey != "" {
+		fmt.Fprintf(w, "  bus signing key       %s\n", b.BusSigningPublicKey)
+	}
 	fmt.Fprintf(w, "  invite secret         %s\n", b.InviteSecret)
 	if label != "" {
 		// %q, NOT %s. The label is operator argv, length-bounded but not
@@ -626,8 +669,8 @@ func (e *inviteMintError) Unwrap() error { return e.cause }
 //     failing Close is a durability signal about the whole file — and the
 //     error names every invite written in this run as an orphan, plus the
 //     mint failure (and so invite k's id) if minting had already stopped.
-func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *logging.Logger) ([]invite.Minted, buscert.Fingerprint, string, error) {
-	var zero buscert.Fingerprint
+func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *logging.Logger) ([]invite.Minted, inviteTrust, string, error) {
+	var zero inviteTrust
 
 	// The data directory is NOT created. run() does MkdirAll because a server is
 	// entitled to start a fresh bus; this command is not, and a typo in
@@ -847,7 +890,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *
 		if mintErr != nil && errors.Is(mintErr, wal.ErrPoisoned) && errors.Is(err, wal.ErrPoisoned) {
 			lg.Error("closing the write-ahead log after a failed mint returned the same latched write failure; the invites minted before it were fsynced and are reported",
 				"data_dir", dataDir, "path", walLog.Path(), "minted", len(minted), "err", err)
-			return minted, material.Fingerprint(), busID, mintErr
+			return minted, inviteTrustOf(material), busID, mintErr
 		}
 		// mintErr, when set, is appended so that a possible orphan at invite k
 		// (named by the store's "recording invite <id> durably" text) is named
@@ -879,7 +922,7 @@ func mintInvite(dataDir string, ttl time.Duration, label string, count int, lg *
 			cause: err,
 		}
 	}
-	return minted, material.Fingerprint(), busID, mintErr
+	return minted, inviteTrustOf(material), busID, mintErr
 }
 
 // checkBusIdentityPresent reports whether dataDir holds BOTH halves of a bus

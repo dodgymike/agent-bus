@@ -179,7 +179,8 @@ added to it.
 
 | Method | Path | Auth | Status | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/v1/agents` | bearer | 200 | `{"agents":[{"agent_id":"<bus>.<name>-<n>","name":"...","enrolled_at":"<RFC3339Nano UTC>"}],"count":N}` — sorted by `agent_id`. Carries **no key material** — in particular NOT the messaging public key, which nothing registers (see "Signed sends" below). |
+| `GET` | `/v1/agents` | bearer | 200 | `{"agents":[{"agent_id":"<bus>.<name>-<n>","name":"...","enrolled_at":"<RFC3339Nano UTC>"}],"count":N}` — sorted by `agent_id`. Carries **no key material**; the messaging public key is served by `GET /v1/keys/bundle` (below), not here. |
+| `GET` | `/v1/keys/bundle?agent_id=<bus-id>.<agent-id>` | bearer (default-deny; NOT on `unauthenticatedRoutes`, so an unauthenticated caller gets 401) | 200 / 400 / 404 / 405 / 409 | **NEW (`CRYPTO-4`, 2026-11-16).** Bus-attested messaging-key bundle for one agent of THIS bus; see `### GET /v1/keys/bundle` below. Mounted only when `Options.KeyBundles` is set (`cmd/agent-bus/main.go` sets it). |
 | `POST` | `/v1/mint` | bearer | 201 | **NEW 2026-08-07 (SIGN-2).** `{"message_id":"<bus-id>-<seq>","seq":N,"sender":"<authenticated principal>","op":"send","expires_at":"<RFC3339Nano UTC>"}`. Request: `{"op":"send"\|"broadcast","idempotency_key":"..."}` — **there is no `sender` field in the request and there never may be** (invariant 1); the response echoes the AUTHENTICATED principal. Reserves the id and sequence the caller must sign. See "Signed sends" below. |
 | `POST` | `/v1/mint` | bearer | 201 + `Idempotency-Replayed: true` | A repeat of the same `(agent, op, idempotency_key)` returns the SAME reservation, body **byte-identical including `expires_at`** (so a client cannot extend a reservation by asking again), and allocates **nothing** — no second sequence is burned. |
 | `POST` | `/v1/mint` | bearer | 400 / 403 / 405 / 413 / 415 | `op` not `send`/`broadcast`, or `idempotency_key` empty, over 128 bytes, or containing a byte outside `[A-Za-z0-9._-]`; sender not on the roster (403); any method but `POST` (`Allow: POST`); body over `MaxMessageRequestBytes`; `Content-Type` not `application/json` |
@@ -485,12 +486,44 @@ which invariant 10 already answers with 409 (rejected and logged; the connection
 `## Headers`). Dressing a permanent refusal as
 retryable is how a client ends up in a loop that can never succeed.
 
-**KNOWN GAP — a recipient cannot obtain a sender's messaging public key from this bus.** Nothing
-registers a messaging public key at enrolment (`auth.Service.Enrol` leaves
-`RosterEntry.MessagingPublicKey` ZERO), `GET /v1/agents` carries no key material, and CRYPTO-4 (the
-server-attested key-bundle endpoint) does not exist. So verification is possible **only** against a
-key obtained **out of band**. That is the honest state of the world; there is no TOFU fallback, no
-"trust the key the bus handed over", and none may be added.
+**CORRECTED 2026-11-16 (`CRYPTO-4`).** The text that stood here said a recipient cannot obtain a
+sender's messaging public key from the bus because nothing registers it and no key-bundle endpoint
+exists. Both parts are out of date: the key has been registered at enrolment since `RELAY-13`, and
+`GET /v1/keys/bundle` (below) serves it, signed by the bus. Still true: message signatures are not
+verified automatically on receipt, and there is no TOFU fallback — a client trusts a bundle only
+under the bus signing key it took from its invite, and no "trust the key the bus handed over" path
+may be added.
+
+### `GET /v1/keys/bundle` — bus-attested messaging key (`CRYPTO-4`, added 2026-11-16)
+
+`GET /v1/keys/bundle?agent_id=<bus-id>.<agent-id>`. Source: `internal/httpapi/keybundle.go`.
+Authenticated like every route not on the allow-list (invariant 3). No per-agent scoping and no extra
+rate limit: `GET /v1/agents` already lists the roster to any authenticated agent, and messaging
+public keys are public.
+
+**200** — the body is an `internal/attest.Attestation`:
+
+| Field | Meaning |
+| --- | --- |
+| `agent_id` | the fully-qualified id asked for |
+| `messaging_public_key` | base64 of the 32-byte Ed25519 messaging public key registered at enrolment |
+| `key_epoch` | the agent's enrolment epoch, Unix milliseconds |
+| `issued_at_unix_ms` | when the bus signed it |
+| `not_after_unix_ms` | `issued_at + 1h` (`auth.SessionLifetime`) |
+| `signature` | base64 Ed25519 signature by the BUS SIGNING key over the reserved canonical format v2 (Context `agent-bus/bus-attest/2`), produced by `attest.Sign` |
+
+The client verifies it against `bus_signing_public_key` from its invite, never against a key this or
+any route serves.
+
+| Status | `ErrorResponse.code` | When |
+| --- | --- | --- |
+| 400 | — | `agent_id` missing, or not a fully-qualified `<bus-id>.<agent-id>` |
+| 404 | `key_bundle_not_local` | the id names a different bus; a bus attests only its own agents |
+| 404 | `key_bundle_unknown_agent` | no such agent is enrolled (never enrolled, or left) |
+| 405 | — | not `GET` |
+| 409 | `key_bundle_no_messaging_key` | the agent is enrolled but registered no messaging key |
+
+CLI: `agent-busctl key-bundle` (`CONTRACTS-CLI.md`).
 
 `/v1/info`'s payload is deliberately minimal (see `DECISIONS.md`, 2026-08-02, and its 2026-08-07
 addendum on `/v1/discovery`): `bus_id`, `version`, `uptime_seconds`, and (added 2026-08-07,
@@ -2883,6 +2916,7 @@ trailing content is 400; any method but `POST` is 405 (`Allow: POST`).
 | `invite_id` | always | |
 | `bus_id` | always | |
 | `bus_cert_fingerprint` | always | `Options.BusCertFingerprint`, the invariant-11 pinning value; this route cannot be mounted without it |
+| `bus_signing_public_key` | when the server has it, `omitempty` (`CRYPTO-4`, 2026-11-16) | the bus's Ed25519 signing public key, standard base64 (44 characters); the same value `agent-bus key export-public` prints. Goes into the invite blob so the redeemer can later verify key bundles |
 | `invite_secret` | **201 only** (fresh mint) | the PLAINTEXT bearer credential; never logged, never stored, present on this ONE response |
 | `created_at` | always | RFC3339Nano UTC |
 | `expires_at` | always | RFC3339Nano UTC |

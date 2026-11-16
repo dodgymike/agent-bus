@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +72,23 @@ type Invite struct {
 	// hex characters. This is the anti-TOFU half of the blob: the client knows
 	// which certificate to expect before it dials.
 	BusCertFingerprint string `json:"bus_cert_fingerprint"`
+
+	// BusSigningPublicKey is the bus's Ed25519 BUS SIGNING public key,
+	// standard padded base64 (44 characters). Enrolment stores it in the
+	// credential (Identity.BusSigningPublicKey), and Client.FetchKeyBundle
+	// verifies bus-attested key bundles with it (CRYPTO-4).
+	//
+	// THE INVITE IS THE ONLY SOURCE (user decision 2026-11-16). The client
+	// never fetches this key from the bus: a key the bus hands over on the
+	// channel it is meant to authenticate proves nothing about that bus.
+	//
+	// OPTIONAL: an invite minted before CRYPTO-4 has none and still enrols.
+	// Such an identity cannot verify key bundles (FetchKeyBundle refuses with
+	// KindConfig) until it re-enrols from a newer invite. When present it is
+	// VALIDATED (Validate): a malformed value refuses the whole invite rather
+	// than being dropped, because dropping it would silently downgrade a new
+	// invite to an old one.
+	BusSigningPublicKey string `json:"bus_signing_public_key,omitempty"`
 
 	// InviteSecret is the invite's plaintext bearer credential. Whoever holds it
 	// can enrol an agent onto this bus.
@@ -402,6 +420,9 @@ func (i *Invite) Validate() error {
 	if err != nil {
 		return err
 	}
+	if _, err := i.signingKey(); err != nil {
+		return err
+	}
 	if i.BusCertFingerprint == "" {
 		if u.Scheme == "https" {
 			// transportSecurity would refuse this later, but its message names
@@ -447,6 +468,26 @@ func (i *Invite) busURL() (*url.URL, error) {
 		return nil, err
 	}
 	return u, nil
+}
+
+// signingKey returns the bus signing public key this invite carries, or nil
+// when it carries none (an invite minted before CRYPTO-4). A present but
+// malformed value is an error, never nil.
+func (i *Invite) signingKey() (ed25519.PublicKey, error) {
+	if i.BusSigningPublicKey == "" {
+		return nil, nil
+	}
+	pub, err := decodeBusSigningPublicKey(i.BusSigningPublicKey)
+	if err != nil {
+		// The value is NOT echoed: it is invite-supplied and may be anything.
+		return nil, &Error{
+			Kind:    KindConfig,
+			Op:      inviteOp,
+			Message: "invite " + i.InviteID + " carries a bus_signing_public_key this client cannot use: " + err.Error(),
+			Remedy:  "pass the JSON blob the bus minted, unedited, or ask the operator for a fresh invite; do NOT substitute a key from anywhere else -- the invite is the trust anchor",
+		}
+	}
+	return pub, nil
 }
 
 // fingerprint returns the certificate pin this invite carries, or the zero

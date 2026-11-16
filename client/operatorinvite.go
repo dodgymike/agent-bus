@@ -97,6 +97,12 @@ type OperatorMintedInvite struct {
 	// pins the bus without trust-on-first-use (invariant 11).
 	BusCertFingerprint string
 
+	// BusSigningPublicKey is the bus's Ed25519 BUS SIGNING public key as the
+	// bus reported it, standard base64, or "" from a bus built before CRYPTO-4.
+	// It goes into the invite blob as bus_signing_public_key; the redeeming
+	// agent stores it and verifies key bundles with it.
+	BusSigningPublicKey string
+
 	CreatedAt time.Time
 	ExpiresAt time.Time
 
@@ -146,12 +152,13 @@ func (m *OperatorMintedInvite) Invite() *Invite {
 		return nil
 	}
 	return &Invite{
-		InviteID:           m.InviteID,
-		BusID:              m.BusID,
-		BusAddress:         m.BusAddress,
-		BusCertFingerprint: m.BusCertFingerprint,
-		InviteSecret:       m.secret,
-		ExpiresAt:          m.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		InviteID:            m.InviteID,
+		BusID:               m.BusID,
+		BusAddress:          m.BusAddress,
+		BusCertFingerprint:  m.BusCertFingerprint,
+		BusSigningPublicKey: m.BusSigningPublicKey,
+		InviteSecret:        m.secret,
+		ExpiresAt:           m.ExpiresAt.UTC().Format(time.RFC3339Nano),
 	}
 }
 
@@ -168,10 +175,13 @@ type operatorInviteMintResponse struct {
 	InviteID           string `json:"invite_id"`
 	BusID              string `json:"bus_id"`
 	BusCertFingerprint string `json:"bus_cert_fingerprint"`
-	InviteSecret       string `json:"invite_secret,omitempty"`
-	CreatedAt          string `json:"created_at"`
-	ExpiresAt          string `json:"expires_at"`
-	SecretUnavailable  bool   `json:"secret_unavailable,omitempty"`
+	// BusSigningPublicKey: CRYPTO-4. omitempty on the server side; "" from an
+	// older bus.
+	BusSigningPublicKey string `json:"bus_signing_public_key,omitempty"`
+	InviteSecret        string `json:"invite_secret,omitempty"`
+	CreatedAt           string `json:"created_at"`
+	ExpiresAt           string `json:"expires_at"`
+	SecretUnavailable   bool   `json:"secret_unavailable,omitempty"`
 }
 
 // newInviteMintKey generates an idempotency key: 16 bytes of crypto/rand,
@@ -343,6 +353,13 @@ func (o *Operator) mintedFromResponse(resp operatorInviteMintResponse, label, ke
 	if _, err := ParseBusFingerprint(resp.BusCertFingerprint); err != nil {
 		return nil, bad("a missing or malformed bus_cert_fingerprint")
 	}
+	// Present means well-formed: a malformed key is refused rather than
+	// dropped, because dropping it would turn a new invite into an old one.
+	if resp.BusSigningPublicKey != "" {
+		if _, err := decodeBusSigningPublicKey(resp.BusSigningPublicKey); err != nil {
+			return nil, bad("a malformed bus_signing_public_key")
+		}
+	}
 	created, err := time.Parse(time.RFC3339Nano, resp.CreatedAt)
 	if err != nil {
 		return nil, bad("an unparseable created_at")
@@ -360,16 +377,17 @@ func (o *Operator) mintedFromResponse(resp operatorInviteMintResponse, label, ke
 		return nil, bad("an invite_secret longer than " + strconv.Itoa(MaxSecretLen) + " bytes")
 	}
 	m := &OperatorMintedInvite{
-		InviteID:           resp.InviteID,
-		BusID:              resp.BusID,
-		BusAddress:         o.busURL,
-		BusCertFingerprint: resp.BusCertFingerprint,
-		CreatedAt:          created,
-		ExpiresAt:          expires,
-		Label:              label,
-		IdempotencyKey:     key,
-		SecretUnavailable:  resp.SecretUnavailable,
-		secret:             resp.InviteSecret,
+		InviteID:            resp.InviteID,
+		BusID:               resp.BusID,
+		BusAddress:          o.busURL,
+		BusCertFingerprint:  resp.BusCertFingerprint,
+		BusSigningPublicKey: resp.BusSigningPublicKey,
+		CreatedAt:           created,
+		ExpiresAt:           expires,
+		Label:               label,
+		IdempotencyKey:      key,
+		SecretUnavailable:   resp.SecretUnavailable,
+		secret:              resp.InviteSecret,
 	}
 	if !m.SecretUnavailable {
 		// The same validation `agent-busctl enrol --invite-file` applies, so a

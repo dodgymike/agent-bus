@@ -306,10 +306,13 @@ func runOperatorInviteMint(args []string, stdout, stderr io.Writer) int {
 		BusID:              minted.BusID,
 		BusAddress:         minted.BusAddress,
 		BusCertFingerprint: minted.BusCertFingerprint,
-		InviteSecret:       minted.Secret(),
-		CreatedAt:          res.CreatedAt,
-		ExpiresAt:          res.ExpiresAt,
-		TransportInsecure:  strings.HasPrefix(minted.BusAddress, "http://"),
+		// CRYPTO-4: the bus signing public key, as the bus reported it over the
+		// pinned operator connection ("" from a bus built before CRYPTO-4).
+		BusSigningPublicKey: minted.BusSigningPublicKey,
+		InviteSecret:        minted.Secret(),
+		CreatedAt:           res.CreatedAt,
+		ExpiresAt:           res.ExpiresAt,
+		TransportInsecure:   strings.HasPrefix(minted.BusAddress, "http://"),
 	}
 	raw, err := json.Marshal(blob)
 	if err == nil {

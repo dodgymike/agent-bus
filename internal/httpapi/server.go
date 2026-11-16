@@ -390,6 +390,14 @@ type Options struct {
 	// mounted ONLY when this is non-empty AND Operators is set. Empty mounts
 	// nothing, and the path then falls to the agent arm and is refused.
 	AuditDataDir string
+
+	// KeyBundles wires GET /v1/keys/bundle (CRYPTO-4): the bus-attested
+	// messaging-key bundle, signed with the BUS SIGNING key through
+	// attest.Sign. nil means the route is NOT REGISTERED and 404s like any
+	// other path this build does not serve. Its signing key's public half is
+	// also returned by the online invite mint as bus_signing_public_key. See
+	// keybundle.go.
+	KeyBundles *KeyBundleOptions
 }
 
 // Server is the HTTP surface of the bus. It implements http.Handler, so main
@@ -490,6 +498,9 @@ type Server struct {
 	// rosterSize is Options.RosterSize; read-only after New, may be nil.
 	rosterSize func() int
 
+	// keyBundles is Options.KeyBundles; read-only after New, may be nil.
+	keyBundles *KeyBundleOptions
+
 	// auditDataDir is Options.AuditDataDir. auditSlots bounds concurrent
 	// audit reads and auditWatch holds the torn-tail alarm state; both are
 	// set up by mountOperatorAudit (operatoraudit.go).
@@ -588,7 +599,10 @@ func New(opts Options) *Server {
 		operators:          opts.Operators,
 		busCertFingerprint: opts.BusCertFingerprint,
 		rosterSize:         opts.RosterSize,
-		auditDataDir:       opts.AuditDataDir,
+		// COPIED, so a caller mutating its Options afterwards cannot swap the
+		// signing key or roster under a mounted route.
+		keyBundles:   copyKeyBundleOptions(opts.KeyBundles),
+		auditDataDir: opts.AuditDataDir,
 	}
 	if s.identity == nil {
 		s.identity = StaticIdentity(DefaultBusID)
@@ -742,6 +756,12 @@ func New(opts Options) *Server {
 	if s.ackStatus != nil {
 		s.route(mux, RouteAckStatus, s.handleAckStatus)
 	}
+
+	// The bus-attested messaging-key bundle (CRYPTO-4). Registered through
+	// s.route behind the default-deny authMiddleware and NOT on
+	// unauthenticatedRoutes, so an unenrolled caller gets 401. Mounted only
+	// when Options.KeyBundles is usable; see keybundle.go.
+	s.mountKeyBundle(mux)
 
 	// The CONVERSATION surface (CONV-CREATE-CLI). Registered only when there is a
 	// conversation store to serve it; see Options.Conversations.

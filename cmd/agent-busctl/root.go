@@ -260,6 +260,7 @@ func commands() []command {
 		ackStatusCommand(),
 		ackCommand(),
 		artifactCommand(),
+		keyBundleCommand(),
 	}
 }
 

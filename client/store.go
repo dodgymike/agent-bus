@@ -127,6 +127,22 @@ type Identity struct {
 	// it into this field — see migrateLegacyBusFingerprints.
 	BusFingerprints []string `json:"bus_fingerprints,omitempty"`
 
+	// BusSigningPublicKey is the bus's Ed25519 BUS SIGNING public key, standard
+	// padded base64 (44 characters), copied from the INVITE this identity
+	// enrolled with (CRYPTO-4, user decision 2026-11-16). Client.FetchKeyBundle
+	// verifies bus-attested key bundles against it and nothing else.
+	//
+	// It is never taken from the bus: the invite is the only trust anchor, as
+	// it is for BusFingerprints. EMPTY for an identity enrolled before CRYPTO-4,
+	// from an invite that carried none, or without an invite; such an identity
+	// is REFUSED by FetchKeyBundle (KindConfig, exit 3) rather than verified
+	// against anything else. Recovery is re-enrolment from a fresh invite
+	// (follow-up CRYPTO-4-FU-SIGNKEY-BACKFILL tracks an out-of-band path).
+	//
+	// PUBLIC (a public key) and omitempty; storeFormatVersion is NOT bumped,
+	// for the same additive reason as BusFingerprints and MessagingKeySeed.
+	BusSigningPublicKey string `json:"bus_signing_public_key,omitempty"`
+
 	// PublicKey is the base64 (standard, padded) Ed25519 public key the bus
 	// recorded. Public by definition; safe to print.
 	PublicKey string `json:"public_key"`

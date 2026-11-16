@@ -328,8 +328,21 @@ func (c *Client) Enrol(ctx context.Context, opts EnrolOptions) (EnrolResult, err
 	// record, not on argv, not in EnrolResult, not in an error, not in a log
 	// line.
 	inviteID, inviteSecret := "", ""
+	// The bus SIGNING public key, from the invite and nowhere else (CRYPTO-4).
+	// inviteEndpoint has already run Validate, which refuses a malformed value,
+	// so an error here is unreachable; it is checked rather than assumed. Empty
+	// for an invite minted before CRYPTO-4 and on the no-invite path — that
+	// identity enrols normally and cannot verify key bundles.
+	busSigningKey := ""
 	if opts.Invite != nil {
 		inviteID, inviteSecret = opts.Invite.InviteID, opts.Invite.InviteSecret
+		pub, kerr := opts.Invite.signingKey()
+		if kerr != nil {
+			return EnrolResult{}, kerr
+		}
+		if pub != nil {
+			busSigningKey = base64.StdEncoding.EncodeToString(pub)
+		}
 	}
 
 	want := pendingEnrolment{
@@ -525,8 +538,10 @@ func (c *Client) Enrol(ctx context.Context, opts EnrolOptions) (EnrolResult, err
 			Name:            body.Name,
 			BusURL:          busURL.String(),
 			BusFingerprints: pins.Strings(),
-			PublicKey:       pubB64,
-			EnrolledAt:      body.EnrolledAt,
+			// From the invite only; never from the bus. See busSigningKey above.
+			BusSigningPublicKey: busSigningKey,
+			PublicKey:           pubB64,
+			EnrolledAt:          body.EnrolledAt,
 		},
 		PrivateKeySeed: seedB64,
 		// Stored because the BUS now holds its public half. Dropping it here

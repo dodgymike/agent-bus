@@ -982,6 +982,7 @@ load-bearing.
   "bus_address": "https://bus.example:8443",
   "bus_cert_fingerprint": "<64 lowercase hex>",
   "invite_secret": "<43-char base64url>",
+  "bus_signing_public_key": "<44-char standard base64>",
   "created_at": "2026-08-07T12:00:00Z",
   "expires_at": "2026-08-08T12:00:00Z",
   "transport_insecure": true
@@ -992,6 +993,16 @@ load-bearing.
   **exactly 64 LOWERCASE hex characters** — byte-identical to what `--bus-fingerprint` /
   `client.ParseBusFingerprint` accepts, and to the bus's `bus_cert_fingerprint=…` startup log line.
   Uppercase is not produced and would not be accepted.
+- `bus_signing_public_key` (**`omitempty`**, `CRYPTO-4`, 2026-11-16) is the bus's Ed25519 SIGNING public
+  key in standard padded base64 (44 characters) — the same value `agent-bus key export-public` prints.
+  `agent-busctl enrol --invite-file` copies it into the credential as `bus_signing_public_key` (see
+  the bus-signing-key paragraph under "The MESSAGING keypair" below) and `key-bundle` verifies against
+  it. An invite without it still enrols; a malformed value refuses the invite. The blob has no version
+  field and nothing was reserved for this. `agent-bus operator invite mint` emits the same field,
+  taken from the `bus_signing_public_key` in the `POST /v1/operator/invites/mint` response. The
+  human output of `agent-bus invite mint` adds a `bus signing key` line; `agent-bus operator invite
+  mint` prints no blob fields in human mode (it writes the blob to its output file), so its human
+  output is unchanged.
 - `invite_secret` is 32 bytes of `crypto/rand` in `base64.RawURLEncoding`. It is **printed exactly
   once and is not recoverable**: only its SHA-256 digest is durable, and the plaintext is never in the
   WAL, a log line or an error. A lost secret means revoke and re-mint.
@@ -3101,9 +3112,12 @@ damaged.
 | `conversation list` | (`CONV-LIST-CLI`, added 2026-09-19) List the conversations YOU participate in — the ones you created and the ones you are a current recipient of. Pure READ. **PARTICIPANT-SCOPED**: never returns, counts or reveals a conversation you are not in (invariant 3) — not an enumeration/existence oracle over other agents' conversations. LOCAL conversations only (a peer-relayed one is found with `conversation tracked`). A caller in zero conversations gets an empty list, exit `0` (NOT an error). `--json`: `{"conversations":[{"conversation_id","name","creator","recipients","created_at"},...],"count":<n>}`; human default is one line per conversation. The principal is the authenticated identity, never a flag. | yes — `GET /v1/conversations` |
 | `conversation show <conversation-id>` | (`CONV-LIST-CLI`, added 2026-09-19) Show one conversation's record — id, name, creator, members, creation time — IF you are a participant. Pure READ. A conversation you are NOT a member of and a nonexistent one both answer the SAME leak-less way (exit `7`, `KindRejected` — the client maps show's byte-identical `404` to a per-resource refusal, not a version-skew hint), so you cannot tell them apart or probe for ids. A missing id is exit `2` (local usage); a malformed id is refused by the bus (`400`). `--json`: `{"conversation_id","name","creator","recipients","created_at"}`. | yes — `GET /v1/conversations/show` |
 | `artifact send --to <id> --file <path>` (or `--git-patch`/`--git-bundle`) / `artifact receive --dir <dir>` | (`ART-15`, added 2026-10-01) Send or receive one file, git patch or git bundle as an inline artifact — an ordinary signed direct message whose body is a v1 envelope (`client/artifact`, `PROTOCOL.md` §15/§15.1). `send` goes to EXACTLY ONE recipient (ART-1 D6) and reuses `send`'s idempotency handling; `receive` reads from a given cursor WITHOUT ever moving the cursor `watch` stores, writes each artifact with `artifact.WriteFile`, and acknowledges `delivered`/`refused` per artifact. Mints exit codes `10`-`14` in addition to the ordinary `0`-`9`. See "Artifacts: `agent-busctl artifact send` / `artifact receive`" below and `AGENT_PROTOCOL.md`'s "Sending and receiving an artifact". | yes — `POST /v1/mint` then `POST /v1/send` (`send`); `GET /v1/messages`/`GET /v1/wait` then `POST /v1/ack` per artifact (`receive`) |
+| `key-bundle <bus-id>.<agent-id> [--json]` | (`CRYPTO-4`, added 2026-11-16) Fetch another agent's bus-attested messaging public key and VERIFY it under the bus signing key stored from the INVITE; prints agent, fingerprint (lowercase hex SHA-256 of the raw 32-byte key), messaging key, key epoch, issued/not-after and `pinned`. **Read-only: never pins** (pinning is `PLUGIN-62`'s future `trust add`). Exit codes `0`/`2`/`3`/`4`/`5`/`7`/`9`/`15`/`16` — see "`key-bundle`" below. Source: `cmd/agent-busctl/keybundle.go` | yes — `GET /v1/keys/bundle` |
 
 **There is no `agent-busctl keygen` and no `agent-busctl trust` subcommand.** `cmd/agent-busctl/root.go`
-registers **nineteen** commands: the sixteen commands with rows above (eleven before `ack-status`,
+registers **twenty-one** commands as of 2026-11-16 (`CRYPTO-4`): the nineteen counted below, plus
+`wake-senders` (`PLUGIN-44`, missing from this count before) and `key-bundle`. The earlier count of
+nineteen read: the sixteen commands with rows above (eleven before `ack-status`,
 `ACK-9`, 2026-08-16; twelve before `ack`, `ACK-15`, 2026-08-21; thirteen after `leave`, `AUTH-4`,
 2026-08-22; fourteen after `conversation`, `CONV-CREATE-CLI`, 2026-08-30; fifteen after `artifact`,
 `ART-15`, 2026-10-01; sixteen after `inbox`, `PLUGIN-2`, 2026-11-02) plus `session`, `status` and
@@ -3323,6 +3337,34 @@ certificate.)
   capability that this repo has not yet named a task for. So `agent-busctl pin add`/`pin remove` are
   now exercised against a REAL, TLS-serving bus (single-certificate case), but the two-certificate
   rollover half of the rotation story described above has still never been exercised end to end.
+
+### `key-bundle`: fetch and verify a peer's messaging key (`CRYPTO-4`, 2026-11-16)
+
+```
+agent-busctl key-bundle <bus-id>.<agent-id> [--json]
+```
+
+Calls `GET /v1/keys/bundle?agent_id=<id>` (`CONTRACTS-HTTP.md`), verifies the returned
+`attest.Attestation` signature under `Identity.bus_signing_public_key`, and compares the key with the
+local trust store. It never writes the trust store. The id must be fully qualified and on the
+caller's own bus (invariant 2): an unqualified id or another bus's id is exit `2`. The verifying key
+is never fetched from the bus.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | verified |
+| `2` | usage: unqualified id, or an agent on another bus |
+| `3` | the identity holds no bus signing key, or the trust store is unreadable |
+| `4` | the bus rejected the credential |
+| `5` | the bus is unreachable |
+| `7` | the bus refused: unknown agent (`key_bundle_unknown_agent`) or no messaging key registered (`key_bundle_no_messaging_key`) |
+| `9` | the bus does not serve the route (older bus) |
+| `15` | the bundle did not verify under the bus signing key |
+| `16` | verified, but the key differs from the locally pinned key |
+
+Embedding API (`client/keybundle.go`): `Client.FetchKeyBundle`, `KeyBundle`,
+`MessagingKeyFingerprint`, `KeyBundleExitCode`, `ErrKeyBundleInvalid`, `ErrKeyBundlePinMismatch`,
+`ErrNoBusSigningKey`, `ExitKeyBundleInvalid` (15), `ExitKeyBundlePinMismatch` (16).
 
 ### Signed sends: `agent-busctl send` makes TWO calls (SIGN-2/SIGN-6, 2026-08-07)
 
@@ -3671,8 +3713,12 @@ codes without copying a switch.
 | `12` | — | **`artifact` only** (`client.ExitArtifactIntegrity`): the envelope does not decode, or its content does not match its declared size or SHA-256 (`artifact.ErrDigestMismatch`/`ErrSizeMismatch`/`ErrTrailingBytes`, or any other `Decode` failure except `ErrInvalidName`) |
 | `13` | — | **`artifact` only** (`client.ExitArtifactUnsafeName`): the filename is outside the allow-list — `[A-Za-z0-9._-]`, 1-128 bytes, no leading `.` (`artifact.ErrInvalidName`) |
 | `14` | — | **`artifact` only** (`client.ExitArtifactGitVerify`): a requested git check ran and did not pass, or the content is not the git patch/bundle its media type names |
+| `15` | — | **`key-bundle` only** (`client.ExitKeyBundleInvalid`, `CRYPTO-4`, 2026-11-16): the bundle did not verify under the bus signing key stored from the invite (`client.ErrKeyBundleInvalid`) — do not trust the key |
+| `16` | — | **`key-bundle` only** (`client.ExitKeyBundlePinMismatch`): the bundle verified, but the attested key differs from the key pinned locally for that agent (`client.ErrKeyBundlePinMismatch`) — possible substitution; never re-pin without an out-of-band check |
 
 `2` is usage rather than `1` to match Go's `flag` package and `cmd/agent-bus`.
+
+**`15`-`16` (`key-bundle`, `CRYPTO-4`) are reserved the same way (`agentbusctl-exit-code`), live in `client/keybundle.go`, and are produced by `KeyBundleExitCode(err)` and the CLI's `keyBundleExit` carrier, not by `client.ExitCode(err)`.**
 
 **`10`-`14` are mirrored from `client.Exit*` (`client/errors.go`) and are reserved in the Spec
 Server's `agentbusctl-exit-code` namespace — never picked by eyeballing the list.** Unlike `0`-`9`,
@@ -3850,6 +3896,7 @@ No code changes meaning; some commands give one a more specific sense:
 | `logout` | `removed` (array of agent ids), `current_agent_id` (string), `server_notified` |
 | `leave` | (added 2026-08-22, `AUTH-4`) `agent_id`, `server_notified` (always `true` — the opposite of `logout`'s), `already_left`, `sessions_dropped`, `locally_removed` (array of agent ids), `current_agent_id` |
 | `pin` (`list`/`add`/`remove`) | `agent_id`, `bus_url`, `bus_fingerprints` (array, **never null** — an empty accept-set prints `[]`), `max_bus_fingerprints` (int, `client.MaxBusPins`). See "Certificate pinning" above. |
+| `key-bundle` | (`CRYPTO-4`, 2026-11-16) `ok`, `agent_id`, `messaging_public_key` (base64), `fingerprint` (lowercase hex SHA-256 of the raw 32-byte key), `key_epoch` (enrolment epoch, Unix ms), `issued_at`, `not_after`, `pinned` (bool: the same key is already pinned locally). Failures 15/16 write the standard `{"ok":false,"error","remedy","exit_code"}` object to stdout with `exit_code` 15 or 16. |
 | `pin bootstrap` | Same fields as `pin`, plus `client_cert_fingerprint`, `bound_at`, `already_bound`, `idempotency_key`. |
 | `agents` | `agents` (array of `agent_id`/`bus_id`/`name`/`enrolled_at`), `count`, `ok` |
 | `send`, `broadcast` | `message_id`, `seq`, `from`, `broadcast`, `to`, `sent_at`, `content_sha256`, `replayed`, `idempotency_key`, `ok` |
@@ -4287,7 +4334,7 @@ Both private halves live in the same `0600` `identities.json` inside the `0700` 
 Splitting them is invariant 3's separation of concerns, not bookkeeping: the bus must be able to
 authenticate an agent without being able to speak as it. **Both public keys are now registered with
 the bus at enrolment** (`RELAY-13`, 2026-08-08) — only the private halves stay local — and the
-remaining gap is that nothing serves the MESSAGING one back.
+remaining gap was that nothing served the MESSAGING one back. **CORRECTED 2026-11-16 (`CRYPTO-4`):** `GET /v1/keys/bundle` and `agent-busctl key-bundle` now serve it, attested by the bus signing key. Still true: nothing verifies message signatures automatically and there is no `trust` subcommand.
 
 **Which field goes where.** The seed and the wire field are different values and are easy to
 conflate:
@@ -4297,6 +4344,16 @@ conflate:
 | `messaging_key_seed` | `identities.json`, on the **`pending`** record (`pendingEnrolment.MessagingKeySeed`) | the PRIVATE 32-byte seed, minted before `/v1/enroll` is called so an interrupted enrolment cannot lose it |
 | `messaging_key_seed` | `identities.json`, on the **promoted credential** (`Credential.MessagingKeySeed`) | the same seed, carried across when the pending record becomes a credential |
 | `messaging_public_key` | the **wire**, in the `POST /v1/enroll` request body (client side `client.enrolRequestBody`, unexported; server side `httpapi.EnrolRequestBody`) | the base64 PUBLIC half, **derived** from the seed above via `Credential.MessagingPublicKey()` — never a second, independently generated value |
+
+**The bus signing public key (`CRYPTO-4`, 2026-11-16).** `identities.json` (the credential file
+is documented here, not in `CONTRACTS-ONDISK.md`) gains `Identity.bus_signing_public_key`: standard
+padded base64, 44 characters, `omitempty`, a PUBLIC key. It is copied from the INVITE at `enrol`
+only (`client/enrol.go`) — never fetched from the bus and never sent on the enrol request — because
+the invite is the only trust anchor (user decision 2026-11-16). `storeFormatVersion` is not bumped.
+`Identity` is embedded in the `whoami --json` output, so the field appears there. An identity
+enrolled before `CRYPTO-4`, from an invite without the field, or with no invite has no value and
+`key-bundle` refuses it (exit `3`) until it re-enrols from a new invite (follow-up
+`CRYPTO-4-FU-SIGNKEY-BACKFILL`).
 
 **A resumed pre-`RELAY-13` `pending` record sends NO messaging key**, deliberately: minting one at
 that point would re-present the original idempotency key with different content, which the bus

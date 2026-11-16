@@ -11869,3 +11869,69 @@ The plugin safety test now rejects any key on the marketplace plugin entry other
   the concurrent rounds (RED on 009ac50: 10 of 10 duplicated), and holds the lock file itself to check
   the busy path end to end: no stdout, exit 0, no streak marker, and the next prompt delivers. There
   is no `client` unit test for `ErrInboxBusy`; `client/inbox_test.go` was outside this task's boundary.
+
+## 2026-11-16 — CRYPTO-4: bus-attested messaging-key bundles; the invite carries the bus signing key
+
+**User decision, verbatim (2026-11-16, option A): "Put it in the invite".** New invites carry the
+bus's Ed25519 signing public key next to the TLS fingerprint. Enrolment saves it in the credential,
+and the invite stays the only trust anchor. Agents already enrolled get no attestation until they
+re-enrol.
+
+**This amends "2026-08-07 — The bus TLS key and the bus SIGNING key are SEPARATE".** That entry
+says the signing key "is pinned by PEERS at peering time". Clients now hold it too: the invite
+blob field `bus_signing_public_key` (standard base64, 44 characters, the value
+`agent-bus key export-public` prints) is copied into `Identity.bus_signing_public_key` at
+enrolment. The keys stay separate; only the set of holders of the PUBLIC signing key grows. The
+client never fetches the key from the bus.
+
+Decisions taken inside the task:
+
+1. **Format: no new construction (invariant 9).** The bundle body is `internal/attest.Attestation`,
+   signed by `attest.Sign` with the bus signing key, over the already-reserved layout
+   (`signing-format-version` 2, Context `agent-bus/bus-attest/2`). No format or record number was
+   reserved because none is new. The invite blob carries no version field; the new key is
+   additive and `omitempty`, and `client.Invite` already ignores unknown keys.
+2. **Client verification is a pinned mirror, not an import of `internal/attest`.** The brief asked
+   for `internal/attest.Verify`. `client/doc.go` forbids internal/ imports from client/, and
+   `TestBusctlNeverPrompts` check 1b (TUI-24) fails any non-test client file that imports one
+   (observed: it failed on the first draft). The client therefore mirrors `attest.Canonicalize`
+   and `attest.Verify` in `client/keybundle.go`, the same pattern `client/canonical.go` uses for
+   `internal/signing`. `TestKeyBundleMirrorMatchesAttest` (a test file, which may import
+   internal/) pins byte equality and identical accept/refuse decisions against `internal/attest`.
+3. **Route and refusals.** `GET /v1/keys/bundle?agent_id=<fq-id>`, authenticated by default-deny,
+   not on `unauthenticatedRoutes`. 404 `key_bundle_not_local` (other bus), 404
+   `key_bundle_unknown_agent` (not enrolled or left), 409 `key_bundle_no_messaging_key` (enrolled
+   without a messaging key; the bus never fabricates one).
+4. **Enumeration and rate limiting: no extra scoping.** Any enrolled agent can already list the
+   roster with `GET /v1/agents`, and a messaging public key is public by design. Cost per request
+   is one roster read and one Ed25519 signature. No per-agent limit beyond what every
+   authenticated route has.
+5. **key_epoch** is the enrolment epoch in Unix milliseconds, the rule the relay egress already
+   uses (2026-08-15). Leave removes the agent from the roster, so its bundle is then 404. No
+   revocation scheme was added.
+6. **not_after = issued_at + `auth.SessionLifetime` (1 h).** A bundle is fetched and verified in one
+   round trip and is not forwarded, so the relay retry window does not apply. It is inside
+   `attest.MaxAttestationLifetime`.
+7. **The client never pins.** `FetchKeyBundle` reads the trust store only to compare. A pinned key
+   that differs is a hard failure (`ErrKeyBundlePinMismatch`, exit 16). Pinning stays PLUGIN-62's
+   `trust add`.
+8. **CLI name: `agent-busctl key-bundle <id>`, a separate read-only command, not `trust show`.**
+   PLUGIN-56 owns `trust list|show|remove`, which read only the local trust store; PLUGIN-62 owns
+   `trust add`. Keeping the network fetch in its own command keeps the `trust` group local-only and
+   avoids two tasks editing one command. PLUGIN-62 can call `client.FetchKeyBundle`.
+9. **Exit codes 15 and 16 were RESERVED** in the `agentbusctl-exit-code` namespace (15
+   ExitKeyBundleInvalid, 16 ExitKeyBundlePinMismatch). They are defined in `client/keybundle.go`
+   beside the feature and reach the process through the CLI's ExitCode() carrier, like 10-14.
+   The reservation note calls 15 "ExitKeyBundleUnverified"; the constant was renamed because
+   `client/guard_test.go`'s insecure-vocabulary guard (invariant 11) rejects the word
+   "unverified" in any client identifier. The number and meaning are unchanged.
+10. **No bus signing key in the credential is a refusal, not a pass.** `FetchKeyBundle` returns
+    KindConfig (exit 3) before any request. Follow-up CRYPTO-4-FU-SIGNKEY-BACKFILL
+    (`1fa43f9f-de94-4261-9952-baea67f461bf`, P3) tracks an out-of-band way to add the key to an
+    existing credential.
+11. **Both mint paths carry the key.** Offline `agent-bus invite mint` reads it from the data
+    directory (`Material.SigningPublicKey`, never the private accessor). Online
+    `agent-bus operator invite mint` (and the TUI mint, through `OperatorMintedInvite.Invite()`)
+    receives it in the mint response over the operator's pinned TLS connection, the same channel
+    that already delivers `bus_cert_fingerprint` into the blob. A malformed value in either the
+    response or the blob is refused, not dropped.

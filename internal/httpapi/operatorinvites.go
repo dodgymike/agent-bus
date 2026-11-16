@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"time"
@@ -73,6 +74,14 @@ type OperatorInviteMintResponse struct {
 	InviteID           string `json:"invite_id"`
 	BusID              string `json:"bus_id"`
 	BusCertFingerprint string `json:"bus_cert_fingerprint"`
+
+	// BusSigningPublicKey is this bus's Ed25519 BUS SIGNING public key,
+	// standard padded base64 (44 characters) — the key a client verifies
+	// GET /v1/keys/bundle attestations with (CRYPTO-4). It travels in the
+	// invite so the invite stays the client's only trust anchor (user
+	// decision 2026-11-16). omitempty: absent when the server was built
+	// without Options.KeyBundles.
+	BusSigningPublicKey string `json:"bus_signing_public_key,omitempty"`
 
 	// InviteSecret is the PLAINTEXT BEARER CREDENTIAL, present ONLY on the
 	// response that minted it (201). It is never logged and never stored; only
@@ -240,6 +249,9 @@ func (s *Server) handleOperatorInviteMint(w http.ResponseWriter, r *http.Request
 		BusCertFingerprint: s.busCertFingerprint.String(),
 		CreatedAt:          formatInstant(minted.CreatedAt),
 		ExpiresAt:          formatInstant(minted.ExpiresAt),
+	}
+	if pub := s.busSigningPublicKey(); pub != nil {
+		resp.BusSigningPublicKey = base64.StdEncoding.EncodeToString(pub)
 	}
 	status := http.StatusCreated
 	if minted.Replayed {

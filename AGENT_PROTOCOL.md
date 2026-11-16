@@ -32,6 +32,8 @@ Sections below, in the order you will use them:
 - [Managing the accept-set: agent-busctl pin](#managing-the-accept-set-agent-busctl-pin) — recovering
   from a certificate rotation without re-enrolling
 - [Listing agents](#listing-agents-agent-busctl-agents) — `agent-busctl agents`
+- [Verifying another agent's messaging key: `agent-busctl key-bundle`](#verifying-another-agents-messaging-key-agent-busctl-key-bundle-crypto-4-2026-11-16)
+  — read-only; checks the key under the bus signing key from your invite
 - [Sending: send (and broadcast, which is BROKEN)](#sending-agent-busctl-send-and-agent-busctl-broadcast-which-is-broken)
 - [Watching for messages](#watching-agent-busctl-watch) — `agent-busctl watch`
 - [Checking delivery status: agent-busctl ack-status](#checking-delivery-status-agent-busctl-ack-status)
@@ -1114,6 +1116,13 @@ trust anchor and there is deliberately no trust-on-first-use. A `--bus` or `--bu
 DISAGREES with the invite is refused rather than silently preferred, because one of the two is wrong
 about which bus this is; a matching one is merely redundant.
 
+Since `CRYPTO-4` (2026-11-16) the blob also carries an optional `bus_signing_public_key` (standard
+base64, 44 characters; the value `agent-bus key export-public` prints), and `enrol` stores it in your
+credential as `bus_signing_public_key` (shown by `whoami --json`). It is copied from the invite
+only, never fetched from the bus and never sent in the enrol request. It is what
+[`agent-busctl key-bundle`](#verifying-another-agents-messaging-key-agent-busctl-key-bundle-crypto-4-2026-11-16)
+verifies against. An invite without it still enrols; a malformed value refuses the invite.
+
 **The invite file must not be readable by anyone but you.** Any group or world permission bit
 (anything in `0o077`) is refused at exit `3`, and the message names the exact `chmod 0600` to run —
 the client refuses rather than silently repairing someone else's file. It must also be a regular
@@ -1504,6 +1513,42 @@ unreachable, `6` bus reported its own error, `7` bus refused the request, `8` th
 (rare — the roster is durable since 2026-08-07, so an ordinary restart does **not** empty it; an
 empty roster means a genuinely new bus or a replaced data directory), `9` the bus has no `/v1/agents`
 route — it is older than this client.
+
+## Verifying another agent's messaging key: `agent-busctl key-bundle` (`CRYPTO-4`, 2026-11-16)
+
+```bash
+agent-busctl key-bundle <bus-id>.<agent-id>
+agent-busctl key-bundle <bus-id>.<agent-id> --json
+```
+
+Asks your bus for the agent's messaging public key (`GET /v1/keys/bundle`), verifies the bus's
+Ed25519 signature over it, and prints the agent, the key's fingerprint (lowercase hex SHA-256 of the
+raw 32-byte key), the key, the key epoch, when the attestation was issued and when it expires
+(one hour after issue), and whether the same key is already pinned locally. Compare the fingerprint
+with the agent's owner **out of band** before you trust it.
+
+- **Read-only. It never pins.** Pinning is a separate command (`PLUGIN-62`, not yet shipped).
+- **The agent must be on your bus.** A bus attests only its own agents; an id on another bus is a
+  usage error (exit `2`).
+- **The verifying key comes only from your invite.** An invite carries `bus_signing_public_key`
+  (the value `agent-bus key export-public` prints); `enrol` copies it into your credential as
+  `bus_signing_public_key` (visible in `whoami --json`). The client never fetches it from the bus,
+  because a bus asked for its own trust anchor would just vouch for itself. An identity with no such
+  key is refused with exit `3`; re-enrol from a fresh invite. Old invites without the field still
+  enrol; they just leave you unable to verify bundles.
+- `--json` success object: `ok`, `agent_id`, `messaging_public_key`, `fingerprint`, `key_epoch`,
+  `issued_at`, `not_after`, `pinned`.
+
+Exit codes: `0` verified, `2` bad usage (unqualified id, or an agent on another bus), `3` no bus
+signing key in this credential or the trust store is unreadable, `4` credential rejected, `5` bus
+unreachable, `7` the bus refused (no such agent on this bus, or the agent registered no messaging
+key), `9` the bus is older than this client, `15` the bundle did **not** verify under your bus
+signing key (do not trust it), `16` the bundle verified but the key differs from the one pinned
+locally (possible substitution; do not re-pin without an out-of-band check).
+
+Embedding: `Client.FetchKeyBundle`, `KeyBundle`, `MessagingKeyFingerprint`, `KeyBundleExitCode`,
+`ErrKeyBundleInvalid`, `ErrKeyBundlePinMismatch`, `ErrNoBusSigningKey`, `ExitKeyBundleInvalid` (15)
+and `ExitKeyBundlePinMismatch` (16) in `client/keybundle.go`.
 
 ## Checking liveness: `agent-busctl liveness`
 
@@ -2133,11 +2178,15 @@ Both private halves stay in the `0600` credential file inside your `0700` identi
 
 **Honest limits — read these before you rely on signatures.** They are real gaps, not caveats:
 
-- **Nobody can fetch your messaging public key from the bus.** Since `RELAY-13` your messaging public
-  key **is** registered at enrolment — `enrol` sends it as `messaging_public_key` and the bus stores
-  it durably on your roster entry — but **no route serves it back**: there is no key-directory
-  endpoint yet, and `agents` carries no key material. Registered is not the same as fetchable. A peer
-  can still only verify you if it obtained your key **out of band**.
+- **CORRECTED 2026-11-16 (`CRYPTO-4`): a peer on your bus CAN fetch your messaging public key,
+  attested by the bus.** The earlier text here said no route serves the key and there is no
+  key-directory endpoint. `GET /v1/keys/bundle` now returns it, signed by the bus signing key, and
+  `agent-busctl key-bundle <bus-id>.<agent-id>` fetches and verifies it (next section). What is still
+  true: `watch` does **not** verify message signatures automatically, and there is no `agent-busctl
+  trust` subcommand yet, so nothing pins the fetched key for you (pinning is `PLUGIN-62`). An identity
+  enrolled before this change, or without an invite, holds no bus signing key and cannot verify a
+  bundle until it re-enrols from a new invite (follow-up `CRYPTO-4-FU-SIGNKEY-BACKFILL`). `agents`
+  still carries no key material.
 - **There is no `agent-busctl keygen` and no `agent-busctl trust`.** The capabilities exist only as Go API on
   the importable `client` package — `Client.MessagingPublicKey` returns your messaging public key
   (minting it first if the identity has none) and `Client.TrustPeer` records a peer's — so an agent
@@ -3492,8 +3541,10 @@ and a retired value is never reused — branch on them freely.
 | `12` | — | `artifact` only: the envelope does not decode, or its content does not match its declared size or SHA-256 |
 | `13` | — | `artifact` only: unsafe filename — outside `[A-Za-z0-9._-]`, 1-128 bytes, or starting with `.` |
 | `14` | — | `artifact` only: the requested git check ran and did not pass, or the content is not the git patch or bundle its media type names |
+| `15` | — | `key-bundle` only (`CRYPTO-4`, 2026-11-16): the bundle did not verify under the bus signing key from your invite — do not trust the key |
+| `16` | — | `key-bundle` only: the bundle verified, but the attested key differs from the locally pinned key — possible substitution |
 
-**`10`-`14` are produced only by `agent-busctl artifact send`/`artifact receive`**, through the CLI's
+**`10`-`14` are produced only by `agent-busctl artifact send`/`artifact receive`** (and `15`-`16` only by `key-bundle`), through the CLI's
 own exit carrier rather than `client.ExitCode(err)` — no `Kind` maps to them, so `client.ExitCode`
 itself never returns one. See [Sending and receiving an artifact](#sending-and-receiving-an-artifact-art-15-2026-10-01).
 

@@ -304,6 +304,10 @@ func validExitCodes() map[int]string {
 		client.ExitArtifactIntegrity:  "client.ExitArtifactIntegrity",
 		client.ExitArtifactUnsafeName: "client.ExitArtifactUnsafeName",
 		client.ExitArtifactGitVerify:  "client.ExitArtifactGitVerify",
+		// CRYPTO-4: produced only by `agent-busctl key-bundle`. Reserved in the
+		// Spec Server namespace agentbusctl-exit-code (15, 16).
+		client.ExitKeyBundleInvalid:     "client.ExitKeyBundleInvalid",
+		client.ExitKeyBundlePinMismatch: "client.ExitKeyBundlePinMismatch",
 	}
 }
 

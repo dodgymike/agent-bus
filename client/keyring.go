@@ -14,13 +14,13 @@ import (
 
 // The trust store: where a recipient gets the key it verifies WITH.
 //
-// # THE KNOWN BLOCKER, stated plainly
+// # How a key gets here (CORRECTED 2026-11-16, CRYPTO-4)
 //
-// No messaging keypair is registered at enrolment, and CRYPTO-4 — the
-// server-attested key-bundle endpoint — does not exist. There is therefore NO
-// WAY to obtain a sender's messaging public key FROM THE BUS. A recipient can
-// verify a sender only if it obtained that sender's key OUT OF BAND and put it
-// here, with Client.TrustPeer. No agent-busctl subcommand does this yet.
+// The messaging public key IS registered at enrolment (RELAY-13), and CRYPTO-4's
+// GET /v1/keys/bundle serves it bus-attested; Client.FetchKeyBundle verifies
+// that bundle under the bus signing key from the invite and COMPARES it with
+// this store, but never writes here. A key reaches this store only through
+// Client.TrustPeer — an explicit act; the user-run `trust add` is PLUGIN-62.
 //
 // The consequence is not hidden and must not be softened: on a bus where nobody
 // has exchanged keys, EVERY message is unverifiable, every body is discarded,
