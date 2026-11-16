@@ -315,3 +315,44 @@ func TestTrustShowUnpinnedCrossBusNamesPublicKeyRoute(t *testing.T) {
 		t.Fatalf("%d key-bundle requests for a cross-bus id", n)
 	}
 }
+
+// TestTrustShowRemovedCrossBusNamesPublicKeyRoute: `trust show` of a REMOVED
+// (tombstoned) id on another bus exits 0 and reports, in
+// bus_fingerprint_error and in the human "bus serves" line, that a bus does
+// not attest other buses' agents, naming the --public-key route. It makes no
+// key-bundle request (task 5e00c719).
+func TestTrustShowRemovedCrossBusNamesPublicKeyRoute(t *testing.T) {
+	busPub, busPriv := kbCLIKey(t)
+	msgPub, _ := kbCLIKey(t)
+	key := base64.StdEncoding.EncodeToString(msgPub)
+	fp := client.MessagingKeyFingerprint(msgPub)
+	bus := kbCLIBus(t, base64.StdEncoding.EncodeToString(busPub), busPriv, msgPub)
+	if r := bus.run(t, "", false, false, "trust", "add", xbusCLIPeer, "--public-key", key, "--fingerprint", fp); r.Code != 0 {
+		t.Fatalf("add: exit %d %s %s", r.Code, r.Stdout, r.Stderr)
+	}
+	if r := bus.run(t, "", false, false, "trust", "remove", xbusCLIPeer); r.Code != 0 {
+		t.Fatalf("remove: exit %d %s %s", r.Code, r.Stdout, r.Stderr)
+	}
+
+	res := bus.run(t, "", false, false, "trust", "show", xbusCLIPeer, "--json")
+	if res.Code != client.ExitOK {
+		t.Fatalf("exit %d, want 0; %s %s", res.Code, res.Stdout, res.Stderr)
+	}
+	m := trustDecode(t, res.Stdout)
+	reason, _ := m["bus_fingerprint_error"].(string)
+	if m["removed_before"] != true || m["previous_fingerprint"] != fp || m["bus_fingerprint"] != "" ||
+		!strings.Contains(reason, "does not attest the agents of other buses") ||
+		!strings.Contains(reason, "trust add "+xbusCLIPeer+" --public-key <base64> --fingerprint <hex>") {
+		t.Fatalf("result %v", m)
+	}
+
+	human := bus.run(t, "", false, false, "trust", "show", xbusCLIPeer)
+	if human.Code != 0 || !strings.Contains(human.Stdout, "REMOVED") ||
+		!strings.Contains(human.Stdout, "bus serves    unknown: this agent is on bus bus-o") ||
+		!strings.Contains(human.Stdout, "--public-key <base64>") {
+		t.Fatalf("human: exit %d %s", human.Code, human.Stdout)
+	}
+	if n := len(bus.calls(keyBundleRoute)); n != 0 {
+		t.Fatalf("%d key-bundle requests for a cross-bus id", n)
+	}
+}

@@ -1540,7 +1540,11 @@ with the agent's owner **out of band** before you trust it.
 
 - **Read-only. It never pins.** Pinning is a separate command, `agent-busctl trust add` (`PLUGIN-62`; see "Inspecting, adding and removing trusted peer keys" below).
 - **The agent must be on your bus.** A bus attests only its own agents; an id on another bus is a
-  usage error (exit `2`).
+  usage error (exit `2`). Bus ids are case-sensitive and are not canonicalised: if the bus half is
+  your own bus in a different letter case (`BUS-X.peer` when you are enrolled on `bus-x`), the
+  command exits `2` before any request and says so, with "did you mean bus-x.peer? Pass the id
+  exactly as `agent-busctl agents` prints it". `trust add <id> --fingerprint <hex>` refuses it the
+  same way and pins nothing.
 - **The verifying key comes only from your invite.** An invite carries `bus_signing_public_key`
   (the value `agent-bus key export-public` prints); `enrol` copies it into your credential as
   `bus_signing_public_key` (visible in `whoami --json`). The client never fetches it from the bus,
@@ -1634,7 +1638,7 @@ no pin, contact the bus; `list` and `remove` are local. Only `add` creates a pin
   bus is not asked). A never-pinned, never-removed id exits `0` with `pinned:false` when the bundle
   verified, otherwise exit `8` as before, with the reason in the message. For an unpinned id on ANOTHER bus it
   exits `8` without asking a bus; the message says a bus does not attest the agents of other buses and the
-  remedy names `trust add <id> --public-key <base64> --fingerprint <hex>` (`SIGN-9-FU-XBUS-PIN`). Treat `bus_fingerprint` as
+  remedy names `trust add <id> --public-key <base64> --fingerprint <hex>` (`SIGN-9-FU-XBUS-PIN`). A REMOVED id on another bus still exits `0` and makes no request; `bus_fingerprint` is `""` and `bus_fingerprint_error` carries the same message and `--public-key` remedy. Treat `bus_fingerprint` as
   a value to check with the owner, not as a value to pass to `add`. For a removed id with no pin it prints a `REMOVED`
   line and the previous fingerprint; for an id that is pinned again after a removal it also prints a
   `removed before:` line. The fingerprint is lowercase hex SHA-256 of the raw

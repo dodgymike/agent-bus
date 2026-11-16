@@ -397,3 +397,59 @@ func TestKeyBundleMirrorMatchesAttest(t *testing.T) {
 		}
 	}
 }
+
+// TestFetchKeyBundleMixedCaseOwnBusID: an id whose bus half is this
+// identity's bus in another letter case ("BUS-X.peer-2" for bus-x) is refused
+// before any request with a usage error that names the id in the bus's own
+// case. It is not described as an agent on another bus, and nothing is pinned
+// under either spelling. Bus ids are matched exactly; a pin file is never
+// named by the caller's casing (task 5e00c719, invariant 2).
+func TestFetchKeyBundleMixedCaseOwnBusID(t *testing.T) {
+	const mixed = "BUS-X.peer-2"
+	busPub, busPriv := kbKey(t)
+	msgPub, _ := kbKey(t)
+	fp := MessagingKeyFingerprint(msgPub)
+	calls := []struct {
+		name string
+		call func(c *Client) error
+	}{
+		{"FetchKeyBundle", func(c *Client) error {
+			_, err := c.FetchKeyBundle(context.Background(), mixed)
+			return err
+		}},
+		{"TrustPeerByFingerprint", func(c *Client) error {
+			_, err := c.TrustPeerByFingerprint(context.Background(), mixed, fp)
+			return err
+		}},
+	}
+	for _, tc := range calls {
+		t.Run(tc.name, func(t *testing.T) {
+			// The stub would serve a valid bundle for the canonical id if
+			// asked, so only the refusal can keep this from pinning.
+			b, c := kbBus(t, base64.StdEncoding.EncodeToString(busPub),
+				serveBundle(kbSign(t, busPriv, kbPeer, msgPub, time.Hour)))
+			err := tc.call(c)
+			var ce *Error
+			if ExitCode(err) != ExitUsage || !errors.As(err, &ce) {
+				t.Fatalf("err %v (exit %d), want a usage error", err, ExitCode(err))
+			}
+			text := ce.Message + " | " + ce.Remedy
+			if !strings.Contains(text, "did you mean "+kbPeer+"?") {
+				t.Fatalf("refusal %q does not name the id in the bus's case (%s)", text, kbPeer)
+			}
+			if strings.Contains(text, "belongs to bus") || strings.Contains(text, "--public-key") {
+				t.Fatalf("own-bus id in another case got a cross-bus refusal: %q", text)
+			}
+			if n := len(b.calls(routeKeyBundle)); n != 0 {
+				t.Fatalf("%d key-bundle requests; the id must be refused before any request", n)
+			}
+			ring, ok := c.Config().KeyRing.(*DirKeyRing)
+			if !ok {
+				t.Fatalf("KeyRing is %T, want *DirKeyRing", c.Config().KeyRing)
+			}
+			if keys, lerr := ring.List(); lerr != nil || len(keys) != 0 {
+				t.Fatalf("trust store holds %v (err %v); nothing may be pinned", keys, lerr)
+			}
+		})
+	}
+}

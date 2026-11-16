@@ -13052,3 +13052,32 @@ record-type change.
 **Tests.** `TestWakeReadNamesIdentity` (`cmd/agent-busctl/inbox_wakeread_test.go`, the proof) and
 `TestHookAgentID` (`client/hookcontext_test.go`). Observed RED before the fix: the summary lacked
 the id, the JSON lacked `agent_id`, the exit-`8` stderr lacked `read as`.
+
+## 2026-11-16 — FetchKeyBundle: an own-bus id in another letter case is refused with the correct case (task 5e00c719)
+
+**Problem.** After `SIGN-9-FU-XBUS-PIN-EQUALFOLD`, `TrustPeerByFingerprint` treats `BUS-X.peer` as an
+own-bus id when the identity is on `bus-x`. `fetchAttestedKey` (`client/keybundle.go`) then compared the
+bus half with `!=` and refused it as an agent on another bus ("belongs to bus BUS-X, not to bus-x").
+The refusal was correct; the message and remedy were wrong.
+
+**Choice: refuse, do not canonicalise.** Invariant 2 says ids are fully qualified and never shortened.
+It does not make ids case-insensitive. `BusIDPattern` admits `A-Z`, the server compares ids exactly, and
+`GenerateBusID` mints lowercase. Canonicalising the caller's spelling would add a second, client-side
+id-normalisation rule that nothing else uses. Refusing keeps the user's casing out of every request,
+every pin lookup and every pin file name, which is the constraint from the `XBUS-PIN-EQUALFOLD` security review.
+
+- `fetchAttestedKey` now checks first, right after reading the credential and before the bus-signing-key
+  checks and any request: if the bus half differs from `cred.BusID` only in letter case, it returns
+  `KindUsage` (exit `2`). The message says the id names this identity's bus in a different letter case
+  and that bus ids are case-sensitive. The remedy reads "did you mean `<cred.BusID>.<agent half as given>`?".
+  The suggested spelling comes from the credential, which holds the server-minted id. The message does
+  not say "bus ids are lowercase", because a test-only `-bus-id` override can be mixed case.
+- The existing `!=` check that follows is unchanged. Plain `EqualFold` was not used there.
+- `TrustPeerByFingerprint` is unchanged. It passes `FetchKeyBundle`'s error through, so `trust add BUS-X.peer
+  --fingerprint <hex>` gets the same hint, and nothing is pinned.
+- `trust show` of a REMOVED (tombstoned) id on another bus no longer makes a key-bundle request. Its
+  `bus_fingerprint_error` (and the human `bus serves    unknown:` line) says a bus does not attest the agents
+  of other buses and names `trust add <id> --public-key <base64> --fingerprint <hex>`. It still exits `0`.
+  The unpinned and removed branches share the helper `trustCrossBus` (`cmd/agent-busctl/trust.go`).
+
+No wire, on-disk, exit-code or JSON-field change.

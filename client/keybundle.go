@@ -183,6 +183,15 @@ func (c *Client) fetchAttestedKey(ctx context.Context, agentID string) (KeyBundl
 	if err != nil {
 		return KeyBundle{}, nil, err
 	}
+	// This identity's own bus spelled in another letter case ("BUS-X.peer"
+	// for bus-x) is refused here, with the id in the bus's own case, instead
+	// of being reported below as an agent on another bus. It is refused, not
+	// canonicalised: bus ids are compared exactly everywhere else (invariant
+	// 2), and a caller's casing must never reach a request, a pin lookup or a
+	// pin file name (task 5e00c719). Nothing is fetched or pinned.
+	if subjectBus != cred.BusID && strings.EqualFold(subjectBus, cred.BusID) {
+		return KeyBundle{}, nil, ownBusCaseError(op, agentID, subjectBus, cred.BusID)
+	}
 	// Checked BEFORE any request: without the invite's key there is nothing
 	// this client may verify against, and asking the bus would only invite the
 	// fallback this design forbids.
@@ -251,6 +260,18 @@ func (c *Client) fetchAttestedKey(ctx context.Context, agentID string) (KeyBundl
 		NotAfter:           time.UnixMilli(a.NotAfterUnixMilli).UTC().Format(time.RFC3339Nano),
 	}
 	return bundle, pub, nil
+}
+
+// ownBusCaseError is the usage error for an agent id whose bus half equals
+// ownBus only when letter case is ignored. It names the id with the bus half
+// replaced by ownBus, the server-minted spelling from the credential; the
+// agent half is kept as given. agentID has passed qualifyingBusID, so its bus
+// half is exactly subjectBus followed by '.'.
+func ownBusCaseError(op, agentID, subjectBus, ownBus string) *Error {
+	suggested := ownBus + agentID[len(subjectBus):]
+	return newError(KindUsage, op,
+		"agent "+safeText(agentID, 60)+" names bus "+safeText(subjectBus, 60)+", which is this identity's bus "+ownBus+" in a different letter case; bus ids are case-sensitive",
+		"did you mean "+safeText(suggested, 90)+"? Pass the id exactly as `agent-busctl agents` prints it")
 }
 
 // classifyKeyBundleError rewrites the route's own refusals — every error

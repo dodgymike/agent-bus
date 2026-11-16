@@ -383,6 +383,22 @@ func trustBusFingerprint(ctx context.Context, c *client.Client, agentID string) 
 	return bundle.Fingerprint, ""
 }
 
+// trustCrossBus reports whether agentID is on a bus other than this
+// identity's, ignoring letter case as TrustPeerByFingerprint does, and returns
+// the id's bus half and this identity's bus. It is false when the identity
+// cannot be read or the id has no '.'.
+func trustCrossBus(c *client.Client, agentID string) (sub, home string, cross bool) {
+	id, err := c.Identity()
+	if err != nil {
+		return "", "", false
+	}
+	sub, _, ok := strings.Cut(agentID, ".")
+	if !ok || strings.EqualFold(sub, id.BusID) {
+		return "", "", false
+	}
+	return sub, id.BusID, true
+}
+
 // busFingerprintLine is the human text for trustShowResult's bus fields.
 func busFingerprintLine(fp, reason string) string {
 	if fp != "" {
@@ -408,7 +424,13 @@ func trustShow(ctx context.Context, env *cliEnv, c *client.Client, agentID strin
 				return terr
 			} else if removed {
 				res := trustShowResult{trustEntry: trustEntry{AgentID: agentID, RemovedBefore: true, PreviousFingerprint: prev}}
-				res.BusFingerprint, res.BusFingerprintError = trustBusFingerprint(ctx, c, agentID)
+				if sub, home, cross := trustCrossBus(c, agentID); cross {
+					// No request: a bus does not attest another bus's agents,
+					// so name the route that can pin one (task 5e00c719).
+					res.BusFingerprintError = "this agent is on bus " + client.TerminalSafe(sub, false) + ", not on " + client.TerminalSafe(home, false) + ", and a bus does not attest the agents of other buses; to pin a key, ask the agent's owner for messaging_public_key and messaging_key_fingerprint from their `agent-busctl whoami`, then run `agent-busctl trust add " + client.TerminalSafe(agentID, false) + " --public-key <base64> --fingerprint <hex>`"
+				} else {
+					res.BusFingerprint, res.BusFingerprintError = trustBusFingerprint(ctx, c, agentID)
+				}
 				return env.out.Emit(res, func(w io.Writer) {
 					fmt.Fprintf(w, "agent         %s\n", client.TerminalSafe(agentID, false))
 					fmt.Fprintf(w, "REMOVED       no key is pinned; %s\n", previousLine(prev))
@@ -425,14 +447,12 @@ func trustShow(ctx context.Context, env *cliEnv, c *client.Client, agentID strin
 					fmt.Fprintf(w, "%s\n", busFingerprintLine(busFP, ""))
 				})
 			}
-			if id, ierr := c.Identity(); ierr == nil {
-				if sub, _, ok := strings.Cut(agentID, "."); ok && !strings.EqualFold(sub, id.BusID) {
-					return &client.Error{
-						Kind:    client.KindEmpty,
-						Op:      "trust",
-						Message: "no messaging key is pinned for " + client.TerminalSafe(agentID, false) + ", and none can be obtained from the bus: this agent is on bus " + client.TerminalSafe(sub, false) + ", not on " + client.TerminalSafe(id.BusID, false) + ", and a bus does not attest the agents of other buses",
-						Remedy:  "ask the agent's owner for messaging_public_key and messaging_key_fingerprint from their `agent-busctl whoami`, then run `agent-busctl trust add " + client.TerminalSafe(agentID, false) + " --public-key <base64> --fingerprint <hex>`",
-					}
+			if sub, home, cross := trustCrossBus(c, agentID); cross {
+				return &client.Error{
+					Kind:    client.KindEmpty,
+					Op:      "trust",
+					Message: "no messaging key is pinned for " + client.TerminalSafe(agentID, false) + ", and none can be obtained from the bus: this agent is on bus " + client.TerminalSafe(sub, false) + ", not on " + client.TerminalSafe(home, false) + ", and a bus does not attest the agents of other buses",
+					Remedy:  "ask the agent's owner for messaging_public_key and messaging_key_fingerprint from their `agent-busctl whoami`, then run `agent-busctl trust add " + client.TerminalSafe(agentID, false) + " --public-key <base64> --fingerprint <hex>`",
 				}
 			}
 			return &client.Error{

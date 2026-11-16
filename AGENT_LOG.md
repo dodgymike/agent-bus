@@ -11286,3 +11286,10 @@ Task UUID bf03dc02-e068-41ba-ba0f-23d5035982af. Files changed: `client/hookconte
 verdict=PASS tests_run=6 top_level=1 skipped=0 failed=0. Invariants read: 2, 7, 10.
 Chain: spec-keeper -> implementer (feature-runner) -> reviewer -> security -> documentation. No tier skipped.
 Gates: see task notes.
+
+## 2026-11-16 — FetchKeyBundle bus-id case handling, task 5e00c719 (feature-runner)
+
+- Changed `client/keybundle.go` (refuse own-bus id in other letter case with a "did you mean" hint, before any request), `cmd/agent-busctl/trust.go` (`trustCrossBus` helper; `trust show` REMOVED cross-bus names `--public-key`, no request), `client/keybundle_test.go`, `cmd/agent-busctl/trust_xbus_test.go`, `DECISIONS.md`, `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`.
+- Tests: `TestFetchKeyBundleMixedCaseOwnBusID` (RED before fix; proof-check verdict=PASS tests_run=3), `TestTrustShowRemovedCrossBusNamesPublicKeyRoute` (RED against HEAD `trust.go`).
+- Gates: reviewer (opus) PASS; security (opus) PASS (LOW follow-ups: `trust show` / `trust remove` / `DirKeyRing.path()` accept an own-bus id in another letter case; on a case-insensitive file system they resolve to the real pin). Documentation: done (sonnet). Skipped tiers: none.
+- Full suite: `go test -race -count=1 -timeout 45m ./client` passed on the second run (142.067s). The first run failed `TestReadSenderKeyCheckBudget` and `TestReadSenderKeyCheckHalfDeadline`, which depend on time budgets, under host load average about 17. Both use lowercase ids that the new check cannot affect, and both passed 3 of 3 in isolation.
