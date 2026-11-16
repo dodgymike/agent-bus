@@ -10902,3 +10902,7 @@ Gates PLUGIN-38: reviewer (opus) first CHANGES-REQUIRED on scope only; spec-keep
 ## 2026-11-16 — PLUGIN-33 (feature-runner)
 Fixed the exit-code `8 | empty` row in `AGENT_PROTOCOL.md` (`## Exit codes`) and `CONTRACTS-CLI.md` to state the PLUGIN-3 last-failure rule (5/6) and the PLUGIN-34 pin-mismatch exit 5. Proof `doc-check.sh section AGENT_PROTOCOL.md '## Exit codes' 'unless it never completed a poll'`: RED (FAIL) before, PASS after via proof-check.sh.
 Skipped tiers: security SKIPPED under the docs-and-tests carve-out. Paths covered: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `AGENT_LOG.md`, `DECISIONS.md`. None is a guard file and none is a control-plane file.
+
+## 2026-11-16 — PLUGIN-45 bus-serve.sh version stamp (feature-runner)
+
+Changed only the `go build` line in `scripts/bus-serve.sh` (plus two variable lines). Proof `grep -nE 'go build .*-X main\.version=.* \./cmd/agent-bus( \)|$)' scripts/bus-serve.sh`: FAIL before, `proof-check.sh` verdict PASS after. `bash -n` OK. Throwaway bus via the script reported version 009ac50 on `/v1/info`. Gates: reviewer (sonnet), security (sonnet; script change, not skipped). Documentation tier: done by the runner directly (DECISIONS.md and this entry); no CONTRACTS/AGENT_PROTOCOL change because no flag, env var or agent-facing surface moved. Not committed.

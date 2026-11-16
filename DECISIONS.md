@@ -11723,3 +11723,9 @@ lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as 
 ## 2026-11-16 — PLUGIN-33: exit-code table row 8
 
 - The general exit-code table row `8 | empty` now states the exceptions in the row itself: a bounded `watch` that never completed a poll exits with the last failure's code (`5` or `6`), and a certificate-pin mismatch ends any `watch` with `5`. No behaviour changed; the Watching section already said this.
+
+## 2026-11-16 — bus-serve.sh stamps the server version (PLUGIN-45)
+
+- `scripts/bus-serve.sh start` now builds with `-ldflags "-X main.version=${BUS_VERSION}"`, the variable `cmd/agent-bus/main.go:39` declares (`var version = "dev"`). `BUS_VERSION` is `git describe --tags --always`, falling back to `bus-serve-nogit` when git is unavailable. Same approach as `scripts/fed-smoke.sh` (PLUGIN-43) and the Dockerfile.
+- The `|| true` keeps `set -euo pipefail` from aborting start when git fails. Lifecycle behaviour is unchanged.
+- Checked: a throwaway bus started by the script (temp run dir, port 18777) returned `"version":"009ac50"` from `/v1/info`.

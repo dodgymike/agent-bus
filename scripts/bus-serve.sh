@@ -390,7 +390,10 @@ cmd_start() {
   chmod 700 "$DATA_DIR"
 
   echo "agent-bus: building..." >&2
-  ( cd "$REPO_ROOT" && go build -o "$BIN_FILE" ./cmd/agent-bus )
+  # Stamp the version like the Dockerfile and fed-smoke.sh do; fixed label when git is unavailable.
+  BUS_VERSION="$(cd "$REPO_ROOT" && git describe --tags --always 2>/dev/null || true)"
+  BUS_VERSION="${BUS_VERSION:-bus-serve-nogit}"
+  ( cd "$REPO_ROOT" && go build -ldflags "-X main.version=${BUS_VERSION}" -o "$BIN_FILE" ./cmd/agent-bus )
 
   if [[ "$foreground" -eq 1 ]]; then
     exec "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT" -liveness-threshold "$LIVENESS_THRESHOLD"
