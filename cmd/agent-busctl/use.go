@@ -89,7 +89,7 @@ func runUse(_ context.Context, env *cliEnv, args []string) error {
 
 	res := useResult{Identity: id, IsCurrent: true}
 	return env.out.Emit(res, func(w io.Writer) {
-		fmt.Fprintf(w, "now acting as %s\n", id.AgentID)
-		fmt.Fprintf(w, "  bus %s (%s)\n", id.BusID, id.BusURL)
+		fmt.Fprintf(w, "now acting as %s\n", client.TerminalSafe(id.AgentID, false))
+		fmt.Fprintf(w, "  bus %s (%s)\n", client.TerminalSafe(id.BusID, false), client.TerminalSafe(id.BusURL, false))
 	})
 }

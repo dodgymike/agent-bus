@@ -10839,3 +10839,8 @@ Docs-only. Edited the `--project-scope` row in `AGENT_PROTOCOL.md` (Global flags
 ## 2026-11-15 — feature-runner: PLUGIN-41 SameStoreDir with a not-yet-existing store
 Added a dated section only; see DECISIONS.md. `client/projectscope.go` canonicalStoreDir now resolves path components physically; `client/projectscope_test.go` gained TestSameStoreDirSymlinkedConfigDir (RED on old code at the first assertion, PASS via proof-check.sh). Security tier: RUN (credential-store selection). AGENT_PROTOCOL.md not edited (PLUGIN-42 owns that row; its text already says symlink-resolved); CONTRACTS-CLI.md row updated.
 Gate update (PLUGIN-41, final code working-tree @ 589743e): reviewer re-run APPROVE, security re-run APPROVE, both on the final canonicalStoreDir; go test -race ./client ok (162s) on final code.
+
+## 2026-11-15 — PLUGIN-36 (feature-runner)
+- client/leave.go: validate non-empty body.AgentID before local removal. New test client/leave_hostile_test.go (RED before fix, PASS after).
+- cmd/agent-busctl/{leave,use,pin}.go: TerminalSafe at human-output print sites for store-derived ids/URLs.
+- Choices recorded in DECISIONS.md (2026-11-15 PLUGIN-36).

@@ -83,17 +83,20 @@ func runLeave(ctx context.Context, env *cliEnv, args []string) error {
 		return err
 	}
 
+	// LocallyRemoved and Current come from the local store, which can be edited by
+	// hand; strip terminal control sequences before printing them.
+	ts := func(s string) string { return client.TerminalSafe(s, false) }
 	return env.out.Emit(res, func(w io.Writer) {
 		if res.AlreadyLeft {
-			fmt.Fprintf(w, "%s had already left the bus (idempotent retry)\n", res.AgentID)
+			fmt.Fprintf(w, "%s had already left the bus (idempotent retry)\n", ts(res.AgentID))
 		} else {
-			fmt.Fprintf(w, "left the bus as %s (%d live session(s) dropped)\n", res.AgentID, res.SessionsDropped)
+			fmt.Fprintf(w, "left the bus as %s (%d live session(s) dropped)\n", ts(res.AgentID), res.SessionsDropped)
 		}
 		for _, id := range res.LocallyRemoved {
-			fmt.Fprintf(w, "removed %s locally\n", id)
+			fmt.Fprintf(w, "removed %s locally\n", ts(id))
 		}
 		if res.Current != "" {
-			fmt.Fprintf(w, "now acting as %s\n", res.Current)
+			fmt.Fprintf(w, "now acting as %s\n", ts(res.Current))
 		} else {
 			fmt.Fprintf(w, "no identity is selected; enrol with `agent-busctl enrol --bus <url> --name <name>`\n")
 		}

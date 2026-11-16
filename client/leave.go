@@ -92,6 +92,16 @@ func (c *Client) Leave(ctx context.Context) (LeaveResult, error) {
 		return LeaveResult{}, err
 	}
 
+	// body.AgentID is bus-supplied and ends up printed by callers. An empty one
+	// is tolerated (the local id is used instead); a non-empty one must look like
+	// an id. Checked BEFORE the local removal so a refusal leaves the credential
+	// in place; the leave itself is already durable and idempotent on retry.
+	if body.AgentID != "" {
+		if err := validateServerField(op, "agent id", body.AgentID); err != nil {
+			return LeaveResult{}, err
+		}
+	}
+
 	// The bus has confirmed the departure. NOW destroy the local credential and
 	// any persisted session for this identity, exactly as Logout does — a left
 	// identity can never authenticate again, so its key material is useless and

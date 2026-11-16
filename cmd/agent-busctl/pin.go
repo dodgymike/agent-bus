@@ -276,14 +276,14 @@ func runPin(ctx context.Context, env *cliEnv, args []string) error {
 	return env.out.Emit(jsonRes, func(w io.Writer) {
 		switch action {
 		case "add":
-			fmt.Fprintf(w, "%s now accepts %s\n", res.AgentID, echo)
+			fmt.Fprintf(w, "%s now accepts %s\n", client.TerminalSafe(res.AgentID, false), echo)
 		case "bootstrap":
-			fmt.Fprintf(w, "%s migrated to TLS and bound client certificate %s\n", res.AgentID, bootstrap.ClientCertFingerprint)
+			fmt.Fprintf(w, "%s migrated to TLS and bound client certificate %s\n", client.TerminalSafe(res.AgentID, false), bootstrap.ClientCertFingerprint)
 		case "remove":
-			fmt.Fprintf(w, "%s no longer accepts %s\n", res.AgentID, echo)
+			fmt.Fprintf(w, "%s no longer accepts %s\n", client.TerminalSafe(res.AgentID, false), echo)
 		}
-		fmt.Fprintf(w, "%s\n", res.AgentID)
-		fmt.Fprintf(w, "  bus      %s\n", res.BusURL)
+		fmt.Fprintf(w, "%s\n", client.TerminalSafe(res.AgentID, false))
+		fmt.Fprintf(w, "  bus      %s\n", client.TerminalSafe(res.BusURL, false))
 		if len(res.BusFingerprints) == 0 {
 			fmt.Fprintf(w, "  cert     (none — this identity enrolled over a plaintext bus)\n")
 			return
