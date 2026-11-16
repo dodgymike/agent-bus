@@ -26,8 +26,8 @@
 #     $XDG_CONFIG_HOME/agent-bus) or runs `agent-busctl ... trust add`,
 #     `agent-busctl ... trust remove` (matched the same way; the verb may be
 #     quoted), or
-#     `agent-busctl ... wake-senders [flags] add|remove` (the CLI accepts
-#     flags between `wake-senders` and the action, so the match does too).
+#     `agent-busctl ... wake-senders add|remove` (the verb directly after
+#     `wake-senders`; the CLI refuses a flag between them).
 #     `wake-senders list` is allowed.
 #   - Read, Edit, MultiEdit, Write, NotebookEdit, Grep: deny when the path
 #     argument (file_path, notebook_path, path, glob) is in the store.
@@ -177,13 +177,14 @@ function trust_verb(c, verb,   q, re, n, i, s, seg) {
 function trust_add(c) { return trust_verb(c, "add") }
 function trust_remove(c) { return trust_verb(c, "remove") }
 # wake_senders: `agent-busctl ... wake-senders <verb>` in the same forms as
-# trust_add (PLUGIN-70-FU-GUARD-WAKE-SENDERS). Unlike `trust`, the
-# wake-senders command parses flags before its action word, so zero or more
-# flags may sit between `wake-senders` and the verb. Each one starts with "-"
-# and may be followed by one value word that does not start with "-"
-# (`--identity /x`, `--json`, `--project-scope=/p`, `--`). A plain word that
-# is not a flag value ends the match, so `wake-senders list ... add` is not
-# matched unless `list` is itself the value of a flag. A backslash-newline (a
+# trust_add (PLUGIN-70-FU-GUARD-WAKE-SENDERS). The verb must come directly
+# after `wake-senders`, as for `trust`: the CLI refuses any flag (or --)
+# between them (PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER), so a command with
+# anything there does not run and is not matched
+# (PLUGIN-70-FU-GUARD-WAKE-SENDERS-VERB-ADJACENT). Two exceptions, still
+# matched: a single --% (PowerShell stop-parsing token, which PowerShell does
+# not pass to the program) or -- (some PowerShell versions drop it for a
+# native command) between them. A backslash-newline (a
 # shell line continuation) is treated as a space first. The verb may be
 # quoted with either quote character. Returns "wake" (add), "unwake" (remove) or "".
 #
@@ -193,14 +194,14 @@ function trust_remove(c) { return trust_verb(c, "remove") }
 # result in linear time: the command is split on ; & | (the characters
 # `[^;&|]*` cannot cross), and in each part that names `wake-senders` only
 # the FIRST `agent-busctl(.exe)<quote>? ` is located; the text from there on
-# is then searched for ` wake-senders [flags] <verb>`. Any later binary
+# is then searched for ` wake-senders <verb>`. Any later binary
 # occurrence in the same part would match a subset of what the first does.
 function wake_senders(c,   q, re, n, i, s, seg) {
 	if (index(c, "wake-senders") == 0) return ""
 	gsub(/\\\n/, " ", c)
 	gsub(/[[:space:]]+/, " ", c)
 	q = "[\"" sprintf("%c", 39) "]?"
-	re = " wake-senders( -[^ ;&|]*( [^- ;&|][^ ;&|]*)?)* " q "(add|remove)" q "([^A-Za-z0-9_-]|$)"
+	re = " wake-senders( --%?)? " q "(add|remove)" q "([^A-Za-z0-9_-]|$)"
 	n = split(c, seg, /[;&|]/)
 	for (i = 1; i <= n; i++) {
 		s = seg[i]

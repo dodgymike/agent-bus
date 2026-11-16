@@ -3130,8 +3130,11 @@ message from an enrolled sender is still delivered and labelled with its sender,
   The plugin's `store-guard` hook refuses
   `agent-busctl wake-senders add` and `wake-senders remove` when an agent runs them, in the same
   forms it refuses `trust add`: any global flags first, the quoted plugin path, `=`-form flags, an
-  env-assignment prefix, a chained command, flags between `wake-senders` and the action
-  (`wake-senders --json add …`), and a quoted action (`wake-senders "add"`).
+  env-assignment prefix, a chained command, and a quoted action (`wake-senders "add"`). It
+  matches only the action directly after `wake-senders`; a command with a flag between them
+  (`wake-senders --json add …`) is not matched, because the CLI refuses it with exit 2
+  (`PLUGIN-70-FU-GUARD-WAKE-SENDERS-VERB-ADJACENT`). A single `--` or `--%` between them is still
+  denied, because PowerShell does not pass `--%` to the program and some versions drop `--`.
   `wake-senders list` is allowed. `remove` is denied too because a
   removed entry makes a later `add` report `added` instead of `rebound`, so the previous fingerprint
   is no longer shown, and because a message could ask the model to stop a sender's wakes. If you are
@@ -3144,8 +3147,10 @@ message from an enrolled sender is still delivered and labelled with its sender,
   same store). Observed on Claude Code 2.1.325: a `!` command does not fire PreToolUse hooks, so
   the guard does not block it (`PLUGIN-68`). That is undocumented behaviour; if a later version runs
   PreToolUse for `!` commands, run the command in a terminal instead. The guard is best-effort text
-  matching: `agent-busctl "wake-senders" add`, a flag value containing a space, a redirection
-  before the action, a variable or a script file bypasses it. Do not try to get around it.
+  matching: `agent-busctl "wake-senders" add`, a redirection
+  before the action, a variable, a word the shell removes before the action (an unset variable, or
+  a glob that expands to nothing under `nullglob` or zsh's `(N)` qualifier) or a script file
+  bypasses it. Do not try to get around it.
 - **Off by default.** An empty list wakes nobody. There is no enable switch: the first `add`
   turns wake on and removing the last entry turns it off.
 - **A wake is bound to a key the user pinned, not to the bus.** The bus-reported sender id alone no

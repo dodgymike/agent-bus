@@ -13510,3 +13510,55 @@ mixed case (security LOW on this task), the comparison moved into `sameBusIgnori
 **Proof.** `go test -race -count=1 -run "^TestEmbedderTrustAPIsRefuseCaseVariant$" ./client`
 (`client/trust_embedder_case_test.go`). RED before the fix: 9 of 11 subtests failed. After:
 proof-check `verdict=PASS tests_run=12 skipped=0 failed=0`.
+
+## 2026-11-16 - PLUGIN-70-FU-GUARD-WAKE-SENDERS-VERB-ADJACENT: store-guard requires the wake-senders verb directly after wake-senders (feature-runner)
+
+Task `88acff94-13b5-4748-bce6-14e55e26d8ac`. Invariants read in full: 3, 7. Follow-up to
+PLUGIN-70-FU-GUARD-WAKE-SENDERS and PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER (`77c789d`).
+
+- **Supersedes** the "Matching" bullet's "zero or more flags between `wake-senders` and the verb"
+  and the "Accepted false positives" bullet of PLUGIN-70-FU-GUARD-WAKE-SENDERS. It also closes the
+  quoted-flag-value gap (`--identity "/a b" add`) that section listed under "Known gaps". Earlier
+  sections are not edited.
+- **Decision.** In `plugins/agent-bus/hooks/store-guard.sh`, `wake_senders` now matches
+  ` wake-senders( --%?)? <q>(add|remove)<q><boundary>` instead of
+  ` wake-senders( -[^ ;&|]*( [^- ;&|][^ ;&|]*)?)* <q>(add|remove)<q><boundary>`. Reason: since
+  `77c789d`, `cmd/agent-busctl/wakesenders.go` refuses any flag or `--` between `wake-senders` and
+  the action with exit 2, before any read or write. A command with a flag between does not run, so
+  the guard no longer needs to match it.
+- **Exception to "directly after".** A single `--` or `--%` between `wake-senders` and the action is
+  still denied. PowerShell does not pass its stop-parsing token `--%` to the program, and some
+  PowerShell versions drop `--` for native commands, so the CLI could see the action first. In bash
+  the CLI refuses both, so this only denies a command that fails. Reviewer agreed.
+- **Accepted false positives now allowed.** `agent-busctl wake-senders --json` followed on the next
+  line by `git add .`, and `agent-busctl wake-senders --json list add x`. Both former rows and the
+  former "known gap: quoted flag value with a space" row are now allow rows labelled
+  "CLI refuses: ...", as are the flag-between rows.
+- **New known gaps (allow rows).** A word the shell removes before the action reaches the CLI as
+  `wake-senders add`: a glob that expands to nothing under `nullglob`
+  (`shopt -s nullglob; agent-busctl wake-senders -[x] add`) and a zsh `(N)` qualifier
+  (`agent-busctl wake-senders -x(N) add`). HEAD's flag loop denied these. They are the same class as
+  the existing documented variable gap (`wake-senders$a add`, `$a` unset), which HEAD also allowed.
+  Denying a `-` word that contains glob characters was not done: it is the same class as the
+  variable gap and would add a second scan. Documented in `AGENT_PROTOCOL.md` (security LOW).
+- **Cost.** No nested quantifier. The split on `;` `&` `|` and the first-binary search are
+  unchanged. Security measured a 40,000-word adversarial input at 0.02 s.
+- **Equivalence evidence.** A harness ran 300,000 generated commands for each of seeds 11 and 23
+  under gawk, gawk --posix, mawk and busybox awk (nawk and default awk are gawk on this box). All
+  four agree with each other on every command, for HEAD and for the new guard. Seed 11: 13,469
+  differences = 13,069 HEAD-deny/new-allow + 400 add/remove reason swaps (still denied; the first
+  match position changed). Seed 23: 13,617 = 13,216 + 401. No allow-to-deny. Each deny-to-allow
+  command was run by bash with a stub `agent-busctl` logging argv: seed 11, 0 reached
+  `wake-senders add|remove`; seed 23, 2 did, both through existing documented gaps (unset `$a`
+  suffix `wake-senders$a add`; redirection `wake-senders >/dev/null add`). HEAD allows those in
+  minimal form and denied these two only because later unrelated text in the same command matched
+  its flag loop. zsh and PowerShell are not installed here; the zsh and PowerShell statements above
+  are reasoning, not tested.
+- **Proof.** `go test -race -count=1 -run "^TestStoreGuardWakeSendersVerbAdjacent$" ./tests/plugin`
+  runs under awk labels default, gawk, mawk, nawk and busybox. proof-check on HEAD's guard:
+  verdict=FAIL tests_run=196 failed=66 (RED). With the change: verdict=PASS tests_run=196
+  skipped=0 failed=0. `go test -race ./tests/plugin` ok; `claude plugin validate ./plugins/agent-bus
+  --strict` passed; `sh -n` ok.
+- **Gates.** Reviewer PASS (opus): LOW-1 AGENT_PROTOCOL wording, LOW-2 this DECISIONS section.
+  Security PASS (opus): LOW, the nullglob / zsh `(N)` gap was undocumented; fixed by the test rows
+  and `AGENT_PROTOCOL.md`.

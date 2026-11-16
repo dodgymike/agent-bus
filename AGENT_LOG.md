@@ -11513,3 +11513,15 @@ Nothing skipped in the chain.
   refusal. So was its doc point: AGENT_PROTOCOL.md now names `TrustPeer`. Re-run after the fix:
   `go test -race -timeout 45m ./client` ok 131.541s; cmd/agent-busctl ok 6.151s; proof-check PASS
   tests_run=12. Reviewer and security re-verified the delta.
+
+## 2026-11-16 - PLUGIN-70-FU-GUARD-WAKE-SENDERS-VERB-ADJACENT (feature-runner)
+Task 88acff94. `store-guard.sh` `wake_senders` now requires the action directly after `wake-senders`
+(a single `--` / `--%` still denied for PowerShell). Chain: spec-keeper in_progress, implement,
+reviewer PASS (opus), security PASS (opus; RAN because store-guard.sh and
+tests/plugin/storeguard_wake_test.go are GUARD files), documentation. Files:
+plugins/agent-bus/hooks/store-guard.sh, tests/plugin/storeguard_wake_test.go, AGENT_PROTOCOL.md,
+DECISIONS.md, AGENT_LOG.md. Proof: `TestStoreGuardWakeSendersVerbAdjacent` RED on HEAD's guard
+(verdict=FAIL tests_run=196 failed=66), PASS with the change (tests_run=196 skipped=0 failed=0).
+Full `go test -race ./...`: cmd/agent-bus, cmd/agent-busctl and tests/e2e failed or timed out at
+the default timeout under load and passed with `-timeout 30m`; none reads the changed files.
+Nothing skipped.
