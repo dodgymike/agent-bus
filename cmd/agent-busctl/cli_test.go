@@ -346,7 +346,13 @@ func validExitCodes() map[int]string {
 //	             routes, so a 404 is version skew (ART-15)
 //	status       GET /healthz, /v1/info, /v1/discovery — fixed unauthenticated
 //	             routes, so a 404 is version skew (ADMIN-2)
-var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact", "status"}
+//	inbox        GET /v1/messages — a fixed route, so a 404 is
+//	             version skew (PLUGIN-30)
+//
+// wake-senders is ABSENT on purpose: it only edits a local file and makes no
+// HTTP call, so it cannot produce exit 9. `watch --signal` is covered by the
+// existing "watch" entry (same command, same table).
+var versionSkewCommands = []string{"enrol", "agents", "liveness", "watch", "send", "broadcast", "leave", "conversation", "artifact", "status", "inbox"}
 
 // TestEveryVersionSkewCommandDocumentsExitNine is the OTHER direction of the
 // help-table check, and the reviewer gate proved it was missing: deleting the

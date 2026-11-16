@@ -11729,3 +11729,6 @@ lines start a turn in an idle Claude Code session. PLUGIN-23 implements that as 
 - `scripts/bus-serve.sh start` now builds with `-ldflags "-X main.version=${BUS_VERSION}"`, the variable `cmd/agent-bus/main.go:39` declares (`var version = "dev"`). `BUS_VERSION` is `git describe --tags --always`, falling back to `bus-serve-nogit` when git is unavailable. Same approach as `scripts/fed-smoke.sh` (PLUGIN-43) and the Dockerfile.
 - The `|| true` keeps `set -euo pipefail` from aborting start when git fails. Lifecycle behaviour is unchanged.
 - Checked: a throwaway bus started by the script (temp run dir, port 18777) returned `"version":"009ac50"` from `/v1/info`.
+
+## 2026-11-16 — PLUGIN-30: version-skew coverage list
+`inbox` joins `versionSkewCommands` (it calls the fixed route GET /v1/messages, and does not wait, so a 404 is version skew). `wake-senders` is excluded: it edits a local file and makes no HTTP call. `watch --signal` needs no entry; it is the already-listed `watch` command and shares its help table. cli_test.go counts as a guard file (go/ast import, exit-code guards), so security runs on edits to it.

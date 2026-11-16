@@ -10906,3 +10906,8 @@ Skipped tiers: security SKIPPED under the docs-and-tests carve-out. Paths covere
 ## 2026-11-16 — PLUGIN-45 bus-serve.sh version stamp (feature-runner)
 
 Changed only the `go build` line in `scripts/bus-serve.sh` (plus two variable lines). Proof `grep -nE 'go build .*-X main\.version=.* \./cmd/agent-bus( \)|$)' scripts/bus-serve.sh`: FAIL before, `proof-check.sh` verdict PASS after. `bash -n` OK. Throwaway bus via the script reported version 009ac50 on `/v1/info`. Gates: reviewer (sonnet), security (sonnet; script change, not skipped). Documentation tier: done by the runner directly (DECISIONS.md and this entry); no CONTRACTS/AGENT_PROTOCOL change because no flag, env var or agent-facing surface moved. Not committed.
+
+## 2026-11-16 — PLUGIN-30 (feature-runner)
+Added "inbox" to `versionSkewCommands` in cmd/agent-busctl/cli_test.go. wake-senders left out (local file only, no HTTP call, cannot exit 9); `watch --signal` is the existing "watch" entry. Proof: `go test -race -run "^TestEveryVersionSkewCommandDocumentsExitNine$" ./cmd/agent-busctl` via proof-check: RED (FAIL) with inbox's exit-9 row removed in an overlay, GREEN (PASS, 1 test) with the change.
+Security: NOT skipped. cli_test.go imports go/ast and holds exit-code guards, so it is a guard file; security was run on cmd/agent-busctl/cli_test.go. No tier skipped.
+Gates PLUGIN-30: independent security (opus) PASS; independent reviewer (opus) CHANGES-REQUESTED, wording only (L1: remove "(and /v1/wait)" from the cli_test.go comment and this DECISIONS entry, since client.Inbox only calls GET /v1/messages). L1 fixed. Fix verified by a reviewer (sonnet) on the final diff (see its own kind=response note on e52dc127-3e08-48c8-9ee6-9ce0e30a2618).
