@@ -72,7 +72,7 @@ func TestWakeReadDeliversOnlyAllowlistedFramed(t *testing.T) {
 	if strings.Contains(out, "mallory") || strings.Contains(res.Stderr, "mallory") {
 		t.Fatalf("a non-allowlisted sender's message or id reached the output:\n%s\n%s", out, res.Stderr)
 	}
-	if want := "inbox --wake-read: 2 message(s) from wake-allowlisted senders shown; 2 message(s) from other senders not shown, they stay unread (the cursor did not move)"; lines[len(lines)-1] != want {
+	if want := "inbox --wake-read as bus-x.agent-1: 2 message(s) from wake-allowlisted senders shown; 2 message(s) from other senders not shown, they stay unread (the cursor did not move)"; lines[len(lines)-1] != want {
 		t.Fatalf("summary line\n got %q\nwant %q", lines[len(lines)-1], want)
 	}
 
@@ -236,4 +236,68 @@ func TestWakeReadWindowFullOfOthers(t *testing.T) {
 	if !strings.Contains(res.Stderr, want) || strings.Contains(res.Stderr, "mallory") {
 		t.Fatalf("stderr\n%s\nwant it to contain %q and no sender id", res.Stderr, want)
 	}
+}
+
+// TestWakeReadNamesIdentity is PLUGIN-75-FU-WAKEREAD-IDENTITY's proof: every
+// outcome of `inbox --wake-read` names the fully qualified agent id of the
+// local credential it read as, so a model woken for one identity can see that
+// the read used another store. It never names the store directory.
+func TestWakeReadNamesIdentity(t *testing.T) {
+	noPath := func(t *testing.T, b *stubBus, res cliResult) {
+		t.Helper()
+		if strings.Contains(res.Stdout, b.Dir) || strings.Contains(res.Stderr, b.Dir) {
+			t.Fatalf("output names the store directory %s:\nstdout: %s\nstderr: %s", b.Dir, res.Stdout, res.Stderr)
+		}
+	}
+	// Two stores with different identities: each read names its own.
+	for _, self := range []string{"bus-x.agent-1", "bus-y.other-7"} {
+		t.Run("summary "+self, func(t *testing.T) {
+			h := newHookStub(t)
+			h.msgs = append(h.msgs,
+				stubMessage(1, "bus-x.mallory-1", self, "mallory body"),
+				stubMessage(2, "bus-x.alice-1", self, "alice body"))
+			b := newStubBus(t, self, h.handler)
+			allowSender(t, b, "bus-x.alice-1")
+			res := wakeReadRun(t, b)
+			if res.Code != 0 {
+				t.Fatalf("exit %d\nstdout: %s\nstderr: %s", res.Code, res.Stdout, res.Stderr)
+			}
+			lines := strings.Split(strings.TrimSuffix(res.Stdout, "\n"), "\n")
+			want := "inbox --wake-read as " + self + ": 1 message(s) from wake-allowlisted senders shown; 1 message(s) from other senders not shown, they stay unread (the cursor did not move)"
+			if got := lines[len(lines)-1]; got != want {
+				t.Fatalf("summary line\n got %q\nwant %q", got, want)
+			}
+			noPath(t, b, res)
+		})
+	}
+	t.Run("json agent_id", func(t *testing.T) {
+		b := newStubBus(t, "bus-y.other-7", wakeReadStub(t, "alice").handler)
+		allowSender(t, b, "bus-x.alice-1")
+		res := wakeReadRun(t, b, "--json")
+		var doc map[string]any
+		if res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &doc) != nil {
+			t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+		}
+		if doc["agent_id"] != "bus-y.other-7" {
+			t.Fatalf("agent_id = %v, want bus-y.other-7\n%s", doc["agent_id"], res.Stdout)
+		}
+		noPath(t, b, res)
+	})
+	t.Run("exit 8 empty allowlist", func(t *testing.T) {
+		b := newStubBus(t, "bus-y.other-7", wakeReadStub(t, "alice").handler)
+		res := wakeReadRun(t, b)
+		if res.Code != 8 || !strings.Contains(res.Stderr, "read as bus-y.other-7") {
+			t.Fatalf("exit %d stderr %s", res.Code, res.Stderr)
+		}
+		noPath(t, b, res)
+	})
+	t.Run("exit 8 nothing allowlisted", func(t *testing.T) {
+		b := newStubBus(t, "bus-y.other-7", wakeReadStub(t, "mallory").handler)
+		allowSender(t, b, "bus-x.alice-1")
+		res := wakeReadRun(t, b)
+		if res.Code != 8 || !strings.Contains(res.Stderr, "read as bus-y.other-7") || strings.Contains(res.Stderr, "mallory") {
+			t.Fatalf("exit %d stderr %s", res.Code, res.Stderr)
+		}
+		noPath(t, b, res)
+	})
 }

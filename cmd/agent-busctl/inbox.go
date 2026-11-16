@@ -73,17 +73,19 @@ WAKE READ (--wake-read)
   allowlist (` + "`agent-busctl wake-senders`" + `), in the framed block of the
   UserPromptSubmit hook: at most 10 messages, 2000 characters per body, 8000
   in total, over-long bodies saved to <store>/inbox-spill/. One summary line
-  follows with counts only. Messages from other senders are not printed and
-  stay unread.
+  follows with counts and the agent id this read used (from the local
+  credential; compare it with the identity the session expects). Messages
+  from other senders are not printed and stay unread.
 
   The cursor NEVER moves: it is one position and cannot pass a message it
   leaves unread. The message ids it printed are recorded in the seen list,
   so no later read prints them again; the next read that moves the cursor
   passes them as duplicates. It reads no stdin, never acks, and holds the
   inbox delivery lock like the UserPromptSubmit hook. An empty allowlist, or
-  nothing from an allowlisted sender: exit 8, nothing printed.
+  nothing from an allowlisted sender: exit 8, nothing on stdout; the stderr
+  message ends "(read as <agent-id>)".
 
-  --json: one object with context (the framed block), count, waiting
+  --json: one object with context (the framed block), agent_id, count, waiting
   (allowlisted messages over the caps; run it again for them), other_unread
   (messages from other senders in this read, not printed), duplicates, more
   and cursor (unchanged).
@@ -439,7 +441,11 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 
 // wakeReadDoc is the --json shape of `inbox --wake-read`.
 type wakeReadDoc struct {
-	Context     string `json:"context"`
+	Context string `json:"context"`
+	// AgentID is the fully qualified id of the local credential the read
+	// used (client.HookAgentID: "unavailable" when it does not validate).
+	// Never a path. PLUGIN-75-FU-WAKEREAD-IDENTITY.
+	AgentID     string `json:"agent_id"`
 	Count       int    `json:"count"`
 	Waiting     int    `json:"waiting"`
 	OtherUnread int    `json:"other_unread"`
@@ -464,6 +470,15 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 		}
 	}()
 
+	// self names the identity this read used, from the local credential
+	// (not from the bus), so the model can see when the read used a
+	// different store than the one that woke it. A credential that does not
+	// resolve leaves it "unavailable"; the read then fails as before.
+	self := client.HookAgentIDUnavailable
+	if id, ierr := c.Identity(); ierr == nil {
+		self = client.HookAgentID(id.AgentID)
+	}
+
 	policy, err := c.Store().LoadSenderPolicy()
 	if err != nil {
 		return err
@@ -473,7 +488,7 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 		return &client.Error{
 			Kind:    client.KindEmpty,
 			Op:      "inbox",
-			Message: "the wake allowlist is empty, so --wake-read has nothing to print",
+			Message: "the wake allowlist is empty, so --wake-read has nothing to print (read as " + self + ")",
 			Remedy:  wakeReadEmptyRemedy,
 		}
 	}
@@ -526,7 +541,7 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 				empty, more = true, r.More
 				return nil
 			}
-			if werr := writeWakeRead(env, r, hc, other); werr != nil {
+			if werr := writeWakeRead(env, self, r, hc, other); werr != nil {
 				// Nothing is recorded as seen, so the next run prints them.
 				return &client.Error{
 					Kind:    client.KindInternal,
@@ -556,7 +571,7 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 		return &client.Error{
 			Kind:    client.KindEmpty,
 			Op:      "inbox",
-			Message: wakeReadEmptyMessage(other, more),
+			Message: wakeReadEmptyMessage(other, more) + " (read as " + self + ")",
 			Remedy:  wakeReadEmptyRemedy,
 		}
 	}
@@ -580,11 +595,13 @@ func wakeReadEmptyMessage(other int, more bool) string {
 }
 
 // writeWakeRead writes the framed block and one summary line in a single
-// Write. The summary carries counts only, never a sender id or text.
-func writeWakeRead(env *cliEnv, r client.InboxResult, hc client.HookContext, other int) error {
+// Write. The summary carries counts and the reader's own agent id (self,
+// already validated by client.HookAgentID), never a sender id or text.
+func writeWakeRead(env *cliEnv, self string, r client.InboxResult, hc client.HookContext, other int) error {
 	if env.out.json {
 		return env.out.Emit(wakeReadDoc{
 			Context:     hc.Text,
+			AgentID:     self,
 			Count:       hc.Admitted,
 			Waiting:     hc.Waiting,
 			OtherUnread: other,
@@ -597,7 +614,7 @@ func writeWakeRead(env *cliEnv, r client.InboxResult, hc client.HookContext, oth
 	}
 	var buf bytes.Buffer
 	buf.WriteString(hc.Text)
-	fmt.Fprintf(&buf, "\ninbox --wake-read: %d message(s) from wake-allowlisted senders shown", hc.Admitted)
+	fmt.Fprintf(&buf, "\ninbox --wake-read as %s: %d message(s) from wake-allowlisted senders shown", self, hc.Admitted)
 	if hc.Waiting > 0 {
 		fmt.Fprintf(&buf, "; %d more from them waiting, run `%s` again", hc.Waiting, wakeReadCommand)
 	}

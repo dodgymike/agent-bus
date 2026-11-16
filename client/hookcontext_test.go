@@ -11,6 +11,30 @@ import (
 	"unicode/utf8"
 )
 
+// TestHookAgentID: only a fully qualified id in the server alphabet is
+// printed (PLUGIN-75-FU-WAKEREAD-IDENTITY); anything else, including a path,
+// a control character or an over-long id, is "unavailable".
+func TestHookAgentID(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"bus-x.agent-1", "bus-x.agent-1"},
+		{"bus.a.b", "bus.a.b"},
+		{"agent-1", HookAgentIDUnavailable},
+		{".agent", HookAgentIDUnavailable},
+		{"bus.", HookAgentIDUnavailable},
+		{"", HookAgentIDUnavailable},
+		{"/home/u/.agent-bus", HookAgentIDUnavailable},
+		{"bus.a\nb", HookAgentIDUnavailable},
+		{"bus.a\x1b[2J", HookAgentIDUnavailable},
+		{"bus.a b", HookAgentIDUnavailable},
+		{"bus." + strings.Repeat("a", 253), HookAgentIDUnavailable},
+		{"bus." + strings.Repeat("a", 252), "bus." + strings.Repeat("a", 252)},
+	} {
+		if got := HookAgentID(tc.in); got != tc.want {
+			t.Errorf("HookAgentID(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func hookMsg(seq int, body string) Message {
 	return Message{
 		MessageID:      fmt.Sprintf("bus-x-%d", seq),

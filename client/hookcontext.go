@@ -279,6 +279,29 @@ func hookMeta(m Message) string {
 	return b.String()
 }
 
+// HookAgentIDUnavailable is what HookAgentID returns for an id it will not
+// print.
+const HookAgentIDUnavailable = "unavailable"
+
+// HookAgentID returns id for printing in model-facing output (the
+// `inbox --wake-read` summary, PLUGIN-75-FU-WAKEREAD-IDENTITY) when it is a
+// fully qualified `<bus-id>.<agent-id>` in the server id alphabet (invariant
+// 2) and TerminalSafe leaves it unchanged; otherwise HookAgentIDUnavailable.
+// The caller passes the agent id of the local credential it read as, never a
+// path. The result is at most 256 bytes (serverIDPattern).
+func HookAgentID(id string) string {
+	if !serverIDPattern.MatchString(id) {
+		return HookAgentIDUnavailable
+	}
+	if _, _, ok := splitQualifiedID(id); !ok {
+		return HookAgentIDUnavailable
+	}
+	if safe := TerminalSafe(id, false); safe != id {
+		return HookAgentIDUnavailable
+	}
+	return id
+}
+
 func hookSpillLine(encPath string, size, limit int) string {
 	return "in file " + encPath + ", " + strconv.Itoa(size) + " bytes, over the " + strconv.Itoa(limit) + "-character limit"
 }

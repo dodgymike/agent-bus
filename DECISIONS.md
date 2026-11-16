@@ -13022,3 +13022,33 @@ passes on HEAD because (b) changes no code; RED was observed against the two mut
   with `!=`, so a mixed-case own-bus id passes the early check and is then refused there as another bus.
   It is still a usage error and nothing is pinned.
 - The stale comment in `tests/e2e/pinpeers_sign9_test.go` is corrected.
+
+## 2026-11-16 — PLUGIN-75-FU-WAKEREAD-IDENTITY: the wake read names the agent id it read as (feature-runner)
+
+Task UUID: bf03dc02-e068-41ba-ba0f-23d5035982af. Invariants read: 2, 7, 10.
+
+**Decision.** `agent-busctl inbox --wake-read` names the agent id of the identity it read as. The id
+comes from the local credential the read resolved (`Client.Identity()`), not from the bus. It is
+passed through `client.HookAgentID`, which accepts it only if it matches `^[A-Za-z0-9._-]{1,256}$`,
+is fully qualified and `TerminalSafe` leaves it unchanged; otherwise the value is
+`client.HookAgentIDUnavailable` (`unavailable`). A path or the store directory is never printed.
+The human summary prefix is now `inbox --wake-read as <id>:`; `--json` gains the additive string
+field `agent_id`; both exit-`8` messages end with ` (read as <id>)`. Exit codes and `wakeReadEmptyRemedy`
+are unchanged.
+
+**Why.** The accepted gap from PLUGIN-75-FU-PROJECT-SCOPE is that when `env.sh` exported nothing,
+the bare wake command reads the default store, not the store that woke the session. With the id in
+the output the model can compare it with the identity the `SessionStart` context reports and tell
+the user when they differ.
+
+**Why exit `8` too.** A read of the wrong store often finds an empty allowlist or nothing from an
+allowlisted sender and exits `8`. Without the id on that message the model cannot tell a correct
+empty result from a wrong-store read.
+
+**Not changed.** The wake line, the caps, the metadata-only modes (`Stop`, `SessionStart`,
+metadata-only `UserPromptSubmit`) and store resolution. No route, wire, on-disk, exit-code or
+record-type change.
+
+**Tests.** `TestWakeReadNamesIdentity` (`cmd/agent-busctl/inbox_wakeread_test.go`, the proof) and
+`TestHookAgentID` (`client/hookcontext_test.go`). Observed RED before the fix: the summary lacked
+the id, the JSON lacked `agent_id`, the exit-`8` stderr lacked `read as`.

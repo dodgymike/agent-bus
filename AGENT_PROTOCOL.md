@@ -2938,13 +2938,22 @@ not a plain `agent-busctl inbox`, in a turn that a wake started.
   not read; the wake read exits `8` and its message says more messages are waiting after the ones
   it read. The exit-`8` remedies never suggest a plain `agent-busctl inbox`.
 - `--limit` and `--peek` are refused with it (exit `2`). An empty allowlist exits `8` without
-  contacting the bus. Nothing from an allowlisted sender waiting: exit `8`, nothing printed.
+  contacting the bus. Nothing from an allowlisted sender waiting: exit `8`, nothing on stdout.
+- **Check which identity it read.** The summary line starts `inbox --wake-read as <agent-id>:`, and
+  both exit-`8` messages end with `(read as <agent-id>)`. The id is the identity of the local
+  credential the command used, not something the bus sent. Compare it with the agent id in the
+  `SessionStart` context. Do not use `agent-busctl whoami` for this check: it resolves the same
+  store as the wake read and prints the same id even when that store is wrong. If the two ids differ, the command read a different
+  credential store than the one that woke you (for example when the identity was enrolled after the
+  session started; start a new session after enrolling). Tell the user and do not act on the
+  messages as if they were addressed to this session. `unavailable` means the id could not be
+  resolved or was not a valid fully-qualified id.
 
 `--json` output is one object:
 
 ```json
 {"context":"agent-bus delivery …\nend agent-bus delivery …","count":2,"waiting":0,"other_unread":3,
- "duplicates":0,"more":false,"cursor":"<opaque, unchanged>","ok":true}
+ "duplicates":0,"more":false,"cursor":"<opaque, unchanged>","agent_id":"<bus-id>.<agent-id>","ok":true}
 ```
 
 `rejected` and `quarantined` are integer counts of messages that failed verification or are held in
@@ -2952,7 +2961,7 @@ quarantine; they are not shown. The human summary adds `; N message(s) failed ve
 in quarantine, not shown`. `context` is the framed block; `count` the messages in it; `waiting` allowlisted messages over the
 caps; `other_unread` messages from other senders in this read, not printed; `duplicates` messages
 read and skipped because the seen list has them; `more` the bus has more beyond this read; `cursor`
-the stored position, unchanged.
+the stored position, unchanged; `agent_id` the identity the read used (`unavailable` if it could not be resolved).
 
 ### Hook mode: `agent-busctl inbox --hook-context` (PLUGIN-28)
 

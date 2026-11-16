@@ -11276,3 +11276,13 @@ both LOWs fixed; re-verification PASS. Documentation (sonnet) ran. No tier skipp
 - Changed `client/client.go` (`TrustPeerByFingerprint` early check uses `strings.EqualFold`), `cmd/agent-busctl/trust.go` (`trust show` unpinned cross-bus message), comment in `tests/e2e/pinpeers_sign9_test.go`, `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`.
 - Tests: `TestTrustPeerByFingerprintBusIDCaseInsensitive` (client; RED before fix, then `proof-check` PASS), `TestTrustShowUnpinnedCrossBusNamesPublicKeyRoute` (cmd/agent-busctl).
 - Skipped: none by tier. Documentation: done by the same agent in the listed files.
+
+## 2026-11-16 — PLUGIN-75-FU-WAKEREAD-IDENTITY: the wake read names the agent id it read as
+
+Task UUID bf03dc02-e068-41ba-ba0f-23d5035982af. Files changed: `client/hookcontext.go`,
+`client/hookcontext_test.go`, `cmd/agent-busctl/inbox.go`, `cmd/agent-busctl/inbox_wakeread_test.go`,
+`AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`. Proof:
+`go test -race -count=1 -run "^TestWakeReadNamesIdentity$" ./cmd/agent-busctl`, proof-check
+verdict=PASS tests_run=6 top_level=1 skipped=0 failed=0. Invariants read: 2, 7, 10.
+Chain: spec-keeper -> implementer (feature-runner) -> reviewer -> security -> documentation. No tier skipped.
+Gates: see task notes.
