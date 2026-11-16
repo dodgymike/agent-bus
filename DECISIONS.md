@@ -12997,3 +12997,14 @@ passes on HEAD because (b) changes no code; RED was observed against the two mut
   user the bus-asserted fingerprint; a user who pastes that value as `/agent-bus:trust`'s second
   argument makes the comparison match itself. The trust skill already tells the user to use the
   owner's value; nothing on the model side can close this.
+
+## 2026-11-16 — SIGN-9-FU-ORIGIN-DEDUPE-TUI: TUI participant deduplicates Watch output on DedupeKey (feature-runner)
+
+- **Decision.** `participant.addInbound` (`cmd/agent-bus-tui/participant.go`) keys its seen-set on
+  `m.DedupeKey()` instead of `m.MessageID`, so a relayed message re-served under a fresh local id
+  is shown once. Entries store that key as `entry.id`, which keeps the eviction `delete(p.seen, old.id)`
+  consistent. The `maxInbox` bound is unchanged. No other TUI behaviour changed.
+- **Not changed.** The seen-set is in memory only, as before; a TUI restart re-reads from the stored
+  cursor. No disconnect (invariant 10). Docs: `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` do not
+  mention TUI dedupe, so they are unchanged.
+- **Invariants read.** 1, 10.

@@ -11262,3 +11262,11 @@ Gates: reviewer (opus) PASS, 2 minor points fixed, re-check PASS. Security (opus
 (1 MEDIUM: the `!` fallback could carry the bus fingerprint into a pin command; 2 LOW: notice
 recognition, test regex bypass; 1 INFO: store-guard does not block `wake-senders add`). MEDIUM and
 both LOWs fixed; re-verification PASS. Documentation (sonnet) ran. No tier skipped.
+
+## 2026-11-16 — SIGN-9-FU-ORIGIN-DEDUPE-TUI (feature-runner)
+
+- Changed `cmd/agent-bus-tui/participant.go` (`addInbound` keys on `DedupeKey()`) and added
+  `TestParticipantWatchDedupesOnDedupeKey` in `participant_tui1517_test.go`. Test RED before the fix
+  (4 entries, want 3), PASS after (`proof-check` verdict=PASS). `go test -race ./cmd/agent-bus-tui` ok.
+- Skipped: none by tier; gate results recorded in the task journal.
+- Documentation tier: no separate agent run. `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` do not mention TUI dedupe; the only doc change is the DECISIONS.md entry above. Reviewer PASS, security PASS (opus).

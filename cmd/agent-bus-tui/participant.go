@@ -365,14 +365,17 @@ func (p *participant) setErr(what string, err error) {
 
 func (p *participant) addInbound(m client.Message) {
 	// Delivery is at-least-once; a re-delivered message is the same message.
-	if m.MessageID != "" {
-		if p.seen[m.MessageID] {
+	// Key on the id the signature covers: a bus can re-serve a relayed message
+	// under a fresh local message_id (SIGN-9-FU-ORIGIN-DEDUPE-TUI).
+	key := m.DedupeKey()
+	if key != "" {
+		if p.seen[key] {
 			return
 		}
-		p.seen[m.MessageID] = true
+		p.seen[key] = true
 	}
 	p.appendEntry(entry{
-		id:        m.MessageID,
+		id:        key,
 		from:      m.From,
 		to:        m.To,
 		broadcast: m.Broadcast,

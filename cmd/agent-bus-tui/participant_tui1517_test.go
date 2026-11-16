@@ -217,3 +217,25 @@ func TestTUIConversationNonMemberSenderMarked(t *testing.T) {
 		}
 	}
 }
+
+// A relayed message re-served by the bus under a fresh local message_id carries
+// the same correlation_key (the signed origin id); it is shown once
+// (SIGN-9-FU-ORIGIN-DEDUPE-TUI).
+func TestParticipantWatchDedupesOnDedupeKey(t *testing.T) {
+	const selfID, alice = "bus-a.self", "bus-b.alice"
+	p := newParticipant(context.Background(), nil)
+	p.self, p.hasSelf = client.Identity{AgentID: selfID, BusID: "bus-a"}, true
+	msgs := []client.Message{
+		{MessageID: "bus-a-1", CorrelationKey: "bus-b-9", From: alice, To: []string{selfID}, Body: []byte("one")},
+		{MessageID: "bus-a-2", CorrelationKey: "bus-b-9", From: alice, To: []string{selfID}, Body: []byte("one")},
+		{MessageID: "bus-a-3", CorrelationKey: "bus-b-10", From: alice, To: []string{selfID}, Body: []byte("two")},
+		{MessageID: "bus-a-4", From: alice, To: []string{selfID}, Body: []byte("three")},
+		{MessageID: "bus-a-4", From: alice, To: []string{selfID}, Body: []byte("three")},
+	}
+	for _, m := range msgs {
+		p.addInbound(m)
+	}
+	if n := len(p.inbox); n != 3 {
+		t.Fatalf("inbox has %d entries, want 3 (relayed re-serve under a new local id shown once)", n)
+	}
+}
