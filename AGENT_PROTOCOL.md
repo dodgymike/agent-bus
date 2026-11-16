@@ -2331,10 +2331,13 @@ Both private halves stay in the `0600` credential file inside your `0700` identi
     *"pass the base64 key exactly as the peer printed it with `agent-busctl keygen`"*: ask the peer
     for the standard-base64 string its `Client.MessagingPublicKey` returned, and pass that to
     `Client.TrustPeer` unchanged.
-- **`agent-busctl watch` does not verify what it hands you.** Messages now carry `timestamp_ms` and
-  `signature` on the stream, and the signature is real and checkable — but nothing checks it
-  automatically yet. Treat a `from` field as an **unproven claim** exactly as you did before this
-  change.
+- **CORRECTED 2026-11-16 (`PLUGIN-64`): `agent-busctl watch` does verify what it hands you.** The
+  text that stood here said `watch` does not verify and that nothing checks the signature
+  automatically. That has been stale since `SIGN-9`: `Client.Read` verifies every received message
+  against the key pinned for its sender, and `watch` emits only verified messages plus notice records
+  for the rest (see "Verifying received messages" under `watch`). Messages carry `timestamp_ms` and
+  `signature` on the stream. "Verified" proves the sender only as far as the pin is trustworthy: a pin
+  proves the sender only if the user compared its fingerprint with the sender out of band.
 
 ### Where the body comes from — exactly one source
 
@@ -2447,7 +2450,9 @@ The key lookups are bounded: one bundle fetch per sender per read, at most 8 per
 deadline. A sender past the limit gets `fingerprint_error` `fetch_budget_exhausted` (quarantined) or
 keeps its original rejection reason (pinned).
 
-Limits: nothing releases a quarantined body yet (`PLUGIN-58`/`PLUGIN-64`). The CLI cannot pin a
+Limits: nothing releases a quarantined body yet (`PLUGIN-58`/`PLUGIN-64`). **CORRECTED 2026-11-16
+(`PLUGIN-64`):** plain `inbox` and the body-delivering `UserPromptSubmit` hook release held bodies
+once the sender is pinned (`PLUGIN-58`, see `released` under `inbox`); `watch` does not. The CLI cannot pin a
 sender on ANOTHER bus (`trust add` refuses a cross-bus id), so a relayed message from another bus is
 verified but, from the CLI, can only be quarantined; an embedder can pin through
 `Client.TrustPeer` or `DirKeyRing.PinIfAbsent`. Peek reads (`inbox --peek`, `--wake-read`, hook
@@ -2778,23 +2783,30 @@ write fails or the cursor cannot be stored, the next run prints the same message
  "count":1,"rejected":[],"quarantined":[],"quarantine_pruned":[],"duplicates":0,"unread":0,"more":false,"cursor":"<opaque>","peek":false,"ok":true}
 ```
 
-- `messages` — each message has the keys a `watch --json` record has.
+- `messages` — each message has the keys a `watch --json` record has, plus `trust: "verified"`.
+- **`trust` (`PLUGIN-64`).** Every entry of `messages`, `released`, `quarantined` and `rejected` has a
+  `trust` label: `"verified"` on `messages` and `released`; `"new_sender"` on `quarantined`;
+  `"key_changed"` on a `rejected` entry whose `reason` is `key_changed`; `"rejected"` on every other
+  rejection. The client sets the label; the bus does not send it. Only `"verified"` entries carry a
+  body. `quarantine_pruned` and `quarantine_unreleasable` entries have no `trust` label. The `watch`
+  NDJSON stream does not have this key.
 - `count` — `len(messages)`.
 - `rejected` — messages this client discarded on read: metadata only, no body. **A non-empty
   `rejected` means messages arrived and were thrown away; it is not an empty inbox.** A run that
   prints only rejections exits `0`. Each has `message_id`, `seq`, `from`, `reason`, `detail` (reasons,
   including `key_changed`, are listed under `watch`, "Verifying received messages"). A `key_changed`
   rejection also has `pinned_fingerprint` and `attested_fingerprint` (omitted for other reasons).
+  Every rejected entry has `trust`: `"key_changed"` or `"rejected"`.
 - `quarantined` — messages from a sender with no pinned key, held in the quarantine and not printed:
   `message_id`, `seq`, `from`, `sent_at`, `size`, `fingerprint` (the key the bus attests for the sender, bus-asserted and
   unapproved; `""` when unavailable), `fingerprint_status` (`bus_asserted_unapproved` or
   `unavailable`), `fingerprint_error` (only when unavailable, same closed set as under `watch`),
-  `already_held`. Always present, `[]` when none. A run that read only quarantined or rejected messages exits `0`, not `8`.
+  `already_held`, `trust` (`"new_sender"`). Always present, `[]` when none. A run that read only quarantined or rejected messages exits `0`, not `8`.
 - `quarantine_pruned` — held messages the quarantine discarded: `sender`, `message_id`,
-  `received_at`, `reason`. Always present, `[]` when none.
+  `received_at`, `reason` (no `trust` label). Always present, `[]` when none.
 - `released` — (`PLUGIN-58`) held messages released because their sender is now pinned and the
   signature verified: each has the keys of a `messages` entry plus `released_from_quarantine: true` and
-  `verified: true`. Always present, `[]` when none. Each is printed once.
+  `verified: true`, `trust: "verified"`. Always present, `[]` when none. Each is printed once.
 - `quarantine_unreleasable` — held messages from a now-trusted sender that can never be delivered:
   `sender`, `message_id`, `received_at`, `reason` (`"no_signature_held"`). They were held without a
   signature by an older client and are discarded when they expire. Always present, `[]` when none.
@@ -2908,6 +2920,21 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   delivered messages only after the output was written. It never acks: ack a message with
   `agent-busctl ack <message-id>` after you have acted on it. A `systemMessage` tells the user how
   many messages were delivered.
+- **Trust notice (`PLUGIN-64`).** In a body-delivering mode (`default`, `acceptEdits`, `plan`), when
+  messages were held from a sender with no pinned key or rejected with `key_changed`, a framed block
+  `agent-bus trust notice <id>` ... `end agent-bus trust notice <id>` comes FIRST in
+  `additionalContext`, before the message block. It is at most 1900 characters. It has one line per
+  sender: `new sender: from=<id> fingerprint=<hex|unavailable> [reason=<code>] messages=N` or
+  `key changed: from=<id> pinned=<hex> attested=<hex> messages=N`, a `not listed:` line when senders
+  were left out, then fixed action lines. For a new sender the action tells you to ask the user, to have
+  the user compare the fingerprint with the sender's own `agent-busctl whoami` over a channel other than
+  the bus and then run `/agent-bus:trust`, and never to run `agent-busctl trust` yourself. For a key
+  change it calls the event a POSSIBLE ATTACK and tells you to tell the user. A sender id appears only if
+  it is a valid fully-qualified id; fingerprints appear only as hex. The block never contains a body.
+  Metadata-only modes, `Stop`, `SessionStart` and `--wake-read` are unchanged and give counts only.
+  The `systemMessage` is unchanged. The message block header says `trust=verified`: each signature was
+  verified against the key pinned for its sender, which proves the sender only if the user compared that
+  key's fingerprint with the sender out of band.
 - **`UserPromptSubmit` delivers bodies only in a mode that prompts the user** (PLUGIN-74). It reads
   the hook event from stdin under the same bounds as `Stop` (refused when stdin is a terminal, at
   most 64 KiB, stdin must close within 1s) and checks `permission_mode`. Bodies are delivered only

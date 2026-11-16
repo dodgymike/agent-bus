@@ -11115,3 +11115,24 @@ report). Gates: reviewer (opus) PASS with 3 LOW; security (opus) PASS with 2 LOW
 LOW-2 (budget per Read page, not per Inbox call) filed as PLUGIN-60-FU-INBOX-BUDGET
 (3d457ea2-503b-4d62-acd6-87a52df4157d). documentation (sonnet) ran; doc-check budget PASS. No tier
 skipped.
+
+## 2026-11-16 — PLUGIN-64: trust labels in `inbox --json`, framed trust notices in hook context (feature-runner)
+
+Task f663f3fa-c477-4931-b443-40ab4be5d057. Base 0983b5b (SIGN-9, PLUGIN-58, PLUGIN-60). Invariants read: 2, 7, 10.
+`inbox --json` labels every entry of messages/released (`trust` "verified"), quarantined ("new_sender")
+and rejected ("key_changed" or "rejected"); the `watch` stream is unchanged. The body-delivering
+UserPromptSubmit hook puts a framed `agent-bus trust notice` block (client.RenderTrustNotices, at most
+1900 runes, metadata only) before the message block: new sender = ask the user, who compares the
+fingerprint with the sender's `agent-busctl whoami` out of band and runs /agent-bus:trust; key change =
+POSSIBLE ATTACK, tell the user; the model never runs `agent-busctl trust`. Metadata-only modes, Stop,
+SessionStart and --wake-read unchanged. RenderHookContext header corrected to trust=verified (stale
+since SIGN-9). Exit codes unchanged, nothing reserved. Files: client/{hookcontext,inbox}.go,
+client/hookcontext_test.go, client/hookcontext_trust_test.go (new), cmd/agent-busctl/inbox.go,
+cmd/agent-busctl/inbox_trust_test.go (new), AGENT_PROTOCOL.md, CONTRACTS-CLI.md, DECISIONS.md.
+Proof `go test -race -run "^TestInboxTrustLabels$" ./cmd/agent-busctl` (compiled CLI, real bus): RED
+first (verdict=FAIL, no trust field), then verdict=PASS tests_run=1. Suite `go test -race -timeout 45m
+./client ./cmd/agent-busctl ./tests/plugin`: all ok. Gates: reviewer (opus) PASS, 2 LOW accepted (no
+test renders the trust block and message block together; "rejected" label unit-tested only);
+security (opus) PASS, 2 LOW accepted (a valid sender id can carry hyphenated words; the
+RenderHookContext header relies on callers passing verified messages, which every caller does).
+documentation (sonnet) ran. No tier skipped.

@@ -107,6 +107,22 @@ HOOK MODE (--hook-context)
   moves past the delivered messages only after stdout was written.
   systemMessage tells the user how many were delivered.
 
+  When the read held messages from a new sender (no pinned key) or
+  rejected ones as key_changed, a second framed block comes FIRST in
+  additionalContext: "agent-bus trust notice <id>" ... "end agent-bus
+  trust notice <id>", at most 1900 characters, metadata only, never a
+  body. One line per sender: "new sender: from=<id> fingerprint=<hex>"
+  (the bus-asserted, unapproved fingerprint, or "unavailable") or "key
+  changed: from=<id> pinned=<hex> attested=<hex>", each with messages=N.
+  It tells the model to ASK THE USER whether they trust a new sender and
+  to have the user compare the fingerprint with the sender's own
+  ` + "`agent-busctl whoami`" + ` out of band, then run /agent-bus:trust; it
+  tells the model never to run ` + "`agent-busctl trust`" + ` itself; and it
+  reports a key change as a POSSIBLE ATTACK to tell the user about. A
+  sender id is shown only when it is a valid fully-qualified id. Only
+  this body-delivering mode renders it; metadata-only UserPromptSubmit,
+  Stop, SessionStart and --wake-read give counts only.
+
   UserPromptSubmit reads the hook event from stdin under the same bounds as
   Stop (below) and delivers bodies only when permission_mode is default,
   acceptEdits or plan. Any other value (bypassPermissions, dontAsk, auto,
@@ -158,6 +174,13 @@ OUTPUT
   --json: one object with
     messages    the messages, each in the record shape of ` + "`watch`" + `
                 (message_id, correlation_key, from, body, text, ...)
+                plus trust "verified"
+    trust       on EVERY entry of messages, released, quarantined and
+                rejected: "verified" (signature verified against the
+                pinned key), "new_sender" (quarantined: no pinned key),
+                "key_changed" (rejected, reason key_changed) or
+                "rejected" (any other rejection). Only "verified" entries
+                carry a body. Set by this client, never by the bus.
     count       len(messages)
     rejected    messages from a sender whose key you have pinned that
                 FAILED signature verification (unsigned, tampered, wrong
@@ -188,7 +211,8 @@ OUTPUT
     peek        true under --peek
     released    messages released from the quarantine (see RELEASE FROM
                 QUARANTINE), each in the record shape of messages plus
-                released_from_quarantine: true and verified: true
+                released_from_quarantine: true, verified: true and trust
+                "verified"
     quarantine_unreleasable  held messages from a trusted sender that
                 can never be released (sender, message_id, received_at,
                 reason "no_signature_held")
@@ -233,12 +257,12 @@ EXIT CODES
 // each message is rendered as a watchRecord (with the derived text field), so
 // `inbox --json` and `watch` NDJSON carry the same per-message keys.
 type inboxDoc struct {
-	Messages []watchRecord            `json:"messages"`
-	Count    int                      `json:"count"`
-	Rejected []client.RejectedMessage `json:"rejected"`
+	Messages []inboxRecord    `json:"messages"`
+	Count    int              `json:"count"`
+	Rejected []rejectedRecord `json:"rejected"`
 	// Quarantined and QuarantinePruned are SIGN-9's read-path verification
 	// output: metadata only, never a body.
-	Quarantined      []client.QuarantineNotice `json:"quarantined"`
+	Quarantined      []quarantinedRecord       `json:"quarantined"`
 	QuarantinePruned []client.QuarantinePruned `json:"quarantine_pruned"`
 	Duplicates       int                       `json:"duplicates"`
 	Unread           int                       `json:"unread"`
@@ -253,13 +277,44 @@ type inboxDoc struct {
 	ReleasePending         int                             `json:"release_pending"`
 }
 
+// The per-entry trust label (PLUGIN-64). Every entry of messages, released,
+// quarantined and rejected carries "trust", one of client.TrustVerified,
+// TrustNewSender, TrustKeyChanged or TrustRejected, so a consumer that reads
+// one entry without its list still knows how far it is proven. The label is
+// set by this client from which list the entry is in; the bus supplies none.
+// quarantine_pruned and quarantine_unreleasable are reports about the local
+// quarantine store, not read results, and carry no label.
+
+// inboxRecord is one delivered message: the record shape of `watch` plus
+// trust "verified". The `watch` stream itself is unchanged.
+type inboxRecord struct {
+	watchRecord
+	Trust string `json:"trust"`
+}
+
 // releasedRecord is one message released from the quarantine: the record
-// shape of `watch`, plus two labels. Both are always true; they are there so a
-// consumer that reads one record without its list can tell where it came from.
+// shape of `watch`, plus labels. released_from_quarantine and verified are
+// always true and trust is always "verified"; they are there so a consumer
+// that reads one record without its list can tell where it came from.
 type releasedRecord struct {
 	watchRecord
-	ReleasedFromQuarantine bool `json:"released_from_quarantine"`
-	Verified               bool `json:"verified"`
+	Trust                  string `json:"trust"`
+	ReleasedFromQuarantine bool   `json:"released_from_quarantine"`
+	Verified               bool   `json:"verified"`
+}
+
+// quarantinedRecord is a QuarantineNotice (metadata and the bus-asserted,
+// unapproved fingerprint; never a body) with trust "new_sender".
+type quarantinedRecord struct {
+	client.QuarantineNotice
+	Trust string `json:"trust"`
+}
+
+// rejectedRecord is a RejectedMessage (metadata, and both fingerprints for
+// key_changed; never a body) with trust "key_changed" or "rejected".
+type rejectedRecord struct {
+	client.RejectedMessage
+	Trust string `json:"trust"`
 }
 
 func runInbox(ctx context.Context, env *cliEnv, args []string) error {
@@ -565,31 +620,32 @@ func writeWakeRead(env *cliEnv, r client.InboxResult, hc client.HookContext, oth
 func writeInbox(env *cliEnv, r client.InboxResult) error {
 	if env.out.json {
 		doc := inboxDoc{
-			Messages:   make([]watchRecord, 0, len(r.Messages)),
-			Count:      len(r.Messages),
-			Rejected:   r.Rejected,
-			Duplicates: r.Duplicates,
-			Unread:     r.Unread,
-			More:       r.More,
-			Cursor:     r.Cursor,
-			Peek:       r.Peek,
+			Messages:    make([]inboxRecord, 0, len(r.Messages)),
+			Count:       len(r.Messages),
+			Rejected:    make([]rejectedRecord, 0, len(r.Rejected)),
+			Quarantined: make([]quarantinedRecord, 0, len(r.Quarantined)),
+			Duplicates:  r.Duplicates,
+			Unread:      r.Unread,
+			More:        r.More,
+			Cursor:      r.Cursor,
+			Peek:        r.Peek,
 		}
-		if doc.Rejected == nil {
-			doc.Rejected = []client.RejectedMessage{}
+		for _, rj := range r.Rejected {
+			doc.Rejected = append(doc.Rejected, rejectedRecord{RejectedMessage: rj, Trust: client.RejectionTrust(rj)})
 		}
-		doc.Quarantined, doc.QuarantinePruned = r.Quarantined, r.QuarantinePruned
-		if doc.Quarantined == nil {
-			doc.Quarantined = []client.QuarantineNotice{}
+		for _, q := range r.Quarantined {
+			doc.Quarantined = append(doc.Quarantined, quarantinedRecord{QuarantineNotice: q, Trust: client.TrustNewSender})
 		}
+		doc.QuarantinePruned = r.QuarantinePruned
 		if doc.QuarantinePruned == nil {
 			doc.QuarantinePruned = []client.QuarantinePruned{}
 		}
 		for _, m := range r.Messages {
-			doc.Messages = append(doc.Messages, newWatchRecord(m))
+			doc.Messages = append(doc.Messages, inboxRecord{watchRecord: newWatchRecord(m), Trust: client.TrustVerified})
 		}
 		doc.Released = make([]releasedRecord, 0, len(r.Released))
 		for _, m := range r.Released {
-			doc.Released = append(doc.Released, releasedRecord{watchRecord: newWatchRecord(m), ReleasedFromQuarantine: true, Verified: true})
+			doc.Released = append(doc.Released, releasedRecord{watchRecord: newWatchRecord(m), Trust: client.TrustVerified, ReleasedFromQuarantine: true, Verified: true})
 		}
 		doc.QuarantineUnreleasable = r.QuarantineUnreleasable
 		if doc.QuarantineUnreleasable == nil {
@@ -1223,7 +1279,23 @@ func (h *inboxHook) prompt(ctx context.Context) {
 			case len(r.Messages) == 0 && len(r.Released) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0 && len(r.QuarantineUnreleasable) == 0:
 				return nil
 			}
-			return h.emit(hc.Text, hookDeliveryNotice(r, hc))
+			// PLUGIN-64: new senders and key changes are told to the model
+			// in their own framed block, in front of the messages, so the
+			// model asks the user (new sender) or reports a possible attack
+			// (key change). Metadata only: no body is in either input.
+			tn, terr := client.RenderTrustNotices(r.Quarantined, r.Rejected)
+			if terr != nil {
+				return terr
+			}
+			text := hc.Text
+			if tn.Text != "" {
+				if text != "" {
+					text = tn.Text + "\n" + text
+				} else {
+					text = tn.Text
+				}
+			}
+			return h.emit(text, hookDeliveryNotice(r, hc))
 		},
 	})
 	if errors.Is(err, client.ErrInboxBusy) {

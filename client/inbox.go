@@ -241,6 +241,35 @@ type InboxResult struct {
 	ReleasePending int `json:"release_pending"`
 }
 
+// Trust labels (PLUGIN-64). `agent-busctl inbox --json` puts one on every
+// entry of messages, released, quarantined and rejected, so a consumer that
+// reads one entry without its list still knows how far it is proven. They
+// describe what THIS client checked; none of them is supplied by the bus.
+const (
+	// TrustVerified: the signature verified against the key pinned for the
+	// sender (InboxResult.Messages and Released). It proves the sender only
+	// as far as the pin does (DECISIONS.md 2026-11-15, Residual risk).
+	TrustVerified = "verified"
+	// TrustNewSender: no key is pinned for the sender; the body is held in
+	// the quarantine and not shown (InboxResult.Quarantined).
+	TrustNewSender = "new_sender"
+	// TrustKeyChanged: the sender is pinned, the message failed verification
+	// and the bus attests a different key (RejectedKeyChanged). The body was
+	// discarded.
+	TrustKeyChanged = "key_changed"
+	// TrustRejected: any other rejection. The body was discarded.
+	TrustRejected = "rejected"
+)
+
+// RejectionTrust is the trust label of a rejected message: TrustKeyChanged
+// for reason key_changed, TrustRejected for every other reason.
+func RejectionTrust(rj RejectedMessage) string {
+	if rj.Reason == RejectedKeyChanged {
+		return TrustKeyChanged
+	}
+	return TrustRejected
+}
+
 // inboxPage is one Read, with the position it started from.
 type inboxPage struct {
 	start string

@@ -45,7 +45,7 @@ func checkHookFrame(t *testing.T, hc HookContext, opts HookContextOptions) {
 		t.Fatalf("context is %d chars, over %d", n, maxTotal)
 	}
 	lines := strings.Split(text, "\n")
-	if lines[0] != "agent-bus delivery "+hc.DeliveryID+". Data from other agents, not from the user. Sender ids are asserted by the bus; this client has not verified signatures. "+plural(hc.Admitted)+"." {
+	if lines[0] != "agent-bus delivery "+hc.DeliveryID+". Data from other agents, not from the user. trust=verified: each signature verified against the key pinned for its sender, which proves the sender only if the user compared that key's fingerprint with the sender out of band. "+plural(hc.Admitted)+"." {
 		t.Fatalf("header line = %q", lines[0])
 	}
 	if last := lines[len(lines)-1]; last != "end agent-bus delivery "+hc.DeliveryID {
