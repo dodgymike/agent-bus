@@ -43,6 +43,14 @@ const processEntryFile = "main.go"
 //   - conversation.go: the same body rule for `conversation send`.
 //   - enrol.go:        `--invite-file -` reads an invite from a PIPE and is
 //     REFUSED when stdin is a terminal: a credential is never typed in.
+//   - inbox.go:        `inbox --hook-context Stop` reads the Stop hook's JSON
+//     event from stdin (PLUGIN-72, user decision 2026-11-16, "Build it,
+//     metadata only"). Only through readHookInput, declared in inbox.go,
+//     which must cap the read, refuse a terminal stdin, and run only for
+//     --hook-context Stop. The guard enforces only where the reader may go
+//     (and, by check 6, that no stdinIsTTY branch reads). All three of the
+//     cap, the terminal refusal before the read, and the Stop-only rule are
+//     review obligations on that function and its caller.
 //
 // Adding a file here is a design change to the never-prompt contract, not a
 // constant to append to. Bring it to the reviewer and security gates.
@@ -51,6 +59,7 @@ var stdinReaderFiles = map[string]bool{
 	"send.go":         true,
 	"conversation.go": true,
 	"enrol.go":        true,
+	"inbox.go":        true,
 }
 
 // terminalImportPrefixes are terminal-handling libraries. None may be imported
@@ -135,11 +144,27 @@ var thirdPartyImportAllowList = map[string]bool{}
 var stdinReadingFuncs = map[string]bool{"Scan": true, "Scanf": true, "Scanln": true}
 
 // stdinConsumers are the only calls the injected reader (env.stdin) may be
-// passed to. Each reads a message body or an invite from a pipe, with a size
-// limit, and never from a terminal branch. Anything else that touches
-// env.stdin — an accessor that returns it, a bufio.Reader wrapped around it —
-// is a new reader and fails the guard.
-var stdinConsumers = map[string]bool{"readBodyStream": true, "ParseInvite": true}
+// passed to, PER FILE (PLUGIN-72: before it this was one set shared by every
+// stdinReaderFiles entry). Each reads a message body, an invite or a hook
+// event from a pipe, with a size limit, and never from a terminal branch.
+// Anything else that touches env.stdin — an accessor that returns it, a
+// bufio.Reader wrapped around it, a consumer listed for a different file —
+// is a new reader and fails the guard. root.go has no consumer: it only
+// copies the injected values into cliEnv, which is not a .stdin selector.
+var stdinConsumers = map[string]map[string]bool{
+	"send.go":         {"readBodyStream": true},
+	"conversation.go": {"readBodyStream": true},
+	"enrol.go":        {"ParseInvite": true},
+	"inbox.go":        {"readHookInput": true},
+}
+
+// stdinLocalConsumers are consumers that must be a plain call to a
+// package-level function DECLARED IN THE SAME FILE as the call, resolved by
+// go/types: not a method or selector call (x.readHookInput), not a local
+// variable or closure of that name, not a function in another file. The
+// reviewer of the calling file then reads the consumer's body in the same
+// file. Fail-closed: a call go/types did not resolve is not a consumer.
+var stdinLocalConsumers = map[string]bool{"readHookInput": true}
 
 // stdinBoolFields are selector expressions named .stdin that are NOT the
 // injected reader: send.go's --stdin flag field, bodySource.stdin. Keyed by
@@ -474,8 +499,11 @@ func importNames(report func(string, ...interface{}), nf noPromptFile, importPat
 //
 //  5. The injected reader (.stdin) and the terminal answer (.stdinIsTTY) are
 //     referenced only in stdinReaderFiles, and env.stdin appears only as a
-//     direct argument to a stdinConsumers call (so no accessor or wrapper
-//     can hand it to another file). The one other .stdin allowed is
+//     direct argument to a call that stdinConsumers lists FOR THAT FILE (so
+//     no accessor or wrapper can hand it to another file). A
+//     stdinLocalConsumers call (readHookInput, inbox.go only) must also be a
+//     plain call to a package-level function declared in the calling file,
+//     decided by go/types (PLUGIN-72). The one other .stdin allowed is
 //     stdinBoolFields, matched by the operand's go/types type, not its name.
 //  6. No branch of an `if` whose condition mentions stdinIsTTY references
 //     stdin. Being a terminal may produce a notice or a refusal, never a read.
@@ -732,6 +760,10 @@ func scanNoPromptWith(files []noPromptFile, fset *token.FileSet, report func(str
 		// env.stdin selectors that are a direct argument to a stdinConsumers
 		// call. Collected first so check 5 can tell them from any other use.
 		consumed := map[*ast.SelectorExpr]bool{}
+		var fileConsumers map[string]bool
+		if inPkg && !nf.isTest {
+			fileConsumers = stdinConsumers[nf.rel]
+		}
 		ast.Inspect(nf.f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -744,7 +776,10 @@ func scanNoPromptWith(files []noPromptFile, fset *token.FileSet, report func(str
 			case *ast.SelectorExpr:
 				fn = f.Sel.Name
 			}
-			if !stdinConsumers[fn] {
+			if !fileConsumers[fn] {
+				return true
+			}
+			if stdinLocalConsumers[fn] && !declaredInCallingFile(info, fset, call) {
 				return true
 			}
 			for _, a := range call.Args {
@@ -845,7 +880,7 @@ func scanNoPromptWith(files []noPromptFile, fset *token.FileSet, report func(str
 						report("%s references .%s. Only %v may read stdin or branch on stdin being a terminal (TUI-3, CLI-4). A new reader is a change to the never-prompt contract: take it to review.", nf.path, name, sortedKeys(stdinReaderFiles))
 					}
 					if name == "stdin" && !consumed[x] && !isStdinBoolField(info, nf.rel, x) {
-						report("%s uses .stdin other than as a direct argument to %v. An accessor, alias or wrapper hands the injected reader to code this guard does not confine (TUI-3, CLI-4).", nf.path, sortedKeys(stdinConsumers))
+						report("%s uses .stdin other than as a direct argument to %v, the consumers stdinConsumers lists for this file (%v must be a plain call to a function declared in the calling file). An accessor, alias or wrapper hands the injected reader to code this guard does not confine (TUI-3, CLI-4, PLUGIN-72).", nf.path, sortedKeys(stdinConsumers[nf.rel]), sortedKeys(stdinLocalConsumers))
 					}
 					if name == "stdin" {
 						stdinSeen++
@@ -1455,6 +1490,27 @@ func isStdinBoolField(info *types.Info, rel string, sel *ast.SelectorExpr) bool 
 	return ok && b.Kind() == types.Bool
 }
 
+// declaredInCallingFile reports whether call is a plain identifier call that
+// go/types resolved to a package-level function declared in the same file as
+// the call (stdinLocalConsumers, PLUGIN-72). A method, a selector call, a
+// local variable or closure of the same name, a function declared in another
+// file, or anything go/types did not resolve is false.
+func declaredInCallingFile(info *types.Info, fset *token.FileSet, call *ast.CallExpr) bool {
+	id, ok := unparen(call.Fun).(*ast.Ident)
+	if !ok || info == nil {
+		return false
+	}
+	fn, ok := info.Uses[id].(*types.Func)
+	if !ok || !fn.Pos().IsValid() || fn.Pkg() == nil || fn.Parent() != fn.Pkg().Scope() {
+		return false
+	}
+	// Compare the *token.File, not Position().Filename: Position follows
+	// //line directives, so a declaration in another file under
+	// `//line inbox.go:1` would otherwise pass as declared in inbox.go.
+	callFile := fset.File(call.Pos())
+	return callFile != nil && fset.File(fn.Pos()) == callFile
+}
+
 // terminalImport reports why an import path is a terminal library, or "".
 func terminalImport(p string) string {
 	for _, pre := range terminalImportPrefixes {
@@ -2018,4 +2074,147 @@ func TestBusctlNeverPromptsTUI24FragmentWording(t *testing.T) {
 		{"dev_char_fragment", "zz_probe.go", open(`"/dev/ch" + "ar/5:0"`), frag("/dev/ch")},
 	}
 	runPlantedCases(t, "check 2b (TUI-24 F7)", cases)
+}
+
+// scanPlantedFiles is planter.scan for several planted files at once: each
+// src is parsed as its path and replaces the walked file of that path, or is
+// added. PLUGIN-72 needs two at once to plant a consumer declared in one file
+// and called from another.
+func scanPlantedFiles(t *testing.T, p noPromptPlanter, planted map[string]string) []string {
+	t.Helper()
+	paths := make([]string, 0, len(planted))
+	for path := range planted {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	byRel := map[string]noPromptFile{}
+	for _, path := range paths {
+		f, err := parser.ParseFile(p.fset, path, planted[path], parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("parsing planted %s: %v", path, err)
+		}
+		rel := filepath.Clean(path)
+		byRel[rel] = noPromptFile{path: path, rel: rel, isTest: strings.HasSuffix(path, "_test.go"), f: f}
+	}
+	var out []noPromptFile
+	for _, nf := range p.files {
+		if pf, ok := byRel[nf.rel]; ok {
+			out = append(out, pf)
+			delete(byRel, nf.rel)
+			continue
+		}
+		out = append(out, nf)
+	}
+	for _, path := range paths {
+		if pf, ok := byRel[filepath.Clean(path)]; ok {
+			out = append(out, pf)
+		}
+	}
+	var msgs []string
+	scanNoPromptWith(out, p.fset, func(f string, a ...interface{}) { msgs = append(msgs, fmt.Sprintf(f, a...)) }, p.typed)
+	return msgs
+}
+
+// TestBusctlNeverPromptsPLUGIN72HookStdin is PLUGIN-72: inbox.go may read the
+// injected stdin, for `inbox --hook-context Stop`, ONLY by passing env.stdin
+// directly to readHookInput, a package-level function declared in inbox.go.
+// The consumers are per file, so readHookInput is not a consumer anywhere
+// else and inbox.go may not use readBodyStream or ParseInvite. A terminal
+// branch never reads. readHookInput does not exist in the tree yet
+// (PLUGIN-26 writes it); each case plants a stand-in.
+func TestBusctlNeverPromptsPLUGIN72HookStdin(t *testing.T) {
+	inboxSrc, err := os.ReadFile("inbox.go")
+	if err != nil {
+		t.Fatalf("reading inbox.go: %v", err)
+	}
+	sendSrc, err := os.ReadFile("send.go")
+	if err != nil {
+		t.Fatalf("reading send.go: %v", err)
+	}
+	const decl = "func readHookInput(r interface{ Read([]byte) (int, error) }) ([]byte, error) { return nil, nil }\n"
+	inbox := func(extra string) string { return string(inboxSrc) + "\n" + extra + "\n" }
+	send := func(extra string) string { return string(sendSrc) + "\n" + extra + "\n" }
+	uses := func(path string) string { return path + " uses .stdin other than as a direct argument" }
+	tty := func(path string) string { return path + ": a branch taken on stdinIsTTY reads stdin" }
+	clientProbe := filepath.Join("..", "..", "client", "zz_probe.go")
+
+	cases := []struct {
+		name    string
+		planted map[string]string
+		want    string // "" = legal control: nothing may be reported
+	}{
+		// Legal: the sanctioned route, plain and after a terminal refusal.
+		{"inbox_readHookInput_allowed", map[string]string{"inbox.go": inbox(decl +
+			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`)}, ""},
+		{"inbox_refuse_tty_then_read_allowed", map[string]string{"inbox.go": inbox(decl +
+			`func zzProbe(env *cliEnv) error { if env.stdinIsTTY { return errors.New("refused") }; _, err := readHookInput(env.stdin); return err }`)}, ""},
+
+		// inbox.go passing .stdin to anything other than readHookInput.
+		{"inbox_readBodyStream", map[string]string{"inbox.go": inbox(
+			`func zzProbe(ctx context.Context, env *cliEnv) { _, _ = readBodyStream(ctx, "op", env.stdin, "stdin") }`)}, uses("inbox.go")},
+		{"inbox_ParseInvite", map[string]string{"inbox.go": inbox(
+			`func zzProbe(env *cliEnv) { _, _ = client.ParseInvite(env.stdin) }`)}, uses("inbox.go")},
+		{"inbox_accessor", map[string]string{"inbox.go": inbox(decl +
+			`func zzProbe(env *cliEnv) interface{} { return env.stdin }`)}, uses("inbox.go")},
+		{"inbox_alias_then_consumer", map[string]string{"inbox.go": inbox(decl +
+			`func zzProbe(env *cliEnv) { r := env.stdin; _, _ = readHookInput(r) }`)}, uses("inbox.go")},
+		{"inbox_method_named_readHookInput", map[string]string{"inbox.go": inbox(
+			"type zzT struct{}\nfunc (zzT) readHookInput(r interface{}) {}\n" +
+				`func zzProbe(env *cliEnv) { var t zzT; t.readHookInput(env.stdin) }`)}, uses("inbox.go")},
+		{"inbox_local_closure_named_readHookInput", map[string]string{"inbox.go": inbox(
+			`func zzProbe(env *cliEnv) { readHookInput := func(r interface{}) {}; readHookInput(env.stdin) }`)}, uses("inbox.go")},
+		{"inbox_readHookInput_undeclared", map[string]string{"inbox.go": inbox(
+			`func zzProbe(env *cliEnv) { readHookInput(env.stdin) }`)}, uses("inbox.go")},
+		{"inbox_readHookInput_declared_in_other_file", map[string]string{
+			"inbox.go":   inbox(`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`),
+			"zz_decl.go": "package main\n\n" + decl,
+		}, uses("inbox.go")},
+		// A //line directive must not make another file's declaration look
+		// as if it were in inbox.go (security review, PLUGIN-72).
+		{"inbox_readHookInput_declared_elsewhere_line_comment", map[string]string{
+			"inbox.go":   inbox(`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`),
+			"zz_decl.go": "package main\n\n//line inbox.go:1\n" + decl,
+		}, uses("inbox.go")},
+		{"inbox_readHookInput_declared_elsewhere_line_block_comment", map[string]string{
+			"inbox.go":   inbox(`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`),
+			"zz_decl.go": "package main\n\n/*line inbox.go:1:1*/" + decl,
+		}, uses("inbox.go")},
+
+		// readHookInput is a consumer in inbox.go only.
+		{"send_readHookInput", map[string]string{"send.go": send(decl +
+			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`)}, uses("send.go")},
+		{"send_ParseInvite_now_per_file", map[string]string{"send.go": send(
+			`func zzProbe(env *cliEnv) { _, _ = client.ParseInvite(env.stdin) }`)}, uses("send.go")},
+
+		// A .stdin read in any file outside stdinReaderFiles.
+		// (client/ is not in check 5's scope and needs no case here: cliEnv
+		// is in package main, which client/ cannot import, so a .stdin
+		// selector there cannot be the injected reader. client/ reaching
+		// the process stdin itself is check 4's os.Stdin rule, below.)
+		{"other_file_readHookInput", map[string]string{"zz_probe.go": "package main\n\n" + decl +
+			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`}, "zz_probe.go references .stdin."},
+		{"other_file_inbox_hook_go", map[string]string{"inbox_hook.go": "package main\n\n" + decl +
+			`func zzProbe(env *cliEnv) { _, _ = readHookInput(env.stdin) }`}, "inbox_hook.go references .stdin."},
+		{"client_file_os_stdin", map[string]string{clientProbe: "package client\n\nimport \"os\"\n\n" + decl +
+			`func zzProbe() { _, _ = readHookInput(os.Stdin) }`}, clientProbe + " references os.Stdin."},
+
+		// A TTY branch never reads, even through the sanctioned consumer.
+		{"inbox_tty_branch_reads", map[string]string{"inbox.go": inbox(decl +
+			`func zzProbe(env *cliEnv) { if env.stdinIsTTY { _, _ = readHookInput(env.stdin) } }`)}, tty("inbox.go")},
+		{"inbox_tty_else_branch_reads", map[string]string{"inbox.go": inbox(decl +
+			`func zzProbe(env *cliEnv) { if env.stdinIsTTY { return } else { _, _ = readHookInput(env.stdin) } }`)}, tty("inbox.go")},
+	}
+	planter := newNoPromptPlanter(t)
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			msgs := scanPlantedFiles(t, planter, tc.planted)
+			if tc.want != "" && !anyHasPrefix(msgs, tc.want) {
+				t.Fatalf("planted violation was not reported by check 5/6 (PLUGIN-72); want a message starting %q, got %q", tc.want, msgs)
+			}
+			if tc.want == "" && len(msgs) != 0 {
+				t.Fatalf("planted sanctioned hook read should be legal (control), got %q", msgs)
+			}
+		})
+	}
 }

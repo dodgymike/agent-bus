@@ -11935,3 +11935,48 @@ Decisions taken inside the task:
     receives it in the mint response over the operator's pinned TLS connection, the same channel
     that already delivers `bus_cert_fingerprint` into the blob. A malformed value in either the
     response or the blob is refused, not dropped.
+
+## 2026-11-16 - PLUGIN-72: never-prompt guard admits a hook-mode stdin read in inbox.go
+
+**User decision, verbatim (2026-11-16):** "Build it, metadata only". This is the user's decision to
+build Stop-hook delivery (PLUGIN-26). `inbox --hook-context Stop` must read the Stop hook's JSON
+event from stdin, which the never-prompt guard (`cmd/agent-busctl/noprompt_guard_test.go`, check 5)
+refused. The guard's header says adding a reader "is a design change to the never-prompt contract:
+take it to review". This task is that review. It edits a GUARD and CONTROL-PLANE file, so security
+review was required.
+
+What changed in the guard:
+- `inbox.go` is added to `stdinReaderFiles`.
+- `stdinConsumers` is now a PER-FILE map, not one set shared by every reader file:
+  `send.go` and `conversation.go` -> `readBodyStream`, `enrol.go` -> `ParseInvite`,
+  `inbox.go` -> `readHookInput`, `root.go` -> none. This differs from the suggested design (add
+  `readHookInput` to the shared set). With the shared set, `inbox.go` could pass `env.stdin` to
+  `readBodyStream` or `ParseInvite`, and `send.go`, `conversation.go` and `enrol.go` could pass it to
+  `readHookInput`. The task requires inbox.go to use nothing except the new consumer, and a shared
+  set cannot express that. The per-file map also removes two routes that existed before and were
+  never used: `ParseInvite` from `send.go`/`conversation.go`, and `readBodyStream` from `enrol.go`.
+  Every current call site already matches its file's entry, so the real tree still scans clean.
+- New `stdinLocalConsumers` (`readHookInput` only): the call must be a plain identifier call that
+  go/types resolves to a package-level function declared in the same file as the call
+  (`declaredInCallingFile`; it compares the `*token.File`, not `Position().Filename`, because the
+  latter follows `//line` directives — security review finding, fixed in this task). A method call `x.readHookInput(env.stdin)`, a local closure of that
+  name, an undeclared name, or a function declared in another file is not a consumer. The existing
+  consumers still match by name, as before. The reason for the stricter rule: `readHookInput` is
+  new, and a reviewer of `inbox.go` should find its body in `inbox.go`.
+- Check 5 still covers only non-test files of package main in `cmd/agent-busctl`, as before.
+  `client/` is outside it because `cliEnv` lives in package main, which `client/` cannot import, so
+  a `.stdin` selector there cannot be the injected reader; `client/` touching `os.Stdin` is check 4.
+- Checks 6 (no read in any branch of an `if` on `stdinIsTTY`) and 7, and every other check, are
+  unchanged.
+
+What the guard does NOT enforce, and is a review obligation on PLUGIN-26's `readHookInput`: it caps
+the read size, refuses when stdin is a terminal (`env.stdinIsTTY` checked before the call, as a
+refusal), and runs only for `--hook-context Stop`. Check 6 enforces only that no branch of an `if`
+on `stdinIsTTY` reads stdin; nothing requires the refusal to come before the call, and check 6
+matches names in the branch without following calls into helpers. The
+guard controls where the reader can go, not what the consumer does with it, the same as for
+`readBodyStream` and `ParseInvite`. "Metadata only" is also a PLUGIN-26 obligation: the hook event
+is read for its metadata and no message body is delivered through this path.
+
+Evidence: `TestBusctlNeverPromptsPLUGIN72HookStdin` (19 planted cases: 2 legal controls, 17 violations). See AGENT_LOG.md 2026-11-16
+PLUGIN-72 for the old-guard RED run and the new-guard GREEN run.
