@@ -11320,3 +11320,21 @@ mention the optional key argument for a cross-bus sender.
 Re-verify of the post-gate edits (LOW-2 sentence, removed unreachable cross-bus `pinned` step, two
 test strings narrowed to the cross-bus section): reviewer (opus) PASS, security (opus) PASS. Both
 posted `kind=response` notes on the task.
+
+## 2026-11-16 — SIGN-9-FU-READ-RECIPIENT: Read rejects a message not addressed to the reader (feature-runner)
+
+Files: `client/verify.go`, `client/messages.go`, `client/quarantine.go` (doc only),
+`client/inbox_release_test.go`, `client/readrecipient_test.go`, `cmd/agent-busctl/readrecipient_cli_test.go`,
+`AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`.
+
+Proof: `bash scripts/proof-check.sh 'go test -race -count=1 -run "^TestReadRejectsMessageNotAddressedToReader$" ./client'`
+-> verdict=PASS tests_run=3 failed=0. RED observed before the fix: "delivered [bus-x-1 bus-x-2 bus-x-3
+bus-x-4], want exactly [bus-x-2]".
+
+Suite: `go test -race -count=1 -timeout 45m ./client ./cmd/agent-busctl ./tests/plugin ./tests/e2e` at
+working tree on 6b2da68: client ok, cmd/agent-busctl ok, tests/e2e ok, tests/plugin FAIL only
+`TestStoreReadGuard/busybox/large_command` (timing 5.02s vs 4s bound on `store-guard.sh`, untouched;
+load average ~15); re-run alone ok 4.574s.
+
+Gates: reviewer PASS, security PASS (one LOW, deferred; see DECISIONS.md). Chain: spec-keeper,
+implementer (feature-runner), reviewer, security, documentation. No tier skipped.

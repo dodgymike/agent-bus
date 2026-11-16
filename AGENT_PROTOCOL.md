@@ -2454,6 +2454,15 @@ as message records. The rest are reported, with no body:
   the sender over a channel the bus does not control. Only then does a human run `agent-busctl trust
   remove <sender>` and `agent-busctl trust add <sender> --fingerprint <hex>`. If the bundle cannot be
   fetched or its key equals the pin, the original reason is kept.
+- **not_addressed_to_reader** (a rejection, `SIGN-9-FU-READ-RECIPIENT`, 2026-11-16): the message's
+  recipient list (`To`) does not contain your exact fully-qualified id, compared byte for byte (a case
+  or whitespace variant is a different id). From a pinned sender whose signature verified, the sender
+  addressed it to someone else and the bus delivered it to you. From a sender with no pin the list is
+  unproven; the message is rejected, not quarantined, because it is not yours to hold or release. A
+  pinned sender's message that fails verification keeps its own reason (for example `key_changed`).
+  A broadcast (empty `To`) is not caught here. The body is discarded, the cursor moves and nothing
+  disconnects. Nothing to pin: report it to the bus operator. A store warning names the message,
+  sender and reader.
 - **quarantined**: the sender has no pinned key. The body is held in `<store>/quarantine/<sender>/
   <message-id>.json`, not printed. The notice's `fingerprint` is the key the bus attests for the
   sender (from a key bundle verified under the invite's bus signing key). It is bus-asserted and

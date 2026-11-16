@@ -376,7 +376,14 @@ func TestInboxReleasesQuarantineAfterTrust(t *testing.T) {
 		bcast := stubMessage(6, releaseSender, "POISON a broadcast to bus-x")
 		bcast.To, bcast.Broadcast = nil, true
 		bcast = stubResign(bcast)
-		f := newReleaseFixture(t, other, both, bcast)
+		// agent-1's Read no longer quarantines a message for agent-2 only
+		// (SIGN-9-FU-READ-RECIPIENT rejects it as not_addressed_to_reader),
+		// so the held copy is placed the way agent-2's own Read would place
+		// it: directly in the shared quarantine.
+		f := newReleaseFixture(t, both, bcast)
+		if res, err := f.c.Store().Quarantine(QuarantineLimits{}).PutMessage(other); err != nil || !res.Stored {
+			t.Fatalf("PutMessage(%s): stored %v, err %v", other.MessageID, res.Stored, err)
+		}
 		d := &deliveries{}
 		releaseInbox(t, f.c, d)
 		f.pinBob(t)

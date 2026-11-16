@@ -13121,3 +13121,37 @@ protocol skill (`agent-bus/SKILL.md`) names `--public-key`.
 <fingerprint-from-owner>` for a cross-bus sender, without the optional key argument; the trust skill
 explains the rest. `tests/plugin/storeguard_test.go` has no deny case with `--public-key`; the guard
 regex covers it. Both are follow-ups.
+
+## 2026-11-16 — SIGN-9-FU-READ-RECIPIENT: Read rejects a message not addressed to the reader (feature-runner)
+
+**Problem.** PLUGIN-70 security gate L2: a bus could deliver a message that the sender signed for
+another agent. `Client.Read` showed it as verified and it could wake the reader.
+
+**Decision.** `Client.Read` (`verifyBatch`, `client/verify.go`) rejects a message whose `To` does not
+contain the reader's exact fully-qualified id (`cred.AgentID`), compared byte for byte with the shared
+helper `releaseAddressedTo` (invariant 2: case or whitespace variants are different ids). New reason
+`not_addressed_to_reader` (`client.RejectedNotAddressedToReader`).
+- Pinned sender, message verified: `To` is the signed list; reject if it lacks the reader.
+- No pinned key: `To` is unproven. If it lacks the reader the message is REJECTED, not quarantined.
+  The quarantine is shared by all identities in the store and release would refuse the message
+  anyway. Rejecting on an unproven list gives a bus no power beyond withholding, which it already has.
+- Pinned sender whose message FAILS verification keeps its original reason (`key_changed` etc.),
+  because its `To` is unproven.
+- Empty `To` (a broadcast) is unchanged: it cannot be signed under signing format v1, so pinned ->
+  `not_canonicalizable`, unpinned -> quarantined and refused at release.
+- If the credential cannot be resolved, self is "" and every addressed message is rejected (fail closed).
+- Body discarded, cursor advances, nothing disconnects (invariant 10: a buggy bus or relay can reach
+  this). Trust label stays `rejected`. A store warning is logged ("quarantine: NOT HELD: ...").
+- A whitespace-padded recipient id never reaches this check: `validateBatch` already refuses the whole
+  Read response.
+- No new flag, exit code, route, env var, wire or on-disk change; nothing reserved.
+
+**Fixture change.** `client/inbox_release_test.go` `only_to_an_addressee` now places the agent-2
+message with `PutMessage`, because agent-1's `Read` no longer quarantines it.
+
+**Residual risk (security LOW, not fixed here, follow-up to be filed).** These warnings share the
+per-client cap of 256 quarantine warnings, with an empty key. A bus that sends many misaddressed
+messages can use up that budget and suppress later quarantine warnings for that client's lifetime.
+Each message is still listed in `Batch.Rejected`. A flood from an unpinned sender could already do this.
+
+Invariants read: 2, 9, 10.

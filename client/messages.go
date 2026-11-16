@@ -417,6 +417,25 @@ type ReadOptions struct {
 //	                           is to confirm the new key with the sender out of
 //	                           band; only then may a human run `trust remove`
 //	                           and `trust add`.
+//	not_addressed_to_reader    the message's recipient list (To) does not
+//	                           contain this reader's fully-qualified id,
+//	                           compared byte for byte (invariant 2: a case or
+//	                           whitespace variant is a different id). For a
+//	                           PINNED sender the signature verified, so the
+//	                           sender really did address it to someone else
+//	                           and the bus delivered it to the wrong agent.
+//	                           For a sender with NO pin the list is unproven,
+//	                           and the message is rejected instead of
+//	                           quarantined: it is not this reader's to hold or
+//	                           release. A pinned sender's message that FAILS
+//	                           verification keeps the reason of the check it
+//	                           failed, because its To is unproven too. A
+//	                           message with an EMPTY To (a broadcast) is not
+//	                           caught here; under signing format v1 it is
+//	                           not_canonicalizable. The body is discarded,
+//	                           nothing disconnects (invariant 10: a buggy bus
+//	                           or relay can cause it), and the remedy is to
+//	                           report it to the bus operator.
 //
 // Folding them into one "verification failed" would bury the operator faults
 // among the routine ones and make SIGN-5's per-case assertions impossible.
@@ -431,6 +450,9 @@ const (
 	RejectedNotCanonical     RejectionReason = "not_canonicalizable"
 	RejectedSignatureInvalid RejectionReason = "signature_does_not_verify"
 	RejectedKeyChanged       RejectionReason = "key_changed"
+	// RejectedNotAddressedToReader: see the vocabulary above
+	// (SIGN-9-FU-READ-RECIPIENT).
+	RejectedNotAddressedToReader RejectionReason = "not_addressed_to_reader"
 )
 
 // RejectedMessage is a message the bus delivered that this client REFUSED to

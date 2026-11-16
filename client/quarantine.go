@@ -890,6 +890,12 @@ type quarantineReleaseSet struct {
 // (canonical.go), so it is let through only to be rejected by
 // verifyReceivedMessage, exactly as Read rejects one from a pinned sender; no
 // body of it is ever delivered.
+//
+// Read uses the same function (verify.go verifyBatch,
+// SIGN-9-FU-READ-RECIPIENT): a delivered message that does not name the
+// reader is rejected as not_addressed_to_reader and is not quarantined. The
+// comparison is exact, byte for byte: a case or whitespace variant of self is
+// a different id (invariant 2). Keep one implementation for both paths.
 func releaseAddressedTo(m Message, self string) bool {
 	if self == "" {
 		return false

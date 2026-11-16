@@ -25,6 +25,11 @@ import (
 //     discarded and the message is reported in Batch.Rejected. If the bus
 //     now attests a different key for that sender, the reason is key_changed
 //     (PLUGIN-60, "Sender-key check" below); the pin is never changed.
+//   - NOT ADDRESSED TO THE READER: the message verified, or its sender has no
+//     pin, but its To list does not contain the reader's exact
+//     fully-qualified id (releaseAddressedTo). The body is discarded and the
+//     message is reported in Batch.Rejected as not_addressed_to_reader; it is
+//     never quarantined (SIGN-9-FU-READ-RECIPIENT).
 //
 // In every case the CURSOR ADVANCES past the message (the wedge policy in
 // wedge_test.go): blocking it would let one bad message stop this agent from
@@ -139,9 +144,15 @@ func (c *Client) verifyBatch(ctx context.Context, b *Batch) {
 	// The reader's own bus, from its credential (never from the batch). Read
 	// has just authenticated, so the credential is normally present; if it is
 	// not, verifyReceivedMessage falls back to the message id's bus.
-	ownBus := ""
+	//
+	// self is the reader's fully-qualified id from the same credential, for
+	// the recipient check (SIGN-9-FU-READ-RECIPIENT). If the credential
+	// cannot be resolved, self is "" and releaseAddressedTo matches nobody:
+	// every addressed message is rejected rather than delivered unchecked.
+	ownBus, self := "", ""
 	if cred, err := c.credential(); err == nil {
 		ownBus, _ = qualifyingBusID(cred.AgentID)
+		self = cred.AgentID
 	}
 	in := b.Messages
 	delivered := make([]Message, 0, len(in))
@@ -150,6 +161,12 @@ func (c *Client) verifyBatch(ctx context.Context, b *Batch) {
 	for i, m := range in {
 		reason, pin, verr := verifyReceivedMessageKey(ring, ownBus, m)
 		if reason == "" && verr == nil {
+			// Verified, so To is the list the sender signed (canonicalize
+			// refuses an empty one). It must name this reader.
+			if !releaseAddressedTo(m, self) {
+				c.rejectNotAddressed(b, m, self, true)
+				continue
+			}
 			delivered = append(delivered, m)
 			rawPos = append(rawPos, i)
 			continue
@@ -160,6 +177,17 @@ func (c *Client) verifyBatch(ctx context.Context, b *Batch) {
 			reason = RejectedSignatureInvalid
 		}
 		if reason == RejectedNoTrustedKey {
+			// No pin, so To is unproven. A message that names other
+			// recipients is not this reader's to hold: the quarantine is
+			// shared by every identity in the store and release would refuse
+			// it anyway (releaseAddressedTo). Rejecting on an unproven list
+			// gives a bus no power it lacks already: it can always withhold
+			// a message. An empty To (a broadcast) passes here and is
+			// quarantined as before; release rejects it (not canonicalizable).
+			if !releaseAddressedTo(m, self) {
+				c.rejectNotAddressed(b, m, self, false)
+				continue
+			}
 			// Held in the quarantine, or (if that failed) recorded as a
 			// rejection by quarantineReceived itself. Either way, not here.
 			c.quarantineReceived(b, m, keys)
@@ -186,6 +214,52 @@ func (c *Client) verifyBatch(ctx context.Context, b *Batch) {
 	}
 	b.Messages = delivered
 	b.rawPos = rawPos
+}
+
+// rejectNotAddressed records m in b.Rejected with reason
+// not_addressed_to_reader, discards its body and logs a warning. verified says
+// whether To was proven by the sender's signature. It never disconnects
+// (invariant 10): a buggy bus or relay can reach this line.
+func (c *Client) rejectNotAddressed(b *Batch, m Message, self string, verified bool) {
+	proof := "the signature verified, so the sender addressed it to"
+	if !verified {
+		proof = "no key is pinned for the sender, so the list is unproven; it names"
+	}
+	reader := self
+	if reader == "" {
+		reader = "(unknown: this client's credential could not be resolved)"
+	}
+	to := recipientSummary(m.To)
+	b.Rejected = append(b.Rejected, RejectedMessage{
+		MessageID: m.MessageID, Seq: m.Seq, From: m.From, Reason: RejectedNotAddressedToReader,
+		Detail: safeText("not addressed to this reader "+reader+": "+proof+" "+to+
+			". The body was discarded; report it to the bus operator", maxRejectionDetail),
+	})
+	if c.store != nil {
+		// The quarantine's warning channel is used for its cap
+		// (quarantineMaxWarnings): a bus can send many of these. Nothing
+		// is held, and the text says so.
+		c.quarantineStore().warn("", "NOT HELD: message %s from %s is not addressed to this reader %s (recipients %s; signature verified: %t); rejected as not_addressed_to_reader and the body was discarded",
+			safeText(m.MessageID, 60), safeText(m.From, 60), safeText(reader, 80), to, verified)
+	}
+}
+
+// recipientSummary renders at most the first three recipients and a count, so
+// a 4096-entry list cannot flood a detail line or the warnings.
+func recipientSummary(to []string) string {
+	const show = 3
+	parts := make([]string, 0, show)
+	for i, r := range to {
+		if i == show {
+			break
+		}
+		parts = append(parts, safeText(r, 60))
+	}
+	s := "[" + strings.Join(parts, " ") + "]"
+	if len(to) > show {
+		s += fmt.Sprintf(" and %d more", len(to)-show)
+	}
+	return s
 }
 
 // quarantineReceived holds m's body in the quarantine and records a

@@ -19,10 +19,19 @@ import (
 // interleaved with messages from one that is not (mallory).
 func wakeReadStub(t *testing.T, froms ...string) *hookStub {
 	t.Helper()
+	return wakeReadStubTo(t, "bus-x.agent-1", froms...)
+}
+
+// wakeReadStubTo is wakeReadStub with the messages addressed to the reader
+// "to". Since SIGN-9-FU-READ-RECIPIENT, Read rejects a message whose signed
+// recipients do not include the reader, so a fixture read as another identity
+// must address its messages to that identity.
+func wakeReadStubTo(t *testing.T, to string, froms ...string) *hookStub {
+	t.Helper()
 	h := newHookStub(t)
 	for i, f := range froms {
 		body := f + " body " + strconv.Itoa(i+1)
-		h.msgs = append(h.msgs, stubMessage(uint64(i+1), "bus-x."+f+"-1", "bus-x.agent-1", body))
+		h.msgs = append(h.msgs, stubMessage(uint64(i+1), "bus-x."+f+"-1", to, body))
 	}
 	return h
 }
@@ -271,7 +280,7 @@ func TestWakeReadNamesIdentity(t *testing.T) {
 		})
 	}
 	t.Run("json agent_id", func(t *testing.T) {
-		b := newStubBus(t, "bus-y.other-7", wakeReadStub(t, "alice").handler)
+		b := newStubBus(t, "bus-y.other-7", wakeReadStubTo(t, "bus-y.other-7", "alice").handler)
 		allowSender(t, b, "bus-x.alice-1")
 		res := wakeReadRun(t, b, "--json")
 		var doc map[string]any
@@ -284,7 +293,7 @@ func TestWakeReadNamesIdentity(t *testing.T) {
 		noPath(t, b, res)
 	})
 	t.Run("exit 8 empty allowlist", func(t *testing.T) {
-		b := newStubBus(t, "bus-y.other-7", wakeReadStub(t, "alice").handler)
+		b := newStubBus(t, "bus-y.other-7", wakeReadStubTo(t, "bus-y.other-7", "alice").handler)
 		res := wakeReadRun(t, b)
 		if res.Code != 8 || !strings.Contains(res.Stderr, "read as bus-y.other-7") {
 			t.Fatalf("exit %d stderr %s", res.Code, res.Stderr)
@@ -292,7 +301,7 @@ func TestWakeReadNamesIdentity(t *testing.T) {
 		noPath(t, b, res)
 	})
 	t.Run("exit 8 nothing allowlisted", func(t *testing.T) {
-		b := newStubBus(t, "bus-y.other-7", wakeReadStub(t, "mallory").handler)
+		b := newStubBus(t, "bus-y.other-7", wakeReadStubTo(t, "bus-y.other-7", "mallory").handler)
 		allowSender(t, b, "bus-x.alice-1")
 		res := wakeReadRun(t, b)
 		if res.Code != 8 || !strings.Contains(res.Stderr, "read as bus-y.other-7") || strings.Contains(res.Stderr, "mallory") {
