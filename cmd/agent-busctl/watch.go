@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -134,6 +133,8 @@ WAKE SIGNAL (--signal)
   When a batch arrives with at least one message from a sender on the wake
   allowlist, it spends one wake from the wake budget (default ` + fmt.Sprint(client.DefaultWakeBudgetPerHour) + ` per hour)
   and prints ONE line: the count of those messages and their sender ids.
+  The line ends "Run agent-busctl inbox --wake-read to read them."; that
+  read prints only allowlisted senders' messages (see ` + "`inbox --help`" + `).
   Messages from senders not on the allowlist never wake. An empty or missing
   allowlist means nothing ever wakes; an allowlist that cannot be read means
   nothing wakes (reported on stderr).
@@ -787,27 +788,13 @@ func (w *wakeSignal) onBatch(b client.Batch) {
 			return
 		}
 		w.exhaustedUntil = r.ResetsAt
-		w.writeLine(fmt.Sprintf("agent-bus: wake budget spent (%d of %d this hour); new messages will not wake this session until %s. Run agent-busctl inbox to read them.",
-			r.Used, r.Limit, r.ResetsAt.UTC().Format(time.RFC3339)))
+		w.writeLine(signalBudgetSpentLine(r.Used, r.Limit, r.ResetsAt))
 		return
 	}
 
-	sort.Strings(senders)
-	shown := senders
-	more := 0
-	if len(shown) > maxSignalSenders {
-		more = len(shown) - maxSignalSenders
-		shown = shown[:maxSignalSenders]
-	}
-	safe := make([]string, len(shown))
-	for i, s := range shown {
-		safe[i] = client.TerminalSafe(s, false)
-	}
-	list := strings.Join(safe, ", ")
-	if more > 0 {
-		list += fmt.Sprintf(" and %d more", more)
-	}
-	w.writeLine(fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox to read them.", count, list))
+	// One formatter for this line and the Stop hook's (inbox.go), so both
+	// name the same read (PLUGIN-75).
+	w.writeLine(signalWakeLine(count, senders))
 }
 
 func (w *wakeSignal) writeLine(line string) {

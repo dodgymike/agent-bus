@@ -158,7 +158,7 @@ func TestInboxStopHook(t *testing.T) {
 			if out.HookSpecificOutput.HookEventName != "Stop" || out.SystemMessage != "" {
 				t.Fatalf("run %d: %+v", i, out)
 			}
-			want := "agent-bus: 2 new message(s) from bus-x.alice. Run agent-busctl inbox to read them."
+			want := "agent-bus: 2 new message(s) from bus-x.alice. Run agent-busctl inbox --wake-read to read them."
 			if got := out.HookSpecificOutput.AdditionalContext; got != want {
 				t.Fatalf("run %d: context %q, want %q", i, got, want)
 			}

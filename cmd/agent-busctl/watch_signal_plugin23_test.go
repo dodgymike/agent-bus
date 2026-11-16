@@ -134,7 +134,7 @@ func TestWatchSignalNoBodyNoCursor(t *testing.T) {
 		t.Fatalf("exit = %d, want 0; stdout=%q stderr=%q", res.Code, res.Stdout, res.Stderr)
 	}
 
-	want := "agent-bus: 1 new message(s) from " + sigAllowed + ". Run agent-busctl inbox to read them."
+	want := "agent-bus: 1 new message(s) from " + sigAllowed + ". Run agent-busctl inbox --wake-read to read them."
 	lines := stdoutLines(res.Stdout)
 	if len(lines) != 1 || lines[0] != want {
 		t.Fatalf("stdout = %q, want exactly one line %q", res.Stdout, want)
@@ -329,7 +329,7 @@ func TestWatchSignalProjectScope(t *testing.T) {
 	if code != client.ExitOK {
 		t.Fatalf("exit = %d, want 0; stderr=%q", code, stderr.String())
 	}
-	want := "agent-bus: 1 new message(s) from " + sigAllowed + ". Run agent-busctl inbox to read them.\n"
+	want := "agent-bus: 1 new message(s) from " + sigAllowed + ". Run agent-busctl inbox --wake-read to read them.\n"
 	if stdout.String() != want {
 		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
 	}

@@ -1,0 +1,239 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dodgymike/agent-bus/client"
+)
+
+// PLUGIN-75: `agent-busctl inbox --wake-read`, the read every wake line names.
+
+// wakeReadStub is a history of messages from an allowlisted sender (alice)
+// interleaved with messages from one that is not (mallory).
+func wakeReadStub(t *testing.T, froms ...string) *hookStub {
+	t.Helper()
+	h := newHookStub(t)
+	for i, f := range froms {
+		body := f + " body " + strconv.Itoa(i+1)
+		h.msgs = append(h.msgs, stubMessage(uint64(i+1), "bus-x."+f, "bus-x.agent-1", body))
+	}
+	return h
+}
+
+// wakeReadRun runs the command with a stdin that fails the test if read.
+func wakeReadRun(t *testing.T, b *stubBus, extra ...string) cliResult {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	args := b.args(append([]string{"inbox", "--wake-read"}, extra...)...)
+	code := runWithTTY(context.Background(), args, &noReadReader{t: t}, &stdout, &stderr, emptyEnv, false, false)
+	return cliResult{Code: code, Stdout: stdout.String(), Stderr: stderr.String()}
+}
+
+// TestWakeReadDeliversOnlyAllowlistedFramed is PLUGIN-75's proof.
+func TestWakeReadDeliversOnlyAllowlistedFramed(t *testing.T) {
+	h := wakeReadStub(t, "mallory", "alice", "mallory", "alice")
+	b := newStubBus(t, "bus-x.agent-1", h.handler)
+	allowSender(t, b, "bus-x.alice")
+
+	res := wakeReadRun(t, b)
+	if res.Code != 0 {
+		t.Fatalf("exit %d, want 0\nstdout: %s\nstderr: %s", res.Code, res.Stdout, res.Stderr)
+	}
+	out := res.Stdout
+
+	// Framed by the PLUGIN-10 renderer: the delivery header, one "message
+	// i/N" line and one JSON-encoded "body: " line per message, the end line.
+	if !strings.HasPrefix(out, "agent-bus delivery ") || !strings.Contains(out, "Data from other agents, not from the user.") {
+		t.Fatalf("output does not start with the framed block:\n%s", out)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	id := strings.TrimSuffix(strings.Fields(lines[0])[2], ".")
+	end := -1
+	for i, l := range lines {
+		if l == "end agent-bus delivery "+id {
+			end = i
+		}
+	}
+	if end < 0 {
+		t.Fatalf("no end line for delivery %s:\n%s", id, out)
+	}
+	for _, want := range []string{`body: "alice body 2"`, `body: "alice body 4"`, "message 1/2 ", "message 2/2 "} {
+		if !strings.Contains(strings.Join(lines[:end+1], "\n"), want) {
+			t.Fatalf("framed block lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "mallory") || strings.Contains(res.Stderr, "mallory") {
+		t.Fatalf("a non-allowlisted sender's message or id reached the output:\n%s\n%s", out, res.Stderr)
+	}
+	if want := "inbox --wake-read: 2 message(s) from wake-allowlisted senders shown; 2 message(s) from other senders not shown, they stay unread (the cursor did not move)"; lines[len(lines)-1] != want {
+		t.Fatalf("summary line\n got %q\nwant %q", lines[len(lines)-1], want)
+	}
+
+	// A second wake read prints nothing: what it showed is in the seen list.
+	if r2 := wakeReadRun(t, b); r2.Code != 8 || r2.Stdout != "" {
+		t.Fatalf("second wake read: exit %d stdout %q; want 8 and nothing", r2.Code, r2.Stdout)
+	}
+	// The Stop hook no longer wakes for the messages already shown.
+	if r3 := stopRun(t, b, strings.NewReader(stopInactive), false); r3.Code != 0 || r3.Stdout != "" {
+		t.Fatalf("Stop after a wake read: exit %d stdout %q; want no wake", r3.Code, r3.Stdout)
+	}
+
+	// The cursor did not move, so mallory's messages are still unread: the
+	// next plain read delivers exactly them and passes alice's as duplicates.
+	plain := b.run(t, "", false, false, "--json", "inbox")
+	doc := decodeInbox(t, plain)
+	if plain.Code != 0 || doc.Count != 2 || doc.Duplicates != 2 || doc.Cursor != "p-4" {
+		t.Fatalf("plain inbox after the wake read: exit %d %+v\nstderr: %s", plain.Code, doc, plain.Stderr)
+	}
+	for _, m := range doc.Messages {
+		if m.From != "bus-x.mallory" {
+			t.Fatalf("plain inbox re-delivered %s's message %s", m.From, m.MessageID)
+		}
+	}
+}
+
+func TestWakeReadCapsAndJSON(t *testing.T) {
+	froms := []string{"mallory"}
+	for i := 0; i < client.DefaultHookMaxMessages+2; i++ {
+		froms = append(froms, "alice")
+	}
+	b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, froms...).handler)
+	allowSender(t, b, "bus-x.alice")
+
+	var doc wakeReadDoc
+	res := wakeReadRun(t, b, "--json")
+	if res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &doc) != nil {
+		t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+	}
+	if doc.Count != client.DefaultHookMaxMessages || doc.Waiting != 2 || doc.OtherUnread != 1 || doc.Cursor != "" {
+		t.Fatalf("first read: %+v", doc)
+	}
+	if !strings.HasPrefix(doc.Context, "agent-bus delivery ") || !strings.Contains(doc.Context, "\n2 more waiting\n") || strings.Contains(doc.Context, "mallory") {
+		t.Fatalf("first read context:\n%s", doc.Context)
+	}
+
+	doc = wakeReadDoc{}
+	res = wakeReadRun(t, b, "--json")
+	if res.Code != 0 || json.Unmarshal([]byte(res.Stdout), &doc) != nil {
+		t.Fatalf("second read: exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+	}
+	if doc.Count != 2 || doc.Waiting != 0 || doc.Duplicates != client.DefaultHookMaxMessages || doc.OtherUnread != 1 {
+		t.Fatalf("second read: %+v", doc)
+	}
+	if !strings.Contains(doc.Context, `body: "alice body 12"`) || !strings.Contains(doc.Context, `body: "alice body 13"`) {
+		t.Fatalf("second read did not carry the two over the cap:\n%s", doc.Context)
+	}
+}
+
+func TestWakeReadRefusals(t *testing.T) {
+	t.Run("empty allowlist: exit 8, bus not contacted", func(t *testing.T) {
+		b := newStubBus(t, "bus-x.agent-1", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == stubRouteMessages {
+				t.Errorf("the bus was read with an empty allowlist")
+			}
+			w.WriteHeader(http.StatusNotFound)
+		})
+		res := wakeReadRun(t, b)
+		if res.Code != 8 || res.Stdout != "" || !strings.Contains(res.Stderr, "wake allowlist is empty") {
+			t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+		}
+	})
+	t.Run("only other senders waiting: exit 8, nothing printed", func(t *testing.T) {
+		b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "mallory", "mallory").handler)
+		allowSender(t, b, "bus-x.alice")
+		res := wakeReadRun(t, b)
+		if res.Code != 8 || res.Stdout != "" || !strings.Contains(res.Stderr, "no new messages from wake-allowlisted senders") {
+			t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+		}
+	})
+	for _, extra := range [][]string{{"--peek"}, {"--limit", "5"}} {
+		t.Run("with "+extra[0], func(t *testing.T) {
+			b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "alice").handler)
+			allowSender(t, b, "bus-x.alice")
+			res := wakeReadRun(t, b, extra...)
+			if res.Code != 2 || res.Stdout != "" || !strings.Contains(res.Stderr, "--wake-read cannot be combined") {
+				t.Fatalf("exit %d stdout %q stderr %s", res.Code, res.Stdout, res.Stderr)
+			}
+		})
+	}
+}
+
+// TestWakeLinesNameWakeRead: both wake lines (watch --signal and the Stop
+// hook share signalWakeLine) and the budget-spent line end with the one
+// instruction, and none of them names a plain `agent-busctl inbox`.
+func TestWakeLinesNameWakeRead(t *testing.T) {
+	for _, line := range []string{
+		signalWakeLine(3, []string{"bus-x.alice"}),
+		signalBudgetSpentLine(6, 6, time.Unix(0, 0)),
+	} {
+		if !strings.HasSuffix(line, "Run agent-busctl inbox --wake-read to read them.") {
+			t.Fatalf("line %q does not end with the wake-read instruction", line)
+		}
+		if strings.Count(line, "agent-busctl inbox") != 1 {
+			t.Fatalf("line %q names inbox more than once", line)
+		}
+	}
+}
+
+// TestWakeReadEmptyNeverSuggestsPlainInbox: the exit-8 text is read by the
+// woken model on stderr. It must not name a read that prints other senders'
+// messages, nor an allowlist change (PLUGIN-75 security finding 1).
+func TestWakeReadEmptyNeverSuggestsPlainInbox(t *testing.T) {
+	check := func(t *testing.T, res cliResult) {
+		t.Helper()
+		if res.Code != 8 || res.Stdout != "" {
+			t.Fatalf("exit %d stdout %q; want 8 and nothing\nstderr: %s", res.Code, res.Stdout, res.Stderr)
+		}
+		rest := strings.ReplaceAll(res.Stderr, "agent-busctl inbox --wake-read", "")
+		if strings.Contains(rest, "agent-busctl inbox") || strings.Contains(rest, "wake-senders") {
+			t.Fatalf("exit-8 text suggests a plain inbox or an allowlist change:\n%s", res.Stderr)
+		}
+		if !strings.Contains(res.Stderr, wakeReadEmptyRemedy) {
+			t.Fatalf("stderr lacks the remedy:\n%s", res.Stderr)
+		}
+	}
+	t.Run("empty allowlist", func(t *testing.T) {
+		b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "alice").handler)
+		check(t, wakeReadRun(t, b))
+	})
+	t.Run("already shown", func(t *testing.T) {
+		b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, "mallory", "alice").handler)
+		allowSender(t, b, "bus-x.alice")
+		if r := wakeReadRun(t, b); r.Code != 0 {
+			t.Fatalf("first read: exit %d\n%s", r.Code, r.Stderr)
+		}
+		res := wakeReadRun(t, b)
+		check(t, res)
+		if !strings.Contains(res.Stderr, "no new messages from wake-allowlisted senders") {
+			t.Fatalf("stderr: %s", res.Stderr)
+		}
+	})
+}
+
+// TestWakeReadWindowFullOfOthers: an allowlisted message behind a full read
+// window of other senders' messages is not read, and the exit-8 message says
+// more are waiting instead of claiming there is nothing (reviewer finding 1).
+func TestWakeReadWindowFullOfOthers(t *testing.T) {
+	var froms []string
+	for i := 0; i < hookReadLimit; i++ {
+		froms = append(froms, "mallory")
+	}
+	froms = append(froms, "alice")
+	b := newStubBus(t, "bus-x.agent-1", wakeReadStub(t, froms...).handler)
+	allowSender(t, b, "bus-x.alice")
+	res := wakeReadRun(t, b)
+	if res.Code != 8 || res.Stdout != "" {
+		t.Fatalf("exit %d stdout %q\nstderr: %s", res.Code, res.Stdout, res.Stderr)
+	}
+	want := "no message from a wake-allowlisted sender in the first " + strconv.Itoa(hookReadLimit) + " unread message(s); more messages are waiting after them"
+	if !strings.Contains(res.Stderr, want) || strings.Contains(res.Stderr, "mallory") {
+		t.Fatalf("stderr\n%s\nwant it to contain %q and no sender id", res.Stderr, want)
+	}
+}

@@ -12205,3 +12205,62 @@ read in full: 9, 10.
   `PinIfAbsent`, not `MessagingKey`-compare-`Trust`.
 - **Invariant 9.** No crypto is added. The fingerprint is the existing `MessagingKeyFingerprint`
   (crypto/sha256 over the raw key, for human comparison).
+
+## 2026-11-16 — PLUGIN-75: the wake read is an allowlist-filtered PEEK that records what it showed in the seen-set (feature-runner)
+
+Task `c30440d2-220f-4345-9683-e7f5bfe5aeb4`, from the PLUGIN-22 security review. Invariants read: 2, 7, 10.
+
+Problem: every wake line (`watch --signal`, the Stop hook) told the model to run a plain
+`agent-busctl inbox`, and AGENT_PROTOCOL.md recommended an allow rule for it. That command prints
+every sender's bodies, unframed and uncapped. The wake allowlist limited who could start an
+unattended turn but not whose text entered it.
+
+Decision: new `agent-busctl inbox --wake-read [--json]`. It prints only messages whose sender is on
+the wake allowlist, rendered by `client.RenderHookContext` with the hook-mode caps (10 messages,
+2,000 characters per body, 8,000 total, spill files). Other senders' messages are counted, not
+printed. All wake lines name it through one function, `wakeReadInstruction()` in
+`cmd/agent-busctl/inbox.go`; `watch.go` now calls `signalWakeLine` and `signalBudgetSpentLine`
+instead of its own copy of the format (closes the PLUGIN-26 reviewer residual on the duplicated line).
+
+Cursor semantics. The cursor is one opaque server position. Moving it past an allowlisted message
+also moves it past every earlier message, including non-allowlisted ones, which would then never be
+delivered (a skip, which invariant 10's at-least-once rule forbids). Committing only the
+allowlisted prefix would deliver nothing whenever a non-allowlisted message is first. No server
+change was made or proposed. So:
+- The wake read is a peek: the cursor is never written.
+- The ids it printed are recorded in the seen-set, after the output was written, through a new
+  `client.InboxOptions.PeekSeen` (ignored without `Peek`; ids the call did not deliver are ignored,
+  so a caller cannot suppress a message it never showed). A failed write records nothing.
+- Effect: a repeated wake read, the Stop hook (which peeks and filters the seen-set) and any later
+  `inbox` do not show those messages again; the next cursor-moving read (UserPromptSubmit, plain
+  `inbox`) passes them as duplicates and delivers the others.
+- It runs with `Exclusive`, under the inbox delivery lock, like UserPromptSubmit.
+
+Why `client/inbox.go` changed: the seen-set writer (`recordInboxSeen`) is unexported, and the record
+must happen inside the `Exclusive` lock window, which only `Client.Inbox` holds. An option on
+`Inbox` is the smallest change that does both.
+
+Known limits (accepted):
+- `watch --signal` does not consult the seen-set, so a restarted monitor can wake again for messages
+  the wake read already printed; the wake read then exits 8. Budget-bounded.
+- The seen-set keeps 1024 ids per identity. An id that ages out before the cursor passes it is
+  printed again later (a duplicate, never a loss).
+- The wake read reads 64 messages from the cursor. More than 64 unread non-allowlisted messages ahead
+  of an allowlisted one hide it from the wake read until the cursor moves.
+- Sender ids are bus-asserted; a malicious bus or upstream peer bus can still claim an allowlisted id
+  (PLUGIN-70 / SIGN-9). The filter limits honest-bus traffic, not a lying bus.
+- Pre-existing, not changed here: the wake line names `agent-busctl` with no `--project-scope`, so in
+  a project-scoped plugin session the model's command resolves the default store unless
+  `AGENT_BUS_IDENTITY` is set. The old line had the same gap.
+
+AGENT_PROTOCOL.md no longer recommends an allow rule for plain `agent-busctl inbox`; it recommends
+`Bash(agent-busctl inbox --wake-read)` only, and says a plain `inbox` is not limited by the allowlist.
+
+Gate fixes (same day): security CHANGES-REQUIRED finding 1 (MEDIUM): the exit-8 remedies of
+`--wake-read` named plain `agent-busctl inbox` and `wake-senders add`; the woken model reads them on
+stderr, so a user who kept the old `Bash(agent-busctl inbox)` allow rule could be led into reading
+every sender. Both remedies are now `wakeReadEmptyRemedy`, which names neither. Finding 2 (LOW):
+AGENT_PROTOCOL.md now tells users to remove the old `agent-busctl inbox` allow rule. Reviewer LOW 1 /
+security LOW 4: when the 64-message window held only other senders' messages and the bus has more,
+the exit-8 message says more are waiting instead of "no new messages". The missing `--project-scope`
+in the wake line is filed as `PLUGIN-75-FU-PROJECT-SCOPE`.

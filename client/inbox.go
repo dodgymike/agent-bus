@@ -75,7 +75,9 @@ import (
 // inbox-seen.json records the MessageIDs Inbox has delivered, per (agent, bus),
 // bounded. A message whose id is in it is counted in Duplicates and not shown
 // again. Ids are recorded only AFTER the cursor commit succeeds, so a failed
-// commit redelivers rather than being suppressed. The file fails OPEN like
+// commit redelivers rather than being suppressed. The one exception is
+// InboxOptions.PeekSeen: under Peek, after Deliver returned nil, it records
+// ids this call delivered with no cursor move (PLUGIN-75). The file fails OPEN like
 // cursors.json: a damaged or unreadable one is treated as empty, with a store
 // warning, and the only cost is a duplicate the caller already has to tolerate.
 
@@ -100,7 +102,7 @@ type InboxOptions struct {
 	Limit int
 
 	// Peek reads and moves NOTHING: the stored cursor is not written and the
-	// seen-set is not updated. Deliver is still called, so a caller renders a
+	// seen-set is not updated (unless PeekSeen names ids to record). Deliver is still called, so a caller renders a
 	// peek exactly like a read.
 	Peek bool
 
@@ -119,6 +121,18 @@ type InboxOptions struct {
 	// fails with an error wrapping ErrInboxBusy having read and moved
 	// nothing. See "Exclusive delivery" in the file comment.
 	Exclusive bool
+
+	// PeekSeen applies only with Peek, and is ignored without it. After
+	// Deliver returns nil it is handed the result, and the MessageIDs it
+	// returns that are among the result's Messages are recorded in the
+	// seen-set. The cursor still does not move. It is how a caller delivers a
+	// SUBSET of what was read (`inbox --wake-read`, PLUGIN-75): the cursor is
+	// one position and cannot skip the messages it leaves out, so those stay
+	// unread for a later call, and the ones it showed are not shown again.
+	// Recording runs before the delivery lock is released when Exclusive is
+	// set. A failure to record is a store warning, not an error: the only
+	// cost is a later redelivery. nil records nothing.
+	PeekSeen func(InboxResult) []string
 
 	// Deliver is handed the result BEFORE the cursor moves. If it returns an
 	// error, Inbox returns that error and moves nothing, so the same messages
@@ -291,6 +305,9 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		}
 	}
 	if opts.Peek {
+		if opts.PeekSeen != nil {
+			c.inboxRecordPeekSeen(agentID, busID, res, opts.PeekSeen(res))
+		}
 		return res, nil
 	}
 
@@ -314,6 +331,30 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		}
 	}
 	return res, nil
+}
+
+// inboxRecordPeekSeen records the ids in want that name one of res.Messages.
+// An id the caller returns that was not delivered by this call is ignored, so
+// a caller cannot suppress a message it never showed.
+func (c *Client) inboxRecordPeekSeen(agentID, busID string, res InboxResult, want []string) {
+	delivered := make(map[string]bool, len(res.Messages))
+	for _, m := range res.Messages {
+		delivered[m.MessageID] = true
+	}
+	ids := make([]string, 0, len(want))
+	for _, id := range want {
+		if delivered[id] {
+			ids = append(ids, id)
+			delivered[id] = false
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	if err := c.store.recordInboxSeen(agentID, busID, ids); err != nil {
+		c.store.warnf("could not record delivered message ids in %s (%v); a later read may show them again",
+			c.store.inboxSeenPath(), err)
+	}
 }
 
 // inboxCommitCursor returns the position just before the first unadmitted

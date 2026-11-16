@@ -27,6 +27,7 @@ func inboxCommand() command {
 
 USAGE
   agent-busctl inbox [--json] [--peek] [--limit N]
+  agent-busctl inbox --wake-read [--json]
   agent-busctl inbox --hook-context <SessionStart|UserPromptSubmit|Stop> [--project-scope DIR]
 
 WHAT IT DOES
@@ -60,9 +61,32 @@ FLAGS
               unread and the next run prints them.
   --peek      read and print, and move NOTHING: the cursor and the seen
               list are not written. The next run prints the same messages.
+  --wake-read the read a wake line names; see WAKE READ. --limit and
+              --peek do not apply.
   --hook-context <SessionStart|UserPromptSubmit|Stop>
               Claude Code hook mode; see HOOK MODE. --limit and --peek do
               not apply.
+
+WAKE READ (--wake-read)
+  The command every wake line from ` + "`watch --signal`" + ` and the Stop hook
+  tells the model to run. It prints ONLY messages from senders on the wake
+  allowlist (` + "`agent-busctl wake-senders`" + `), in the framed block of the
+  UserPromptSubmit hook: at most 10 messages, 2000 characters per body, 8000
+  in total, over-long bodies saved to <store>/inbox-spill/. One summary line
+  follows with counts only. Messages from other senders are not printed and
+  stay unread.
+
+  The cursor NEVER moves: it is one position and cannot pass a message it
+  leaves unread. The message ids it printed are recorded in the seen list,
+  so no later read prints them again; the next read that moves the cursor
+  passes them as duplicates. It reads no stdin, never acks, and holds the
+  inbox delivery lock like the UserPromptSubmit hook. An empty allowlist, or
+  nothing from an allowlisted sender: exit 8, nothing printed.
+
+  --json: one object with context (the framed block), count, waiting
+  (allowlisted messages over the caps; run it again for them), other_unread
+  (messages from other senders in this read, not printed), duplicates, more
+  and cursor (unchanged).
 
 HOOK MODE (--hook-context)
   For a Claude Code hook. It ALWAYS exits 0, reads no stdin except for Stop
@@ -100,7 +124,8 @@ HOOK MODE (--hook-context)
   messages waiting from the stored cursor, it spends one wake from the
   budget ` + "`watch --signal`" + ` uses and writes
   hookSpecificOutput.additionalContext with the line ` + "`watch --signal`" + `
-  prints: the count and the sender ids, no body. Never decision:block. An
+  prints: the count and the sender ids, no body, and the instruction to
+  run ` + "`" + `agent-busctl inbox --wake-read` + "`" + `. Never decision:block. An
   empty or unreadable allowlist, a spent or untrusted wake budget, or a
   failure: no output, a note on stderr. The cursor and the seen list are
   not written. Claude Code also caps Stop continuations per turn
@@ -176,8 +201,9 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 	}
 	fs, diagnostics := newCommandFlagSet("inbox", env.g)
 	var (
-		limit = fs.Int("limit", 0, fmt.Sprintf("print at most this many messages, 1-%d (default %d)", client.MaxInboxLimit, client.DefaultInboxLimit))
-		peek  = fs.Bool("peek", false, "read and print, and move nothing")
+		limit    = fs.Int("limit", 0, fmt.Sprintf("print at most this many messages, 1-%d (default %d)", client.MaxInboxLimit, client.DefaultInboxLimit))
+		peek     = fs.Bool("peek", false, "read and print, and move nothing")
+		wakeRead = fs.Bool("wake-read", false, "after a wake: print only wake-allowlisted senders' messages, framed and capped; the cursor does not move")
 	)
 	if err := fs.Parse(args); err != nil {
 		if err == flagErrHelp {
@@ -189,6 +215,18 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 		return err
 	}
 	env.out.json = env.g.json
+
+	if *wakeRead {
+		if flagWasSet(fs, "limit") || flagWasSet(fs, "peek") {
+			return &client.Error{
+				Kind:    client.KindUsage,
+				Op:      "agent-busctl inbox",
+				Message: "--wake-read cannot be combined with --limit or --peek",
+				Remedy:  "run `" + wakeReadCommand + "` on its own; its caps are fixed",
+			}
+		}
+		return runInboxWakeRead(ctx, env)
+	}
 
 	// Checked here, before an identity and a session are paid for, so the
 	// message names the FLAG. 0 is refused too: the flag's own default is
@@ -253,6 +291,191 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 		}
 	}
 	return nil
+}
+
+// Wake read (PLUGIN-75): `inbox --wake-read`, the read a wake line names.
+//
+// A wake starts a turn with no user present, and only wake-allowlisted
+// senders can cause one. This read keeps the same limit on whose TEXT enters
+// that turn: it prints only allowlisted senders' messages, in the framed and
+// capped block of client.RenderHookContext. Every other message stays unread.
+//
+// The cursor is one opaque position, so it cannot move past an allowlisted
+// message without also moving past an earlier message from someone else. The
+// read is therefore a PEEK: the cursor is never written. The messages it
+// printed are recorded in the seen-set (InboxOptions.PeekSeen), so this read,
+// the Stop hook and every later `inbox` read do not show them again; the next
+// read that moves the cursor (UserPromptSubmit, a plain `inbox`) counts them
+// as duplicates and moves past them. It runs under the inbox delivery lock,
+// like the UserPromptSubmit hook. It never reads stdin and never acks.
+
+// wakeReadDoc is the --json shape of `inbox --wake-read`.
+type wakeReadDoc struct {
+	Context     string `json:"context"`
+	Count       int    `json:"count"`
+	Waiting     int    `json:"waiting"`
+	OtherUnread int    `json:"other_unread"`
+	Duplicates  int    `json:"duplicates"`
+	More        bool   `json:"more"`
+	Cursor      string `json:"cursor"`
+}
+
+func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
+	c, err := env.client()
+	if err != nil {
+		return err
+	}
+	warned := len(c.Store().Warnings())
+	defer func() {
+		for _, w := range c.Store().Warnings()[warned:] {
+			fmt.Fprintf(env.stderr, "agent-busctl: WARNING: %s\n", w)
+		}
+	}()
+
+	policy, err := c.Store().LoadSenderPolicy()
+	if err != nil {
+		return err
+	}
+	if len(policy.Allowed()) == 0 {
+		// Checked before the bus is contacted.
+		return &client.Error{
+			Kind:    client.KindEmpty,
+			Op:      "inbox",
+			Message: "the wake allowlist is empty, so --wake-read has nothing to print",
+			Remedy:  wakeReadEmptyRemedy,
+		}
+	}
+
+	var (
+		hc        client.HookContext
+		picked    []client.Message
+		other     int
+		renderErr error
+		spillErr  error
+		empty     bool
+		more      bool
+	)
+	spillDir := c.Store().Dir()
+	_, ierr := c.Inbox(ctx, client.InboxOptions{
+		Limit:     hookReadLimit,
+		Peek:      true,
+		Exclusive: true,
+		Admit: func(msgs []client.Message) int {
+			picked, other = nil, 0
+			for _, m := range msgs {
+				if policy.Decide(m).Wake {
+					picked = append(picked, m)
+				} else {
+					other++
+				}
+			}
+			hc, renderErr = client.RenderHookContext(picked, client.HookContextOptions{
+				Spill: func(m client.Message) (string, error) { return writeHookSpill(spillDir, m) },
+			})
+			if renderErr == nil {
+				for _, e := range hc.SpillErrors {
+					if e != errHookSpillID {
+						spillErr = e
+						break
+					}
+				}
+			}
+			// Under Peek the count admitted moves nothing; what is shown
+			// and recorded is decided by picked and hc.Admitted.
+			return len(msgs)
+		},
+		Deliver: func(r client.InboxResult) error {
+			switch {
+			case renderErr != nil:
+				return renderErr
+			case spillErr != nil:
+				return fmt.Errorf("could not save an over-long message body to a file: %w", spillErr)
+			case hc.Admitted == 0:
+				empty, more = true, r.More
+				return nil
+			}
+			if werr := writeWakeRead(env, r, hc, other); werr != nil {
+				// Nothing is recorded as seen, so the next run prints them.
+				return &client.Error{
+					Kind:    client.KindInternal,
+					Op:      "inbox",
+					Message: "could not write the messages to stdout: " + werr.Error(),
+					Remedy:  "the consumer of stdout closed it or the destination is full; nothing was recorded, so the next run prints the same messages",
+					Err:     werr,
+				}
+			}
+			return nil
+		},
+		PeekSeen: func(client.InboxResult) []string {
+			if renderErr != nil || spillErr != nil || hc.Admitted > len(picked) {
+				return nil
+			}
+			ids := make([]string, 0, hc.Admitted)
+			for _, m := range picked[:hc.Admitted] {
+				ids = append(ids, m.MessageID)
+			}
+			return ids
+		},
+	})
+	if ierr != nil {
+		return ierr
+	}
+	if empty {
+		return &client.Error{
+			Kind:    client.KindEmpty,
+			Op:      "inbox",
+			Message: wakeReadEmptyMessage(other, more),
+			Remedy:  wakeReadEmptyRemedy,
+		}
+	}
+	return nil
+}
+
+// wakeReadEmptyRemedy is the remedy on every exit-8 path of --wake-read. The
+// woken model reads it on stderr, so it must not name a read that prints
+// other senders' messages (plain `inbox`) or a change to the allowlist.
+const wakeReadEmptyRemedy = "messages from senders not on the wake allowlist are not shown by a wake read; leave them for the user"
+
+// wakeReadEmptyMessage says why nothing was printed. When the read window was
+// full of other senders' messages and the bus holds more, an allowlisted
+// message can be waiting beyond it, so the message does not claim there is
+// none.
+func wakeReadEmptyMessage(other int, more bool) string {
+	if other > 0 && more {
+		return fmt.Sprintf("no message from a wake-allowlisted sender in the first %d unread message(s); more messages are waiting after them and are not read by a wake read until the cursor moves", other)
+	}
+	return "no new messages from wake-allowlisted senders"
+}
+
+// writeWakeRead writes the framed block and one summary line in a single
+// Write. The summary carries counts only, never a sender id or text.
+func writeWakeRead(env *cliEnv, r client.InboxResult, hc client.HookContext, other int) error {
+	if env.out.json {
+		return env.out.Emit(wakeReadDoc{
+			Context:     hc.Text,
+			Count:       hc.Admitted,
+			Waiting:     hc.Waiting,
+			OtherUnread: other,
+			Duplicates:  r.Duplicates,
+			More:        r.More,
+			Cursor:      r.Cursor,
+		}, nil)
+	}
+	var buf bytes.Buffer
+	buf.WriteString(hc.Text)
+	fmt.Fprintf(&buf, "\ninbox --wake-read: %d message(s) from wake-allowlisted senders shown", hc.Admitted)
+	if hc.Waiting > 0 {
+		fmt.Fprintf(&buf, "; %d more from them waiting, run `%s` again", hc.Waiting, wakeReadCommand)
+	}
+	if other > 0 {
+		fmt.Fprintf(&buf, "; %d message(s) from other senders not shown, they stay unread", other)
+	}
+	if r.More {
+		buf.WriteString("; the bus holds more beyond this read")
+	}
+	buf.WriteString(" (the cursor did not move)\n")
+	_, err := env.stdout.Write(buf.Bytes())
+	return err
 }
 
 // writeInbox renders one result in a single Write, so a write failure is seen
@@ -644,9 +867,21 @@ func (h *inboxHook) stop(ctx context.Context) {
 	}
 }
 
-// signalWakeLine is the metadata-only wake line, in the shape
-// wakeSignal.onBatch (watch.go) prints: the count and the sorted sender ids,
-// at most maxSignalSenders of them named.
+// wakeReadCommand is the read every wake line tells the model to run
+// (PLUGIN-75). It prints only wake-allowlisted senders' messages, framed and
+// capped, so the allowlist limits whose text enters a turn that started with
+// no user present, not only who can start one.
+const wakeReadCommand = "agent-busctl inbox --wake-read"
+
+// wakeReadInstruction ends every wake line, from `watch --signal` and from the
+// Stop hook. It is the ONE place the instruction is written.
+func wakeReadInstruction() string {
+	return "Run " + wakeReadCommand + " to read them."
+}
+
+// signalWakeLine is the metadata-only wake line that wakeSignal.onBatch
+// (watch.go) and the Stop hook both print: the count and the sorted sender
+// ids, at most maxSignalSenders of them named, then wakeReadInstruction.
 func signalWakeLine(count int, senders []string) string {
 	senders = append([]string(nil), senders...)
 	sort.Strings(senders)
@@ -664,7 +899,14 @@ func signalWakeLine(count int, senders []string) string {
 	if more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
-	return fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox to read them.", count, list)
+	return fmt.Sprintf("agent-bus: %d new message(s) from %s. %s", count, list, wakeReadInstruction())
+}
+
+// signalBudgetSpentLine is the line `watch --signal` prints once per spent
+// budget window.
+func signalBudgetSpentLine(used, limit int, resetsAt time.Time) string {
+	return fmt.Sprintf("agent-bus: wake budget spent (%d of %d this hour); new messages will not wake this session until %s. %s",
+		used, limit, resetsAt.UTC().Format(time.RFC3339), wakeReadInstruction())
 }
 
 // emitStop writes the Stop hook's one JSON object: hookSpecificOutput with

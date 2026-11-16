@@ -111,7 +111,7 @@ func wantStopContext(t *testing.T, what string, r hookResult, sender string, n i
 		t.Fatalf("%s: stdout carries a decision key: %s", what, r.Stdout)
 	}
 	ctx := o.HookSpecificOutput.AdditionalContext
-	want := fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox to read them.", n, sender)
+	want := fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox --wake-read to read them.", n, sender)
 	if ctx != want {
 		t.Fatalf("%s: additionalContext = %q, want %q", what, ctx, want)
 	}
