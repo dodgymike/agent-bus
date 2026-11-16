@@ -11210,3 +11210,31 @@ overlay: verdict=PASS tests_run=1. Suite `go test -race -count=1 -timeout 45m ./
 PASS with 1 LOW (the wake read does not name the identity it read, so in the no-export gap the model
 cannot tell it read a different identity; suggested follow-up). documentation (sonnet) ran, no change
 needed, doc-check budget PASS. No tier skipped.
+
+## 2026-11-16 — SIGN-9-FU-ORIGIN-DEDUPE (feature-runner)
+
+`inbox` now deduplicates on the origin id (`Message.DedupeKey()`, i.e. `correlation_key` for a
+relayed message) as well as the local `message_id`, so a relayed message that a bus serves again
+under a new local id (the copy still verifies; the signature covers the origin id) is not
+delivered twice. Design and the seen-set write-after-delivery residual:
+`DECISIONS.md` "2026-11-16 — SIGN-9-FU-ORIGIN-DEDUPE".
+
+- Files changed: `client/inbox.go`, `client/verify.go` (comment), `client/watch.go` (doc),
+  `client/receiveverify_test.go` (comment), new `client/inbox_origindedupe_test.go`, `DECISIONS.md`,
+  `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `AGENT_LOG.md`.
+- Proof: `bash scripts/proof-check.sh 'go test -race -count=1 -run "^TestOriginDedupe" ./client'` ->
+  verdict=PASS tests_run=7 skipped=0 failed=0. Observed RED first against HEAD (5 of the 6 tests
+  then existing failed).
+- Full suite: `go test -race -timeout 45m ./client ./cmd/agent-busctl ./tests/plugin ./tests/e2e` on
+  the working tree at 82f4518: all ok (client 286.8s, cmd/agent-busctl 1433.9s, tests/plugin 170.1s,
+  tests/e2e 191.2s). Then one test-only addition (`TestOriginDedupeHeldAndBusCopySameCall`), after
+  which `go test -race ./client` re-ran ok.
+- Gates: reviewer (opus) PASS, security (opus) PASS. Both ran; no tier skipped.
+- Follow-ups: the TUI (`cmd/agent-bus-tui/participant.go:369`) deduplicates `Watch` on `message_id`
+  (LOW, raised by both gates). The seen-set write-after-delivery residual is recorded in DECISIONS.md.
+- Post-documentation correction by feature-runner: `AGENT_PROTOCOL.md` `watch` paragraph now gives
+  the reason (the signature covers the origin id, so a re-served copy verifies) and says to fall back
+  to `message_id` when `correlation_key` is empty, never deduplicating on an empty key.
+- Not done here: a Spec Server note on this task (from the PLUGIN-70 security gate, L2) asks for a
+  check that the reader is among the signed recipients in Read. It is a separate defect, tracked in
+  `PLUGIN-70-FU-GUARD-WAKE-SENDERS` (7e27c713-27a5-4ae3-b14c-30af85803b48), and outside this task's brief.

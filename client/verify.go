@@ -83,8 +83,9 @@ func verifyReceivedMessageKey(ring KeyRing, ownBus string, m Message) (Rejection
 	// SIGN-9). The comparison is against ownBus from the reader's credential,
 	// not against the bus label inside m.MessageID, which the bus chooses.
 	// A replay of a message relayed from ANOTHER bus under a new local id is
-	// not caught here; deduplicating on the signed origin id is the follow-up
-	// SIGN-9-FU-ORIGIN-DEDUPE.
+	// not caught here: it verifies. Inbox deduplicates it on the signed origin
+	// id (Message.DedupeKey, SIGN-9-FU-ORIGIN-DEDUPE); a Watch or Read caller
+	// that deduplicates must key on DedupeKey too.
 	if m.CorrelationKey != "" && m.CorrelationKey != m.MessageID {
 		if originBus, _, oerr := parseSignedMessageID(m.CorrelationKey); oerr == nil {
 			home := ownBus

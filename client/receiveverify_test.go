@@ -34,8 +34,8 @@ func rehash(m Message) Message {
 //     matches), and with the OLD id as an "origin" correlation key on the
 //     READER's own bus, whatever bus label the new local id carries
 //     (security gate, SIGN-9). A replay of a message relayed from ANOTHER bus
-//     under a new local id still verifies; deduplicating on the signed origin
-//     id is a follow-up, not covered here;
+//     under a new local id still verifies; Inbox deduplicates it on the
+//     signed origin id (inbox_origindedupe_test.go, SIGN-9-FU-ORIGIN-DEDUPE);
 //   - a message from a sender with NO pinned key is QUARANTINED: not
 //     delivered, metadata in Batch.Quarantined, body on disk in the
 //     quarantine store;

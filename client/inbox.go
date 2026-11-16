@@ -73,10 +73,13 @@ import (
 //
 // # The seen-set
 //
-// inbox-seen.json records the MessageIDs Inbox has delivered, per (agent, bus),
-// bounded. A message whose id is in it is counted in Duplicates and not shown
-// again. Ids are recorded only AFTER the cursor commit succeeds, so a failed
-// commit redelivers rather than being suppressed. The one exception is
+// inbox-seen.json records, per (agent, bus) and bounded, the ids of the
+// messages Inbox has delivered: each message's local MessageID and, for a
+// RELAYED message, also its signed origin id (Message.DedupeKey). A message is
+// counted in Duplicates and not shown again when EITHER of its two ids is in
+// it. See "Deduplicating on the signed origin id" below. Ids are recorded only
+// AFTER the cursor commit succeeds, so a failed commit redelivers rather than
+// being suppressed. The one exception is
 // InboxOptions.PeekSeen: under Peek, after Deliver returned nil, it records
 // ids this call delivered with no cursor move (PLUGIN-75). The file fails OPEN like
 // cursors.json: a damaged or unreadable one is treated as empty, with a store
@@ -101,7 +104,36 @@ import (
 // marks are undone and a later call delivers them. A process that dies after
 // marking never delivers those messages again; the stale marks are removed and
 // logged by a later call. A held message whose id is already in the seen-set
-// is removed without delivery.
+// is removed without delivery, and so is one whose signed origin id is
+// (counted in Duplicates and logged).
+//
+// # Deduplicating on the signed origin id (SIGN-9-FU-ORIGIN-DEDUPE)
+//
+// A relayed message's signature covers its ORIGIN id (the correlation key,
+// canonical.go signingMessage), not the local MessageID this bus minted. A bus
+// that re-serves the same signed bytes under a fresh local MessageID therefore
+// produces a message that verifies and that a MessageID-keyed seen-set has
+// never seen. Inbox therefore treats Message.DedupeKey, the id the signature
+// actually covers, as the message's identity. The same-bus form of this replay
+// is refused by Read itself (verify.go); this covers the cross-bus form.
+//
+// A message is a duplicate when its MessageID OR its DedupeKey is in the
+// seen-set or appeared earlier in this call. Both are recorded. Checking the
+// MessageID keeps every entry written before this change effective (they are
+// all MessageIDs), so the file needs no migration and keeps format version 1;
+// an older build reading a file this build wrote finds extra ids that match
+// nothing it reads. What an old file cannot provide is the origin id of a
+// relayed message delivered before the upgrade: a re-serve of one of those
+// under a new local id is still delivered once more.
+//
+// A duplicate found by its DedupeKey alone (same signed origin, a local id not
+// seen before) is dropped quietly: counted in Duplicates and written as a store
+// warning naming both ids. It is not a rejection, the cursor moves past it as
+// for any duplicate, and nothing disconnects (invariant 10: this is client-side
+// and the bus is not a principal this client can disconnect).
+//
+// Watch does not deduplicate (delivery is at-least-once); a caller of Watch or
+// Read that deduplicates should key on Message.DedupeKey, not MessageID.
 
 // DefaultInboxLimit is the number of messages Inbox delivers when the caller
 // sets no Limit.
@@ -204,7 +236,9 @@ type InboxResult struct {
 	QuarantinePruned []QuarantinePruned `json:"quarantine_pruned"`
 
 	// Duplicates is how many messages were read and not shown because their
-	// MessageID is in the seen-set or appeared earlier in this call.
+	// MessageID or DedupeKey is in the seen-set or appeared earlier in this
+	// call. It also counts held messages removed from the quarantine without
+	// release because their DedupeKey was already delivered.
 	Duplicates int `json:"duplicates"`
 
 	// Unread is how many messages were read but not admitted. They stay unread
@@ -360,11 +394,17 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		res.Quarantined = append(res.Quarantined, b.Quarantined...)
 		res.QuarantinePruned = append(res.QuarantinePruned, b.QuarantinePruned...)
 		for j, m := range b.Messages {
-			if seen[m.MessageID] {
+			key := m.DedupeKey()
+			if seen[m.MessageID] || seen[key] {
 				res.Duplicates++
+				if !seen[m.MessageID] {
+					c.store.warnf("dropped message %s from %s as a duplicate: it carries the signed origin id %s of a message already delivered under another local id",
+						safeText(m.MessageID, 90), safeText(m.From, 90), safeText(key, 90))
+				}
 				continue
 			}
 			seen[m.MessageID] = true
+			seen[key] = true
 			visible = append(visible, m)
 			slots = append(slots, inboxSlot{page: p, raw: j})
 		}
@@ -380,7 +420,7 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 
 	var released []Message
 	if opts.ReleaseQuarantine {
-		released = c.inboxCollectRelease(cred, pages, seenBefore, limit-len(visible), &res)
+		released = c.inboxCollectRelease(cred, pages, seenBefore, seen, limit-len(visible), &res)
 	}
 
 	// Admit sees the releasable messages first, then the bus's.
@@ -447,9 +487,9 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 			return res, err
 		}
 		c.quarantineStore().releaseFinish(res.Released)
-		ids := make([]string, 0, len(res.Released))
+		ids := make([]string, 0, 2*len(res.Released))
 		for _, m := range res.Released {
-			ids = append(ids, m.MessageID)
+			ids = appendSeenIDs(ids, m)
 		}
 		// Recorded now, not after the cursor commit: these did not come from
 		// the cursor, and a copy the bus serves later must count as a
@@ -474,9 +514,9 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 	}
 
 	if len(res.Messages) > 0 {
-		ids := make([]string, 0, len(res.Messages))
+		ids := make([]string, 0, 2*len(res.Messages))
 		for _, m := range res.Messages {
-			ids = append(ids, m.MessageID)
+			ids = appendSeenIDs(ids, m)
 		}
 		if serr := c.store.recordInboxSeen(agentID, busID, ids); serr != nil {
 			// The cursor is already past these messages, so nothing is lost:
@@ -486,6 +526,34 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		}
 	}
 	return res, nil
+}
+
+// DedupeKey is the id to deduplicate m on: the id its signature covers. For a
+// RELAYED message (CorrelationKey set and different from MessageID) that is
+// the ORIGIN bus's id, CorrelationKey; otherwise it is MessageID. A bus can
+// re-serve a relayed message's signed bytes under a fresh local MessageID and
+// the copy still verifies, so a deduplicating caller keys on this, not on
+// MessageID (SIGN-9-FU-ORIGIN-DEDUPE).
+//
+// The branch is the same one signingMessage (canonical.go) uses to choose the
+// signed id, and a test asserts the two agree. It reads the bus's answer
+// (CorrelationKey) and does not re-derive it. It is meaningful for a message
+// that Read delivered, i.e. one that verified.
+func (m Message) DedupeKey() string {
+	if m.CorrelationKey != "" && m.CorrelationKey != m.MessageID {
+		return m.CorrelationKey
+	}
+	return m.MessageID
+}
+
+// appendSeenIDs appends the ids the seen-set records for m: its MessageID and,
+// when different, its DedupeKey.
+func appendSeenIDs(ids []string, m Message) []string {
+	ids = append(ids, m.MessageID)
+	if k := m.DedupeKey(); k != m.MessageID {
+		ids = append(ids, k)
+	}
+	return ids
 }
 
 // inboxReleaseCrash is a test seam for the crash-injection tests of the
@@ -498,7 +566,16 @@ var inboxReleaseCrash = func(stage string) error { return nil }
 // reports held messages of senders that now have a pinned key, and returns at
 // most room verified ones. A quarantine failure is a store warning, not an
 // error: the bus read still delivers, and the next call tries again.
-func (c *Client) inboxCollectRelease(cred Credential, pages []inboxPage, seenBefore map[string]bool, room int, res *InboxResult) []Message {
+//
+// seenBefore is the seen-set as it was before this call; seenNow also holds
+// the ids of the bus messages this call read. releaseCollect matches held
+// messages by their LOCAL id only; the signed origin id (DedupeKey) of what it
+// returns is checked here. A verified held message whose DedupeKey was already
+// delivered before this call is removed from the quarantine without delivery,
+// counted in Duplicates and logged. One whose DedupeKey was read from the bus
+// in this call, or is shared with another held message released by this call,
+// stays held: the next call's seen-set decides.
+func (c *Client) inboxCollectRelease(cred Credential, pages []inboxPage, seenBefore, seenNow map[string]bool, room int, res *InboxResult) []Message {
 	if room < 0 {
 		room = 0
 	}
@@ -526,22 +603,54 @@ func (c *Client) inboxCollectRelease(cred Credential, pages []inboxPage, seenBef
 	res.Rejected = append(res.Rejected, rs.Rejected...)
 	res.QuarantineUnreleasable = append(res.QuarantineUnreleasable, rs.Unreleasable...)
 	res.ReleasePending += rs.Pending
-	return rs.Verified
+
+	out := make([]Message, 0, len(rs.Verified))
+	var dups []Message
+	taken := map[string]bool{}
+	for _, m := range rs.Verified {
+		key := m.DedupeKey()
+		switch {
+		case seenBefore[key]:
+			dups = append(dups, m)
+		case seenNow[key] || taken[key]:
+			// Left held for a later call.
+		default:
+			taken[key] = true
+			out = append(out, m)
+		}
+	}
+	if len(dups) > 0 {
+		// Remove the held copies through the release marker, as for a
+		// delivery, but deliver nothing: their signed origin id was delivered
+		// already. If the mark fails they stay held and the next call retries.
+		q := c.quarantineStore()
+		if merr := q.releaseMark(dups); merr != nil {
+			c.store.warnf("could not remove %d held duplicate message(s) from the quarantine (%v); they stay held and are not delivered", len(dups), merr)
+		} else {
+			q.releaseFinish(dups)
+			for _, m := range dups {
+				res.Duplicates++
+				c.store.warnf("removed held message %s from %s without delivering it: its signed origin id %s was already delivered under another local id",
+					safeText(m.MessageID, 90), safeText(m.From, 90), safeText(m.DedupeKey(), 90))
+			}
+		}
+	}
+	return out
 }
 
 // inboxRecordPeekSeen records the ids in want that name one of res.Messages.
 // An id the caller returns that was not delivered by this call is ignored, so
 // a caller cannot suppress a message it never showed.
 func (c *Client) inboxRecordPeekSeen(agentID, busID string, res InboxResult, want []string) {
-	delivered := make(map[string]bool, len(res.Messages))
-	for _, m := range res.Messages {
-		delivered[m.MessageID] = true
+	delivered := make(map[string]*Message, len(res.Messages))
+	for i := range res.Messages {
+		delivered[res.Messages[i].MessageID] = &res.Messages[i]
 	}
-	ids := make([]string, 0, len(want))
+	ids := make([]string, 0, 2*len(want))
 	for _, id := range want {
-		if delivered[id] {
-			ids = append(ids, id)
-			delivered[id] = false
+		if m := delivered[id]; m != nil {
+			ids = appendSeenIDs(ids, *m)
+			delivered[id] = nil
 		}
 	}
 	if len(ids) == 0 {

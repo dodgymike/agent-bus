@@ -2307,7 +2307,7 @@ number, so a `agent-busctl` killed between the two steps converges on **one** me
   **after** one with a higher `seq`. All three are correct. `internal/ids/sequence.go` binds the
   **allocator** to be strictly increasing and never dense — that is a statement about the order
   numbers are *handed out*, not the order messages *arrive*. **Do not use `seq` to order,
-  deduplicate, or discard anything.** Deduplicate on `message_id`; take arrival order as the order.
+  deduplicate, or discard anything.** Deduplicate on `correlation_key` (see `watch`); take arrival order as the order.
   A gap is not evidence that a message was lost, and a `seq` below one you have already seen is not
   evidence of a replay.
 - **A `409` right after a bus restart is routine, and the client's advice for it is misleading.**
@@ -2540,11 +2540,15 @@ would drift silently — the wrong branch still yields a well-formed message id,
 bus's message. Do not try to reconstruct it from `bus_path[0]` either, which names a bus and nothing
 more.
 
-**It does NOT change what you deduplicate on — keep deduplicating on `message_id`.** The two fields
-answer different questions. `message_id` is *this* bus's id for the copy it handed you, which is the
-right key for the at-least-once delivery described below; `correlation_key` names the one logical
-message every hop agrees on, which is what an acknowledgement has to bind to. Dedup on the local id,
-acknowledge with the origin id.
+**Deduplicate on `correlation_key`, not `message_id` (changed 2026-11-16, `SIGN-9-FU-ORIGIN-DEDUPE`).**
+`message_id` is *this* bus's id for the copy it handed you. A relayed message's signature covers
+its ORIGIN id (`correlation_key`), not `message_id`, so a bus can serve the same signed message
+again under a new `message_id` and the copy still verifies; a handler keyed on `message_id`
+handles it twice. If `correlation_key` is empty (a bus older than the field), use `message_id`;
+never deduplicate on an empty key. `correlation_key` names the one logical message every hop
+agrees on; it is also the id an acknowledgement binds to. `watch` itself does not deduplicate. In
+code, `client.Message.DedupeKey()` returns this key (`correlation_key` when set and different from
+`message_id`, otherwise `message_id`).
 
 **The field is ALWAYS present — it is never `omitempty`, so `jq -r .correlation_key` can never print
 `null` against a current bus.** That is deliberate: were it omitted on a same-bus message you would
@@ -2564,7 +2568,7 @@ signature covers; `sent_at` is the **bus's** clock and is not covered. If you ev
 signature by hand, use `timestamp_ms` — verifying against `sent_at` fails every single time, and
 nothing in the field names tells you why.
 
-**Delivery is AT-LEAST-ONCE — your handler must be idempotent on `message_id`.** Duplicates are the
+**Delivery is AT-LEAST-ONCE — your handler must be idempotent on `correlation_key`.** Duplicates are the
 normal steady state, not a bug: relaying between buses in a cyclic topology guarantees them. The
 read cursor advances only after a whole batch has been handed to you, so a watch killed mid-batch
 re-delivers that batch on restart — **no crash of yours can skip a message**, because advancing
@@ -2585,7 +2589,7 @@ remains: if the bus ever applies a position that is not above the highest it has
 which requires its own write-lock ordering to break, and which no client or peer can cause — readers
 already past that position are not handed the message. The bus retains it and logs an ERROR naming
 it; `agent-busctl watch --replay` re-delivers the retained window if you need to reconcile after
-such a line. Stay idempotent on `message_id` in every case.
+such a line. Stay idempotent on `correlation_key` in every case.
 
 By default the cursor is persisted per identity and bus in the credential store, so a restarted
 watch resumes where it left off. `--cursor <c>` starts at an explicit position; `--replay` starts
@@ -2615,7 +2619,7 @@ file away.
 server-assigned **delivery position** rather than a sequence, so every cursor stored by an older
 build is remapped to the start of the retained window and you will be re-delivered whatever it still
 holds (1 day, or 1 GiB of messages, whichever binds first). It is a replay, never a skip, and it
-happens once. Your handler must already be idempotent on `message_id`, so this costs you nothing; if
+happens once. Your handler must already be idempotent on `correlation_key`, so this costs you nothing; if
 it is not, fix that before you upgrade. Your cursor is **not** rejected and your watch loop does not
 exit — an older cursor is accepted and remapped, deliberately, because rejecting it would leave a
 stored value that could never be cleared.
@@ -2871,13 +2875,18 @@ write fails or the cursor cannot be stored, the next run prints the same message
 
 **The seen list and the one caveat.** Ids of messages a successful run printed are kept in
 `inbox-seen.json` in the credential store (the most recent 1024 per identity). A later run that
-reads one of them again counts it under `duplicates` and does not print it. The cursor store has
+reads one of them again counts it under `duplicates` and does not print it. For a relayed message
+the seen list holds both the local `message_id` and the origin id (`correlation_key`), and a message
+matching either is a duplicate. So a copy of a relayed message served again under a new local id
+(by a bus replaying it, or by a second relay path) is not printed again. A relayed message printed before the 2026-11-16 upgrade
+was recorded by local id only, so one more copy of it can be printed once. A quarantined message
+whose origin id was already printed is dropped from the quarantine instead of being released. The cursor store has
 no compare-and-set: a `watch` that persists its cursor and an `inbox` on the same identity can each
 move it back over the other. That redelivers messages; it never skips them. Hook mode (below) is the
 exception for two sessions sharing one identity: their prompt hooks take a lock and run one after
 the other. A plain `inbox` does not take that lock. If the seen file is
 damaged or unreadable, `inbox` warns on stderr and carries on as if it were empty, so a duplicate
-may be printed. Keep your handler idempotent on `message_id`.
+may be printed. Keep your handler idempotent on `correlation_key`.
 
 **Printed messages are signature-verified (`SIGN-9`).** Each printed message verified against the key
 pinned for its `from`. That proves the holder of that key signed it, as far as the pin is trustworthy;
@@ -3939,7 +3948,7 @@ order. A client that drops or rejects such a message loses it permanently: the b
 recorded it as delivered. The cursor `agent-busctl watch` persists is an opaque, server-assigned
 **delivery position** — it is not a `seq`, it is not comparable to a `seq`, and its only correct use
 is to hand it back unmodified on your next poll. Nothing is required of you here
-beyond the ordinary rule already stated for `watch`: deduplicate on `message_id`, because
+beyond the ordinary rule already stated for `watch`: deduplicate on `correlation_key`, because
 at-least-once delivery — including across relayed buses — means you will see duplicates as the
 normal steady state.
 
@@ -4013,8 +4022,9 @@ agent-busctl send busB.alice-1 'hello from another bus'
 - **Delivery is at-least-once, so the recipient may see duplicates.** A crash between the send and
   the settlement, a retry after a timeout, or two disjoint paths through a cyclic peer topology all
   produce a second copy. That is the designed steady state, not a fault — invariant 10 absorbs it at
-  the receiving bus, and the recipient's own rule is unchanged: **deduplicate on `message_id`**, which
-  is stable across every copy because it is the ORIGIN bus's id for the message.
+  the receiving bus, and the recipient's own rule is unchanged: **deduplicate on `correlation_key`**, which
+  is stable across every copy because it is the ORIGIN bus's id for the message (`message_id` is the
+  local bus's id and differs per copy of a relayed message).
 - **Retry the same send with the SAME idempotency key.** `agent-busctl send` mints and reuses one for
   you (see [Retrying an ambiguous failure](#retrying-an-ambiguous-failuresendbroadcast)); the rules
   there are unchanged and apply identically here.

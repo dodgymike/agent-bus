@@ -12900,3 +12900,59 @@ command, which `Bash(agent-busctl inbox --wake-read)` matches exactly. No broad 
 
 Stored proof: `go test -race -count=1 -run "^TestWakeLineSelectsWakingStore$" ./cmd/agent-busctl`. It
 passes on HEAD because (b) changes no code; RED was observed against the two mutations above.
+
+## 2026-11-16 — SIGN-9-FU-ORIGIN-DEDUPE: inbox deduplicates relayed messages on the signed origin id (feature-runner)
+
+- **Problem.** A relayed message's signature covers the ORIGIN id (the correlation key,
+  `client/canonical.go` `signingMessage`), not the local `message_id` the reading bus minted. A
+  malicious bus can re-serve the same signed bytes under a fresh local `message_id`; the copy
+  verifies, and the inbox seen-set (keyed on `message_id`) had never seen it, so it was delivered
+  again. The same-bus form is refused by Read (`client/verify.go`, SIGN-9). Found by the SIGN-9
+  security gate (MEDIUM).
+- **Decision.** `Message.DedupeKey()` (exported, `client/inbox.go`) returns the id the signature
+  covers: `correlation_key` when it is set and differs from `message_id` (relayed), otherwise
+  `message_id`. The branch is the one `signingMessage` uses; a test asserts the two agree
+  (`TestOriginDedupeKeyMatchesSignedID`). Inbox treats a message as a duplicate when its
+  `message_id` OR its `DedupeKey` is in the seen-set or appeared earlier in the same call, and
+  records BOTH for every delivered message (normal reads, `PeekSeen`, released messages).
+- **Migration: none needed; format version stays 1.** Every existing entry is a `message_id`, and
+  `message_id` is still checked, so every entry written before this change keeps suppressing what
+  it named. An older build reading a file this build wrote sees extra ids (origin ids, on another
+  bus) that match no local id; it ignores nothing and breaks nothing. What an old file cannot supply
+  is the origin id of a relayed message delivered before the upgrade: a re-serve of one of those
+  under a new local id is delivered once more. That window is closed only by data the old file
+  never held; it is accepted.
+- **Bound unchanged.** 1024 ids per (agent, bus), 64 records, 256 bytes per id. A relayed message
+  now uses two ids, so in the worst case (all traffic relayed) the set covers the last 512
+  messages rather than 1024 — still 2 × `MaxInboxLimit`. Not raised, so the documented "1024 per
+  identity" stays true.
+- **Duplicates are dropped quietly.** Counted in `duplicates`, cursor moves past them as for any
+  duplicate, and a store warning names the local id, the sender and the origin id when the match
+  was on the origin id alone (an honest redelivery under the same local id stays silent, as
+  before). Not a rejection. Nothing disconnects (invariant 10): this is client-side and the
+  connection's other party is the bus, not a principal this client can disconnect.
+- **Released messages (PLUGIN-58).** `releaseCollect` (`client/quarantine.go`, not changed) still
+  matches held copies by local id. `inboxCollectRelease` then checks each verified held copy's
+  `DedupeKey`: already delivered before this call → removed from the quarantine through
+  `releaseMark`/`releaseFinish` without delivery, counted in `duplicates`, logged; read from the
+  bus in this call, or shared with another held copy released in this call → left held, the next
+  call's seen-set decides. So two held copies of one origin release once.
+- **Watch.** Watch does not deduplicate (at-least-once). Its doc and `AGENT_PROTOCOL.md` now say a
+  deduplicating caller keys on `DedupeKey()` / `correlation_key`, not `message_id`.
+- **Considered and NOT implemented: refuse a relayed message whose `bus_path` has one hop.** The
+  signature does not cover `bus_path` (PROTOCOL.md §8 field list), so a bus re-serving a relayed
+  message sets `bus_path` to whatever passes the check; the rule would stop no attacker. Against an
+  honest bus it adds only a new way to refuse a valid message (a bus that omits or truncates
+  `bus_path`). It is not a security control, so it is not added. The defence is the dedupe on the
+  signed id.
+- **Residual.** A bus can still WITHHOLD messages (it always could) and can suppress a message by
+  serving another under a colliding id; both are drops, which a bus can do anyway. Dedupe is
+  bounded, so a re-serve after the origin id has aged out of the 1024-id window is delivered again.
+  The seen-set is written AFTER `Deliver` returns (and, for bus reads, after the cursor commit) and
+  fails open: a crash or write failure between delivery and the record leaves the origin id
+  unrecorded, and the bus can then re-serve that message once more under a fresh local id. This
+  ordering predates this change (it keeps delivery at-least-once) and is not changed here
+  (security gate, LOW). The TUI (`cmd/agent-bus-tui/participant.go`) deduplicates `Watch` output
+  on `message_id`; moving it to `DedupeKey()` is a follow-up outside this task's files.
+- **Invariants read.** 1, 2, 9 (no crypto added), 10. No route, wire, record-type or exit-code
+  change; nothing reserved.

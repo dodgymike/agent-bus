@@ -168,6 +168,13 @@ type WatchStats struct {
 // Session refresh and re-authentication are invisible: every poll goes through
 // authorizedRequest, which refreshes an expiring session and re-handshakes once
 // after a bus restart. Nothing here re-implements it.
+//
+// Watch does NOT deduplicate: delivery is at-least-once and handle may see a
+// message again. A handler that deduplicates must key on m.DedupeKey(), not on
+// m.MessageID. For a relayed message the signature covers the ORIGIN id, so a
+// bus can re-serve the same signed bytes under a fresh local MessageID and the
+// copy verifies; DedupeKey is the id the signature covers
+// (SIGN-9-FU-ORIGIN-DEDUPE; Inbox applies the same rule to its seen-set).
 func (c *Client) Watch(ctx context.Context, opts WatchOptions, handle func(Message) error) (WatchStats, error) {
 	const op = "watch"
 
