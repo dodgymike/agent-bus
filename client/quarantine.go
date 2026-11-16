@@ -271,16 +271,23 @@ type QuarantineStore struct {
 	// now is the clock. Tests replace it.
 	now func() time.Time
 
-	// warnMu guards warned and warnCount.
+	// warnMu guards warned, warnCount, notAddrWarned and notAddrCount.
 	warnMu    sync.Mutex
 	warned    map[string]bool
 	warnCount int
+
+	// notAddrWarned and notAddrCount are warnNotAddressed's own dedupe set
+	// and counter. They are separate from warned and warnCount so a flood of
+	// misaddressed messages cannot use up the quarantine's warning budget
+	// (SIGN-9-FU-READ-RECIPIENT-WARN-CAP).
+	notAddrWarned map[string]bool
+	notAddrCount  int
 }
 
 // Quarantine returns the quarantine store inside s with the given bounds.
 // It creates nothing until the first Put.
 func (s *Store) Quarantine(lim QuarantineLimits) *QuarantineStore {
-	return &QuarantineStore{s: s, lim: lim.withDefaults(), now: time.Now, warned: map[string]bool{}}
+	return &QuarantineStore{s: s, lim: lim.withDefaults(), now: time.Now, warned: map[string]bool{}, notAddrWarned: map[string]bool{}}
 }
 
 // Limits returns the effective bounds, with defaults applied.
@@ -308,6 +315,40 @@ func (q *QuarantineStore) warn(key, format string, args ...interface{}) {
 		q.s.warnf("quarantine: "+format, args...)
 	case q.warnCount == quarantineMaxWarnings:
 		q.s.warnf("quarantine: further quarantine warnings from this store are suppressed; pruned ids are still returned by Put and Prune")
+	}
+}
+
+// notAddressedMaxWarnings caps the not_addressed_to_reader warnings one
+// QuarantineStore appends to Store.Warnings: notAddressedMaxWarnings-1 message
+// lines, then one suppression line. This budget is separate from
+// quarantineMaxWarnings (SIGN-9-FU-READ-RECIPIENT-WARN-CAP).
+const notAddressedMaxWarnings = 256
+
+// warnNotAddressed appends a not_addressed_to_reader warning to
+// Store.Warnings. It uses its own counter and dedupe set, not warn's, so a bus
+// that sends many misaddressed messages cannot suppress later quarantine
+// warnings. msgID deduplicates: a message id already reported is not reported
+// or counted again; an empty msgID always reports. After
+// notAddressedMaxWarnings it records one suppression line and stops. The
+// caller still lists every such message in Batch.Rejected.
+func (q *QuarantineStore) warnNotAddressed(msgID, format string, args ...interface{}) {
+	q.warnMu.Lock()
+	defer q.warnMu.Unlock()
+	if q.notAddrCount >= notAddressedMaxWarnings {
+		return
+	}
+	if msgID != "" {
+		if q.notAddrWarned[msgID] {
+			return
+		}
+		q.notAddrWarned[msgID] = true
+	}
+	q.notAddrCount++
+	switch {
+	case q.notAddrCount < notAddressedMaxWarnings:
+		q.s.warnf("quarantine: "+format, args...)
+	case q.notAddrCount == notAddressedMaxWarnings:
+		q.s.warnf("quarantine: further not_addressed_to_reader warnings from this store are suppressed; each such message is still reported in Batch.Rejected (reason not_addressed_to_reader)")
 	}
 }
 

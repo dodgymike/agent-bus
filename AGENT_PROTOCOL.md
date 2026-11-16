@@ -2472,7 +2472,10 @@ as message records. The rest are reported, with no body:
   pinned sender's message that fails verification keeps its own reason (for example `key_changed`).
   A broadcast (empty `To`) is not caught here. The body is discarded, the cursor moves and nothing
   disconnects. Nothing to pin: report it to the bus operator. A store warning names the message,
-  sender and reader.
+  sender and reader. (`SIGN-9-FU-READ-RECIPIENT-WARN-CAP`, 2026-11-16) These warnings are logged
+  once per message id and at most 255 per client, then one line says further ones are suppressed;
+  every such message is still listed under `rejected`. They have their own limit, so they never
+  suppress quarantine warnings.
 - **quarantined**: the sender has no pinned key. The body is held in `<store>/quarantine/<sender>/
   <message-id>.json`, not printed. The notice's `fingerprint` is the key the bus attests for the
   sender (from a key bundle verified under the invite's bus signing key). It is bus-asserted and

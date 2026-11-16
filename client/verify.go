@@ -242,10 +242,12 @@ func (c *Client) rejectNotAddressed(b *Batch, m Message, self string, verified b
 			". The body was discarded; report it to the bus operator", maxRejectionDetail),
 	})
 	if c.store != nil {
-		// The quarantine's warning channel is used for its cap
-		// (quarantineMaxWarnings): a bus can send many of these. Nothing
-		// is held, and the text says so.
-		c.quarantineStore().warn("", "NOT HELD: message %s from %s is not addressed to this reader %s (recipients %s; signature verified: %t); rejected as not_addressed_to_reader and the body was discarded",
+		// A bus can send many of these, so the warning is deduplicated by
+		// message id and capped on its own budget, separate from the
+		// quarantine's warnings (warnNotAddressed,
+		// SIGN-9-FU-READ-RECIPIENT-WARN-CAP). Nothing is held, and the
+		// text says so.
+		c.quarantineStore().warnNotAddressed(m.MessageID, "NOT HELD: message %s from %s is not addressed to this reader %s (recipients %s; signature verified: %t); rejected as not_addressed_to_reader and the body was discarded",
 			safeText(m.MessageID, 60), safeText(m.From, 60), safeText(reader, 80), to, verified)
 	}
 }

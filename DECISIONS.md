@@ -13437,3 +13437,35 @@ guard to require the verb directly after `wake-senders` and remove its accepted-
 - **Proof.** `TestLogRepairPredicateTempBounded` runs the last 300 offsets of the same loop (shared function
   `sweepEveryLossyTruncation`) with `TMPDIR` set to a private dir, samples its size, asserts peak
   under 4 MB over the last 300 offsets and nothing left after. Test-only change; no production code touched.
+
+## 2026-11-16 — SIGN-9-FU-READ-RECIPIENT-WARN-CAP: misaddressed-message warnings get their own capped, deduplicated budget (feature-runner)
+
+Task `dae26e40-5985-4eba-9ef7-c63839eb0c84`, from the SIGN-9-FU-READ-RECIPIENT security gate (LOW).
+Invariants read in full: 2, 6, 9, 10.
+
+- **Problem.** `rejectNotAddressed` (`client/verify.go`) called `QuarantineStore.warn("")`. That shares
+  the 256-warning cap of one `QuarantineStore` and has no dedupe key, so 255 misaddressed messages used
+  up the budget and later quarantine warnings (conflict, prune, symlink, release) were suppressed for
+  the client's lifetime.
+- **Decision: both options from the task — a separate counter AND a dedupe key.** New
+  `QuarantineStore.warnNotAddressed(msgID, ...)` in `client/quarantine.go` with its own set
+  (`notAddrWarned`) and counter (`notAddrCount`) under the existing `warnMu`, cap
+  `notAddressedMaxWarnings = 256`: 255 message lines, then one summary line ("further
+  not_addressed_to_reader warnings from this store are suppressed; each such message is still reported
+  in Batch.Rejected"). `warn` and `quarantineMaxWarnings` are unchanged, so the quarantine's 256 are
+  never spent on misaddressed messages. Only a separate counter prevents starvation; the dedupe key
+  alone would not, because a bus can mint any number of distinct ids.
+- **Dedupe is by message id only.** The same id served again (in one batch or a later Read) is not
+  logged or counted again. It is still appended to `Batch.Rejected` every time it is served. A bus
+  that re-sends an id with a different sender gets no second warning line; `Batch.Rejected` still
+  carries it. The dedupe set is bounded by the cap: after 256 entries the function returns before
+  touching it. An empty id always reports (`validateBatch` refuses empty ids, so this does not occur).
+- **Worst case Store.Warnings growth** per `QuarantineStore` is now 256 + 256 lines, up from 256.
+- **Unchanged.** Warning text for each message, `Batch.Rejected`, cursor, no disconnect (invariant 10),
+  no flag, exit code, route, wire or on-disk change; nothing reserved. No crypto (invariant 9).
+- **Proof.** `TestMisaddressedWarningsDoNotExhaustQuarantineWarnCap` (`client/readrecipient_warncap_test.go`):
+  10 misaddressed messages with an in-batch repeat, the same 10 again (both below the cap, so the
+  dedupe is what is tested), then 300, then a quarantine conflict. RED before the fix (the conflict
+  warning was suppressed), RED with the dedupe block disabled (11 lines, bus-x-5 twice; reviewer
+  finding: the first version of the test served its repeats only after the cap and passed without
+  dedupe), PASS after.

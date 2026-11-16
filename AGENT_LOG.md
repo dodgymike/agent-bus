@@ -11472,3 +11472,24 @@ Nothing skipped: reviewer and security run.
   a possible guard file and security (opus) ran on it; reviewer (opus) ran and its findings (comment
   figures, peak>0 assert, security gate) were fixed. DECISIONS.md, AGENT_LOG.md, PITFALLS.md are not
   control plane.
+
+## 2026-11-16 — SIGN-9-FU-READ-RECIPIENT-WARN-CAP (feature-runner)
+Task `dae26e40-5985-4eba-9ef7-c63839eb0c84`. Invariants read: 2, 6, 9, 10.
+Files changed: `client/quarantine.go`, `client/verify.go`, `client/readrecipient_warncap_test.go` (new),
+`AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`.
+Design: `not_addressed_to_reader` warnings (`rejectNotAddressed` in `client/verify.go`) go through the new
+`QuarantineStore.warnNotAddressed`. They are deduplicated by message id and have their own counter. The cap is
+256: 255 message lines plus one suppression line ("quarantine: further not_addressed_to_reader warnings from
+this store are suppressed; each such message is still reported in Batch.Rejected (reason
+not_addressed_to_reader)"). This budget is separate from the 256 quarantine warnings. `Batch.Rejected` still
+lists every copy. No flag, exit code, route, wire or on-disk change.
+Proof: RED before the fix (proof-check verdict=FAIL); RED with the dedupe disabled; PASS after
+("proof-check: PASS — 1 test(s) ran (1 top-level), 1 passed, 0 skipped.").
+Suite, working tree @ 77c789d: `go test -race -timeout 45m ./client` ok 127.905s;
+`go test -race -run "Inbox|Receive|NotAddressed|Quarantine" ./cmd/agent-busctl` ok 23.347s.
+Gates: reviewer CHANGES-REQUIRED (repeats were served only after the cap, so dedupe was untested); test fixed;
+reviewer PASS on re-verify. Security PASS. INFO: the same id from a different sender gets one warning line;
+`Batch.Rejected` still has it. LOW, pre-existing: the prune `warn("")` in `client/quarantine.go` and
+`key_changed` warnings keyed on the bus-attested fingerprint can still exhaust the shared quarantine cap, and
+`AttestedFingerprint` is not passed through `safeText`. Follow-up proposed.
+Nothing skipped in the chain.
