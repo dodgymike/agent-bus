@@ -12264,3 +12264,59 @@ AGENT_PROTOCOL.md now tells users to remove the old `agent-busctl inbox` allow r
 security LOW 4: when the 64-message window held only other senders' messages and the bus has more,
 the exit-8 message says more are waiting instead of "no new messages". The missing `--project-scope`
 in the wake line is filed as `PLUGIN-75-FU-PROJECT-SCOPE`.
+
+## 2026-11-16 — PLUGIN-71: the plugin monitor names no project path
+
+Task `89db2a42-36b0-4ea2-a03d-8ba71b659256`. Supersedes the "Known limitation: the monitor command is
+shell text" bullet of the PLUGIN-23 section for the project path.
+
+The monitor command is now
+`"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" watch --signal --project-scope .`. The CLI resolves `.`
+against its working directory (`filepath.Abs`, then `filepath.EvalSymlinks`, as for any
+`--project-scope`). No flag was added.
+
+Why. A monitor `command` is always shell text. Claude Code substitutes `${CLAUDE_PROJECT_DIR}` into it
+before the shell parses it, and double quotes do not stop `$(...)` or backticks, so a project
+directory whose path contains `$(cmd)` ran `cmd` as the user when the monitor started.
+`tests/plugin/monitor_test.go` (`TestMonitorProjectPathNotShellParsed`) showed both markers created
+with the old command (RED, 2026-11-16) and none with the new one.
+
+Facts the design rests on:
+- Monitors have exactly four strict fields (`name`, `command`, `description`, `when`); no `args`,
+  `env` or `cwd` field. `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` are "Not
+  exported" to monitor processes. A monitor runs "in the session's current working directory".
+  `when: always` (the default) starts it at session start and on plugin reload. Source:
+  code.claude.com/docs/en/plugins/manifest-reference.md and components.md, read 2026-11-16 by the
+  claude-code-guide agent.
+- Observed on Claude Code 2.1.325, 2026-11-16: `claude -p` launched in a subdirectory of a git
+  repository (`<worktree>/cmd`) ran a SessionStart hook with `CLAUDE_PROJECT_DIR` equal to that
+  subdirectory and `pwd -P` equal to the same path. So `CLAUDE_PROJECT_DIR` is the launch directory,
+  not the git root, and at session start the session cwd equals it.
+
+Candidates:
+- (a) cwd, chosen. No project text reaches the shell. Scope is correct whenever the monitor starts
+  at session start. It is wrong when Claude Code restarts the monitor on plugin reload after the
+  session changed directory (Bash `cd`, entering a worktree): the monitor then uses the store of the
+  new directory. Usually that store has no enrolment and the monitor exits with an error on stderr
+  and wakes nothing. If that directory has its own enrolled store, the monitor wakes for that store
+  while the hooks read the original one; the wakes stay inside that store's allowlist and budget.
+  This is a scope error, not code execution, and is documented in AGENT_PROTOCOL.md with the remedy
+  (restart the session in the project directory). `TestWatchSignalMonitorManifest` refuses a `when`
+  other than absent or `always`, since `on-skill-invoke:` would start the monitor after a `cd`.
+- (b) environment or args. Rejected: the docs say monitors get no plugin variables and have no args or
+  env field. Docs also say `${ENV_VAR}` from the environment is substituted in `command`, which is the
+  same text substitution and the same hazard.
+- (c) a POSIX sh wrapper that finds the root. Rejected: the wrapper has the same inputs as the CLI
+  (cwd, no `CLAUDE_PROJECT_DIR`), so it can only reproduce (a) in shell. Walking up to a git root
+  would pick a different store from the hooks, which pass the launch directory.
+- Passing the path in a quoted heredoc was rejected: it needs a stdin read (forbidden by the no-prompt
+  guard) and a directory name can contain a newline and the delimiter.
+
+`${CLAUDE_PLUGIN_ROOT}` is still substituted. It is the plugin's install path: the cache directory
+Claude Code builds from the marketplace and plugin names, or the `--plugin-dir` the user typed. The
+project being opened does not choose it. A marketplace that controls those names already controls the
+code the plugin runs, so the substitution gives it nothing new. A user home directory containing
+`$(...)` would affect it; that is the user's own path. There is no form of the command without it,
+because the monitor's cwd is the session cwd, not the plugin root.
+
+Invariants read: 3, 7.

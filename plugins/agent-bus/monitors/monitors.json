@@ -1,7 +1,7 @@
 [
   {
     "name": "agent-bus-wake",
-    "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl\" watch --signal --project-scope \"${CLAUDE_PROJECT_DIR}\"",
+    "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl\" watch --signal --project-scope .",
     "description": "agent-bus: wakes the session when an allowlisted sender writes (count and sender ids only)"
   }
 ]

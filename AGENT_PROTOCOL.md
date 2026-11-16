@@ -2595,15 +2595,28 @@ did not wake.
 
 The plugin runs it from `plugins/agent-bus/monitors/monitors.json` (auto-discovered, top-level array,
 one entry named `agent-bus-wake`). Its command is
-`"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" watch --signal --project-scope "${CLAUDE_PROJECT_DIR}"`. The
-variables are substituted inline because monitors receive no plugin environment variables.
+`"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" watch --signal --project-scope .` (PLUGIN-71, 2026-11-16).
 
-**Limitation: the monitor command is shell text.** A plugin monitor `command` is always a shell-form
-string; monitors have no `args` (exec) form, unlike hooks. `${CLAUDE_PROJECT_DIR}` and
-`${CLAUDE_PLUGIN_ROOT}` are substituted into that text before the shell parses it, and the double
-quotes only keep a path with spaces as one word. A project path or plugin path containing `"`, `$` or
-a backtick is interpreted by the shell, and can run commands with the user's permissions. Do not
-open a project at such a path with the plugin enabled. Follow-up: PLUGIN-71 (`89db2a42-36b0-4ea2-a03d-8ba71b659256`).
+**The monitor command names no project path.** A plugin monitor `command` is always a shell-form
+string; monitors have no `args` (exec) form, unlike hooks, and receive no plugin environment
+variables. Any `${...}` value is substituted into the text before the shell parses it, and double
+quotes do not stop `$(...)` or backticks. If the command contained `${CLAUDE_PROJECT_DIR}`, opening a
+project whose path contains `$(cmd)` would run `cmd` as the user. So the monitor passes
+`--project-scope .`: the CLI resolves its own working directory (absolute, symlinks resolved), and
+no path text reaches the shell. Claude Code starts a monitor in the session's working directory. With
+the entry's default `when` (start at session start), that directory equals `CLAUDE_PROJECT_DIR`, the
+directory the hooks pass, so the monitor and the hooks use the same store. Observed on Claude Code
+2.1.325: launched in a subdirectory of a git repository, `CLAUDE_PROJECT_DIR` is that subdirectory,
+not the repository root.
+
+Known gap: Claude Code also restarts monitors on plugin reload, in the session's CURRENT working
+directory. If the session has changed directory (a Bash `cd`, or entering a worktree) before a
+reload, the monitor resolves a different store than the hooks. Then the monitor watches an identity
+that is usually not enrolled (it exits with the error on stderr and wakes nothing), or, if that
+directory has its own enrolled store, it wakes for that store's messages while the hooks read the
+original store. Remedy: restart the session in the project directory. `${CLAUDE_PLUGIN_ROOT}` is
+still substituted; it is the plugin's install path, chosen by the plugin install, not by the project
+being opened.
 
 Limits of the wake:
 - Monitors do not run under `claude -p`, so a headless session gets no wake.

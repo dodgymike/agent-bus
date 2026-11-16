@@ -340,7 +340,12 @@ func TestWatchSignalProjectScope(t *testing.T) {
 
 // TestWatchSignalMonitorManifest pins the plugin monitor that runs
 // `watch --signal`. Monitor entries are strict (name, command, description,
-// when); monitors get no plugin env, so both paths are substituted inline.
+// when). The command is shell text with `${...}` substituted before the shell
+// parses it, so it names no project path (PLUGIN-71): `--project-scope .`
+// resolves the monitor's working directory, which is the session cwd. At
+// session start that equals CLAUDE_PROJECT_DIR, so `when` must stay absent or
+// "always"; "on-skill-invoke:..." would start the monitor after a `cd`.
+// ${CLAUDE_PLUGIN_ROOT} is the only variable the command may use.
 func TestWatchSignalMonitorManifest(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "plugins", "agent-bus", "monitors", "monitors.json"))
 	if err != nil {
@@ -359,9 +364,19 @@ func TestWatchSignalMonitorManifest(t *testing.T) {
 			t.Fatalf("monitor entry has key %q; the schema allows name, command, description, when", k)
 		}
 	}
-	const wantCmd = `"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" watch --signal --project-scope "${CLAUDE_PROJECT_DIR}"`
-	if got, _ := entries[0]["command"].(string); got != wantCmd {
+	const wantCmd = `"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" watch --signal --project-scope .`
+	got, _ := entries[0]["command"].(string)
+	if got != wantCmd {
 		t.Fatalf("command = %q, want %q", got, wantCmd)
+	}
+	// No variable other than ${CLAUDE_PLUGIN_ROOT} may reach the shell text:
+	// a substituted project path holding $(...) or a backtick runs as a
+	// command (PLUGIN-71).
+	if rest := strings.ReplaceAll(got, "${CLAUDE_PLUGIN_ROOT}", ""); strings.ContainsAny(rest, "$`") {
+		t.Fatalf("command %q substitutes something other than ${CLAUDE_PLUGIN_ROOT}", got)
+	}
+	if w, ok := entries[0]["when"]; ok && w != "always" {
+		t.Fatalf("when = %v; the cwd-derived scope needs the monitor to start at session start (absent or \"always\")", w)
 	}
 	if n, _ := entries[0]["name"].(string); n == "" {
 		t.Fatalf("monitor entry has no name")
