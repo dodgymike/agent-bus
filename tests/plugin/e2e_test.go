@@ -677,14 +677,20 @@ func TestPluginE2EPinMismatch(t *testing.T) {
 // Case 10. Two Claude Code sessions in one project share one identity, one
 // cursor and one seen list. The session claim is not wired into hook mode
 // (DECISIONS.md, PLUGIN-28), and the hook reads no stdin, so it cannot tell
-// the sessions apart.
+// the sessions apart. Hook mode instead holds the store's inbox delivery lock
+// across the read, the output and the cursor and seen-list saves
+// (PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS).
 //
-// What this records:
+// What this asserts:
 //   - sequential prompts: a message goes to whichever session prompts first,
 //     and the other session never sees it;
-//   - concurrent prompts: every message is delivered to at least one session.
-//     A message may be delivered to both, because the cursor store has no
-//     compare-and-set; the count is logged, not asserted.
+//   - concurrent prompts: every message is delivered to exactly one session.
+//     A run that loses the lock delivers nothing; a later prompt delivers
+//     what it left;
+//   - a lock held for the whole wait: no output, exit 0, no failure streak,
+//     and the next prompt delivers the message;
+//   - a lock with a future mtime (never stale): reported as a failure, not
+//     hidden as contention.
 func TestPluginE2ETwoSessionsOneIdentity(t *testing.T) {
 	h := newHookHarness(t, 2)
 	recv := h.enrolProject("e2e-recv")
@@ -781,11 +787,61 @@ func TestPluginE2ETwoSessionsOneIdentity(t *testing.T) {
 			}
 			if seen[m] > 1 {
 				dups++
+				t.Errorf("round %d: message %s was delivered %d times (A %v, B %v); want exactly one session", round, m, seen[m], got[0].IDs, got[1].IDs)
 			}
 		}
 		t.Logf("round %d: session A %v, session B %v", round, got[0].IDs, got[1].IDs)
 	}
 	t.Logf("concurrent: %d of %d messages were delivered to both sessions", dups, 2*rounds)
+
+	// Lock held by another session for the whole wait: deliver nothing, move
+	// nothing, exit 0, no systemMessage, no failure streak. The next prompt
+	// delivers the message.
+	dir := storeDir(t, h, recv)
+	lock := filepath.Join(dir, "inbox-deliver.lock")
+	held := h.send(sender, recv, "sent while another session holds the lock")
+	if err := os.WriteFile(lock, []byte("1 0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rl, err := runRaw("session-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rl.Stdout != "" || !strings.Contains(rl.Stderr, "another session is delivering") {
+		t.Fatalf("lock held: want no stdout and the busy note on stderr, got stdout %q stderr %q", rl.Stdout, rl.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "inbox-hook-failing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("lock held: the failure streak marker must not be created (stat err %v)", err)
+	}
+
+	// A lock with a future mtime is never broken as stale, so it would time
+	// out on every prompt. It must be reported as a failure (systemMessage,
+	// failure streak), not hidden as contention. The message stays unread.
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(lock, future, future); err != nil {
+		t.Fatal(err)
+	}
+	rf, err := runRaw("session-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rf.Stdout, "could not deliver messages") || strings.Contains(rf.Stdout, "additionalContext") {
+		t.Fatalf("future-dated lock: want a failure systemMessage and no context, got stdout %q stderr %q", rf.Stdout, rf.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "inbox-hook-failing")); err != nil {
+		t.Fatalf("future-dated lock: want the failure streak marker created: %v", err)
+	}
+
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if _, d, err := run("session-b"); err != nil || !sameIDs(d.IDs, []string{held}) {
+		t.Fatalf("after the lock is released: want [%s] delivered, got %v (%v)", held, d.IDs, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "inbox-hook-failing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("after a successful prompt: want the failure streak marker removed (stat err %v)", err)
+	}
+
 	if r, _, err := run("session-b"); err != nil || r.Stdout != "" {
 		t.Fatalf("after all rounds: want no stdout, got %q (%v)", r.Stdout, err)
 	}

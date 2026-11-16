@@ -2536,7 +2536,9 @@ write fails or the cursor cannot be stored, the next run prints the same message
 `inbox-seen.json` in the credential store (the most recent 1024 per identity). A later run that
 reads one of them again counts it under `duplicates` and does not print it. The cursor store has
 no compare-and-set: a `watch` that persists its cursor and an `inbox` on the same identity can each
-move it back over the other. That redelivers messages; it never skips them. If the seen file is
+move it back over the other. That redelivers messages; it never skips them. Hook mode (below) is the
+exception for two sessions sharing one identity: their prompt hooks take a lock and run one after
+the other. A plain `inbox` does not take that lock. If the seen file is
 damaged or unreadable, `inbox` warns on stderr and carries on as if it were empty, so a duplicate
 may be printed. Keep your handler idempotent on `message_id`.
 
@@ -2572,6 +2574,12 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   block gives the path and size. Read the file if you need the body.
 - **`SessionStart`** reports your agent id, how many messages are unread, and the bus and client
   versions. It moves nothing and includes no bodies.
+- **Two sessions on one identity.** Two Claude Code sessions in one project share one identity,
+  cursor and seen list. Their `UserPromptSubmit` hooks take a lock in the credential store
+  (`inbox-deliver.lock`) for the read, the output, the cursor save and the seen-list save, so each
+  message goes to
+  one session. A hook that cannot get the lock within 2s delivers nothing and moves nothing; the
+  next prompt delivers. This is not reported as a failure.
 - **Failures** add no context and leave the cursor where it was. The user sees a
   `systemMessage` for the first failure of a run and at every session start, not on every
   prompt.

@@ -4074,6 +4074,8 @@ redelivers. One call makes at most 64 reads.
 **No compare-and-set.** `Store.SetCursor` has none. A `watch` that persists its cursor and an
 `inbox` (or two `inbox` runs) on the same identity and bus can each move the cursor back over the
 other. That redelivers; it never skips. The seen-set suppresses most of those redeliveries.
+`InboxOptions.Exclusive` (2026-11-16, `PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS`) serialises the callers
+that set it: see "Exclusive delivery" in the hook-mode table below. Plain `inbox` does not set it.
 
 **The seen-set** is `<identity-dir>/inbox-seen.json` (see "Credential storage"). Ids are recorded
 only after the cursor commit succeeds, so a failed commit redelivers instead of being suppressed.
@@ -4105,6 +4107,7 @@ or `UserPromptSubmit` hook. Implemented in `cmd/agent-busctl/inbox.go` (`runInbo
 | `SessionStart` | `Client.Inbox` with `Peek`: nothing moves, no bodies. `additionalContext` states the agent id, the unread count (`N or more` when the bus has more than 64), the bus version from `GET /v1/info` (`unknown` if that fails) and the client version, and says when they differ. `systemMessage` only when there are unread messages or the versions differ. |
 | Failure streak | Any error from the read: no context, cursor unchanged, error on stderr. A `systemMessage` is written when nothing was written to stdout yet and either `<identity-dir>/inbox-hook-failing` is newly created (`O_CREATE\|O_EXCL`, `0600`) or the event is `SessionStart` (always reported, so a lasting failure such as a certificate-pin mismatch is shown at every session start). The next successful read removes the file. If the file cannot be created, every failure shows the `systemMessage`. |
 | Session claim | `Store.ClaimSession` is NOT called (no session id is available without reading stdin). |
+| Exclusive delivery | (2026-11-16, `PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS`) `UserPromptSubmit` calls `Client.Inbox` with `Exclusive: true`. The process holds `<identity-dir>/inbox-deliver.lock` (the store's ordinary ownership-token lock) from before the cursor is read until after the seen-set is saved, so two sessions on one identity run one after the other and each message is delivered to one of them. One lock per credential store, not per identity. A waiter gives up after 2s. If the lock file is still there and 0-30s old (a live holder), the error wraps `client.ErrInboxBusy`: nothing was read or moved, stderr gets one line, no `systemMessage`, the failure streak is neither started nor cleared. A lock with a future mtime, a stale lock that could not be broken, or any other lock error (an unwritable store) is a failure as above. `SessionStart` (a peek) does not take the lock. The lock does not exclude a plain `inbox` or a persisting `watch`; those can still move the cursor back, which redelivers. |
 
 ### Credential storage
 
@@ -4121,6 +4124,7 @@ or `UserPromptSubmit` hook. Implemented in `cmd/agent-busctl/inbox.go` (`runInbo
 | `<identity-dir>/sender-policy.json` | `0600` | (added 2026-11-15, `PLUGIN-25`/`PLUGIN-44`) The wake sender allowlist: `{"allowed":["<bus-id>.<agent-id>",...]}`, sorted and unique, every entry a fully-qualified id. At most 1024 entries, 1 MiB file. No format-version field. Written through the store's atomic save by `agent-busctl wake-senders` (`client.Store.AddAllowedSender`/`RemoveAllowedSender`). Per store, not per identity. A missing file is the default empty list (nobody wakes). **Fails closed**: a file that does not parse, has unknown fields or a malformed or duplicate entry, or is over the cap is a `KindConfig` error (exit `3`), is never read as empty, and is never overwritten by `add`/`remove`. |
 | `<identity-dir>/sender-policy.json.lock` | `0600` | A separate exclusive lock for `sender-policy.json`, so editing the list does not contend with enrolment, the cursor or the session claim. |
 | `<identity-dir>/inbox-spill/` | `0700` | (added 2026-11-15, `PLUGIN-28`) Over-long bodies from `inbox --hook-context`, one `<message_id>.body` file each, `0600`, raw body bytes. Named only from a validated message id. Not pruned. |
+| `<identity-dir>/inbox-deliver.lock` | `0600` | (added 2026-11-16, `PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS`) Exclusive lock held by `inbox --hook-context UserPromptSubmit` (`InboxOptions.Exclusive`) across read, output, cursor save and seen-set save. Guards no file of its own. Treated as abandoned after 30s, like every store lock. |
 | `<identity-dir>/inbox-hook-failing` | `0600` | (added 2026-11-15, `PLUGIN-28`) Present while `inbox --hook-context` is in a failure streak; holds the UTC time the streak began. Removed by the next successful read. |
 
 **The `identities.json` accept-set field is migrated, one-way, on load (`MTLS-ROTATE`, 2026-08-07).**

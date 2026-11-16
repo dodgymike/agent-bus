@@ -56,6 +56,20 @@ import (
 // move it backwards. That REDELIVERS; it never skips. The seen-set below
 // suppresses most of those redeliveries.
 //
+// # Exclusive delivery
+//
+// With InboxOptions.Exclusive, Inbox holds the store's inbox delivery lock
+// (inbox-deliver.lock) from before it reads the cursor until after the
+// seen-set is saved. Two exclusive callers on one store therefore run one
+// after the other: the second reads the cursor and the seen-set the first
+// committed, so it does not deliver the first one's messages again. This is
+// what keeps two Claude Code sessions on one identity from both receiving
+// every message when their hooks overlap. A caller that cannot get the lock
+// within lockAcquireTimeout gets an error wrapping ErrInboxBusy, and nothing
+// was read or moved. The lock does not exclude a caller that does not ask for
+// it (a plain `inbox`, a `watch` that persists its cursor); those can still
+// move the cursor back, which redelivers and never skips.
+//
 // # The seen-set
 //
 // inbox-seen.json records the MessageIDs Inbox has delivered, per (agent, bus),
@@ -98,6 +112,13 @@ type InboxOptions struct {
 	// A caller whose Admit always returns 0 makes no progress: the first
 	// message is read again on every call.
 	Admit func(msgs []Message) int
+
+	// Exclusive holds the store's inbox delivery lock across the whole call:
+	// cursor read, bus reads, Deliver, cursor save and seen-set save. Another
+	// exclusive call on the same store waits up to lockAcquireTimeout, then
+	// fails with an error wrapping ErrInboxBusy having read and moved
+	// nothing. See "Exclusive delivery" in the file comment.
+	Exclusive bool
 
 	// Deliver is handed the result BEFORE the cursor moves. If it returns an
 	// error, Inbox returns that error and moves nothing, so the same messages
@@ -172,6 +193,14 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+
+	if opts.Exclusive {
+		release, lerr := c.store.lockInboxDelivery()
+		if lerr != nil {
+			return res, lerr
+		}
+		defer release()
 	}
 
 	cred, err := c.credential()
@@ -308,6 +337,50 @@ func (c *Client) inboxCommitCursor(ctx context.Context, pages []inboxPage, slot 
 		}
 	}
 	return b.Cursor, nil
+}
+
+// ErrInboxBusy is wrapped by the error an exclusive Inbox returns when another
+// process held the inbox delivery lock for the whole wait. Nothing was read and
+// nothing moved; the messages are delivered by a later call.
+var ErrInboxBusy = errors.New("another inbox delivery on this credential store is in progress")
+
+// inboxDeliverFile is the inbox delivery lock. It guards no document: name is
+// set only so the descriptor is distinct from every other one, and no file of
+// that name is ever written.
+var inboxDeliverFile = storeFile{
+	op:       "inbox",
+	name:     "inbox-deliver",
+	lockName: "inbox-deliver.lock",
+	what:     "the inbox delivery",
+	lockWhat: "the inbox delivery lock",
+	busyWhat: "the inbox for this identity",
+}
+
+// lockInboxDelivery takes the inbox delivery lock. The error wraps
+// ErrInboxBusy only when the wait timed out (lockFile's timeout error has no
+// cause) AND the lock file is still there AND its age is between 0 and
+// lockStaleAfter, which is what a live holder looks like. A lock with a future
+// mtime, or a stale one lockFile could not break (another owner, unreadable),
+// would time out on every call; it is returned as lockFile reported it, so the
+// caller treats it as a failure rather than as contention. Any other failure
+// (an unwritable store) is returned unchanged too.
+func (s *Store) lockInboxDelivery() (func(), error) {
+	release, err := s.lockFile(inboxDeliverFile)
+	if err == nil {
+		return release, nil
+	}
+	var ce *Error
+	if !errors.As(err, &ce) || ce.Err != nil {
+		return nil, err
+	}
+	fi, serr := os.Lstat(filepath.Join(s.dir, inboxDeliverFile.lockName))
+	if serr != nil {
+		return nil, err
+	}
+	if age := time.Since(fi.ModTime()); age < 0 || age > lockStaleAfter {
+		return nil, err
+	}
+	return nil, wrapError(KindConfig, inboxDeliverFile.op, ce.Message, ce.Remedy, ErrInboxBusy)
 }
 
 // The seen-set file. Same atomic save and ownership-token lock as

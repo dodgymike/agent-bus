@@ -11829,3 +11829,43 @@ No change to `crypto/tls` configuration, `client/pin.go`, `client/pinset.go` or 
 
 ## 2026-11-16 — PLUGIN-37: marketplace entry keys are allow-listed
 The plugin safety test now rejects any key on the marketplace plugin entry other than name, description, version, source and category, matching the existing allow-list on `plugin.json`. A `hooks` or `mcpServers` key on the entry would otherwise pass, because the test checked only `name` and `source`. Adding a legitimate new key requires editing the list in `tests/plugin/skill_test.go`.
+
+## 2026-11-16 — PLUGIN-28-FU-HOOK-CONCURRENT-SESSIONS: hook-mode inbox holds a store lock across delivery (feature-runner)
+
+- **Design: serialise, not claim.** `inbox --hook-context UserPromptSubmit` calls `Client.Inbox` with
+  the new `InboxOptions.Exclusive`. Inbox then holds `<store>/inbox-deliver.lock` from before it reads
+  the cursor until after the seen-set is saved, so the read, the stdout write, the cursor save and the
+  seen-set save of one hook all happen before the next hook reads anything. The second hook reads the
+  committed cursor and seen-set and delivers only what is still unread. Rejected: a session claim. It
+  needs a session id, which hook mode cannot get without reading stdin (the no-prompt guard forbids
+  it), and `ClaimSession` records the pid of a process that exits at once (DECISIONS.md PLUGIN-28).
+- **The lock is the store's existing `lockFile`** (O_EXCL file, ownership token, stale after 30s,
+  acquire timeout 2s), through a new `storeFile` descriptor in `client/inbox.go`. No new lock code.
+  The 2s acquire timeout fits inside the 3s hook budget because the budget's context starts before the
+  wait; a waiter that gets the lock late has less time for its read, and a read that then times out is
+  an ordinary failure (nothing moves).
+- **One lock per credential store, not per identity.** With `--project-scope` the store is per
+  project, so this serialises exactly the sessions that share an identity; a store holding several
+  identities only adds a short wait between their hooks. A per-identity lock name would need a name
+  derived from the agent id, for no gain here.
+- **Lock timeout is contention, not failure.** `lockInboxDelivery` returns an error wrapping
+  `client.ErrInboxBusy` only when `lockFile` timed out (its timeout error has no cause) AND the lock
+  file is still present AND its mtime age is between 0 and `lockStaleAfter` (30s), which is what a
+  live holder looks like. The hook then writes one stderr line and nothing to stdout, exits 0, and
+  leaves the failure streak alone. A lock with a future mtime (clock stepped back, `touch`) or a stale
+  one `lockFile` cannot break (unreadable, another owner) would time out on every prompt; it is
+  returned as an ordinary lock error, so it starts the failure streak and the user sees a
+  `systemMessage` (security gate finding, medium). Any other lock error (an unwritable store) is a
+  failure too. A same-uid process that keeps refreshing the lock's mtime can still suppress hook
+  delivery with only stderr notes; that process can already read the credentials.
+- **Delivery stays at-least-once.** The lock only adds a wait before the read; the existing order
+  (Deliver, then cursor save, then seen-set save) is unchanged, and a run that does not get the lock
+  reads and moves nothing.
+- **Not covered.** The lock excludes only callers that set `Exclusive`. A plain `inbox` (including the
+  `/agent-bus:inbox` skill) or a persisting `watch` on the same identity can still overlap a hook and
+  redeliver. A hook killed while holding the lock (Claude Code's 5s hook timeout) leaves it for up to
+  30s, during which prompts deliver nothing; messages stay unread.
+- **Proof.** `TestPluginE2ETwoSessionsOneIdentity` now fails when a message reaches both sessions in
+  the concurrent rounds (RED on 009ac50: 10 of 10 duplicated), and holds the lock file itself to check
+  the busy path end to end: no stdout, exit 0, no streak marker, and the next prompt delivers. There
+  is no `client` unit test for `ErrInboxBusy`; `client/inbox_test.go` was outside this task's boundary.

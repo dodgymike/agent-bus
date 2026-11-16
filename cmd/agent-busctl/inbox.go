@@ -79,6 +79,12 @@ HOOK MODE (--hook-context)
   moves past the delivered messages only after stdout was written.
   systemMessage tells the user how many were delivered.
 
+  Two sessions on one identity: the read, the output and the cursor and
+  seen-list saves run under one lock in the credential store
+  (inbox-deliver.lock), so overlapping prompts deliver each message to one
+  session. A hook that waits 2s without getting the lock delivers nothing,
+  moves nothing, and exits 0; the next prompt delivers.
+
   SessionStart: reports the agent id, the unread count (no bodies; the
   cursor does not move) and the bus and client versions.
 
@@ -473,6 +479,10 @@ func (h *inboxHook) prompt(ctx context.Context) {
 	spillDir := h.c.Store().Dir()
 	_, err := h.c.Inbox(ctx, client.InboxOptions{
 		Limit: hookReadLimit,
+		// Two sessions on one project identity run this hook at once. The
+		// lock makes the second one read the cursor and seen list the first
+		// committed, so a message reaches one session, not both.
+		Exclusive: true,
 		// The renderer runs here, before Deliver and the cursor save, so the
 		// cursor commits for exactly the messages the block carries. Spill
 		// files are written here too.
@@ -505,6 +515,14 @@ func (h *inboxHook) prompt(ctx context.Context) {
 			return h.emit(hc.Text, hookDeliveryNotice(r, hc))
 		},
 	})
+	if errors.Is(err, client.ErrInboxBusy) {
+		// Another session's hook held the lock for the whole wait. Nothing
+		// was read or moved; the next prompt delivers what is waiting. This
+		// is contention, not a failure, so it neither starts nor ends a
+		// failure streak and shows the user nothing.
+		hookNote(h.env, "another session is delivering this identity's messages; nothing delivered this time")
+		return
+	}
 	if err != nil {
 		h.fail(err)
 		return
