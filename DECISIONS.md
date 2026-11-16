@@ -12383,3 +12383,70 @@ decision (PLUGIN-50, user consent (b)). Invariants read in full: 2, 3, 7, 9, 10,
 - **Residual risk (unchanged from PLUGIN-50).** A user who copies the fingerprint from `key-bundle` or
   `bus_fingerprint` instead of from the owner gets no protection against the bus. The help text,
   `AGENT_PROTOCOL.md` and the remedy text say so.
+
+## 2026-11-16 — PLUGIN-74: UserPromptSubmit delivers metadata only when the session has no permission prompts (feature-runner)
+
+User decision (2026-11-16, answered in the orchestrator's question), verbatim: "Auto-detect,
+metadata only". In bypassPermissions or dontAsk sessions the prompt hook delivers sender ids and a
+count only, with no bodies. Detection reads Claude Code's hook input, which needs a reviewed
+extension of the never-prompt guard, as PLUGIN-72 did.
+
+What was built:
+- `readHookInput` (`cmd/agent-busctl/inbox.go`) now accepts `UserPromptSubmit` as well as `Stop`,
+  with the same bounds: a terminal stdin is refused before any read, at most 64 KiB, stdin must close
+  within 1s. `SessionStart` and every other event still never read. The single call site
+  `readHookInput(env.stdin, env.stdinIsTTY, *event)` is unchanged, so the never-prompt guard's check
+  5 (same-file local consumer) already passes; the guard's LOGIC is unchanged. Only two comments in
+  `noprompt_guard_test.go` were updated so the stated review obligation ("Stop-only rule") matches
+  the code ("Stop or UserPromptSubmit"). The error `errHookInputNotStop` is renamed
+  `errHookInputEvent`.
+- Bodies are delivered only when `permission_mode` is exactly `default`, `acceptEdits` or `plan`
+  (an allowlist, `promptBodyModes`). Every other case is METADATA ONLY: `bypassPermissions`,
+  `dontAsk`, `auto`, an unknown value (including a value added by a later Claude Code release, and
+  case or whitespace variants), a missing, null or non-string field, unparseable input, and any
+  stdin read error (terminal, over 64 KiB, not closed within 1s). This is the fail-safe rule the
+  task required.
+- Metadata-only output: `additionalContext` is `signalWakeLine` (the same line as `watch --signal`
+  and the Stop hook: count and up to 8 sorted sender ids, no body, then "Run agent-busctl inbox
+  --wake-read to read them."), plus a `systemMessage` stating the count and a FIXED reason; the
+  reason never echoes the input. Nothing waiting: no output. The count covers all senders, not only
+  wake-allowlisted ones.
+
+Decision: `auto` is metadata only. The value list was confirmed with the claude-code-guide agent from
+https://code.claude.com/docs/en/hooks.md (common input fields): `default`, `plan`, `acceptEdits`,
+`auto`, `dontAsk`, `bypassPermissions`; `manual` is reported as `default`. The user's decision named
+bypassPermissions and dontAsk; `auto` was not considered in it. Auto mode runs without routine
+permission prompts (a classifier reviews actions), which is the condition the decision is about, and
+the task's fail-safe rule says an unconsidered value gives metadata only. NEEDS USER CONFIRMATION:
+if the user wants bodies in `auto`, add `"auto"` to `promptBodyModes` (one line) and flip the `auto`
+case in `TestPromptMetadataOnlyReason`.
+
+Decision: metadata-only delivery does NOT move the cursor or write the seen list. It reads with
+`Peek` and does not take the inbox delivery lock. The bodies are delivered by the next prompt in
+`default`, `acceptEdits` or `plan` mode, or read now with `agent-busctl inbox --wake-read`
+(allowlisted senders only). Consequence: in a session that stays in bypass/dontAsk/auto mode, every
+prompt repeats the same count line until the messages are read some other way.
+
+Residual, documented rather than guessed (AGENT_PROTOCOL.md hook mode and plugin section, README
+plugin section, CONTRACTS-CLI.md): `claude -p` with no `--permission-mode` reports `default` in
+Claude Code 2.1.302 and later, whatever its `--allowedTools` or allow rules are, so it gets bodies.
+No documented hook-input field distinguishes a `-p` session or broad allow rules. No heuristic was
+added. Unattended sessions that should get metadata only must run with `--permission-mode dontAsk`
+or `bypassPermissions`. A second, smaller residual: a user prompt near 64 KiB makes the
+UserPromptSubmit event exceed the read cap, so that prompt is metadata only (fail safe).
+
+hooks.json is unchanged: Claude Code delivers command-hook input on stdin ("For command hooks, input
+arrives on stdin", hooks reference) and the plugin's `bin/agent-busctl` shim `exec`s the binary, so
+stdin is inherited. `tests/plugin/permissionmode_test.go` proves this through the real hooks.json
+argv and shim.
+
+PLUGIN-74 gate results (same day): reviewer PASS, security PASS. Two security LOWs, accepted and
+recorded here without a code change:
+- L1: `encoding/json` matches keys case-insensitively and keeps the last duplicate, so
+  `{"permission_mode":"bypassPermissions","PERMISSION_MODE":"default"}` gets bodies. Only Claude
+  Code (the trusted parent) writes this stdin, so this is not reachable by a peer agent.
+- L2: metadata only stops the HOOK from injecting bodies; it does not stop the session from reading
+  them. The wake line tells the model to run `agent-busctl inbox --wake-read` (allowlisted senders
+  only, and the allowlist is empty by default), and in bypassPermissions or dontAsk mode a model can
+  also run a plain `agent-busctl inbox` with no prompt and get every body. The guarantee is "no
+  bodies without a command the session chose to run", not "no bodies in this session".

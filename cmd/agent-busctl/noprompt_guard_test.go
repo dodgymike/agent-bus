@@ -45,12 +45,15 @@ const processEntryFile = "main.go"
 //     REFUSED when stdin is a terminal: a credential is never typed in.
 //   - inbox.go:        `inbox --hook-context Stop` reads the Stop hook's JSON
 //     event from stdin (PLUGIN-72, user decision 2026-11-16, "Build it,
-//     metadata only"). Only through readHookInput, declared in inbox.go,
-//     which must cap the read, refuse a terminal stdin, and run only for
-//     --hook-context Stop. The guard enforces only where the reader may go
-//     (and, by check 6, that no stdinIsTTY branch reads). All three of the
-//     cap, the terminal refusal before the read, and the Stop-only rule are
-//     review obligations on that function and its caller.
+//     metadata only"), and `--hook-context UserPromptSubmit` reads its
+//     event for permission_mode (PLUGIN-74, user decision 2026-11-16,
+//     "Auto-detect, metadata only"). Only through readHookInput, declared in
+//     inbox.go, which must cap the read, refuse a terminal stdin, and run
+//     only for --hook-context Stop or UserPromptSubmit. The guard enforces
+//     only where the reader may go (and, by check 6, that no stdinIsTTY
+//     branch reads). All three of the cap, the terminal refusal before the
+//     read, and the event rule are review obligations on that function and
+//     its caller (tests: inbox_stop_test.go, inbox_permission_test.go).
 //
 // Adding a file here is a design change to the never-prompt contract, not a
 // constant to append to. Bring it to the reviewer and security gates.
@@ -2116,7 +2119,8 @@ func scanPlantedFiles(t *testing.T, p noPromptPlanter, planted map[string]string
 }
 
 // TestBusctlNeverPromptsPLUGIN72HookStdin is PLUGIN-72: inbox.go may read the
-// injected stdin, for `inbox --hook-context Stop`, ONLY by passing env.stdin
+// injected stdin, for `inbox --hook-context Stop` (and UserPromptSubmit since
+// PLUGIN-74, through the same one call site), ONLY by passing env.stdin
 // directly to readHookInput, a package-level function declared in inbox.go.
 // The consumers are per file, so readHookInput is not a consumer anywhere
 // else and inbox.go may not use readBodyStream or ParseInvite. A terminal

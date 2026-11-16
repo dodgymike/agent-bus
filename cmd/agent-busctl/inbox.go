@@ -89,8 +89,8 @@ WAKE READ (--wake-read)
   and cursor (unchanged).
 
 HOOK MODE (--hook-context)
-  For a Claude Code hook. It ALWAYS exits 0, reads no stdin except for Stop
-  (below), and writes
+  For a Claude Code hook. It ALWAYS exits 0, reads stdin only for Stop and
+  UserPromptSubmit (below), and writes
   either nothing or one hook JSON object on one line to stdout. Diagnostics
   go to stderr. It never acks, and it implies --persist-session. Network
   calls are bounded to 3s in total; a --timeout above that is lowered.
@@ -106,6 +106,17 @@ HOOK MODE (--hook-context)
   validated message id) and the block gives the path and size. The cursor
   moves past the delivered messages only after stdout was written.
   systemMessage tells the user how many were delivered.
+
+  UserPromptSubmit reads the hook event from stdin under the same bounds as
+  Stop (below) and delivers bodies only when permission_mode is default,
+  acceptEdits or plan. Any other value (bypassPermissions, dontAsk, auto,
+  an unknown value), a missing field, unparseable input or a stdin that
+  cannot be read: METADATA ONLY. additionalContext is the wake line (the
+  count and the sender ids, no body), systemMessage says the bodies were
+  not delivered, and the cursor and the seen list do not move, so the next
+  prompt in default, acceptEdits or plan mode delivers them. ` + "`claude -p`" + `
+  with no --permission-mode reports default, so it gets bodies whatever its
+  allow rules are.
 
   Two sessions on one identity: the read, the output and the cursor and
   seen-list saves run under one lock in the credential store
@@ -655,16 +666,34 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 		hookNote(env, "unsupported hook event %q; use SessionStart, UserPromptSubmit or Stop", client.TerminalSafe(*event, false))
 		return
 	}
+	// The hook event is read from stdin before anything else, and only for
+	// Stop and UserPromptSubmit (readHookInput refuses every other event).
+	var (
+		hookIn    []byte
+		hookInErr error
+	)
+	if *event == "Stop" || *event == "UserPromptSubmit" {
+		hookIn, hookInErr = readHookInput(env.stdin, env.stdinIsTTY, *event)
+	}
+	// UserPromptSubmit (PLUGIN-74): bodies only in a permission mode known to
+	// prompt the user. A read error, unparseable input, or a missing or
+	// unknown permission_mode gives metadata only.
+	metadataOnly := ""
+	if *event == "UserPromptSubmit" {
+		if hookInErr != nil {
+			metadataOnly = "the hook input could not be read"
+		} else {
+			metadataOnly = promptMetadataOnlyReason(hookIn)
+		}
+	}
 	if *event == "Stop" {
-		// The Stop event is read before anything else, and only here: any
-		// output from a Stop hook continues the turn, so a turn that is
+		// Any output from a Stop hook continues the turn, so a turn that is
 		// already a Stop continuation must get nothing (no loop).
-		in, err := readHookInput(env.stdin, env.stdinIsTTY, *event)
-		if err != nil {
-			hookNote(env, "Stop: %v; nothing was read from the bus", err)
+		if hookInErr != nil {
+			hookNote(env, "Stop: %v; nothing was read from the bus", hookInErr)
 			return
 		}
-		active, err := parseStopHookActive(in)
+		active, err := parseStopHookActive(hookIn)
 		if err != nil {
 			hookNote(env, "Stop: %v; nothing was read from the bus", err)
 			return
@@ -727,15 +756,23 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 	case "Stop":
 		h.stop(ctx)
 	default:
+		if metadataOnly != "" {
+			if hookInErr != nil {
+				hookNote(env, "UserPromptSubmit: %v", hookInErr)
+			}
+			h.promptMetadata(ctx, metadataOnly)
+			return
+		}
 		h.prompt(ctx)
 	}
 }
 
-// Stop hook mode (PLUGIN-26).
+// Hook input on stdin: Stop (PLUGIN-26) and UserPromptSubmit (PLUGIN-74).
 const (
-	// hookInputMaxBytes caps the Stop event read from stdin. The event is a
+	// hookInputMaxBytes caps the hook event read from stdin. The event is a
 	// small JSON object; the cap bounds what a misbehaving parent can make
-	// this process buffer.
+	// this process buffer. A UserPromptSubmit event carries the user's
+	// prompt, so a prompt near this size makes that prompt metadata only.
 	hookInputMaxBytes = 64 << 10
 
 	// hookInputWait bounds the stdin read, so a parent that never closes
@@ -744,24 +781,27 @@ const (
 )
 
 var (
-	errHookInputNotStop = errors.New("the hook event is read from stdin only for --hook-context Stop")
-	errHookInputTTY     = errors.New("stdin is a terminal; the Stop hook event is read only from a pipe or file, never from a terminal")
-	errHookInputSize    = fmt.Errorf("the hook event on stdin is over %d bytes", hookInputMaxBytes)
-	errHookInputSlow    = fmt.Errorf("stdin was not closed within %s", hookInputWait)
+	errHookInputEvent = errors.New("the hook event is read from stdin only for --hook-context Stop or UserPromptSubmit")
+	errHookInputTTY   = errors.New("stdin is a terminal; the hook event is read only from a pipe or file, never from a terminal")
+	errHookInputSize  = fmt.Errorf("the hook event on stdin is over %d bytes", hookInputMaxBytes)
+	errHookInputSlow  = fmt.Errorf("stdin was not closed within %s", hookInputWait)
 )
 
 // readHookInput is the ONLY place `inbox` reads stdin (never-prompt guard,
-// noprompt_guard_test.go check 5, PLUGIN-72). It returns the Stop hook event.
+// noprompt_guard_test.go check 5, PLUGIN-72). It returns the Stop or
+// UserPromptSubmit hook event.
 //
 // The guard confines where the reader goes; these three rules are this
-// function's and are tested in inbox_stop_test.go:
-//   - any event other than Stop: refused before anything is read;
+// function's and are tested in inbox_stop_test.go and
+// inbox_permission_test.go:
+//   - any event other than Stop and UserPromptSubmit: refused before anything
+//     is read;
 //   - stdin is a terminal: refused before anything is read (never prompt);
 //   - at most hookInputMaxBytes are read; more is refused, and a stdin not
 //     closed within hookInputWait is refused.
 func readHookInput(r io.Reader, isTTY bool, event string) ([]byte, error) {
-	if event != "Stop" {
-		return nil, errHookInputNotStop
+	if event != "Stop" && event != "UserPromptSubmit" {
+		return nil, errHookInputEvent
 	}
 	if isTTY {
 		return nil, errHookInputTTY
@@ -790,6 +830,76 @@ func readHookInput(r io.Reader, isTTY bool, event string) ([]byte, error) {
 		return nil, errHookInputSize
 	}
 	return res.b, nil
+}
+
+// promptBodyModes are the permission_mode values for which UserPromptSubmit
+// delivers message bodies (PLUGIN-74). Each is a mode in which Claude Code
+// asks the user before a tool call that needs approval. Every other value,
+// including bypassPermissions, dontAsk, auto, a value added in a later Claude
+// Code release, and a missing field, gives metadata only: the list names what
+// is known to prompt, not what is known not to.
+var promptBodyModes = map[string]bool{
+	"default":     true,
+	"acceptEdits": true,
+	"plan":        true,
+}
+
+// promptMetadataOnlyReason returns "" when the UserPromptSubmit event's
+// permission_mode is in promptBodyModes, and otherwise a fixed reason for the
+// systemMessage. The reason never echoes the input.
+func promptMetadataOnlyReason(in []byte) string {
+	var ev struct {
+		PermissionMode *string `json:"permission_mode"`
+	}
+	if err := json.Unmarshal(in, &ev); err != nil {
+		return "the hook input is not a JSON object"
+	}
+	if ev.PermissionMode == nil {
+		return "the hook input has no permission_mode"
+	}
+	switch m := *ev.PermissionMode; {
+	case promptBodyModes[m]:
+		return ""
+	case m == "bypassPermissions" || m == "dontAsk" || m == "auto":
+		return "this session runs in permission mode " + m
+	default:
+		return "this session's permission mode is not one known to prompt the user"
+	}
+}
+
+// promptMetadata is UserPromptSubmit when bodies may not be delivered
+// (PLUGIN-74): one additionalContext with the wake line (count and sender
+// ids, no body) and a systemMessage saying why. It reads with Peek, so the
+// cursor and the seen list do not move: the bodies are delivered by the next
+// prompt in a mode that prompts the user, or read with --wake-read.
+func (h *inboxHook) promptMetadata(ctx context.Context, reason string) {
+	res, err := h.c.Inbox(ctx, client.InboxOptions{Limit: hookReadLimit, Peek: true})
+	if err != nil {
+		h.fail(err)
+		return
+	}
+	h.ok()
+	count := len(res.Messages)
+	if count == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	var senders []string
+	for _, m := range res.Messages {
+		if !seen[m.From] {
+			seen[m.From] = true
+			senders = append(senders, m.From)
+		}
+	}
+	more := ""
+	if res.More {
+		more = "; more waiting"
+	}
+	sys := "agent-bus: " + strconv.Itoa(count) + " message(s) waiting" + more +
+		"; bodies not delivered because " + reason
+	if err := h.emit(signalWakeLine(count, senders), sys); err != nil {
+		hookNote(h.env, "%v", err)
+	}
 }
 
 // parseStopHookActive returns the event's stop_hook_active. A missing or

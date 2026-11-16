@@ -80,9 +80,18 @@ func privateTempDir(t *testing.T) string {
 	return d
 }
 
+// hookPromptDefaultStdin is the UserPromptSubmit event of a session in the
+// default permission mode, the mode in which the hook delivers bodies
+// (PLUGIN-74). hookRun sends it for UserPromptSubmit.
+const hookPromptDefaultStdin = `{"session_id":"s","hook_event_name":"UserPromptSubmit","permission_mode":"default","prompt":"p"}`
+
 func hookRun(t *testing.T, b *stubBus, event string, extra ...string) cliResult {
 	t.Helper()
-	return b.run(t, "", false, false, append([]string{"inbox", "--hook-context", event}, extra...)...)
+	stdin := ""
+	if event == "UserPromptSubmit" {
+		stdin = hookPromptDefaultStdin
+	}
+	return b.run(t, stdin, false, false, append([]string{"inbox", "--hook-context", event}, extra...)...)
 }
 
 // TestInboxHookContextNeverExitsNonZero is PLUGIN-28's proof: every failure
@@ -262,7 +271,7 @@ func TestInboxHookContextCursorMovesOnlyAfterStdoutWrite(t *testing.T) {
 
 	var stderr bytes.Buffer
 	code := runWithTTY(context.Background(), b.args("inbox", "--hook-context", "UserPromptSubmit"),
-		strings.NewReader(""), failingWriter{}, &stderr, emptyEnv, false, false)
+		strings.NewReader(hookPromptDefaultStdin), failingWriter{}, &stderr, emptyEnv, false, false)
 	if code != 0 {
 		t.Fatalf("exit %d with an unwritable stdout, want 0\nstderr: %s", code, stderr.String())
 	}

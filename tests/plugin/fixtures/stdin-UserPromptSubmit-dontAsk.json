@@ -1,0 +1,8 @@
+{
+  "session_id": "harness-session",
+  "transcript_path": "${CLAUDE_PROJECT_DIR}/transcript.jsonl",
+  "cwd": "${CLAUDE_PROJECT_DIR}",
+  "permission_mode": "dontAsk",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "harness prompt"
+}

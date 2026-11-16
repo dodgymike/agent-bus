@@ -251,6 +251,7 @@ func promptStdin(h *hookHarness, sessionID string) string {
 		"session_id":      sessionID,
 		"transcript_path": filepath.Join(h.ProjectDir, sessionID+".jsonl"),
 		"cwd":             h.ProjectDir,
+		"permission_mode": "default",
 		"hook_event_name": evPrompt,
 		"prompt":          "prompt from " + sessionID,
 	})

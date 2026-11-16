@@ -42,13 +42,15 @@ func TestReadHookInputRefusesTerminal(t *testing.T) {
 	}
 }
 
-func TestReadHookInputNeverReadsOutsideStop(t *testing.T) {
-	for _, ev := range []string{"SessionStart", "UserPromptSubmit", "", "stop", "SubagentStop", "Stop "} {
+// TestReadHookInputNeverReadsOtherEvents: only Stop and UserPromptSubmit
+// (PLUGIN-74) read stdin.
+func TestReadHookInputNeverReadsOtherEvents(t *testing.T) {
+	for _, ev := range []string{"SessionStart", "", "stop", "SubagentStop", "Stop ", "userpromptsubmit", "UserPromptSubmit "} {
 		for _, tty := range []bool{false, true} {
 			r := &noReadReader{t: t}
 			b, err := readHookInput(r, tty, ev)
-			if !errors.Is(err, errHookInputNotStop) || b != nil {
-				t.Fatalf("readHookInput(event %q, tty %v) = %q, %v; want errHookInputNotStop", ev, tty, b, err)
+			if !errors.Is(err, errHookInputEvent) || b != nil {
+				t.Fatalf("readHookInput(event %q, tty %v) = %q, %v; want errHookInputEvent", ev, tty, b, err)
 			}
 			if r.reads.Load() != 0 {
 				t.Fatalf("event %q: stdin was read", ev)
@@ -240,10 +242,11 @@ func TestInboxStopHook(t *testing.T) {
 	})
 }
 
-// TestInboxHookNonStopNeverReadsStdin: SessionStart and UserPromptSubmit
-// leave stdin unread, whatever it holds.
+// TestInboxHookNonStopNeverReadsStdin: SessionStart leaves stdin unread,
+// whatever it holds. UserPromptSubmit reads it since PLUGIN-74
+// (inbox_permission_test.go).
 func TestInboxHookNonStopNeverReadsStdin(t *testing.T) {
-	for _, ev := range []string{"SessionStart", "UserPromptSubmit"} {
+	for _, ev := range []string{"SessionStart"} {
 		t.Run(ev, func(t *testing.T) {
 			b := newStubBus(t, "bus-x.agent-1", newHookStub(t, "one").handler)
 			r := &noReadReader{t: t}

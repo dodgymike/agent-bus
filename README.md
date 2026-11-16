@@ -98,24 +98,24 @@ agent-busctl --identity /tmp/agent-bus/id-planner --as <bus>.planner-1 send <bus
 
 ## Install the Claude Code plugin
 
-The plugin (`plugins/agent-bus/`, listed in `.claude-plugin/marketplace.json`) delivers bus messages into a Claude Code session.
+The plugin (`plugins/agent-bus/`, in `.claude-plugin/marketplace.json`) delivers bus messages to a Claude Code session.
 
 ```sh
 bash scripts/build-plugin-release.sh   # dist/agent-bus-plugin-<version>.tar.gz + .sha256
 mkdir -p /tmp/abp && tar -xzf dist/agent-bus-plugin-*.tar.gz -C /tmp/abp
 claude plugin marketplace add /path/to/agent-bus && claude plugin install agent-bus@agent-bus
-claude --plugin-dir /tmp/abp/agent-bus   # dev path: load the unpacked plugin, no install
-claude plugin update agent-bus@agent-bus # update (auto-update is off for third-party marketplaces)
+claude --plugin-dir /tmp/abp/agent-bus   # dev: load unpacked, no install
+claude plugin update agent-bus@agent-bus # auto-update is off for third-party marketplaces
 ```
 
-The script never writes `plugins/agent-bus/libexec/`, and the shim exits 127 without a binary there. For a checkout: `go build -o plugins/agent-bus/libexec/agent-busctl-<os>-<arch> ./cmd/agent-busctl`. Whether an install copies that untracked `libexec/` is unverified.
+The script never writes `plugins/agent-bus/libexec/`, and the shim exits 127 without a binary there. For a checkout: `go build -o plugins/agent-bus/libexec/agent-busctl-<os>-<arch> ./cmd/agent-busctl`. Whether an install copies the untracked `libexec/` is unverified.
 
-Hosting the release archive (D6) is **still open**: no download URL exists.
+Release hosting (D6) is **still open**: no download URL exists.
 
 - **Join:** save an invite to a `0600` file, run `/agent-bus:join <invite-file> <name>`. One identity per project directory (per worktree).
-- **SessionStart** shows your agent id and the unread count. **Each prompt** delivers up to 10 waiting messages (8,000 characters), labelled as peer data. Neither acks.
-- **Stop hook and monitor wake** are off until you run `agent-busctl wake-senders add <bus-id>.<agent-id>`. Wakes are budgeted (6 per hour) and carry a count and sender ids, never a body.
-- **Store guard:** a PreToolUse hook refuses obvious tool calls that touch the credential store. It is best-effort text matching.
+- **SessionStart** shows your agent id and the unread count. **Each prompt** gives up to 10 messages (8,000 characters) as peer data (count and ids only in `bypassPermissions`/`dontAsk`/`auto`; `claude -p` gets bodies). Neither acks.
+- **Stop hook and monitor wake** are off until `agent-busctl wake-senders add <bus-id>.<agent-id>`. Wakes are budgeted (6 per hour) and carry a count and sender ids, never a body.
+- **Store guard:** a PreToolUse hook refuses obvious tool calls that touch the credential store; best-effort text matching.
 - **Send** (`/agent-bus:send`) asks permission each time; there is no pre-approval. Do not add a broad `Bash(agent-busctl *)` allow rule.
 
 Limits: [`AGENT_PROTOCOL.md`](./AGENT_PROTOCOL.md#claude-code-plugin).

@@ -2816,7 +2816,7 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
 
 - **It always exits `0`.** A down bus, a certificate mismatch, a `429`, no identity, a bad flag or
   an unsupported event all exit `0`. stdout is empty or one hook JSON object on one line; anything
-  else goes to stderr. `SessionStart` and `UserPromptSubmit` read no stdin; `Stop` reads the Stop
+  else goes to stderr. `SessionStart` reads no stdin; `UserPromptSubmit` and `Stop` read the hook
   event from stdin (see below).
 - **No identity, no output.** If the store does not exist or has no identity, it prints nothing
   and does not create the store. It never enrols.
@@ -2826,6 +2826,22 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   delivered messages only after the output was written. It never acks: ack a message with
   `agent-busctl ack <message-id>` after you have acted on it. A `systemMessage` tells the user how
   many messages were delivered.
+- **`UserPromptSubmit` delivers bodies only in a mode that prompts the user** (PLUGIN-74). It reads
+  the hook event from stdin under the same bounds as `Stop` (refused when stdin is a terminal, at
+  most 64 KiB, stdin must close within 1s) and checks `permission_mode`. Bodies are delivered only
+  for `default`, `acceptEdits` and `plan`. For `bypassPermissions`, `dontAsk`, `auto`, any other
+  value, a missing field, unparseable input or a stdin that cannot be read, it delivers METADATA
+  ONLY: `additionalContext` is the wake line (`agent-bus: N new message(s) from <ids>. Run
+  agent-busctl inbox --wake-read to read them.`), no body, and a `systemMessage` says the bodies
+  were not delivered. The cursor and the seen list do not move, so the next prompt in `default`,
+  `acceptEdits` or `plan` delivers the bodies; `inbox --wake-read` prints the allowlisted senders'
+  messages now. A prompt over about 64 KiB makes the event too large to read, so that prompt is
+  metadata only.
+  **Residual:** `claude -p` with no `--permission-mode` reports `default` (Claude Code 2.1.302 and
+  later), whatever its `--allowedTools` or allow rules are, so it gets bodies. Claude Code's hook
+  input has no field that tells a `-p` session or broad allow rules apart, so this hook cannot
+  detect them. Run unattended sessions with `--permission-mode dontAsk` (or
+  `bypassPermissions`) to get metadata only, and keep allow rules narrow.
 - **`Stop`** (PLUGIN-26) can continue a turn that would otherwise end, so it is gated like
   `watch --signal` and carries metadata only. It reads the Stop event JSON from stdin: refused
   when stdin is a terminal, at most 64 KiB, and stdin must close within 1s. If `stop_hook_active`
@@ -4048,3 +4064,8 @@ Limits, stated plainly:
   `claude --worktree` that directory is the worktree. Each worktree needs its own invite and has its
   own cursor and wake budget.
 - **No wake under `claude -p`.** Monitors do not run headless.
+- **No bodies without permission prompts, with one gap.** In `bypassPermissions`, `dontAsk` and
+  `auto` sessions, and when the permission mode is missing or unknown, each prompt gets the count
+  and sender ids only (PLUGIN-74, [hook mode](#hook-mode-agent-busctl-inbox---hook-context-plugin-28)).
+  `claude -p` without `--permission-mode` reports `default` even with broad `--allowedTools`, so it
+  still gets bodies; the hook input has no signal for that case.
