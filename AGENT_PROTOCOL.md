@@ -2778,6 +2778,21 @@ did not wake.
 - **One delivery slot.** `watch --signal` holds the identity's single `/v1/wait` slot (see "ONE watch
   per identity" above). A second `agent-busctl watch` on the same identity is refused, exit `7`.
   `inbox` does not use `/v1/wait` and is unaffected.
+- **No identity yet (PLUGIN-78, 2026-11-21).** The plugin is installed at user scope, so the monitor
+  starts in every project, including projects nobody has joined. When the selected store has no
+  identity enrolled (no store directory, or a store with no credentials), `watch --signal` prints
+  nothing on stdout, does not exit, and does not create the store directory. It writes one line to
+  stderr, then checks again every 30 seconds. When an identity appears (the user ran
+  `/agent-bus:join <invite-file> <name>`), the same process starts watching; no session restart is
+  needed. A signal stops it with exit `0`. With `--for`, the wait counts toward the bound, and `--for`
+  elapsing with no identity exits `3`. Only "no identity has been enrolled" waits (no credentials in
+  the store, whatever `--as` says). A store that holds identities but none selected or none matching
+  `--as` (exit `3`), a conflicting `AGENT_BUS_IDENTITY` or `--identity` (exit `2`) and a store that
+  cannot be opened all exit as before. When an identity appears in a store directory that already
+  existed, the store is opened again, so a loose credential-file mode is tightened and warned about.
+  Plain `watch` (no `--signal`) with no identity still exits `3`. The no-identity error's remedy reads:
+  enrol with an invite (`agent-busctl enrol --invite-file <file> --name <name>`); in a Claude Code
+  plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`.
 
 The plugin runs it from `plugins/agent-bus/monitors/monitors.json` (auto-discovered, top-level array,
 one entry named `agent-bus-wake`). Its command is

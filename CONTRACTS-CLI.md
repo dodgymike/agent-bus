@@ -3583,6 +3583,29 @@ since `PLUGIN-75`; see AGENT_PROTOCOL.md "Wake signal for an idle session") — 
 the store comes from the monitor's working directory, the session cwd, so no project path is
 substituted into the monitor's shell text. No new flag; `--project-scope .` is the existing flag.
 
+`watch --signal` with no identity enrolled (2026-11-21, `PLUGIN-78`): when the selected store
+directory does not exist, or exists and holds no credentials, `watch --signal` does not exit 3. It
+prints nothing on stdout, does not create the directory, writes one stderr line, and re-checks every
+`watchIdentityPollInterval` (30s, `cmd/agent-busctl/watch_identitywait.go`). Once an identity
+resolves it watches as normal in the same process. Exit codes: `0` when a signal stops the wait; `3`
+when `--for` elapses with no identity (the wait counts toward `--for`, and the watch gets the
+remainder). The store directory is selected as `inbox --hook-context` selects it (`--identity` /
+`--project-scope`, then `AGENT_BUS_IDENTITY` read as `ApplyEnv` reads it (a whitespace-only value is
+refused, exit `2`, not waited on), then the default store). If the directory existed before the
+identity appeared, the client is built again once it resolves, so `OpenStore`'s credential-file mode
+check runs on the new file. Every other error keeps its
+exit code: identities present but none selected or none matching `--as` (`3`), a
+`--project-scope`/`--identity`/`AGENT_BUS_IDENTITY` conflict (`2`), a store that cannot be opened.
+Plain `watch` (no `--signal`) with no identity exits `3` as before. No new flag, env var or exit code.
+
+No-identity remedy text (2026-11-21, `PLUGIN-78`): the `KindConfig` error "no identity has been
+enrolled" (`client/store.go`, `noIdentityError`) now has the remedy "enrol with an invite:
+`agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user
+to run `/agent-bus:join <invite-file> <name>`" (the join skill has `disable-model-invocation: true`).
+The `--for`-elapsed error in `watch --signal` repeats it as `signalNoIdentityRemedy`, and
+`TestWatchNoIdentityRemedyMatchesStore` keeps the two equal. It no longer suggests `enrol --bus <url> --name <name>`,
+which cannot enrol on an invite-only bus. Message and exit code (`3`) are unchanged.
+
 `ack-status` flags: `--wait <dur>` (park on the bus until every row is terminal, or this duration
 elapses — ceiling `client.MaxPollTimeout`, 5 minutes / 300s, refused locally if exceeded, never
 clamped; `0`/omitted answers immediately with a snapshot). The correlation key is a **positional**

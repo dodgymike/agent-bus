@@ -178,6 +178,12 @@ WAKE SIGNAL (--signal)
   the budget window resets. A wake budget file that cannot be trusted means
   no wake (reported on stderr).
 
+  No identity enrolled in the selected store: it prints nothing on stdout,
+  does not exit and does not create the store directory. It checks again
+  every 30s and starts watching when an identity appears. A signal stops it
+  with exit 0. With --for, the wait counts toward it, and --for elapsing with
+  no identity exits 3. Any other identity or store error exits as before.
+
   Everything else, including retry notices and errors, goes to stderr.
   --signal refuses --json, --replay, --cursor and --count.
 
@@ -204,6 +210,10 @@ EXIT CODES
 		run: runWatch,
 	}
 }
+
+// watchIdentityPollInterval is how often `watch --signal` checks for an
+// identity while the selected store has none. A var so tests can shorten it.
+var watchIdentityPollInterval = 30 * time.Second
 
 func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	fs, diagnostics := newCommandFlagSet("watch", env.g)
@@ -275,9 +285,25 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 		}
 	}
 
-	c, err := env.client()
-	if err != nil {
-		return err
+	// --signal is the plugin monitor, which runs in every project. With no
+	// identity enrolled it waits silently for one instead of exiting 3
+	// (PLUGIN-78); see waitForSignalIdentity.
+	var c *client.Client
+	if *signal {
+		wc, werr := waitForSignalIdentity(ctx, env, forDur)
+		if werr != nil {
+			return werr
+		}
+		if wc == nil {
+			return nil // cancelled while waiting: a stopped watch exits 0
+		}
+		c = wc
+	} else {
+		nc, err := env.client()
+		if err != nil {
+			return err
+		}
+		c = nc
 	}
 
 	// The cursor file is read INSIDE c.Watch, long after env.client() printed

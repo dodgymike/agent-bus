@@ -1250,7 +1250,7 @@ func noIdentityError(d storeData) *Error {
 	if len(d.Credentials) == 0 {
 		return newError(KindConfig, "identity",
 			"no identity has been enrolled",
-			"enrol with `agent-busctl enrol --bus <url> --name <name>`")
+			"enrol with an invite: `agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`")
 	}
 	return newError(KindConfig, "identity",
 		"no identity is selected",

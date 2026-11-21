@@ -11575,3 +11575,26 @@ Orchestrator (main session). Process record only; per-task work is in each task'
 - Not done: PLUGIN-22 (plugin security review) is still open. Its proof was note-only; completing it on behalf
   of its owner was blocked by the permission classifier and needs the user's decision. PLUGIN-20 needs a
   credentialed run by the user. Nothing was pushed; the live bus was not rebuilt or restarted.
+
+## 2026-11-21 - PLUGIN-78: watch --signal waits for an identity (task e2fb4e9a-d296-42d7-88a6-a16cf349a3af, feature-runner)
+
+- Change: `cmd/agent-busctl/watch_identitywait.go` (new), `cmd/agent-busctl/watch.go` (wait before the
+  client is built under `--signal`; help text), `client/store.go` (no-identity remedy text only).
+- Tests: `cmd/agent-busctl/watch_noidentity_test.go`, `client/store_noidentity_test.go`. RED before the fix:
+  the four `--signal` tests and the remedy test failed; `TestWatchNoIdentityPlainExits3` passed (regression
+  guard).
+- Docs: AGENT_PROTOCOL.md (wake signal section), CONTRACTS-CLI.md (watch flags paragraph), DECISIONS.md.
+  README.md not changed (doc budget).
+- Chain: spec-keeper created the task; implementer and test-engineer work was done inline by feature-runner
+  (tiers not dispatched separately; paths: the files above); reviewer and security dispatched as separate
+  agents (verdicts in the task notes). Documentation done inline by feature-runner (paths: AGENT_PROTOCOL.md,
+  CONTRACTS-CLI.md, DECISIONS.md, AGENT_LOG.md).
+- Gates: reviewer PASS (5 LOW), security PASS (4 LOW). Fixed: reviewer 1-3, security 1-4 (see DECISIONS.md
+  PLUGIN-78 "Gate fixes"). Not fixed: reviewer 4 (shared store-dir helper with inbox.go; inbox.go is outside
+  this task's file boundary) and reviewer 5 (no test that the remaining --for bounds the watch after an
+  identity appears). Both are follow-ups. Re-review of the fix diff dispatched.
+- Re-review: reviewer PASS, security PASS. Both raised one LOW (the whitespace-only AGENT_BUS_IDENTITY row asserted
+  only the exit code); fixed by pinning "no credential store directory" (test-only). Final proof in the worktree:
+  proof-check verdict=PASS tests_run=14 failed=0. Full suite after the code fixes: `go test -race -count=1 -timeout
+  40m ./...` exit 0, 24 packages ok. cmd/agent-busctl alone takes 945s here and 979s on unmodified HEAD, so the
+  default 600s `go test` timeout fails it on HEAD too (pre-existing).

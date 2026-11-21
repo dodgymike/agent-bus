@@ -13636,3 +13636,36 @@ Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as 
   `agent-busctl "wake-senders" VERB` (storeguard_wake_test.go) are now deny rows. New gap rows: a
   trust action in a variable. Store-path quote splitting (`~/.con""fig/...`) is unchanged: this task
   covers the trust and wake-senders denies only.
+
+## 2026-11-21 - PLUGIN-78: watch --signal waits silently for an identity; no-identity remedy names the invite (task e2fb4e9a-d296-42d7-88a6-a16cf349a3af, feature-runner)
+
+- **Problem.** The plugin is installed at user scope, so its monitor (`watch --signal --project-scope .`)
+  starts in every project. In a project with no identity it exited 3 with the remedy
+  `enrol --bus <url> --name <name>`. Claude Code reported "Monitor ... script failed (exit 3)" and the
+  model proposed that remedy, which cannot work: enrolment is invite-only (invariant 3) and the plugin
+  path is `/agent-bus:join <invite-file> <name>`.
+- **Decision (user-approved).** `watch --signal` with no identity enrolled prints nothing on stdout,
+  does not exit and does not create the store directory; it re-checks every 30s
+  (`watchIdentityPollInterval`) and starts watching in the same process once an identity appears.
+  A signal exits 0. `--for` bounds the wait; elapsing with no identity exits 3, because the watch never
+  had a usable identity (exit 8 would read as "the bus was quiet"). Only "no identity has been
+  enrolled" waits; every other identity or store error keeps its exit code. Plain `watch` is unchanged.
+- **Detection.** No store directory means no identity, as in `inbox --hook-context` (the store
+  directory is selected the same way and stat-ed before `client.New`, which would create it). Once the
+  directory exists the client is built once and the store is re-read on each check; "no identity" is
+  `Identity()` failing while `Identities()` lists none, so no error text is matched.
+- **One stderr line while waiting**, with no path (PLUGIN-71 keeps paths out of model-visible text).
+  Stdout stays empty because every stdout line wakes the session.
+- **Remedy text.** `noIdentityError` now says: enrol with an invite (`agent-busctl enrol --invite-file
+  <file> --name <name>`) or, in a plugin session, `/agent-bus:join <invite-file> <name>`. Other remedies
+  in `client/store.go` that still name `enrol --bus <url> --name` (lines ~238-355, ~1236) are outside
+  this task and are left for a follow-up.
+- **README** gets no bullet: it is 10 bytes under its `docs/doc-budgets.tsv` ceiling.
+- **Gate fixes (2026-11-21, after reviewer PASS and security PASS, all LOW).** The remedy now reads
+  "...; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`"
+  (security 3: the join skill is user-only). The `--for`-elapsed copy is `signalNoIdentityRemedy`,
+  pinned equal to the store's by `TestWatchNoIdentityRemedyMatchesStore` (reviewer 3, security 4).
+  When an identity appears in a store directory that already existed, the client is built again so
+  `OpenStore` checks the new credential file's mode (security 1). `AGENT_BUS_IDENTITY` is read as
+  `ApplyEnv` reads it, so a whitespace-only value exits 2 instead of waiting (security 2). New
+  `TestWatchNoIdentitySignalOtherErrorsExit` covers the errors that must not wait (reviewer 1).
