@@ -46,7 +46,7 @@ Found by the PLUGIN-22 security review. `inbox --hook-context UserPromptSubmit` 
 
 - [PLUGIN-10](../PLUGIN-10--788b6db2/task.md) — PLUGIN-10: Plan W1-B: Wave 1: hook-context renderer (done)
 - [PLUGIN-21](../PLUGIN-21--4a778d99/task.md) — PLUGIN-21: Plan W3-C: Wave 3: plugin documentation (done)
-- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (todo)
+- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (done)
 - [PLUGIN-72](../PLUGIN-72--31b340fa/task.md) — PLUGIN-72: No-prompt guard: allow a bounded, non-TTY stdin read for \`inbox --hook-context… (done)
 
 ---

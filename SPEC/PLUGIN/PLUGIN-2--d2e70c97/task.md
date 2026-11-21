@@ -58,7 +58,7 @@ Deps: W1-A (blocked by task 1).
 - [PLUGIN-18](../PLUGIN-18--38ea88bf/task.md) — PLUGIN-18: Plan W2-E: Wave 2: hook fixture harness (done)
 - [PLUGIN-19](../PLUGIN-19--67495f60/task.md) — PLUGIN-19: Plan W3-A: Wave 3: full end-to-end through hooks (done)
 - [PLUGIN-21](../PLUGIN-21--4a778d99/task.md) — PLUGIN-21: Plan W3-C: Wave 3: plugin documentation (done)
-- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (todo)
+- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (done)
 - [PLUGIN-28](../PLUGIN-28--420b0ed8/task.md) — PLUGIN-28: inbox --hook-context mode (done)
 - [PLUGIN-30](../PLUGIN-30--e52dc127/task.md) — PLUGIN-30: cli test: guard inbox's exit-9 help row via versionSkewCommands (done)
 - [PLUGIN-31](../PLUGIN-31--809a48ee/task.md) — PLUGIN-31: test: cmd/agent-busctl -race suite runs 500-590s, near the 10m default go test… (todo)

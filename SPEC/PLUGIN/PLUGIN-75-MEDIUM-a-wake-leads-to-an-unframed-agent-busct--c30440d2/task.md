@@ -45,7 +45,7 @@ Found by the PLUGIN-22 security review. The wake line printed by `watch --signal
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (todo)
+- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (done)
 - [PLUGIN-70](../PLUGIN-70--ac4900b9/task.md) — PLUGIN-70: sender allowlist keyed to trusted keys, not bus-asserted ids (done)
 
 ---

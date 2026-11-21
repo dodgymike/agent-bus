@@ -5,19 +5,19 @@
 | Public id | `ac98c69b-24bf-419b-b9f0-c75350a6bdbd` |
 | Key | PLUGIN-22 |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-02T07:40:58.678297+00:00 |
-| Updated | 2026-11-02T07:40:58.678297+00:00 |
-| Completed | — |
+| Updated | 2026-11-16T21:45:38.676468+00:00 |
+| Completed | 2026-11-16T21:45:38.676452+00:00 |
 
 ## Proof command
 
 ```sh
-echo "placeholder: security response note PASS on epic PLUGIN (not runnable)"
+go test -race -count=1 -run "^(TestMonitorProjectPathNotShellParsed|TestPluginE2EBypassPermissionsMetadataOnly)$" ./tests/plugin
 ```
 
 ## Description

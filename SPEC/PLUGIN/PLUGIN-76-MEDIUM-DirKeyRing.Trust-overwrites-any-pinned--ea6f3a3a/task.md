@@ -45,7 +45,7 @@ Found by the PLUGIN-22 security review (latent: no CLI caller yet). client/keyri
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (todo)
+- [PLUGIN-22](../PLUGIN-22--ac98c69b/task.md) — PLUGIN-22: Plan W3-D: Wave 3: security review and threat notes (done)
 - [PLUGIN-56-FU-MESSAGINGKEY-REGULAR](../PLUGIN-56-FU-MESSAGINGKEY-REGULAR--72c94f05/task.md) — PLUGIN-56-FU-MESSAGINGKEY-REGULAR: DirKeyRing.MessagingKey must refuse a non-regular pin… (todo)
 - [PLUGIN-62](../PLUGIN-62--feb6590b/task.md) — PLUGIN-62: agent-busctl trust add &lt;id&gt; --fingerprint &lt;hex&gt; (user-approved TOFU) (done)
 
