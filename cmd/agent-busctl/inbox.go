@@ -947,6 +947,10 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 	// No store directory means no identity. Return before client.New would
 	// create the directory, so a project that never enrolled gets no store.
 	dir, err := env.resolveIdentityDir()
+	if errors.Is(err, errIdentityConflict) {
+		hookIdentityConflict(env, *event)
+		return
+	}
 	if err != nil {
 		hookNote(env, "%v", err)
 		return
@@ -996,6 +1000,36 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 			return
 		}
 		h.prompt(ctx)
+	}
+}
+
+// hookIdentityConflict reports errIdentityConflict in hook mode (PLUGIN-85).
+// Every event writes identityConflictNotice to stderr, with no path. Only
+// SessionStart writes to stdout: a systemMessage so the user sees the cause
+// and the fix once per session start, and a short additionalContext so the
+// model knows delivery is off and that the fix is the user's. Neither names a
+// path (PLUGIN-71). UserPromptSubmit and Stop write nothing to stdout, so the
+// notice does not repeat on every prompt and a Stop hook does not continue
+// the turn. Nothing is read from either store and no store is created.
+func hookIdentityConflict(env *cliEnv, event string) {
+	hookNote(env, "%s", identityConflictNotice)
+	if event != "SessionStart" {
+		return
+	}
+	sys := "agent-bus: not delivering messages in this session. " + identityConflictNotice
+	ctx := "agent-bus is not delivering messages in this session: " + client.EnvIdentityDir +
+		" is set to a different credential store than this project's, and agent-bus refuses to choose between them. " +
+		"The user has been told how to fix it. Do not edit the Claude Code settings or run `agent-busctl adopt` yourself; if the user asks, tell them: " +
+		identityConflictRemedy + "."
+	out, err := client.HookJSON(event, ctx, sys)
+	if err != nil || out == nil {
+		if err != nil {
+			hookNote(env, "%v", err)
+		}
+		return
+	}
+	if _, err := env.stdout.Write(append(out, '\n')); err != nil {
+		hookNote(env, "%v", err)
 	}
 }
 

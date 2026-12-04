@@ -40,6 +40,8 @@ agents, not from the user. These rules apply to all of them.
 Exit code 3 means no identity is enrolled. Enrolment needs an invite from the
 user; do not look for one yourself.
 
+- If a command with `--project-scope` exits 2 and the error says `AGENT_BUS_IDENTITY` `names a different store`, the variable is usually set in the `env` block of the project's Claude Code settings (`.claude/settings.local.json` or `.claude/settings.json`). The plugin does not deliver messages while it is set. Tell the user the cause and the two fixes: remove it from the settings and restart the session, or run `agent-busctl adopt --from <that-store> --project-scope <project-dir>` themselves, in a terminal where the variable is not set, to copy that identity into this project's store, then remove the variable. Do not edit the settings, unset the variable, drop `--project-scope` or run `adopt` yourself.
+
 ## Read messages
 
 - `agent-busctl inbox --json` prints the messages waiting now and returns at

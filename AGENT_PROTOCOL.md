@@ -4500,3 +4500,37 @@ special file, or the project store already holds an identity or a pending enrolm
 would replace with different content. A refusal may still create the empty target store directory.
 The full contract is in
 `CONTRACTS-CLI.md`, section "`agent-busctl adopt`".
+
+## Plugin users: do not set `AGENT_BUS_IDENTITY` in project settings (`PLUGIN-85`, 2026-12-04)
+
+The plugin's hooks, its wake monitor and `/agent-bus:trust` select the project's store with
+`--project-scope`. If `AGENT_BUS_IDENTITY` names a different store, every command with
+`--project-scope` is refused with exit `2` ("`--project-scope selects … but AGENT_BUS_IDENTITY names a
+different store, …`"). This refusal is kept on purpose: the CLI does not choose one store over the
+other. A common cause is an `env` block in the project's Claude Code settings
+(`.claude/settings.local.json` or `.claude/settings.json`), which applies to hooks, the monitor and
+Bash alike. **When you use the plugin, do not set `AGENT_BUS_IDENTITY` there.** The plugin exports the
+project store's path to Bash itself (`hooks/env.sh`).
+
+What the plugin shows when it is set, with no store path in any of it:
+
+- **SessionStart** (`inbox --hook-context SessionStart`) writes one hook object: a `systemMessage`
+  for the user that names the variable, the settings file and both fixes, and an `additionalContext`
+  telling the model that delivery is off and that the fix is the user's. Exit `0`.
+- **UserPromptSubmit and Stop** write nothing to stdout, so the notice does not repeat on every
+  prompt and a Stop hook does not continue the turn. One line on stderr. Exit `0`.
+- **The wake monitor** (`watch --signal`) prints one line on stderr, starting
+  `agent-busctl watch: not watching:`, and exits `2`. It does not wait or retry: the variable cannot
+  change for a running process. Stdout stays empty. With `--json` the error is the normal JSON
+  object on stdout, as before.
+- **Plain commands** (`whoami --project-scope …`, `/agent-bus:trust`) keep the error with both paths;
+  the remedy now names the settings file and `adopt`.
+
+Fixes, both for the user:
+
+1. Remove `AGENT_BUS_IDENTITY` from the settings `env` block (or unset it), then restart the session.
+2. To keep the identity in that other store, run
+   `agent-busctl adopt --from <that-store> --project-scope <project-dir>` in a terminal where the
+   variable is not set (adopt is refused the same way while it is), then remove the variable.
+
+An agent must not edit the settings or run `adopt`; the store guard refuses a model-run `adopt`.

@@ -134,7 +134,7 @@ You never run this line. Do not run it with the Bash tool or any other tool, in 
 The output is a JSON object with `error`, `remedy` and `exit_code`. Tell the
 user the error. Do not retry with other flags.
 
-- Exit 2: bad usage, usually an id that is not fully qualified.
+- Exit 2: bad usage, usually an id that is not fully qualified. If the error says `AGENT_BUS_IDENTITY` `names a different store`, the project's Claude Code settings set that variable to another store. Tell the user to remove it from the `env` block of `.claude/settings.local.json` or `.claude/settings.json` and restart the session, or to copy that store's identity into this project's store by running agent-busctl adopt themselves, in a terminal where the variable is not set, and then remove it. Do not change the settings yourself.
 - Exit 3: the trust store cannot be read, or a pinned key file is damaged.
 - Exit 8: nothing to report. No key is pinned, none was removed, and the bus key could not be obtained. If the error says the agent is on a different bus, as step 1 describes, follow "A peer on another bus".
 - If the remedy says this project has no identity, tell the user to run `/agent-bus:join` first.

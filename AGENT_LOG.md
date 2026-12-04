@@ -11798,3 +11798,20 @@ guard file or a control-plane file. Reviewer gate: required, not skipped.
 - Proof: `go test -count=1 -run "^TestStoreGuardInertTextAllowed$" ./tests/plugin/` was RED at HEAD (verdict=FAIL); after the change `proof-check: verdict=PASS class=test exit=0 tests_run=1331 top_level=1 skipped=0 failed=0`.
 - Residuals are listed in DECISIONS.md PLUGIN-88 and CONTRACTS-CLI.md.
 - SESSION_REPORT.md does not exist in the repo, so no entry was added there.
+## 2026-12-04 - PLUGIN-85: a conflicting identity variable is reported by the plugin (feature-runner)
+
+Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
+
+- Files changed: cmd/agent-busctl/root.go, cmd/agent-busctl/inbox.go, cmd/agent-busctl/watch.go,
+  cmd/agent-busctl/identityconflict_plugin85_test.go (new),
+  plugins/agent-bus/skills/agent-bus/SKILL.md, plugins/agent-bus/skills/trust/SKILL.md,
+  AGENT_PROTOCOL.md, CONTRACTS-CLI.md, DECISIONS.md, AGENT_LOG.md.
+- Chain: spec-keeper (proof_cmd set, task in_progress); implementer work by feature-runner; reviewer
+  (opus) PASS; security (opus) PASS (required: hook output is on the trust boundary); documentation
+  (this entry). No tier skipped.
+- Proof: `go test -race -count=1 -run "TestPlugin85" ./cmd/agent-busctl`, run through the overlay's
+  proof-check.sh.
+  - RED before the change: `proof-check: verdict=FAIL class=test exit=1 tests_run=8 top_level=4 skipped=0 failed=8 empty_pkgs=0`
+  - PASS after: `proof-check: verdict=PASS class=test exit=0 tests_run=8 top_level=4 skipped=0 failed=0 empty_pkgs=0`
+- Invariants read: 7 (CLI surface), 3 (store selection).
+- SESSION_REPORT.md does not exist in the repo, so it was not written.

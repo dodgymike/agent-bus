@@ -12,6 +12,14 @@ import (
 	"github.com/dodgymike/agent-bus/client"
 )
 
+// watchExit sets watch's exit status after watch has already written its one
+// report itself (the ExitCode() mechanism `ack-status` uses), so root renders
+// nothing more.
+type watchExit struct{ code int }
+
+func (e watchExit) Error() string { return fmt.Sprintf("watch: exit %d", e.code) }
+func (e watchExit) ExitCode() int { return e.code }
+
 func watchCommand() command {
 	return command{
 		name:    "watch",
@@ -291,6 +299,13 @@ func runWatch(ctx context.Context, env *cliEnv, args []string) error {
 	var c *client.Client
 	if *signal {
 		wc, werr := waitForSignalIdentity(ctx, env, forDur)
+		if errors.Is(werr, errIdentityConflict) && !env.g.json {
+			// PLUGIN-85: the plugin monitor. One stderr line with no path,
+			// then exit 2 as before. Waiting would not help: the variable is
+			// fixed for this process. Stdout stays empty (each line wakes).
+			fmt.Fprintf(env.stderr, "agent-busctl watch: not watching: %s\n", identityConflictNotice)
+			return watchExit{code: client.ExitUsage}
+		}
 		if werr != nil {
 			return werr
 		}

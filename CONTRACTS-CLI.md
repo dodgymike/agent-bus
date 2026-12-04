@@ -5117,3 +5117,26 @@ Source: `cmd/agent-busctl/adopt.go`, `client/adopt.go` (`client.Adopt(from, to, 
   different content. Every refusal writes nothing to the target (the target directory itself may be
   created).
 - The plugin store guard denies a model-run `adopt` with `--from` (see the deny list above).
+
+## `--project-scope` against a different `AGENT_BUS_IDENTITY`: how each entry point reports it (`PLUGIN-85`, 2026-12-04)
+
+The refusal is unchanged: `--project-scope` with `AGENT_BUS_IDENTITY` set (non-blank) to a different
+store is a usage error, exit `2`, and neither store is used. `--identity` with `--project-scope` is a
+separate refusal and is not reported this way.
+
+- **Plain commands.** Error text unchanged (`--project-scope selects <dir> but AGENT_BUS_IDENTITY names
+  a different store, <dir>`). Remedy: remove `AGENT_BUS_IDENTITY` from the `env` block of the
+  project's Claude Code settings (`.claude/settings.local.json` or `.claude/settings.json`) or unset
+  it and restart the session; or the user runs `agent-busctl adopt --from <that-store>
+  --project-scope <project-dir>` in a terminal where the variable is not set, then removes it; or
+  drop `--project-scope`.
+- **`inbox --hook-context SessionStart`.** Exit `0`. Stdout: one hook JSON object with
+  `systemMessage` (`agent-bus: not delivering messages in this session. AGENT_BUS_IDENTITY names a
+  different store …` plus the remedy) and `hookSpecificOutput.additionalContext` for the model.
+  Neither contains a path. Nothing is read; no store directory is created.
+- **`inbox --hook-context UserPromptSubmit|Stop`.** Exit `0`. Stdout empty. One stderr line with no
+  path.
+- **`watch --signal`.** Exit `2`. Stdout empty. Stderr exactly one line, `agent-busctl watch: not
+  watching: AGENT_BUS_IDENTITY names a different store … .`, with no path. No wait, no retry. With
+  `--json` the standard JSON error object is written to stdout instead (unchanged).
+- Tests: `cmd/agent-busctl/identityconflict_plugin85_test.go` (`TestPlugin85*`).

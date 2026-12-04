@@ -13926,3 +13926,39 @@ Decisions (the comment above `relax` in `plugins/agent-bus/hooks/store-guard.sh`
 - Accepted gaps: a file written by form 1 and read by a program under a fixed name in the same command (Makefile then `make`, `~/.bashrc` then `bash -i`, `conftest.py` then `pytest`); a name computed by command substitution or base64; a file run in a later tool call (same as the Write-tool gap); for form 4, a hook, `gpg.program` or trailer command set up in an earlier tool call. Not relaxed: `.git` anywhere in `git add` (for example `.gitignore`), and `git commit` with a trailing command or other prefix commands.
 - The PLUGIN-27 "accepted false positive" (a commit message naming the pin command is denied) is now allowed in the narrow git-commit shape above. Other commit shapes remain denied.
 - `echo "$VAR"` stays denied.
+## 2026-12-04 - PLUGIN-85: a conflicting identity variable is reported by the plugin, not resolved (task 85d3b351-814b-4c8c-bb18-9dadb73e52d4, feature-runner)
+
+**Problem.** `AGENT_BUS_IDENTITY` set in a project's Claude Code settings `env` block to another
+store made every `--project-scope` entry point refuse with exit 2. Hooks already exited 0 but wrote
+only a stderr note that contained a path. The monitor exited 2 with a two-line error that contained
+paths. Nobody told the user.
+
+**Decision.** The refusal and its precedence are unchanged. Neither store is chosen, and the
+same-store case is still accepted. A precedence change was considered and rejected: choosing either
+store silently could put a key or messages in a store the user did not expect, which is what the
+refusal prevents (invariant 3, store selection).
+
+What changed is the reporting, in `cmd/agent-busctl/root.go` (`errIdentityConflict`,
+`identityConflictRemedy`, `identityConflictNotice`), `inbox.go` (`hookIdentityConflict`) and
+`watch.go` (`watchExit`, the `--signal` branch):
+
+- SessionStart writes one hook object. `systemMessage` (shown to the user) names the variable, the
+  settings file and both fixes. `additionalContext` tells the model that delivery is off and that the
+  fix is the user's: it must not edit settings or run `adopt`. No path appears anywhere (PLUGIN-71).
+- UserPromptSubmit and Stop write nothing to stdout, so the notice does not repeat on every prompt and
+  a Stop hook output does not continue the turn. They write one stderr line.
+- `watch --signal` (not `--json`) writes one stderr line, exits 2 and leaves stdout empty. It does not
+  wait the way PLUGIN-78's no-identity case does, because the variable cannot change for a running
+  process. The repo has no observation that Claude Code restarts a monitor that exited (PLUGIN-78
+  observed one "script failed (exit 3)" report).
+- Remedy wording: `adopt` is itself refused while the variable is set, so the remedy says to run it in a
+  terminal where the variable is not set.
+
+**Gate results.** Reviewer (opus) PASS. Security (opus) PASS. Non-blocking: plain commands and
+`/agent-bus:trust` still print both paths in the error message (pre-existing; follow-up candidate).
+The plain-command remedy now mentions Claude Code settings to non-plugin users (still accurate; it says
+"or unset it"). The reviewer's low finding (the test did not use the monitor's own argument order) was
+fixed: `TestPlugin85WatchSignalOneLineNoPath` now runs both orders.
+
+`README.md` was not changed: it is at its `docs/doc-budgets.tsv` ceiling. The guidance is in
+`AGENT_PROTOCOL.md` and the two skills.

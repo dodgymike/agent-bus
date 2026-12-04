@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -194,7 +195,9 @@ func (e *cliEnv) client() (*client.Client, error) {
 //   - AGENT_BUS_IDENTITY is set (non-empty) and names a DIFFERENT directory.
 //     The same directory is accepted, because a caller that exported the
 //     scope's own path (the plugin's SessionStart hook does this) and also
-//     passes --project-scope is consistent, not conflicting.
+//     passes --project-scope is consistent, not conflicting. This refusal
+//     wraps errIdentityConflict, which hook mode and `watch --signal` report
+//     without a path (PLUGIN-85).
 func (e *cliEnv) resolveIdentityDir() (string, error) {
 	if !e.g.projectScope.set {
 		return e.g.identity.val, nil
@@ -216,11 +219,30 @@ func (e *cliEnv) resolveIdentityDir() (string, error) {
 			Kind:    client.KindUsage,
 			Op:      "agent-busctl",
 			Message: fmt.Sprintf("--project-scope selects %s but %s names a different store, %s", dir, client.EnvIdentityDir, v),
-			Remedy:  "unset " + client.EnvIdentityDir + ", or drop --project-scope",
+			Remedy:  identityConflictRemedy + "; or drop --project-scope",
+			Err:     errIdentityConflict,
 		}
 	}
 	return dir, nil
 }
+
+// errIdentityConflict is the cause wrapped by resolveIdentityDir's refusal
+// when AGENT_BUS_IDENTITY names a different store than --project-scope
+// (PLUGIN-85). The plugin's entry points test for it with errors.Is and print
+// identityConflictNotice, which carries no path, instead of the error text.
+// The refusal itself is unchanged: neither store is chosen over the other.
+var errIdentityConflict = errors.New(client.EnvIdentityDir + " names a different store than --project-scope selects")
+
+// identityConflictRemedy is the fix for errIdentityConflict, without a path.
+// In a Claude Code session the variable is usually set in the project's
+// settings, whose env block applies to hooks, the monitor and Bash alike.
+const identityConflictRemedy = "remove " + client.EnvIdentityDir + " from the env block of the project's Claude Code settings (.claude/settings.local.json or .claude/settings.json) or unset it, then restart the session; " +
+	"or, to keep the identity in that store, the user runs `agent-busctl adopt --from <that-store> --project-scope <project-dir>` in a terminal where the variable is not set, then removes the variable"
+
+// identityConflictNotice is the one-line, path-free report of
+// errIdentityConflict that the plugin hooks and `watch --signal` print.
+// It keeps the phrase "names a different store" of the CLI refusal.
+const identityConflictNotice = client.EnvIdentityDir + " names a different store than this project's agent-bus store, so agent-bus refuses to choose one: " + identityConflictRemedy + "."
 
 // command is one subcommand.
 type command struct {
