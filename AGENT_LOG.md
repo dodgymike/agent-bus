@@ -12216,3 +12216,20 @@ are in the task notes. No tier skipped.
   `stat -c %a`, or from `git ls-files -s`, in both `B` and the fallback.
 - Reviewer non-blocking: "which differs from it" could read "which can differ from it". Not changed (gated
   files).
+
+## 2026-12-04 — PLUGIN-133: spec-cloud.sh LOWs after PLUGIN-132 (feature-runner)
+
+- `scripts/spec-cloud.sh`: `umask 077` (caller umask restored for curl); refuse a world-writable non-sticky
+  TMPDIR (exit 4); TERM exits 143, HUP 129, INT 130; stdin buffered to a 0600 temp file when the args read
+  stdin, so the 401 retry resends the body; startup removes this user's `.spec-cloud-{hdr,auth,body}.*`
+  files older than 60 minutes (SIGKILL leftovers).
+- `scripts/spec-cloud-token-argv_test.sh`: cases 6-10, one per item. Each new case is RED against HEAD's
+  script and the suite PASSes after the fix (overlay `proof-check.sh` FAIL / PASS).
+- `CONTRACTS-AGENT.md`: appended PLUGIN-133 section.
+- Security gate: REQUIRED and run (product script, credential-bearing).
+- Gates: reviewer PASS (note 2026-12-04T17:47:49Z) and security PASS (note 2026-12-04T17:47:06Z), both on
+  blobs 77dc450 (spec-cloud.sh) and 809f5ad (spec-cloud-token-argv_test.sh). Their non-blocking LOWs
+  (group-writable/foreign-owned TMPDIR, symlinked TMPDIR sweep, `@-` false positive and `-T-`/`-K-`,
+  signal window after mktemp, exit-code order, case 10 seeds only hdr files) are filed as a follow-up task.
+- Documentation tier: done by feature-runner in this pass (CONTRACTS-AGENT.md append); no separate
+  documentation agent was dispatched. Paths: CONTRACTS-AGENT.md, AGENT_LOG.md.

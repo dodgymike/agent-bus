@@ -17,9 +17,31 @@
 # Creds live outside the repo (never committed): see the re-auth recipe in the
 # cloud-spec-keeper memory. Falls back with a clear error if they're missing.
 set -uo pipefail
+# Every file this script creates (auth request, header, buffered body, token cache) is
+# private. mktemp already makes 0600 files, but a file recreated with `>` takes the
+# umask (PLUGIN-133). The caller's umask is restored for curl itself in _call, so a
+# caller's `-o FILE` keeps the mode it had before.
+caller_umask=$(umask)
+umask 077
 CREDS="${SPEC_CLOUD_CREDS:-/mnt/sdc/mike/claude-scratch/spec-cloud-creds-agent-bus.env}"
 CACHE="${SPEC_CLOUD_TOKENCACHE:-/mnt/sdc/mike/claude-scratch/.spec-cloud-token-agent-bus}"
 HOST="${SPEC_CLOUD_HOST:-https://api.spec.elasticninja.com}"
+
+# Temp files go in TMPDIR (default /tmp). Refuse a directory that any local user can
+# write to without the sticky bit: there another user can delete or rename our 0600
+# files and substitute their own between mktemp and use (PLUGIN-133).
+tmpd="${TMPDIR:-/tmp}"
+tmode=$(stat -L -c %a "$tmpd" 2>/dev/null) || { echo "spec-cloud: temp directory $tmpd is not accessible" >&2; exit 4; }
+if (( (8#$tmode & 8#1002) == 8#0002 )); then
+  echo "spec-cloud: temp directory $tmpd is world-writable without the sticky bit (mode $tmode); set TMPDIR to a private directory" >&2
+  exit 4
+fi
+# SIGKILL cannot be trapped, so a killed run leaves its 0600 header/auth/body file in
+# TMPDIR. Remove such files owned by this user that are more than 60 minutes old (no
+# call runs that long; the cached token is itself re-minted after 40 minutes).
+find "$tmpd" -maxdepth 1 -type f -user "$(id -u)" -mmin +60 \
+  \( -name '.spec-cloud-hdr.*' -o -name '.spec-cloud-auth.*' -o -name '.spec-cloud-body.*' \) \
+  -delete 2>/dev/null
 
 [ -f "$CREDS" ] || { echo "spec-cloud: creds file missing ($CREDS) — re-enrol (see cloud-spec-keeper memory)" >&2; exit 3; }
 set -a; . "$CREDS"; set +a
@@ -32,7 +54,7 @@ set -a; . "$CREDS"; set +a
 # on every exit path.)
 _mint() {
   local req rc tok
-  req=$(mktemp "${TMPDIR:-/tmp}/.spec-cloud-auth.XXXXXX") || return 1
+  req=$(mktemp "$tmpd/.spec-cloud-auth.XXXXXX") || return 1
   chmod 600 "$req"
   trap 'rm -f "$req"' RETURN
   python3 -c '
@@ -94,15 +116,40 @@ done
 # `-d @-` and piped bodies must keep working. mktemp creates the file mode 0600; it is
 # written with the printf builtin (no child process, so no argv) and removed on every
 # exit path, including INT/TERM/HUP. SIGKILL can leave it behind, mode 0600 in TMPDIR,
-# holding the same token the 0600 cache file already holds.
-hdr=$(mktemp "${TMPDIR:-/tmp}/.spec-cloud-hdr.XXXXXX") || { echo "spec-cloud: mktemp failed" >&2; exit 4; }
-trap 'rm -f "$hdr"' EXIT
-trap 'exit 130' INT TERM HUP
+# holding the same token the 0600 cache file already holds; the next run's startup
+# sweep above removes it once it is more than 60 minutes old.
+hdr=$(mktemp "$tmpd/.spec-cloud-hdr.XXXXXX") || { echo "spec-cloud: mktemp failed" >&2; exit 4; }
+body=""
+trap 'rm -f "$hdr" ${body:+"$body"}' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 chmod 600 "$hdr"
+
+# If curl will read the request from stdin (`-d @-`, `--data-binary @-`, `-F f=@-`,
+# `-F f=<-`, `-T -`, `-K -`), stdin can be read only once, and a 401 retry would send
+# an empty body. Buffer stdin to a 0600 temp file and give each attempt that file as
+# its stdin; curl's arguments are unchanged, so it parses the body exactly as before.
+reads_stdin=0; prev=""
+for a in "${passthru[@]}"; do
+  case "$a" in *@- | *'<-') reads_stdin=1 ;; esac
+  case "$prev" in -T | --upload-file | -K | --config) [ "$a" = "-" ] && reads_stdin=1 ;; esac
+  prev="$a"
+done
+if [ "$reads_stdin" = 1 ]; then
+  body=$(mktemp "$tmpd/.spec-cloud-body.XXXXXX") || { echo "spec-cloud: mktemp failed" >&2; exit 4; }
+  cat >"$body" || { echo "spec-cloud: could not buffer the request body from stdin" >&2; exit 4; }
+fi
+
 _call() {
   local tok="$1"; shift
   printf 'Authorization: Bearer %s\n' "$tok" >"$hdr" || return 1
-  curl -sS -w $'\n%{http_code}' -H "@$hdr" "${passthru[@]}" "$HOST$path"
+  umask "$caller_umask"   # _call runs in a $(...) subshell, so this does not leak
+  if [ -n "$body" ]; then
+    curl -sS -w $'\n%{http_code}' -H "@$hdr" "${passthru[@]}" "$HOST$path" <"$body"
+  else
+    curl -sS -w $'\n%{http_code}' -H "@$hdr" "${passthru[@]}" "$HOST$path"
+  fi
 }
 
 tok=$(_token); [ -n "$tok" ] || { echo "spec-cloud: auth failed (Cognito)" >&2; exit 4; }

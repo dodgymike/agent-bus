@@ -1396,3 +1396,26 @@ status, one re-mint and retry on 401. What changed is how the token reaches curl
 - New exit path: 4 with `spec-cloud: mktemp failed` if the header file cannot be created.
 - Test: `bash scripts/spec-cloud-token-argv_test.sh` (fake `curl`/`aws` on PATH; no network). Exit 0
   PASS, 1 FAIL.
+
+## `scripts/spec-cloud.sh` — temp-file and signal hardening (`PLUGIN-133`, 2026-12-04)
+
+Arguments, stdout, and the 0/2/3/4/5 exit codes are unchanged except as listed here.
+
+- The script runs under `umask 077`, so every file it creates or recreates (auth request, header file,
+  buffered body, token cache) is 0600. curl itself runs with the caller's umask, so a caller's `-o FILE` is
+  created with the same mode as before.
+- `${TMPDIR:-/tmp}` that is world-writable without the sticky bit is refused before any file is created:
+  exit 4, `spec-cloud: temp directory <dir> is world-writable without the sticky bit (mode <m>); set TMPDIR
+  to a private directory`. A TMPDIR that cannot be stat'ed also exits 4.
+- Signal exit codes: INT 130, TERM 143, HUP 129 (previously all 130). The header and body files are still
+  removed on each.
+- When the arguments read stdin (an argument ending `@-` or `<-`, or `-` after `-T`/`--upload-file`/
+  `-K`/`--config`), stdin is buffered to a 0600 `.spec-cloud-body.XXXXXX` file in TMPDIR and given to each
+  curl attempt as stdin. The 401 retry now resends the same body; before, it sent an empty one. curl's
+  arguments are unchanged. If buffering fails: exit 4, `spec-cloud: could not buffer the request body from
+  stdin`. A caller that uses `@-` must close stdin (as any `curl -d @-` caller already must).
+- SIGKILL cannot be trapped and can leave a `.spec-cloud-hdr.*`, `.spec-cloud-auth.*` or `.spec-cloud-body.*`
+  file behind. At startup the script deletes such regular files in TMPDIR (top level only) that the current
+  user owns and that were last modified more than 60 minutes ago. Fresher files are left alone because they
+  can belong to a running call.
+- Test: `bash scripts/spec-cloud-token-argv_test.sh`, now 10 cases (6-10 cover the items above).
