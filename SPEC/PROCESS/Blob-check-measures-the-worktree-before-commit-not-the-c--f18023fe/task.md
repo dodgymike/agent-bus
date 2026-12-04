@@ -5,20 +5,24 @@
 | Public id | `f18023fe-424d-495f-b1b3-36cb8777bc7a` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | in_progress |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T17:34:17.611634+00:00 |
-| Updated | 2026-12-04T17:34:17.611634+00:00 |
+| Updated | 2026-12-04T17:48:07.014150+00:00 |
 | Completed | — |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/doc-check.sh section .claude/agents/integrator.md 'The checklist — run ALL of it, in order, every time' 'git -c core.hooksPath=/dev/null commit' 'git --literal-pathspecs ls-tree -z' 'git reset --soft HEAD~1' 'committed a path step 1 did not list'
 ```
+
+## Status note
+
+in progress in worktree agent-acde5373f81d4a0a5; code-only, not committed
 
 ## Description
 

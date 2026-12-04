@@ -11,7 +11,7 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:12:47.607307+00:00 |
-| Updated | 2026-12-04T15:44:43.703443+00:00 |
+| Updated | 2026-12-04T17:51:50.976554+00:00 |
 | Completed | 2026-12-04T15:44:43.703443+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ go test -race -count=1 -run "^TestStoreOpen" ./client
 
 ## Status note
 
-code in worktree agent-a8c96208ec63cfea3, under review; not committed
+committed as db5de22
 
 ## Description
 

@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**13 open / 131 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
+**13 open / 132 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -16,15 +16,15 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-115 | PLUGIN-115: TestDirKeyRingTrustConcurrentReportsWhatIsPinned times out on the trust store… | todo | P3 | [task.md](PLUGIN-115--80592947/task.md) | relates to [PLUGIN-117](PLUGIN-117--5f404b62/task.md) | [PLUGIN-113](PLUGIN-113--78c14838/task.md) |
 | PLUGIN-117 | PLUGIN-117: TestInboxKeyCheckBudgetSharedAcrossPages fails on deadline under heavy load | todo | P3 | [task.md](PLUGIN-117--5f404b62/task.md) | relates to [PLUGIN-115](PLUGIN-115--80592947/task.md) | [PLUGIN-115](PLUGIN-115--80592947/task.md) |
 | PLUGIN-128 | PLUGIN-128: Decide whether the credential store path must be hidden from the model | todo | P3 | [task.md](PLUGIN-128--d3c3b3ac/task.md) | follow-up [e73b6c0d-f263-429a-ac58-d3348790a131](Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) | [PLUGIN-40](PLUGIN-40--9e189cd5/task.md) [e73b6c0d-f263-429a-ac58-d3348790a131](Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) [a484af39-c267-43e1-b481-9587fd7c28d6](Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) |
-| PLUGIN-133 | PLUGIN-133: spec-cloud.sh LOWs after PLUGIN-132 | todo | P3 | [task.md](PLUGIN-133--cd61bfa3/task.md) | — | — |
 | PLUGIN-31 | PLUGIN-31: test: cmd/agent-busctl -race suite runs 500-590s, near the 10m default go test… | todo | P3 | [task.md](PLUGIN-31--809a48ee/task.md) | follow-up of [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) | [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) |
 | PLUGIN-47 | PLUGIN-47: restricted agent-busctl send form that a permission rule can pin | todo | P3 | [task.md](PLUGIN-47--960260ab/task.md) | follow-up [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) | [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) |
 | PLUGIN-48 | PLUGIN-48: client: intermittent \`go test -race ./client\` failure under high load (flaky t… | todo | P3 | [task.md](PLUGIN-48--fa4741b8/task.md) | relates to [bd53aa11-2d53-415e-8b4f-4d4c69ae082f](../UNASSIGNED/TestLogRepairPredicateCatchesEveryLossyTruncation-leaves--bd53aa11/task.md) | [PLUGIN-24](PLUGIN-24--af729461/task.md) [PLUGIN-29](PLUGIN-29--aa49b83b/task.md) |
 | PLUGIN-73 | PLUGIN-73: client.Read must not accept a bus-sent rejected array | todo | P3 | [task.md](PLUGIN-73--e90d83a9/task.md) | follow-up [PLUGIN-38](PLUGIN-38--779f0e65/task.md) | [PLUGIN-38](PLUGIN-38--779f0e65/task.md) |
 | PLUGIN-96 | PLUGIN-96: tests/e2e TestThreeBusEndToEndAckNack fails under full-suite load (bus-serve.s… | todo | P3 | [task.md](PLUGIN-96--b2266506/task.md) | — | — |
+| b97e25e9-7c7c-41ee-924f-8a5f7a2d8942 | spec-cloud.sh: residual LOWs from PLUGIN-133 gates | todo | P3 | [task.md](spec-cloud.sh-residual-LOWs-from-PLUGIN-133-gates--b97e25e9/task.md) | follow-up [PLUGIN-133](PLUGIN-133--cd61bfa3/task.md) | [PLUGIN-133](PLUGIN-133--cd61bfa3/task.md) |
 | d10887de-c0f4-4022-8c97-802c09eb899b | Trust store follow-ups from PLUGIN-114 (L1, L2, L4) | todo | P3 | [task.md](Trust-store-follow-ups-from-PLUGIN-114-L1-L2-L4--d10887de/task.md) | follow-up [PLUGIN-114](PLUGIN-114--3c056347/task.md) | [PLUGIN-114](PLUGIN-114--3c056347/task.md) |
 
-## Closed tasks (118) — done, cancelled, superseded
+## Closed tasks (119) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -113,6 +113,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-129 | PLUGIN-129: client/pathfree.go causeText doc comment is stale after PLUGIN-126 | done | P3 | [task.md](PLUGIN-129--538ee8c0/task.md) | — | [PLUGIN-126](PLUGIN-126--07b163ff/task.md) |
 | PLUGIN-130 | PLUGIN-130: MessagingKey error Error() string still contains the pin path and reaches CLI… | done | P3 | [task.md](PLUGIN-130--4472ae94/task.md) | — | [PLUGIN-127](PLUGIN-127--4f9791e3/task.md) |
 | PLUGIN-131 | PLUGIN-131: Quarantine per-message temp-create error says 'in the credential store direct… | done | P3 | [task.md](PLUGIN-131--eacfa08d/task.md) | — | [PLUGIN-126](PLUGIN-126--07b163ff/task.md) |
+| PLUGIN-133 | PLUGIN-133: spec-cloud.sh LOWs after PLUGIN-132 | done | P3 | [task.md](PLUGIN-133--cd61bfa3/task.md) | follow-up of [b97e25e9-7c7c-41ee-924f-8a5f7a2d8942](spec-cloud.sh-residual-LOWs-from-PLUGIN-133-gates--b97e25e9/task.md) | — |
 | PLUGIN-27 | PLUGIN-27: Plan W4-E: Phase 2: PreToolUse guard for the identity store | done | P3 | [task.md](PLUGIN-27--c25c181c/task.md) | blocked by [PLUGIN-9](PLUGIN-9--46837360/task.md) | — |
 | PLUGIN-29 | PLUGIN-29: client: wrap conversation create/membership refusals in writeFailed so the ide… | done | P3 | [task.md](PLUGIN-29--aa49b83b/task.md) | follow-up of [PLUGIN-6](PLUGIN-6--6586b539/task.md) | [PLUGIN-6](PLUGIN-6--6586b539/task.md) |
 | PLUGIN-30 | PLUGIN-30: cli test: guard inbox's exit-9 help row via versionSkewCommands | done | P3 | [task.md](PLUGIN-30--e52dc127/task.md) | follow-up of [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) | [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) |

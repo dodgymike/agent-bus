@@ -5,19 +5,19 @@
 | Public id | `cd61bfa3-a9f0-49aa-94de-10cdbc119b23` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T17:34:19.608465+00:00 |
-| Updated | 2026-12-04T17:34:19.608465+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:51:50.138801+00:00 |
+| Completed | 2026-12-04T17:51:50.138801+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/spec-cloud-token-argv_test.sh
 ```
 
 ## Description
@@ -31,7 +31,16 @@ n/a - proof to be written when the task is started
 > task's own field.
 
 
-_None recorded._
+- **follow-up of** [b97e25e9-7c7c-41ee-924f-8a5f7a2d8942](../spec-cloud.sh-residual-LOWs-from-PLUGIN-133-gates--b97e25e9/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [b97e25e9-7c7c-41ee-924f-8a5f7a2d8942](../spec-cloud.sh-residual-LOWs-from-PLUGIN-133-gates--b97e25e9/task.md) — spec-cloud.sh: residual LOWs from PLUGIN-133 gates (todo)
 
 ---
 
