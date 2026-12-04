@@ -4574,3 +4574,14 @@ The `--project-scope` refusals no longer include the directory argument. The mes
 --project-scope directory" and "the --project-scope path is not a directory". "--project-scope needs a
 directory" (empty argument) is unchanged. The text is the same in human, `--json` and hook output. Exit code 2
 and the remedies are unchanged.
+## The cert-bound enrolment refusal has a machine-readable code (`PLUGIN-113`, 2026-12-04)
+
+- The bus's `409` "this client certificate is already bound to an agent" now also carries
+  `"code":"client_certificate_bound"`. `agent-busctl enrol` behaves as described in "One identity per
+  bus in a credential store" above: exit `7`, same remedy text, same rule for when the pending key
+  material is removed.
+- `agent-busctl` decides on the code when the bus sends one, and on the error text only when it does
+  not (a bus built before this change). Nothing to change on the agent side.
+- A program embedding `client/` can test `e.Code == client.ErrorCodeClientCertificateBound` on the
+  `*client.Error`. Against an older bus `Code` is empty for this refusal.
+- A running bus sends the code only after it is rebuilt and restarted.

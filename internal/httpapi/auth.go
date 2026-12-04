@@ -945,7 +945,17 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, op strin
 		// caller possesses to an agent id on this bus; the server LOG names it,
 		// which is where an operator can act on it.
 		s.log.Warn("enrolment refused: the client certificate on this connection is already bound to another agent, and one certificate must never name two agents (invariant 11)", kv...)
-		s.writeJSON(w, r, http.StatusConflict, ErrorResponse{Error: "this client certificate is already bound to an agent; enrol with a fresh client keypair"})
+		//
+		// Code (PLUGIN-113) lets the client recognise this refusal without
+		// matching the text. It adds nothing an anonymous caller could not
+		// already read from the fixed Error string. The client-certificate
+		// bootstrap route reaches this branch too and gets the same code. Other
+		// refusals are unaffected (invariant 10's indistinguishable 409 is on
+		// /v1/send, not here).
+		s.writeJSON(w, r, http.StatusConflict, ErrorResponse{
+			Error: "this client certificate is already bound to an agent; enrol with a fresh client keypair",
+			Code:  CodeClientCertificateBound,
+		})
 
 	case errors.Is(err, auth.ErrAuthKeyBound):
 		// 409, and the CONNECTION IS KEPT — the auth-key mirror of

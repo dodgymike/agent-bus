@@ -3562,3 +3562,27 @@ This route additionally logs: **INFO** on a read with a non-trivial result (entr
 torn tail, damage, or gaps); **WARN** once per torn-tail position that has persisted past the alarm
 threshold; **ERROR** once per damaged position — the counted, logged side of invariant 6's "every
 discard is logged loudly and specifically" requirement.
+
+## `POST /v1/enroll` 409 cert-bound refusal carries `code` (`PLUGIN-113`, 2026-12-04)
+
+The `409` for a client certificate already bound to an agent (`auth.ErrCertFingerprintBound`; the
+`/v1/enroll` table row added by MTLS-BIND near the top of this file) now carries a stable code:
+
+```
+409 {"error":"this client certificate is already bound to an agent; enrol with a fresh client keypair","code":"client_certificate_bound"}
+```
+
+- `code` is `client_certificate_bound` (`httpapi.CodeClientCertificateBound`). Stable: never renamed,
+  never reused. The `error` text is unchanged.
+- The authenticated client-certificate bootstrap route refuses the same condition through the same
+  handler code (`writeAuthError`), so its `409` with this text carries the same `code`. Nothing is bound
+  there.
+- Only this refusal gets the code. The other `409`s on `/v1/enroll` (idempotency key reused with a
+  different payload; enrolment public key already bound) still carry no `code`.
+- Everything else about the refusal is unchanged: the connection is kept, the body names no agent,
+  nothing is written, no agent-id suffix is burned.
+- Invariant 10: the code distinguishes nothing the fixed `error` text did not already distinguish, and
+  it is on `/v1/enroll`. The deliberately indistinguishable `409 no-matching-reservation` on
+  `/v1/send` is unaffected (`TestCrossMintIsIndistinguishableFromAnHonestSpentReservation` passes).
+- A bus built before this change sends the same `409` without `code`. Clients must still accept that
+  (see the `client/` fallback in `DECISIONS.md`, 2026-12-04 PLUGIN-113).

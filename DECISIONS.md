@@ -14061,3 +14061,31 @@ warnings embed the store directory").
 **Residual (LOW).** The wrapped `*fs.PathError` holds the path. Nothing renders it today;
 `TestPlugin110*` fails if `Error()` or the JSON payload starts showing it. Invariants read: 3 (store
 selection, hook text on the trust boundary), 7 (CLI surface, `--json` errors).
+## 2026-12-04 PLUGIN-113: the cert-bound enrolment 409 carries `code: client_certificate_bound`; the client matches the code first
+
+Context: PLUGIN-100 (`853f434`) made `client/enrol.go` drop a fresh attempt's pending key material on
+the bus's `409` for a client certificate already bound to an agent. The bus sent no code, so the client
+matched the error text (recorded there as "Rejected: a server-side machine-readable code ... follow-up").
+
+Decision:
+1. `internal/httpapi` `writeAuthError` adds `Code: CodeClientCertificateBound`
+   (`"client_certificate_bound"`) to that `409`, using the existing `ErrorResponse.Code` field. The
+   authenticated client-certificate bootstrap route shares that branch, so its `409` for the same
+   condition (same text) carries the same code. The client acts on the code only in enrolment. No other
+   response changes.
+2. `client.isClientCertBoundRefusal`: on a `409`, if the response carries any code, the code decides
+   (equal to `ErrorCodeClientCertificateBound` or not this refusal). Only a `409` with NO code falls back
+   to the text match. A coded `409` with a different code is never matched by its text.
+3. Invariant 10 check: the code exposes nothing the fixed error text did not already expose, it is on
+   `/v1/enroll`, and the deliberately indistinguishable `409 no-matching-reservation` on `/v1/send` is
+   untouched.
+
+When the text fallback can be removed: when no supported bus can be older than this change. Concretely,
+once every bus an agent-busctl build may talk to runs a build that includes PLUGIN-113 — at minimum the
+live bus (currently at `4897a3b`, which sends no code) has been rebuilt from a commit at or after this
+change and restarted, and no older bus is still in use. Remove `clientCertBoundDetail` and the text
+branch then, change `TestIsClientCertBoundRefusalMatchesCodeFirst`'s fallback case to expect
+`false`, and add `"code":"client_certificate_bound"` to `certBoundBody` in
+`client/enrol_samebus_test.go` (the PLUGIN-100 tests that use it exercise the text fallback today and
+would fail without it). Removing it early is fail-safe (an uncoded refusal then KEEPS the material) but loses the
+cleanup against an older bus.

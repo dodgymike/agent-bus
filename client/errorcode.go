@@ -22,6 +22,11 @@ const (
 	// ChangeConversationMembership re-mint, re-sign and re-send automatically a
 	// bounded number of times before surfacing it.
 	ErrorCodeConversationMembershipChanged = "conversation_membership_changed"
+
+	// ErrorCodeClientCertificateBound: the bus refused an enrolment with 409
+	// because this store's client TLS certificate is already bound to an agent
+	// on that bus. No agent was created. PLUGIN-113.
+	ErrorCodeClientCertificateBound = "client_certificate_bound"
 )
 
 // errorCodePattern bounds what is accepted as a code: a hostile bus chooses

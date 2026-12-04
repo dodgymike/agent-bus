@@ -1136,6 +1136,13 @@ const (
 	// are no longer the set the client signed. Re-mint under the same key,
 	// re-sign and re-send.
 	CodeConversationMembershipChanged = "conversation_membership_changed"
+
+	// CodeClientCertificateBound: a 409 because the client certificate on the
+	// connection is already bound to an agent (auth.ErrCertFingerprintBound).
+	// Sent by every route whose refusal goes through writeAuthError: POST
+	// /v1/enroll (no agent was created) and the authenticated client-certificate
+	// bootstrap route (nothing was bound). PLUGIN-113.
+	CodeClientCertificateBound = "client_certificate_bound"
 )
 
 // AllowGET is the Allow header a GET route sends with its 405. It names HEAD

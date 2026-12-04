@@ -11896,3 +11896,26 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Docs: `DECISIONS.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md` (dated notes).
 - Gates: reviewer (sonnet) PASS; security (opus) PASS (ran, product code changed). Invariants read: 3, 7.
 - Follow-up filed: store-open errors and warnings embed the store directory.
+## 2026-12-04 - PLUGIN-113: cert-bound enrolment 409 carries `code: client_certificate_bound`; client matches the code first (feature-runner)
+
+- Server: `internal/httpapi/auth.go` (`writeAuthError`, `ErrCertFingerprintBound` branch) sets
+  `Code: CodeClientCertificateBound`; constant in `internal/httpapi/server.go`. The client-certificate
+  bootstrap route shares the branch and gets the same code.
+- Client: `client/errorcode.go` adds `ErrorCodeClientCertificateBound`; `client/enrol.go`
+  `isClientCertBoundRefusal` decides on the code when one is present and falls back to the text only
+  when there is none (older bus, live bus at `4897a3b`). Removal condition in `DECISIONS.md`.
+- Tests: `internal/httpapi/certbound_code_test.go`, `client/enrol_certboundcode_test.go`.
+- Docs: new dated sections in `CONTRACTS-HTTP.md`, `AGENT_PROTOCOL.md`, `DECISIONS.md`.
+- Invariants read: 3, 10, 11. `TestCrossMintIsIndistinguishableFromAnHonestSpentReservation` passes
+  and is in the proof.
+- Proof RED (HEAD + tests): `proof-check: verdict=FAIL class=test exit=2 tests_run=2 top_level=2 skipped=0 failed=1 empty_pkgs=0`.
+  PASS (HEAD + all files): `proof-check: verdict=PASS class=test exit=0 tests_run=11 top_level=4 skipped=0 failed=0 empty_pkgs=0`.
+- Gates: reviewer (opus) PASS, one LOW (DECISIONS removal steps omitted `certBoundBody`): fixed.
+  Security (opus) PASS, one LOW (the code also reaches the bootstrap route; docs said enrol only):
+  fixed in comments and docs. Both fixes are comment/doc-only; not re-reviewed.
+- Security tier: RAN (product code changed); not skipped.
+- Package run `go test -race ./internal/httpapi ./client`: httpapi ok; client one failure,
+  `TestDirKeyRingTrustConcurrentReportsWhatIsPinned` (trust-store lock timeout at load ~31). It passes
+  with -count=5 alone in this worktree and on clean HEAD; keyring code is not touched by this task.
+- Live bus needs a rebuild and restart to send the code; the client works against the current bus
+  through the text fallback.

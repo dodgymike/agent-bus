@@ -1013,17 +1013,29 @@ func identityOnBus(held Identity, busURL string, pins []string) bool {
 	return false
 }
 
-// clientCertBoundDetail is the bus's 409 text for a client certificate already
-// bound to another agent (internal/httpapi writeAuthError,
-// auth.ErrCertFingerprintBound). The bus sends no machine-readable code for it,
-// so it is matched by text. If the text drifts, the match fails and the
-// material is KEPT, which is the safe direction.
+// clientCertBoundDetail is the 409 text an OLDER bus sends for a client
+// certificate already bound to another agent (internal/httpapi writeAuthError,
+// auth.ErrCertFingerprintBound). A bus built after PLUGIN-113 also sends
+// ErrorCodeClientCertificateBound, and that code is what is matched first. The
+// text match is a fallback for a bus that sends no code at all; its removal
+// condition is in DECISIONS.md (2026-12-04, PLUGIN-113). If the text drifts,
+// the match fails and the material is KEPT, which is the safe direction.
 const clientCertBoundDetail = "this client certificate is already bound to an agent"
 
 // isClientCertBoundRefusal reports whether e is the bus's 409 for a client
 // certificate already bound to another agent.
+//
+// The code decides whenever the bus sent one: a 409 carrying any OTHER code is
+// not this refusal even if its text happens to match. Only a 409 with no code
+// (a bus older than PLUGIN-113) falls back to the text.
 func isClientCertBoundRefusal(e *Error) bool {
-	return e != nil && e.Status == http.StatusConflict && strings.Contains(e.Message, clientCertBoundDetail)
+	if e == nil || e.Status != http.StatusConflict {
+		return false
+	}
+	if e.Code != "" {
+		return e.Code == ErrorCodeClientCertificateBound
+	}
+	return strings.Contains(e.Message, clientCertBoundDetail)
 }
 
 // clientCertBoundRemedy replaces the generic 409 remedy ("an idempotency key
