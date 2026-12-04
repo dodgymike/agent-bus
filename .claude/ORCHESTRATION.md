@@ -50,7 +50,12 @@ task, and the git footer is a fixed string, so those notes are the only auditabl
   `cmd/agent-busctl` CLI, protocol docs). Give it the task **and its file-ownership boundary**.
 - **integrator** — the ONLY agent permitted to `git commit`. Verifies gates COMPLETED, that the
   commit is pathspec-scoped, that HEAD compiles afterwards, and that the message matches the
-  evidence — then commits, or REFUSES with a reason. Added 2026-08-07 because every commit-time
+  evidence — then commits, or REFUSES with a reason. Its checklist step 3 (task `f18023fe`) commits
+  with hooks disabled, then recomputes the `reviewed-blobs:` lines from the committed tree and
+  compares them with each gate note file listed in `NOTES` — the reviewer's always, and the
+  security gate's unless the carve-out applies; a difference undoes the commit. Step 3 compares only
+  the files it is given: when security ran, a `NOTES` without the security file leaves the security
+  note unchecked after the commit. Added 2026-08-07 because every commit-time
   failure in this repo was mechanical and repeated: ungated code shipped three times, four
   index-sweeping mis-titled commits, and one `main` left un-compilable because a package was verified
   against the working tree rather than HEAD.
