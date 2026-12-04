@@ -13730,3 +13730,15 @@ Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as 
   regular-file and not-a-symlink check that follows decides whether to write to it, so the identity is
   still exported that session.
 - `parent_ok` fails closed: if `find` or `id` fails, it prints nothing and the parent is refused.
+
+## 2026-12-04 — PLUGIN-82: the UserPromptSubmit metadata-only line names --wake-read only for senders it shows (feature-runner)
+
+**Defect.** In the metadata-only path (PLUGIN-74: `permission_mode` of `bypassPermissions`, `dontAsk`, `auto`, unknown or missing), `inboxHook.promptMetadata` told the model `Run agent-busctl inbox --wake-read to read them.` for every waiting sender. `--wake-read` prints only wake-allowlisted, verified senders. Observed live on 2026-12-04: with an empty wake allowlist the model ran it, got no output and exit 8.
+
+**Decision.** `promptMetadata` loads the sender policy and splits messages by `policy.Decide(m).Wake`. Wake group: the unchanged `wakeReadInstruction()` line. Other group: `agent-bus: M new message(s) from <ids>. ` plus the new `notWakeReadInstruction()`: "A wake read does not show these: their senders are not on the wake allowlist or are not verified. Tell the user they are waiting; read them only if the user asks." Both groups present: one `additionalContext`, the two sentences joined by one space, wake group first. Each group is sorted, passed through `TerminalSafe` and capped at 8 named. An unreadable allowlist fails closed (all messages in the other group, stderr note). `systemMessage` is unchanged (total count). The Stop hook and `watch --signal` are unchanged; they already count only allowlisted senders.
+
+**The not-shown sentence names no command.** Not plain `agent-busctl inbox`, not `wake-senders add`. PLUGIN-75's security finding was that model-visible text must not lead a bypass-mode model to read or allowlist non-allowlisted senders on its own initiative. A user is present on `UserPromptSubmit`, so the model is told to tell the user.
+
+**Supersedes** the PLUGIN-74 sentence "The count covers all senders, not only wake-allowlisted ones" for the `additionalContext` (the `systemMessage` total still covers all senders). The PLUGIN-74 section is not edited.
+
+No new flag, env var, exit code or route. Invariant 7 read: no new capability, so no new subcommand.

@@ -3067,12 +3067,21 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   most 64 KiB, stdin must close within 1s) and checks `permission_mode`. Bodies are delivered only
   for `default`, `acceptEdits` and `plan`. For `bypassPermissions`, `dontAsk`, `auto`, any other
   value, a missing field, unparseable input or a stdin that cannot be read, it delivers METADATA
-  ONLY: `additionalContext` is the wake line (`agent-bus: N new message(s) from <ids>. Run
-  agent-busctl inbox --wake-read to read them.`), no body, and a `systemMessage` says the bodies
-  were not delivered. The cursor and the seen list do not move, so the next prompt in `default`,
-  `acceptEdits` or `plan` delivers the bodies; `inbox --wake-read` prints the allowlisted senders'
-  messages now. A prompt over about 64 KiB makes the event too large to read, so that prompt is
-  metadata only.
+  ONLY: `additionalContext` carries counts and sender ids, no body, and a `systemMessage` says the
+  bodies were not delivered. The additionalContext names `--wake-read` only for messages it would
+  print (PLUGIN-82). Messages from wake-allowlisted, verified senders get `agent-bus: N new
+  message(s) from <ids>. Run agent-busctl inbox --wake-read to read them.` Every other waiting
+  message gets `agent-bus: M new message(s) from <ids>. A wake read does not show these: their
+  senders are not on the wake allowlist or are not verified. Tell the user they are waiting; read
+  them only if the user asks.` That sentence names no command on purpose: a model running without
+  permission prompts must not read or allowlist a sender on its own initiative. When both groups
+  are present the two sentences are joined by one space in one additionalContext, the wake group
+  first. Each group's ids are sorted and capped at 8 named, then `and K more`. If the allowlist
+  cannot be read, every message is in the second group and stderr gets `UserPromptSubmit: the wake
+  allowlist could not be read: ...`. The `systemMessage` count covers all waiting messages. The
+  cursor and the seen list do not move, so the next prompt in `default`, `acceptEdits` or `plan`
+  delivers the bodies; `inbox --wake-read` prints the allowlisted senders' messages now. A prompt
+  over about 64 KiB makes the event too large to read, so that prompt is metadata only.
   **Residual:** `claude -p` with no `--permission-mode` reports `default` (Claude Code 2.1.302 and
   later), whatever its `--allowedTools` or allow rules are, so it gets bodies. Claude Code's hook
   input has no field that tells a `-p` session or broad allow rules apart, so this hook cannot

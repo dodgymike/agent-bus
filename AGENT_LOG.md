@@ -11685,3 +11685,12 @@ Task: replace bare `enrol --bus <url> --name` remedies with the invite wording P
   existing env file's owner is not checked (`[ -O "$envfile" ]`); L7 the foreign-group test skips when
   the user has no supplementary group (root, CI containers); L8 relative parents named `!` or `(` are
   refused because find mis-parses them.
+
+## 2026-12-04 — PLUGIN-82: UserPromptSubmit metadata-only line names --wake-read only for senders it shows (feature-runner)
+
+- Defect: the PLUGIN-74 metadata-only `additionalContext` told the model to run `agent-busctl inbox --wake-read` for all senders. With an empty wake allowlist that command prints nothing and exits 8 (seen live 2026-12-04).
+- Fix in `cmd/agent-busctl/inbox.go`: `promptMetadata` splits messages by `policy.Decide(m).Wake`. Wake group keeps the `--wake-read` line; the other group gets `notWakeReadInstruction()`, which names no command (PLUGIN-75 finding). Unreadable allowlist fails closed with a stderr note. `systemMessage`, Stop hook and `watch --signal` unchanged.
+- Tests: new `cmd/agent-busctl/inbox_promptwake_test.go` (`TestPromptMetadataWakeLineAllowlist`, `TestSignalWakeLineAllowlistOnlyPin`); updated pins in `cmd/agent-busctl/inbox_permission_test.go` and `tests/plugin/permissionmode_test.go`. The new tests failed (4 subtests) before the fix and pass after.
+- Docs: `AGENT_PROTOCOL.md` (UserPromptSubmit paragraph), `CONTRACTS-CLI.md` (wake-read intro, UserPromptSubmit row), `DECISIONS.md` (new section). Invariant 7 read.
+- Gates: reviewer and security pending at time of writing; the orchestrator will append results.
+- Gate results (2026-12-04): reviewer (opus) PASS; security (opus) PASS, no findings. Reviewer LOWs, informational, not changed: (1) "not on the wake allowlist or are not verified" covers unkeyed entries and pin problems only loosely; (2) the unreadable-allowlist subtest would pass without the `perr == nil` guard because `LoadSenderPolicy` already returns a zero policy on error; the stderr assertion is what ties it to the new path. Full suite `go test -race -count=1 -timeout 40m ./...` on working-tree @ 42a6f90: all ok except tests/e2e TestThreeBusEndToEndAckNack (bus /healthz timeout under load), which passed when re-run alone (ok 72.527s). Proof: `proof-check: verdict=PASS class=test exit=0 tests_run=9 top_level=2 skipped=0 failed=0`.

@@ -89,7 +89,8 @@ func promptRun(t *testing.T, b *stubBus, stdin io.Reader, stdinIsTTY bool) cliRe
 }
 
 func TestInboxHookPromptMetadataOnly(t *testing.T) {
-	const want = "agent-bus: 2 new message(s) from bus-x.alice-1. Run agent-busctl inbox --wake-read to read them."
+	// Empty allowlist: --wake-read cannot show alice (PLUGIN-82).
+	const want = "agent-bus: 2 new message(s) from bus-x.alice-1. " + wantNotShown
 	cases := []struct {
 		name  string
 		stdin func(t *testing.T) io.Reader

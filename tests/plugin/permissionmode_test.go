@@ -60,7 +60,9 @@ func wantMetadataOnly(t *testing.T, what string, r hookResult, n int, senders st
 		t.Fatalf("%s: no additionalContext; want the count and sender ids\nstdout: %q\nstderr:\n%s", what, r.Stdout, r.Stderr)
 	}
 	ctx := r.Output.HookSpecificOutput.AdditionalContext
-	want := fmt.Sprintf("agent-bus: %d new message(s) from %s. Run agent-busctl inbox --wake-read to read them.", n, senders)
+	// No sender here is wake-allowlisted, so --wake-read cannot show them and
+	// the line must not name it (PLUGIN-82).
+	want := fmt.Sprintf("agent-bus: %d new message(s) from %s. A wake read does not show these: their senders are not on the wake allowlist or are not verified. Tell the user they are waiting; read them only if the user asks.", n, senders)
 	if ctx != want {
 		t.Fatalf("%s: additionalContext = %q, want %q", what, ctx, want)
 	}

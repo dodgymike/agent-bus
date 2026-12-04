@@ -1073,10 +1073,12 @@ func promptMetadataOnlyReason(in []byte) string {
 }
 
 // promptMetadata is UserPromptSubmit when bodies may not be delivered
-// (PLUGIN-74): one additionalContext with the wake line (count and sender
-// ids, no body) and a systemMessage saying why. It reads with Peek, so the
-// cursor and the seen list do not move: the bodies are delivered by the next
-// prompt in a mode that prompts the user, or read with --wake-read.
+// (PLUGIN-74): one additionalContext with counts and sender ids, no body,
+// and a systemMessage saying why. Senders the wake allowlist admits get the
+// --wake-read instruction; the others get notWakeReadInstruction (PLUGIN-82).
+// It reads with Peek, so the cursor and the seen list do not move: the bodies
+// are delivered by the next prompt in a mode that prompts the user, or the
+// allowlisted ones are read with --wake-read.
 func (h *inboxHook) promptMetadata(ctx context.Context, reason string) {
 	res, err := h.c.Inbox(ctx, client.InboxOptions{Limit: hookReadLimit, Peek: true})
 	if err != nil {
@@ -1088,13 +1090,27 @@ func (h *inboxHook) promptMetadata(ctx context.Context, reason string) {
 	if count == 0 {
 		return
 	}
-	seen := map[string]bool{}
-	var senders []string
+	// Split by what --wake-read would print (PLUGIN-82): only messages the
+	// sender policy wakes for get the --wake-read instruction. An allowlist
+	// that cannot be read fails closed: every message is in the other group.
+	policy, perr := h.c.Store().LoadSenderPolicy()
+	if perr != nil {
+		hookNote(h.env, "UserPromptSubmit: the wake allowlist could not be read: %v", perr)
+	}
+	var wake, other senderGroup
 	for _, m := range res.Messages {
-		if !seen[m.From] {
-			seen[m.From] = true
-			senders = append(senders, m.From)
+		if perr == nil && policy.Decide(m).Wake {
+			wake.add(m.From)
+		} else {
+			other.add(m.From)
 		}
+	}
+	var lines []string
+	if wake.count > 0 {
+		lines = append(lines, signalWakeLine(wake.count, wake.senders))
+	}
+	if other.count > 0 {
+		lines = append(lines, notWakeReadLine(other.count, other.senders))
 	}
 	more := ""
 	if res.More {
@@ -1102,7 +1118,7 @@ func (h *inboxHook) promptMetadata(ctx context.Context, reason string) {
 	}
 	sys := "agent-bus: " + strconv.Itoa(count) + " message(s) waiting" + more +
 		"; bodies not delivered because " + reason
-	if err := h.emit(signalWakeLine(count, senders), sys); err != nil {
+	if err := h.emit(strings.Join(lines, " "), sys); err != nil {
 		hookNote(h.env, "%v", err)
 	}
 }
@@ -1191,16 +1207,60 @@ func (h *inboxHook) stop(ctx context.Context) {
 // no user present, not only who can start one.
 const wakeReadCommand = "agent-busctl inbox --wake-read"
 
-// wakeReadInstruction ends every wake line, from `watch --signal` and from the
-// Stop hook. It is the ONE place the instruction is written.
+// wakeReadInstruction ends every wake line, from `watch --signal`, the Stop
+// hook and the UserPromptSubmit metadata-only line. It is the ONE place the
+// instruction is written. It follows only senders whose messages
+// --wake-read prints (sender policy Decide says Wake).
 func wakeReadInstruction() string {
 	return "Run " + wakeReadCommand + " to read them."
 }
 
+// notWakeReadInstruction is the sibling of wakeReadInstruction for messages
+// --wake-read does not print (PLUGIN-82). Only the UserPromptSubmit
+// metadata-only line uses it; a user is present for that turn. It names no
+// command: a wake read cannot show these, and naming plain `inbox` or
+// `wake-senders add` would lead a bypass-mode model to read or allow
+// non-allowlisted senders on its own initiative (PLUGIN-75).
+func notWakeReadInstruction() string {
+	return "A wake read does not show these: their senders are not on the wake allowlist or are not verified. Tell the user they are waiting; read them only if the user asks."
+}
+
+// senderGroup counts messages and collects distinct sender ids in order.
+type senderGroup struct {
+	count   int
+	seen    map[string]bool
+	senders []string
+}
+
+func (g *senderGroup) add(from string) {
+	g.count++
+	if g.seen == nil {
+		g.seen = map[string]bool{}
+	}
+	if !g.seen[from] {
+		g.seen[from] = true
+		g.senders = append(g.senders, from)
+	}
+}
+
 // signalWakeLine is the metadata-only wake line that wakeSignal.onBatch
-// (watch.go) and the Stop hook both print: the count and the sorted sender
-// ids, at most maxSignalSenders of them named, then wakeReadInstruction.
+// (watch.go), the Stop hook and UserPromptSubmit print for wake-allowlisted
+// senders: the count and the sorted sender ids, at most maxSignalSenders of
+// them named, then wakeReadInstruction.
 func signalWakeLine(count int, senders []string) string {
+	return messageCountLine(count, senders) + " " + wakeReadInstruction()
+}
+
+// notWakeReadLine is signalWakeLine for senders --wake-read does not show,
+// ending with notWakeReadInstruction.
+func notWakeReadLine(count int, senders []string) string {
+	return messageCountLine(count, senders) + " " + notWakeReadInstruction()
+}
+
+// messageCountLine is "agent-bus: N new message(s) from <ids>." with the
+// ids sorted, passed through client.TerminalSafe, and capped at
+// maxSignalSenders named.
+func messageCountLine(count int, senders []string) string {
 	senders = append([]string(nil), senders...)
 	sort.Strings(senders)
 	shown := senders
@@ -1217,7 +1277,7 @@ func signalWakeLine(count int, senders []string) string {
 	if more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
-	return fmt.Sprintf("agent-bus: %d new message(s) from %s. %s", count, list, wakeReadInstruction())
+	return fmt.Sprintf("agent-bus: %d new message(s) from %s.", count, list)
 }
 
 // signalBudgetSpentLine is the line `watch --signal` prints once per spent
