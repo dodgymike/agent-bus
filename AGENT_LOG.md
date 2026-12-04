@@ -11598,3 +11598,17 @@ Orchestrator (main session). Process record only; per-task work is in each task'
   proof-check verdict=PASS tests_run=14 failed=0. Full suite after the code fixes: `go test -race -count=1 -timeout
   40m ./...` exit 0, 24 packages ok. cmd/agent-busctl alone takes 945s here and 979s on unmodified HEAD, so the
   default 600s `go test` timeout fails it on HEAD too (pre-existing).
+
+## 2026-12-04 — PLUGIN-93: plugin contents allow-list judges shipped files, not disk
+- Task: `TestPluginSkillSafetyRules/plugin_contents_allow-list` failed when a gitignored, locally built
+  `plugins/agent-bus/libexec/agent-busctl-linux-amd64` was present. `tests/plugin/skill_test.go` gained
+  `pluginShippedFiles` (tracked + untracked non-ignored via `git ls-files`; ignored files other than
+  `libexec/agent-busctl-<os>-<arch>` are also listed and so rejected; GIT_DIR/GIT_INDEX_FILE/GIT_WORK_TREE
+  stripped; full disk walk when git gives no output). New `tests/plugin/shippedfiles_test.go` rows run in a
+  temp git repo: ignored libexec binary not listed, other ignored files listed, untracked non-ignored file
+  listed, force-added libexec file listed.
+- RED: original test with a libexec fixture present failed ("unexpected file ... libexec/agent-busctl-linux-amd64",
+  found 12 want 11). Overlay proof: `proof-check: verdict=PASS tests_run=6 failed=0`.
+- Gates: reviewer (opus) PASS. Security (opus) mandatory because the allow-list is guard-like (removing it
+  disables a plugin contents check): first CHANGES-REQUIRED (all ignored files exempt; inherited git env),
+  both fixed, re-verified PASS. Skipped tiers: none.

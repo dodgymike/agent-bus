@@ -66,6 +66,71 @@ var forbidden = []string{
 	"allowed-tools",  // no pre-approved tools in the protocol skill (D5)
 }
 
+// builtBinary matches the locally built CLI binaries under the gitignored libexec/.
+var builtBinary = regexp.MustCompile(`^libexec/agent-busctl-[a-z0-9]+-[a-z0-9]+$`)
+
+// pluginShippedFiles lists the files under pdir that would ship: tracked
+// files plus untracked files that are NOT gitignored (git ls-files --cached
+// --others --exclude-standard). A gitignored file, such as a locally built
+// libexec/ binary, does not ship and is not listed. An untracked, non-ignored
+// file is listed so the allow-list rejects it. Without git metadata (a
+// `git archive` overlay) every file on disk is listed, which is stricter.
+func pluginShippedFiles(pdir string) ([]string, error) {
+	gitList := func(args ...string) ([]string, bool) {
+		cmd := exec.Command("git", append([]string{"ls-files", "-z"}, args...)...)
+		cmd.Dir = pdir
+		// Do not let an inherited git environment (for example under a git
+		// hook) point ls-files at a different repository or index.
+		for _, e := range os.Environ() {
+			if strings.HasPrefix(e, "GIT_DIR=") || strings.HasPrefix(e, "GIT_INDEX_FILE=") || strings.HasPrefix(e, "GIT_WORK_TREE=") {
+				continue
+			}
+			cmd.Env = append(cmd.Env, e)
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, false
+		}
+		var rels []string
+		for _, f := range strings.Split(string(out), "\x00") {
+			if f == "" {
+				continue
+			}
+			// A tracked file deleted from disk is still in the index.
+			if _, err := os.Lstat(filepath.Join(pdir, filepath.FromSlash(f))); err != nil {
+				continue
+			}
+			rels = append(rels, f)
+		}
+		return rels, true
+	}
+	if rels, ok := gitList("--cached", "--others", "--exclude-standard"); ok && len(rels) > 0 {
+		// Gitignored files do not ship from git, but a local-path install may
+		// copy from disk. Only the built CLI binaries are exempt; any other
+		// ignored file (a stray .pem, .log, ...) is listed and so rejected.
+		if ignored, ok := gitList("--others", "--ignored", "--exclude-standard"); ok {
+			for _, f := range ignored {
+				if !builtBinary.MatchString(f) {
+					rels = append(rels, f)
+				}
+			}
+		}
+		return rels, nil
+	}
+	var rels []string
+	err := filepath.Walk(pdir, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			rel, _ := filepath.Rel(pdir, p)
+			rels = append(rels, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return rels, err
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -248,31 +313,23 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 		}
 		pdir := filepath.Join(root, "plugins", "agent-bus")
 		seen := 0
-		err := filepath.Walk(pdir, func(p string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			if info.IsDir() {
-				return nil
-			}
-			rel, _ := filepath.Rel(pdir, p)
-			rel = filepath.ToSlash(rel)
+		files, err := pluginShippedFiles(pdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rel := range files {
 			seen++
 			if !allowedFiles[rel] {
 				t.Errorf("unexpected file in the plugin: plugins/agent-bus/%s", rel)
-				return nil
+				continue
 			}
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(filepath.Join(pdir, filepath.FromSlash(rel)))
 			if err != nil {
-				return err
+				t.Fatal(err)
 			}
 			if strings.Contains(string(b), "allowed-tools") {
 				t.Errorf("plugins/agent-bus/%s contains allowed-tools", rel)
 			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
 		if seen != len(allowedFiles) {
 			t.Errorf("found %d files in plugins/agent-bus, want %d", seen, len(allowedFiles))
