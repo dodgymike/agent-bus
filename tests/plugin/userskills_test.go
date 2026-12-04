@@ -331,7 +331,8 @@ func TestPluginTrustSkill(t *testing.T) {
 		if n := len(regexp.MustCompile(`trust\s+add`).FindAllString(skill, -1)); n != 2 {
 			t.Errorf("%s names trust add %d times, want exactly twice (the two printed `!` lines)", rel, n)
 		}
-		// Every `!` line is one of the two printed pin lines.
+		// Every `!` line is one of the two printed pin lines or the
+		// optional wake line (PLUGIN-89, TestTrustSkillPrintsWakeLine).
 		bangs := 0
 		for i, l := range strings.Split(skill, "\n") {
 			s := strings.TrimSpace(l)
@@ -339,12 +340,12 @@ func TestPluginTrustSkill(t *testing.T) {
 				continue
 			}
 			bangs++
-			if s != pinLine && s != crossBusPinLine {
-				t.Errorf("%s:%d: `!` line is not one of the two printed pin lines:\n%s", rel, i+1, l)
+			if s != pinLine && s != crossBusPinLine && s != wakeLine {
+				t.Errorf("%s:%d: `!` line is not one of the two printed pin lines or the wake line:\n%s", rel, i+1, l)
 			}
 		}
-		if bangs != 2 {
-			t.Errorf("%s has %d `!` lines, want exactly the two printed pin lines", rel, bangs)
+		if bangs != 3 {
+			t.Errorf("%s has %d `!` lines, want exactly the two printed pin lines and the wake line", rel, bangs)
 		}
 		// A fenced or inline fragment starting with agent-busctl is a step
 		// the model runs. Only trust show may be one.

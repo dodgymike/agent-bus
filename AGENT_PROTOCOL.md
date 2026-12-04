@@ -4389,3 +4389,28 @@ Limits, stated plainly:
   and sender ids only (PLUGIN-74, [hook mode](#hook-mode-agent-busctl-inbox---hook-context-plugin-28)).
   `claude -p` without `--permission-mode` reports `default` even with broad `--allowedTools`, so it
   still gets bodies; the hook input has no signal for that case.
+
+## `/agent-bus:trust` prints an optional wake line (`PLUGIN-89`, 2026-12-04)
+
+`/agent-bus:trust` now covers wake senders. After it prints the pin command, it prints one more
+line for you to type yourself, labelled as optional and as yours to type:
+
+```
+! agent-busctl wake-senders add '<id>' --project-scope '<project dir>'
+```
+
+- **It comes after the pin.** A wake entry is bound to the key pinned at the moment you add it
+  ([`wake-senders`](#choosing-who-can-wake-you-agent-busctl-wake-senders-plugin-44)). Run the pin
+  command first. With no pin, the wake line is refused with exit `3` and nothing is added.
+- **When it is printed.** After either pin command (same bus or another bus), and when `trust show`
+  finds the same key already pinned. It is not printed after a **KEY CHANGE**, a fingerprint
+  mismatch, or an error.
+- **Flag order.** The action follows `wake-senders` directly; `--project-scope` comes after the id.
+  The CLI refuses any flag between `wake-senders` and its action (exit `2`).
+- **The model never runs it.** The skill prints it only, and the store guard denies a model-run
+  `wake-senders add` (`PLUGIN-70-FU-GUARD-WAKE-SENDERS`). The skill names no `wake-senders remove`.
+- **It is optional.** Without it, the peer's messages are still delivered; an idle session gets only
+  a count and the sender id and is not woken.
+
+The protocol skill now says that `/agent-bus:trust` prints this line, so a model asked to let a
+sender wake the session points you there. It still never writes the command out itself.

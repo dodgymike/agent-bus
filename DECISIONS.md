@@ -13685,3 +13685,29 @@ Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as 
   opened before being refused). The fstat on the descriptor stays the deciding check.
 - `O_NONBLOCK`/`O_NOCTTY` come from `syscall`, the same portability trade `LoadInviteFile` already
   makes (no plan9).
+
+## 2026-12-04 - PLUGIN-89: /agent-bus:trust prints an optional wake line (task 67d4aa1c-d4c1-445a-a535-04e0f14b5a5f, feature-runner)
+
+- Problem: the protocol skill tells the model never to write out a wake-allow command and to send
+  the user to `/agent-bus:trust`, but that skill did not cover wake senders. The user had no guided
+  path to let a pinned peer wake the session.
+- Decision: extend the existing `trust` skill rather than add a new `/agent-bus:wake` skill. A wake
+  entry requires a pin (`PLUGIN-70`), so the natural point to offer it is right after the pin
+  command. A new skill directory would also change the plugin-contents allow-list in
+  `tests/plugin/skill_test.go`, which PLUGIN-93 is changing concurrently.
+- The skill prints `! agent-busctl wake-senders add '<id>' --project-scope '${CLAUDE_PROJECT_DIR}'`
+  once, in its own section, labelled word for word as optional and the user's to type. Both pin
+  paths (same bus, cross-bus) point to it after their pin command; the two "already pinned, same
+  key" exits of step 2 point to it too. It is never printed after a KEY CHANGE, a fingerprint
+  mismatch or an error.
+- Flag order: `--project-scope` after the id. `wake-senders` refuses any flag between it and its
+  action (`PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER`); a flag after the id parses as the global flag.
+  `TestTrustSkillPrintsWakeLine` runs the line through the CLI built from the tree and asserts exit
+  3 for "no messaging key is pinned", which shows both that the argv parses and that a pin is
+  required.
+- The model never runs the line. The skill says so twice, and the test feeds the line (as the model
+  would run it, without `!`) to `store-guard.sh` and asserts the `wake-senders add` deny. The skill
+  does not mention `wake-senders remove`.
+- The protocol skill's "the user runs /agent-bus:trust" line now says that skill also prints the
+  optional wake line, so the model's pointer to `/agent-bus:trust` for a wake request is accurate.
+  The prohibition line is unchanged.

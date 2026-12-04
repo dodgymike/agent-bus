@@ -11637,3 +11637,23 @@ Task: replace bare `enrol --bus <url> --name` remedies with the invite wording P
   LOW 2 / reviewer note 2 (`readTombstoneFile` stat-then-ReadFile race) is a follow-up, not fixed.
   Documentation done inline (paths: CONTRACTS-CLI.md, DECISIONS.md, AGENT_LOG.md).
 - Security re-verification of the LOW 1 fix: PASS (no new findings).
+
+## 2026-12-04 - PLUGIN-89: /agent-bus:trust prints an optional wake line (task 67d4aa1c-d4c1-445a-a535-04e0f14b5a5f, feature-runner)
+
+- `plugins/agent-bus/skills/trust/SKILL.md`: new section "Optional: let this peer wake this session" with one
+  fenced `!` wake-senders add line (`--project-scope` after the id), a word-for-word user-only label, and rules
+  that the model never runs it and prints it only after a pin command or an "already pinned, same key" exit,
+  never after KEY CHANGE, mismatch or error. Both pin paths point to it after their pin command.
+- `plugins/agent-bus/skills/agent-bus/SKILL.md`: the "user runs /agent-bus:trust" line says that skill also
+  prints the optional wake line. The prohibition line is unchanged.
+- Tests: new `tests/plugin/skill_trust_wake_test.go` (`TestTrustSkillPrintsWakeLine`: line once and fenced,
+  only mention, after both pin lines, label and rules, store-guard denies it, CLI built from the tree exits 3
+  "no messaging key is pinned"); `userskills_test.go` `!`-line count 2 -> 3; `skill_trust_test.go` pinned line.
+- Proof (clean HEAD overlay): `go test -race -count=1 -run "TestTrustSkillPrintsWakeLine|TestPluginTrustSkill|TestPluginSkillSenderTrust" ./tests/plugin/`
+  -> proof-check verdict=PASS tests_run=29 failed=0; RED with skill text at HEAD (failed=9).
+- `go test -race -count=1 ./tests/plugin/` @ 42a6f90 working tree: all pass except two
+  TestStoreGuardShellQuotingForms/busybox timing rows (2.016s and 4.03s vs a 2s limit) at load average ~48;
+  store-guard.sh and that test are untouched; re-run alone: ok.
+- Gates: reviewer PASS (two non-blocking notes), security PASS (one LOW informational). Documentation tier:
+  performed inline by feature-runner (AGENT_PROTOCOL.md, DECISIONS.md, this entry); no separate documentation
+  agent was spawned. No CONTRACTS-*.md change: no route, flag, env var or record changed.
