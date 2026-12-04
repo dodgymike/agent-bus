@@ -11842,3 +11842,13 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
   the variable's value. Test: `cmd/agent-busctl/identityconflict_plugin107_test.go`.
 - Docs: `DECISIONS.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md` (dated notes).
 - Gates: see the final report.
+## 2026-12-04 - PLUGIN-104: regression test for `watch --signal` and unpinned / non-allowlisted senders (feature-runner)
+
+- Task 9d6a5232-20a0-4f1d-93a8-0b0aba9dab4d. Reproduction on current main: no wake. Test-only change.
+- New file `cmd/agent-busctl/watch_signal_unpinned_plugin104_test.go`, `TestWatchSignalUnpinnedSenderNeverWakes`: (1) unpinned + not allowlisted -> quarantined, stdout empty, exit 8 (bounded watch, nothing verified delivered), budget unspent; (2) pinned + not allowlisted -> stdout empty, exit 0, budget unspent; (3) unpinned stranger beside an allowlisted sender -> exactly one line naming only the allowlisted sender. Each case also asserts `Decide(stranger)` is `Wake=false, Reason=not_allowed`, and that neither stream names the stranger.
+- Same test against an overlay of `ed65596`: PASS. `watch --signal` did not wake there either; the observed line came from the pre-PLUGIN-82 UserPromptSubmit metadata path (see DECISIONS.md, PLUGIN-104).
+- RED evidence: no fix exists to be RED against. Mutation check instead: HEAD with the `if !d.Wake` gate in `wakeSignal.onBatch` disabled -> `proof-check: verdict=FAIL class=test exit=1 tests_run=4 top_level=1 skipped=0 failed=2 empty_pkgs=0` (case 2 prints a wake line for bus-x.stranger-1). Case 1 passes on the mutant because Read quarantines the message before the gate.
+- Invariants read: 7 (CLI surface; no capability added, so no subcommand or AGENT_PROTOCOL.md change), 10 (idempotency/disconnects; not touched). DECISIONS read: PLUGIN-74, PLUGIN-82.
+- security: SKIPPED under the docs-and-tests carve-out. Paths: `cmd/agent-busctl/watch_signal_unpinned_plugin104_test.go`, `DECISIONS.md`, `AGENT_LOG.md`. None is a guard file (no go/ast or go/parser import, no TLS verification code, not an invariant check whose removal disables one of the eleven invariants) and none is control plane.
+- documentation: done inline by feature-runner (this entry and the DECISIONS.md entry). No route, flag, env var, exit code or agent-facing text changed, so no CONTRACTS-*.md or AGENT_PROTOCOL.md edit.
+- SESSION_REPORT.md does not exist in the repo, so it was not written.

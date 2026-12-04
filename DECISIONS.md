@@ -13989,3 +13989,10 @@ the two paths, which they can read from their own settings and from `agent-busct
 without the variable. The remedy already says what to change. Exit 2, kind usage and the
 `errIdentityConflict` sentinel are unchanged. Invariants read: 3 (store selection), 7 (CLI surface, `--json`
 errors).
+## 2026-12-04 - PLUGIN-104: `watch --signal` does not wake for an unpinned or non-allowlisted sender; the 2026-12-04 wake line came from the pre-PLUGIN-82 prompt hook (feature-runner)
+
+**Finding.** The report was that the `watch --signal` monitor on binary `ed65596` printed "agent-bus: 1 new message(s) from <sender>. Run agent-busctl inbox --wake-read to read them." for a sender that was neither pinned nor on the wake allowlist, and the wake read then exited 8. The new test `TestWatchSignalUnpinnedSenderNeverWakes` runs `watch --signal` against a stub bus with a non-empty allowlist and a message from that kind of sender. It passes on current main (`36885f4`) and also on an overlay of `ed65596`. `watch --signal` did not emit that line on either build.
+
+**Why it cannot wake.** A message from a sender with no pinned key is quarantined by `Client.Read` (`client/verify.go`, `RejectedNoTrustedKey` -> `quarantineReceived`), so it is not in `Batch.Messages` and `wakeSignal.onBatch` never sees it; stderr gets the count-only quarantine notice. A pinned sender that is not on the allowlist reaches `SenderPolicy.Decide`, which checks the allowlist before the pin and returns `SenderReasonNotAllowed`, `Wake=false`. That is the same gate `inbox --wake-read` prints by.
+
+**Attribution.** At `ed65596`, `inboxHook.promptMetadata` (the UserPromptSubmit metadata-only path, PLUGIN-74) printed that exact line, via `signalWakeLine`, for every waiting sender. PLUGIN-82 (`f7823a4`) fixed it and recorded the same symptom (wake read prints nothing, exit 8). The 2026-12-04 observation matches that defect, not `watch --signal`. This attribution is inferred from the code at `ed65596`; the original report did not say which path printed the line. No product code changes in PLUGIN-104; the test pins the behaviour.
