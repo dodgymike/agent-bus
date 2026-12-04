@@ -988,6 +988,9 @@ func (s *Store) save(d storeData) error {
 // No message names s.dir or a path under it (PLUGIN-126): they reach --json
 // errors, and s.dir can be the identity-directory variable's value. Every
 // caller's s.dir is the store directory, so storeDirWhere is accurate here.
+// f.name is relative to s.dir and can name a subdirectory (a quarantined
+// message is quarantine/<sender>/<id>), so the temp-file and rename messages
+// name f.name with storeDirWhere rather than storeDirWhere alone (PLUGIN-131).
 func (s *Store) saveJSON(f storeFile, v interface{}) error {
 	body, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -1004,7 +1007,7 @@ func (s *Store) saveJSON(f storeFile, v interface{}) error {
 
 	fh, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, storeFileMode)
 	if err != nil {
-		return wrapError(KindConfig, f.op, "cannot create a temporary file for "+f.what+" in "+storeDirWhere, "check the directory is writable", err)
+		return wrapError(KindConfig, f.op, "cannot create a temporary file for "+f.what+" beside "+f.name+" in "+storeDirWhere, "check the directory is writable", err)
 	}
 	// From here on the temp file must not be left behind on any error path.
 	cleanup := func() { _ = fh.Close(); _ = os.Remove(tmp) }
