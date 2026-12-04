@@ -264,6 +264,13 @@ func readTrustedKeyFile(path string) ([]byte, error) {
 
 // describeFileKind names a non-regular file mode in words for an error
 // message.
+//
+// Every device, character or block, is reported as "device". Telling the two
+// apart needs a character-device test, and the no-prompt guard
+// (cmd/agent-busctl/noprompt_guard_test.go, check 4) allows that test only in
+// cmd/agent-busctl/main.go, because it is how a terminal is detected. The
+// refusal does not depend on the device type, and the operator's fix (trust
+// remove, then pin again) is the same for both.
 func describeFileKind(m fs.FileMode) string {
 	switch {
 	case m.IsDir():
@@ -272,10 +279,8 @@ func describeFileKind(m fs.FileMode) string {
 		return "named pipe (FIFO)"
 	case m&fs.ModeSocket != 0:
 		return "socket"
-	case m&fs.ModeCharDevice != 0:
-		return "character device"
 	case m&fs.ModeDevice != 0:
-		return "block device"
+		return "device"
 	default:
 		return "non-regular file (mode " + m.String() + ")"
 	}

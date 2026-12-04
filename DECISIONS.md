@@ -13888,3 +13888,26 @@ never writes it). Added `TestInboxMessageHeldAndRejected` (held and rejected ids
 wake-read refusal) and a `--help` sentence on the quarantine side effect of the window-start scan
 (security LOW 2). Follow-up, not fixed (security LOW 1): the scan makes up to 64 `Client.Read`
 calls, each with its own sender-key-check budget; sharing one budget needs the scan in `client`.
+
+## 2026-12-04 — PLUGIN-102: a refused pin file that is a device is reported as "device"; the no-prompt guard is not changed
+
+Context: 7e46e39 (PLUGIN-56-FU-MESSAGINGKEY-REGULAR) added `describeFileKind` in `client/keyring.go`.
+It tested `m&fs.ModeCharDevice` to word a refused pin file as "character device" or "block device".
+`TestBusctlNeverPrompts` (`cmd/agent-busctl/noprompt_guard_test.go`, check 4) allows a reference to
+`fs.ModeCharDevice` only in `cmd/agent-busctl/main.go`, because a character-device test is how the CLI
+detects a terminal (invariant 7, TUI-3). `main` was red from 7e46e39 onward.
+
+Decision: `describeFileKind` tests `fs.ModeDevice` only and reports every device as "device". The guard
+file is not edited.
+
+Alternatives rejected:
+- Derive character-ness without naming the identifier (for example `m.Type() == fs.ModeDevice` means
+  block, any other device means character). That is the same terminal test in a form the guard cannot
+  see. It would pass the guard by evading it.
+- A guard exemption for `client/keyring.go`. It widens a GUARD file (mandatory security review) to keep
+  a distinction in an error message. The refusal does not depend on the device type, and the operator's
+  fix (remove the pin, then pin the key again) is the same for both.
+
+Cost: the error message is less specific ("device" instead of "character device"/"block device").
+No contract or doc quoted the old wording. `TestMessagingKeyRefusesNonRegular` already asserted the
+substring "device".

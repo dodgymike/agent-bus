@@ -11751,3 +11751,28 @@ guard file or a control-plane file. Reviewer gate: required, not skipped.
 - Files: client/hookcontext.go, client/hookcontext_test.go, client/hookcontext_part_test.go (new), cmd/agent-busctl/inbox.go, cmd/agent-busctl/inbox_hook_test.go, cmd/agent-busctl/inbox_message.go (new), cmd/agent-busctl/inbox_message_test.go (new), AGENT_PROTOCOL.md, CONTRACTS-CLI.md, DECISIONS.md, AGENT_LOG.md. Rebased (stash, fast-forward, apply) onto f7823a4 (PLUGIN-82); inbox.go applied cleanly; CONTRACTS-CLI.md UserPromptSubmit row and DECISIONS.md append conflicts resolved by keeping both.
 - Gates: security (opus) PASS, two LOW (shared key-check budget across the scan: follow-up; quarantine side effect of the window-start scan: documented in --help). Reviewer (opus) CHANGES-REQUIRED, one doc fix (docs said the command never reads the cursor), fixed; also added TestInboxMessageHeldAndRejected. Both ruled that deprecated no-op Spill fields are not required. Reviewer re-review (opus) of the fix on the rebased tree: PASS; it confirmed no PLUGIN-82 text was lost in the merge. Its first note POST on this task (12:54:31Z) carried a stale PLUGIN-86 body by mistake; its 12:54:52Z note corrects it.
 - Tests: RED at 42a6f90 (build failure; with a type shim, all 5 CLI tests failed on behaviour). GREEN in a clean overlay of f7823a4 plus these files: `proof-check: verdict=PASS class=test exit=0 tests_run=13 top_level=13 skipped=0 failed=0 empty_pkgs=0`. Wider run in the overlay: `-run "TestInbox|TestWakeRead|TestHook|TestStop|TestPrompt|TestRenderHook|TestSignal"` on ./cmd/agent-busctl ./client ./tests/plugin all ok. Full `./...` at working-tree @ 42a6f90 (before the rebase): client failed once in TestInboxKeyCheckBudgetSharedAcrossPages under load; -count=3 passed on a clean 42a6f90 overlay and on the worktree when the machine was idle. No full suite on the rebased tree.
+
+## 2026-12-04 — PLUGIN-102: no-prompt guard red on main (client/keyring.go named fs.ModeCharDevice)
+
+- Agent: feature-runner (claude-opus-5-5). Task 90c73504-ae18-4b61-81b4-61f74bcf77f3, P1, filed by spec-keeper
+  with a reserved key (task-key-PLUGIN = 102). Invariant read: 7 (never an interactive prompt).
+- Cause: 7e46e39 (PLUGIN-56-FU-MESSAGINGKEY-REGULAR) added `describeFileKind` in client/keyring.go, which
+  tested `fs.ModeCharDevice`. TestBusctlNeverPrompts check 4 allows that identifier only in
+  cmd/agent-busctl/main.go.
+- RED on a clean overlay of main 2383bd7: `noprompt_guard_test.go:863: ../../client/keyring.go references
+  fs.ModeCharDevice, a terminal test. Only cmd/agent-busctl/main.go may test for a terminal (TUI-3).`
+  proof-check: verdict=FAIL class=test exit=1 tests_run=1 top_level=1 skipped=0 failed=1 empty_pkgs=0
+- Fix: `describeFileKind` tests `fs.ModeDevice` only and reports any device as "device". The guard file is
+  unchanged. Reasons in DECISIONS.md 2026-12-04 PLUGIN-102.
+- GREEN on overlay of 2383bd7 + client/keyring.go: proof-check: verdict=PASS class=test exit=0 tests_run=12
+  top_level=3 skipped=0 failed=0 empty_pkgs=0. Proof: `go test -count=1 -run "TestBusctlNeverPrompts$"
+  ./cmd/agent-busctl && go test -count=1 -run "TestMessagingKeyRefusesNonRegular|TestMessagingKeyRegularPinStillWorks" ./client`.
+  Also `go test -race -count=1 -run "TestMessagingKey|TestTrust|TestPin" ./client` ok; go vet clean; gofmt
+  output empty. Full -race suite not run (fan-out rule: no full cmd/agent-busctl run on the shared box).
+- Gates: reviewer (opus) PASS, no findings. Security (opus) PASS, no findings (ran: client/keyring.go is
+  product code).
+- Skipped tier: test-engineer, for client/keyring.go — no new test; the existing guard
+  cmd/agent-busctl/noprompt_guard_test.go and client/keyring_regular_test.go cover the change.
+- Skipped tier: documentation, for client/keyring.go — no contract, protocol or help text quoted the old
+  "character device"/"block device" wording (CONTRACTS-CLI.md already says "device"); only DECISIONS.md and
+  this log were written.
