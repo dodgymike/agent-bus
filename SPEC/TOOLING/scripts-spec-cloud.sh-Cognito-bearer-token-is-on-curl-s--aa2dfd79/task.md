@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | tooling |
 | Section | backlog |
-| Tags | security, credential-leak, tooling, spec-cloud |
+| Tags | credential-leak, security, spec-cloud, tooling |
 | Created | 2026-08-14T11:57:04.289864+00:00 |
 | Updated | 2026-08-14T12:38:38.665476+00:00 |
 | Completed | — |

@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | docs |
 | Section | backlog |
-| Tags | relay-13, doc-defect, blocks-done |
+| Tags | blocks-done, doc-defect, relay-13 |
 | Created | 2026-08-08T19:53:23.838687+00:00 |
 | Updated | 2026-08-14T17:57:49.992449+00:00 |
 | Completed | 2026-08-14T17:57:49.992433+00:00 |

@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | agentif |
 | Section | backlog |
-| Tags | security, reliability, follow-up |
+| Tags | follow-up, reliability, security |
 | Created | 2026-08-14T11:24:30.001481+00:00 |
 | Updated | 2026-08-14T11:24:30.001481+00:00 |
 | Completed | — |

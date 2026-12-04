@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | relay |
 | Section | backlog |
-| Tags | security-finding, low |
+| Tags | low, security-finding |
 | Created | 2026-08-08T17:49:36.904769+00:00 |
 | Updated | 2026-08-08T17:49:36.904769+00:00 |
 | Completed | — |

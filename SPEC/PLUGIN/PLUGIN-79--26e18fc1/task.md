@@ -5,19 +5,19 @@
 | Public id | `26e18fc1-dea2-4798-84d3-94f73f582552` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-21T07:48:25.269641+00:00 |
-| Updated | 2026-11-21T07:48:25.269641+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T12:44:56.685706+00:00 |
+| Completed | 2026-12-04T12:44:56.685706+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -count=1 -run "TestNoIdentityRemedy" ./client
+memcap -m 4G -t 10m -- go test -race -count=1 -run "TestEnrolRemediesNameInviteNotBareBus|TestDamagedMessagingSeedRemedy|TestPin" ./client
 ```
 
 ## Description
@@ -41,6 +41,15 @@ client/store.go (~238, ~244, 273, ~355, ~1236) still say `enrol --bus <url> --na
 
 
 - [PLUGIN-78](../PLUGIN-78--e2fb4e9a/task.md) — PLUGIN-78: watch --signal waits silently for an identity instead of exiting 3; no-identit… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-97](../PLUGIN-97--7bedfcfa/task.md) — PLUGIN-97: enrol help and usage text still show bare enrol --bus; PLUGIN-79 remedy test c… (todo)
 
 ---
 

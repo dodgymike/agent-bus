@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | relay |
 | Section | backlog |
-| Tags | relay, fan-out, from-review, relay-47-followup |
+| Tags | fan-out, from-review, relay, relay-47-followup |
 | Created | 2026-08-15T12:57:08.611917+00:00 |
 | Updated | 2026-08-15T12:57:08.611917+00:00 |
 | Completed | — |

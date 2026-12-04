@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | tooling |
 | Section | backlog |
-| Tags | spec-mirror, docs-tooling |
+| Tags | docs-tooling, spec-mirror |
 | Created | 2026-08-14T11:05:32.591885+00:00 |
 | Updated | 2026-08-14T12:17:10.065877+00:00 |
 | Completed | 2026-08-14T12:17:10.065860+00:00 |

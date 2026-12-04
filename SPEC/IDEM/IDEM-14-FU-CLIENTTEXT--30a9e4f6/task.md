@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | client |
 | Section | backlog |
-| Tags | field-evidence, idempotency, error-messaging |
+| Tags | error-messaging, field-evidence, idempotency |
 | Created | 2026-08-07T21:18:12.654023+00:00 |
 | Updated | 2026-08-08T15:12:50.832882+00:00 |
 | Completed | 2026-08-08T15:12:50.832866+00:00 |

@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | spec-server |
 | Section | backlog |
-| Tags | spec-mirror, identity, blocks-CONTEXT-SPEC-TREE |
+| Tags | blocks-CONTEXT-SPEC-TREE, identity, spec-mirror |
 | Created | 2026-08-14T11:11:34.256817+00:00 |
 | Updated | 2026-08-14T21:01:07.125605+00:00 |
 | Completed | — |

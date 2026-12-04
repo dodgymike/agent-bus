@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | tooling |
 | Section | backlog |
-| Tags | spec-mirror, backlog-hygiene, low-priority |
+| Tags | backlog-hygiene, low-priority, spec-mirror |
 | Created | 2026-08-14T12:18:04.265070+00:00 |
 | Updated | 2026-08-14T12:18:04.265070+00:00 |
 | Completed | — |

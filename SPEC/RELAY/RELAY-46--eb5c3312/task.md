@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | relay |
 | Section | backlog |
-| Tags | federation, mtls, rotation, non-blocking |
+| Tags | federation, mtls, non-blocking, rotation |
 | Created | 2026-08-14T11:29:06.173907+00:00 |
 | Updated | 2026-08-14T11:29:39.318689+00:00 |
 | Completed | — |

@@ -71,8 +71,8 @@ One commit.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-56-FU-CONTRACTS-INDEX](../PLUGIN-56-FU-CONTRACTS-INDEX--a716697f/task.md) — PLUGIN-56-FU-CONTRACTS-INDEX: CONTRACTS.md:366 still says there is no trust subcommand an… (todo)
-- [PLUGIN-56-FU-MESSAGINGKEY-REGULAR](../PLUGIN-56-FU-MESSAGINGKEY-REGULAR--72c94f05/task.md) — PLUGIN-56-FU-MESSAGINGKEY-REGULAR: DirKeyRing.MessagingKey must refuse a non-regular pin… (todo)
+- [PLUGIN-56-FU-CONTRACTS-INDEX](../PLUGIN-56-FU-CONTRACTS-INDEX--a716697f/task.md) — PLUGIN-56-FU-CONTRACTS-INDEX: CONTRACTS.md:366 still says there is no trust subcommand an… (done)
+- [PLUGIN-56-FU-MESSAGINGKEY-REGULAR](../PLUGIN-56-FU-MESSAGINGKEY-REGULAR--72c94f05/task.md) — PLUGIN-56-FU-MESSAGINGKEY-REGULAR: DirKeyRing.MessagingKey must refuse a non-regular pin… (done)
 - [PLUGIN-56-FU-REMOVE-DOWNGRADE](../PLUGIN-56-FU-REMOVE-DOWNGRADE--35140514/task.md) — PLUGIN-56-FU-REMOVE-DOWNGRADE: a model-run \`trust remove\` must not turn a key change into… (done)
 - [PLUGIN-62](../PLUGIN-62--feb6590b/task.md) — PLUGIN-62: agent-busctl trust add &lt;id&gt; --fingerprint &lt;hex&gt; (user-approved TOFU) (done)
 

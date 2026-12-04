@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | tooling |
 | Section | backlog |
-| Tags | security-adjacent, false-negative, spec-server, pagination |
+| Tags | false-negative, pagination, security-adjacent, spec-server |
 | Created | 2026-08-14T15:28:59.906791+00:00 |
 | Updated | 2026-08-14T15:41:07.228082+00:00 |
 | Completed | — |

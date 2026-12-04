@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | tooling |
 | Section | backlog |
-| Tags | ast-guard, godoc, code-hygiene |
+| Tags | ast-guard, code-hygiene, godoc |
 | Created | 2026-08-08T19:54:29.788264+00:00 |
 | Updated | 2026-08-08T19:54:29.788264+00:00 |
 | Completed | — |

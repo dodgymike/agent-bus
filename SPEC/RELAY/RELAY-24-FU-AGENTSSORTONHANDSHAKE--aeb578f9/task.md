@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | relay |
 | Section | backlog |
-| Tags | reviewer-finding, non-blocking |
+| Tags | non-blocking, reviewer-finding |
 | Created | 2026-08-15T07:47:13.532350+00:00 |
 | Updated | 2026-08-15T07:47:13.532350+00:00 |
 | Completed | — |

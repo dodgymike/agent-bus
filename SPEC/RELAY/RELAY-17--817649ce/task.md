@@ -9,7 +9,7 @@
 | Priority | P0 |
 | Component | relay |
 | Section | backlog |
-| Tags | vacuous-today, critical-path |
+| Tags | critical-path, vacuous-today |
 | Created | 2026-08-08T15:56:44.357364+00:00 |
 | Updated | 2026-08-08T23:19:16.573116+00:00 |
 | Completed | 2026-08-08T23:19:16.573098+00:00 |

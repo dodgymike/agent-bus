@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
-| Tags | security, durability, blocks-relay-17 |
+| Tags | blocks-relay-17, durability, security |
 | Created | 2026-08-08T17:39:09.306492+00:00 |
 | Updated | 2026-08-08T22:20:33.148108+00:00 |
 | Completed | 2026-08-08T22:20:33.148090+00:00 |

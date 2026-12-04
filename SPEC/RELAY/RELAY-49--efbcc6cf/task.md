@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | relay |
 | Section | backlog |
-| Tags | relay, split-horizon, amplification, from-review, relay-47-followup |
+| Tags | amplification, from-review, relay, relay-47-followup, split-horizon |
 | Created | 2026-08-15T12:55:07.791398+00:00 |
 | Updated | 2026-08-15T12:55:07.791398+00:00 |
 | Completed | — |

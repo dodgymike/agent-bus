@@ -9,7 +9,7 @@
 | Priority | P0 |
 | Component | relay |
 | Section | backlog |
-| Tags | federation, mtls, critical-path |
+| Tags | critical-path, federation, mtls |
 | Created | 2026-08-14T11:22:38.387458+00:00 |
 | Updated | 2026-08-14T11:27:24.222538+00:00 |
 | Completed | — |

@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | tooling |
 | Section | backlog |
-| Tags | docker, runbook, doc-drift, three-bus |
+| Tags | doc-drift, docker, runbook, three-bus |
 | Created | 2026-08-15T14:15:58.228841+00:00 |
 | Updated | 2026-08-15T14:15:58.228841+00:00 |
 | Completed | — |

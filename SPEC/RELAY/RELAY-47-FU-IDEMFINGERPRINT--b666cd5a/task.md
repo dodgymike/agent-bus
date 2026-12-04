@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | relay |
 | Section | backlog |
-| Tags | relay, idempotency, invariant-10, from-review, relay-47-followup, needs-reconfirmation |
+| Tags | from-review, idempotency, invariant-10, needs-reconfirmation, relay, relay-47-followup |
 | Created | 2026-08-15T12:55:49.988097+00:00 |
 | Updated | 2026-08-15T12:55:49.988097+00:00 |
 | Completed | — |

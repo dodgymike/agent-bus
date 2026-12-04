@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | security |
 | Section | backlog |
-| Tags | federation, mtls, cli, critical-path |
+| Tags | cli, critical-path, federation, mtls |
 | Created | 2026-08-14T12:42:19.032310+00:00 |
 | Updated | 2026-08-16T10:35:12.541081+00:00 |
 | Completed | 2026-08-16T10:35:12.541064+00:00 |

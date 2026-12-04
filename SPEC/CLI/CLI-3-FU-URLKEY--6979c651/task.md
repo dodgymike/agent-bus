@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
-| Tags | field-evidence, cursor, tls-migration |
+| Tags | cursor, field-evidence, tls-migration |
 | Created | 2026-08-07T21:18:13.053911+00:00 |
 | Updated | 2026-08-08T12:00:37.420793+00:00 |
 | Completed | 2026-08-08T12:00:37.420775+00:00 |

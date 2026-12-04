@@ -5,19 +5,19 @@
 | Public id | `a716697f-8f22-471e-9c0f-b0ec9322e856` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | docs |
 | Section | backlog |
 | Tags | docs |
 | Created | 2026-11-16T10:09:22.998026+00:00 |
-| Updated | 2026-11-16T10:09:22.998026+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T12:44:58.665873+00:00 |
+| Completed | 2026-12-04T12:44:58.665873+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/doc-check.sh section <heading> ... (section-scoped assertion for the dated correction; implementer defines it and must observe it RED first)
+bash scripts/doc-check.sh section CONTRACTS.md '## 2026-08-07 — AUTH-7 + SIGN-2/SIGN-6: durable enrolment WIRED, and a signature is MANDATORY' '`agent-busctl trust list|show|add|remove` exist' 'trust`: list, show, add and remove pinned peer keys' && ! grep -n 'DO NOT EXIST' CONTRACTS.md
 ```
 
 ## Description

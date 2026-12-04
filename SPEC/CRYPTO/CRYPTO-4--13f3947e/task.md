@@ -84,7 +84,7 @@ CORRECTION 2026-11-15 (user decision recorded on PLUGIN-50, aaeb964a-8186-442c-a
 - [PLUGIN-52](../../PLUGIN/PLUGIN-52--c399125b/task.md) — PLUGIN-52: client: quarantine store for bodies from senders with no trusted key (done)
 - [PLUGIN-54](../../PLUGIN/PLUGIN-54--7d3740cc/task.md) — PLUGIN-54: whoami prints the agent's own messaging-key fingerprint (done)
 - [PLUGIN-56](../../PLUGIN/PLUGIN-56--5b33242b/task.md) — PLUGIN-56: agent-busctl trust list / show &lt;id&gt; / remove &lt;id&gt; (done)
-- [PLUGIN-56-FU-CONTRACTS-INDEX](../../PLUGIN/PLUGIN-56-FU-CONTRACTS-INDEX--a716697f/task.md) — PLUGIN-56-FU-CONTRACTS-INDEX: CONTRACTS.md:366 still says there is no trust subcommand an… (todo)
+- [PLUGIN-56-FU-CONTRACTS-INDEX](../../PLUGIN/PLUGIN-56-FU-CONTRACTS-INDEX--a716697f/task.md) — PLUGIN-56-FU-CONTRACTS-INDEX: CONTRACTS.md:366 still says there is no trust subcommand an… (done)
 - [PLUGIN-58](../../PLUGIN/PLUGIN-58--1e2c05be/task.md) — PLUGIN-58: inbox releases quarantined messages once their sender is trusted (done)
 - [PLUGIN-60](../../PLUGIN/PLUGIN-60--2b223004/task.md) — PLUGIN-60: Read: new-sender fingerprint and key-changed detection from the CRYPTO-4 bundle (done)
 - [PLUGIN-62](../../PLUGIN/PLUGIN-62--feb6590b/task.md) — PLUGIN-62: agent-busctl trust add &lt;id&gt; --fingerprint &lt;hex&gt; (user-approved TOFU) (done)

@@ -42,7 +42,7 @@ The plugin monitor (plugins/agent-bus/monitors/monitors.json runs `agent-busctl 
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-79](../PLUGIN-79--26e18fc1/task.md) — PLUGIN-79: remaining no-identity remedies in client/store.go still say enrol --bus &lt;url&gt;… (todo)
+- [PLUGIN-79](../PLUGIN-79--26e18fc1/task.md) — PLUGIN-79: remaining no-identity remedies in client/store.go still say enrol --bus &lt;url&gt;… (done)
 - [PLUGIN-80](../PLUGIN-80--472d2b28/task.md) — PLUGIN-80: extract one shared store-directory-absent helper for inbox.go and watch_identi… (todo)
 - [PLUGIN-81](../PLUGIN-81--2ea8c445/task.md) — PLUGIN-81: test that the remaining --for budget bounds watch --signal after an identity a… (todo)
 

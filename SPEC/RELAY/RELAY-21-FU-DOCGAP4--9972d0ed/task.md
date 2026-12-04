@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | docs |
 | Section | backlog |
-| Tags | docs, relay-21-followup, possible-duplicate-check-first |
+| Tags | docs, possible-duplicate-check-first, relay-21-followup |
 | Created | 2026-08-14T13:56:27.863359+00:00 |
 | Updated | 2026-08-16T10:36:17.155437+00:00 |
 | Completed | 2026-08-16T10:36:17.155419+00:00 |

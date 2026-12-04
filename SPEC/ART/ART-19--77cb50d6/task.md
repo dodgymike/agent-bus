@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | artifact |
 | Section | backlog |
-| Tags | phase-2, parked |
+| Tags | parked, phase-2 |
 | Created | 2026-10-01T20:22:50.798204+00:00 |
 | Updated | 2026-10-01T20:24:44.698927+00:00 |
 | Completed | — |

@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | spec-server |
 | Section | backlog |
-| Tags | spec-server, tooling, low-priority |
+| Tags | low-priority, spec-server, tooling |
 | Created | 2026-08-14T11:50:51.947979+00:00 |
 | Updated | 2026-08-14T11:50:51.947979+00:00 |
 | Completed | — |

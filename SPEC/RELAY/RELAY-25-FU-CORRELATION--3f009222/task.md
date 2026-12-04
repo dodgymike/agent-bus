@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | tooling |
 | Section | backlog |
-| Tags | relay, fed-smoke, test-harness, invariant-1, relay-47-followup |
+| Tags | fed-smoke, invariant-1, relay, relay-47-followup, test-harness |
 | Created | 2026-08-15T12:56:32.608122+00:00 |
 | Updated | 2026-08-23T10:06:35.999616+00:00 |
 | Completed | 2026-08-23T10:06:35.999600+00:00 |

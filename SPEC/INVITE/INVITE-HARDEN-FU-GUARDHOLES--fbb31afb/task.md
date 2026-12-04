@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | security |
 | Section | backlog |
-| Tags | guard, crypto, test-only |
+| Tags | crypto, guard, test-only |
 | Created | 2026-08-15T07:27:48.911737+00:00 |
 | Updated | 2026-08-15T07:50:23.359461+00:00 |
 | Completed | 2026-08-15T07:50:23.359444+00:00 |

@@ -5,19 +5,19 @@
 | Public id | `72c94f05-44a2-4ec8-b92b-fafaa01f0032` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | client |
 | Section | backlog |
 | Tags | client, security |
 | Created | 2026-11-16T10:17:04.315913+00:00 |
-| Updated | 2026-11-16T10:17:04.315913+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T12:44:57.070401+00:00 |
+| Completed | 2026-12-04T12:44:57.070401+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run "TestMessagingKeyRefusesNonRegular" ./client
+memcap -m 4G -t 15m -- go test -race -count=1 -run "TestMessagingKeyRefusesNonRegular|TestMessagingKeyRegularPinStillWorks|TestDirKeyRing|Trust|Pin" ./client
 ```
 
 ## Description

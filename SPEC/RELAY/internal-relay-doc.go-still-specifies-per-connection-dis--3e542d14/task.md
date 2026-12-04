@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | relay |
 | Section | backlog |
-| Tags | spec-defect, invariant-10, doc-only |
+| Tags | doc-only, invariant-10, spec-defect |
 | Created | 2026-08-08T10:22:17.911272+00:00 |
 | Updated | 2026-08-23T10:33:03.397644+00:00 |
 | Completed | 2026-08-23T10:33:03.397626+00:00 |

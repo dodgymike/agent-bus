@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | relay |
 | Section | backlog |
-| Tags | relay, durability, crash-safety, from-review, relay-47-followup |
+| Tags | crash-safety, durability, from-review, relay, relay-47-followup |
 | Created | 2026-08-15T12:54:28.921278+00:00 |
 | Updated | 2026-08-21T10:28:15.549958+00:00 |
 | Completed | 2026-08-21T10:28:15.549941+00:00 |

@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | cli |
 | Section | backlog |
-| Tags | latent-trap, exit-codes, 52930611-followup |
+| Tags | 52930611-followup, exit-codes, latent-trap |
 | Created | 2026-08-08T15:13:38.006521+00:00 |
 | Updated | 2026-08-14T18:58:11.836994+00:00 |
 | Completed | — |

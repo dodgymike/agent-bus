@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | docs |
 | Section | backlog |
-| Tags | invariant-3, stale-doc, unauthenticated-routes, discovery |
+| Tags | discovery, invariant-3, stale-doc, unauthenticated-routes |
 | Created | 2026-08-21T11:08:35.958857+00:00 |
 | Updated | 2026-08-21T11:08:35.958857+00:00 |
 | Completed | — |

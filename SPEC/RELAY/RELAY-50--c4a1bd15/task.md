@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | relay |
 | Section | backlog |
-| Tags | relay, observability, invariant-6, from-review, relay-47-followup |
+| Tags | from-review, invariant-6, observability, relay, relay-47-followup |
 | Created | 2026-08-15T12:55:08.052491+00:00 |
 | Updated | 2026-08-15T13:13:30.384881+00:00 |
 | Completed | — |

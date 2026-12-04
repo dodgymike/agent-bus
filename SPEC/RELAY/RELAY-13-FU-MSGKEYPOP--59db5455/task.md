@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | auth |
 | Section | backlog |
-| Tags | messaging-key, proof-of-possession, key-rotation, accepted-gap |
+| Tags | accepted-gap, key-rotation, messaging-key, proof-of-possession |
 | Created | 2026-08-08T19:55:57.128878+00:00 |
 | Updated | 2026-08-08T19:55:57.128878+00:00 |
 | Completed | — |

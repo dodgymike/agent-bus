@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | docs |
 | Section | backlog |
-| Tags | docs, relay, doc-debt, relay-47-followup |
+| Tags | doc-debt, docs, relay, relay-47-followup |
 | Created | 2026-08-15T12:57:08.852144+00:00 |
 | Updated | 2026-08-15T14:42:24.974973+00:00 |
 | Completed | 2026-08-15T14:42:24.974931+00:00 |

@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | spec-server |
 | Section | backlog |
-| Tags | spec-server, schema, dependencies |
+| Tags | dependencies, schema, spec-server |
 | Created | 2026-08-14T11:05:52.915014+00:00 |
 | Updated | 2026-08-14T20:58:33.281861+00:00 |
 | Completed | — |

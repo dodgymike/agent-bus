@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | deploy |
 | Section | backlog |
-| Tags | docker, ci, regression-guard |
+| Tags | ci, docker, regression-guard |
 | Created | 2026-08-15T14:15:34.931034+00:00 |
 | Updated | 2026-08-15T14:15:34.931034+00:00 |
 | Completed | — |

@@ -9,7 +9,7 @@
 | Priority | P2 |
 | Component | docs |
 | Section | backlog |
-| Tags | spec-defect, invariant-10, doc-only, stale-security-prose |
+| Tags | doc-only, invariant-10, spec-defect, stale-security-prose |
 | Created | 2026-08-08T10:23:15.169441+00:00 |
 | Updated | 2026-08-14T19:12:00.910334+00:00 |
 | Completed | — |

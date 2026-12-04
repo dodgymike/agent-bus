@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | security |
 | Section | backlog |
-| Tags | security, follow-up |
+| Tags | follow-up, security |
 | Created | 2026-10-02T22:42:19.613981+00:00 |
 | Updated | 2026-10-13T13:51:52.551124+00:00 |
 | Completed | 2026-10-13T13:51:52.551107+00:00 |

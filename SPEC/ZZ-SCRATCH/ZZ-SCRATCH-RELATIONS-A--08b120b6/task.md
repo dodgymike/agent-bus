@@ -9,7 +9,7 @@
 | Priority | P3 |
 | Component | — |
 | Section | backlog |
-| Tags | scratch, zz-scratch, relations-probe |
+| Tags | relations-probe, scratch, zz-scratch |
 | Created | 2026-08-14T11:13:47.383810+00:00 |
 | Updated | 2026-08-14T11:14:26.144969+00:00 |
 | Completed | — |

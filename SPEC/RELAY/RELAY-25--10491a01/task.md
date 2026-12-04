@@ -9,7 +9,7 @@
 | Priority | P0 |
 | Component | relay |
 | Section | backlog |
-| Tags | vacuous-today, epic-deliverable |
+| Tags | epic-deliverable, vacuous-today |
 | Created | 2026-08-08T15:56:48.369932+00:00 |
 | Updated | 2026-08-23T09:50:27.534614+00:00 |
 | Completed | 2026-08-23T09:50:27.534598+00:00 |

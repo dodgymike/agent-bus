@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Component | auth |
 | Section | backlog |
-| Tags | security, id-authority, follow-up |
+| Tags | follow-up, id-authority, security |
 | Created | 2026-08-07T21:51:13.422698+00:00 |
 | Updated | 2026-08-08T10:29:39.805290+00:00 |
 | Completed | — |

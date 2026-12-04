@@ -9,7 +9,7 @@
 | Priority | P0 |
 | Component | cli |
 | Section | backlog |
-| Tags | vacuous-today, critical-path |
+| Tags | critical-path, vacuous-today |
 | Created | 2026-08-08T15:56:48.063908+00:00 |
 | Updated | 2026-08-15T13:46:29.035552+00:00 |
 | Completed | 2026-08-15T13:46:29.035534+00:00 |
