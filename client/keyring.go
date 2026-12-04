@@ -191,10 +191,36 @@ func (r *DirKeyRing) MessagingKey(agentID string) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("the trusted messaging key file for %s is %d bytes; a key file holds one base64 line", safeText(agentID, 60), big.size)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the trusted messaging key for %s: %w", safeText(agentID, 60), err)
+		return nil, &pinReadError{id: safeText(agentID, 60), err: err}
 	}
 	return decodeMessagingPublicKey(strings.TrimSpace(string(raw)))
 }
+
+// trustDirWhere names the trust store directory without its path
+// (PLUGIN-130). DirKeyRing error texts reach CLI --json through Error(), and
+// the trust store is under the credential store directory, which can be the
+// identity-directory variable's value. A ring built by NewDirKeyRing on
+// another directory is not under the store, hence "by default".
+const trustDirWhere = "the trust store directory (by default " + TrustedKeysDirName + " in " + storeDirWhere + ")"
+
+// trustTombstoneDirWhere names the tombstone directory without its path.
+const trustTombstoneDirWhere = "the trust store tombstone directory (" + TrustTombstoneDirName + " in " + trustDirWhere + ")"
+
+// pinReadError reports a pin that exists but cannot be read (PLUGIN-130). It
+// names the pin by peer id, never by path: Error() renders the cause through
+// causeText, which drops the path an *fs.PathError carries. Unwrap keeps the
+// cause, so errors.As and errors.Is still see it (PLUGIN-127). It is not an
+// *Error, so its kind and exit code are those of a plain error, as before.
+type pinReadError struct {
+	id  string
+	err error
+}
+
+func (e *pinReadError) Error() string {
+	return "cannot read the trusted messaging key for " + e.id + ": " + causeText(e.err)
+}
+
+func (e *pinReadError) Unwrap() error { return e.err }
 
 // notRegularPinError reports a pin path whose opened file is not a regular
 // file. kind names what it is instead, for the operator.
@@ -507,7 +533,7 @@ func (r *DirKeyRing) preparePin(agentID string, pub ed25519.PublicKey) (string, 
 		return "", err
 	}
 	if err := os.MkdirAll(r.dir, trustedKeyDirMode); err != nil {
-		return "", wrapError(KindConfig, "trust", "cannot create the trust store directory "+r.dir,
+		return "", wrapError(KindConfig, "trust", "cannot create "+trustDirWhere,
 			"check the path is writable, or point --identity somewhere else", err)
 	}
 	return path, nil
@@ -589,7 +615,7 @@ func (r *DirKeyRing) List() ([]TrustedKey, error) {
 		return []TrustedKey{}, nil
 	}
 	if err != nil {
-		return nil, wrapError(KindConfig, "trust", "cannot read the trust store directory "+r.dir,
+		return nil, wrapError(KindConfig, "trust", "cannot read "+trustDirWhere,
 			"check the directory is readable by this user", err)
 	}
 	out := make([]TrustedKey, 0, len(entries))
@@ -693,12 +719,12 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 	// deleted until that record is durable.
 	if !preExists || removed.PublicKey != pre {
 		if terr := r.writeTombstone(agentID, removed.PublicKey); terr != nil {
-			return TrustedKey{}, false, wrapError(KindConfig, "trust", "the trust store entry for "+safeText(agentID, 60)+" was moved aside to "+staging+" but its tombstone could not be written",
+			return TrustedKey{}, false, wrapError(KindConfig, "trust", "the trust store entry for "+safeText(agentID, 60)+" was moved aside to "+filepath.Base(staging)+" in "+trustDirWhere+" but its tombstone could not be written",
 				"check for a full or read-only filesystem; the moved-aside file is no longer read as a pin", terr)
 		}
 	}
 	if derr := os.Remove(staging); derr != nil && !errors.Is(derr, fs.ErrNotExist) {
-		return TrustedKey{}, false, wrapError(KindConfig, "trust", "the trust store entry for "+safeText(agentID, 60)+" was moved aside but could not be deleted: "+staging,
+		return TrustedKey{}, false, wrapError(KindConfig, "trust", "the trust store entry for "+safeText(agentID, 60)+" was moved aside but could not be deleted: "+filepath.Base(staging)+" in "+trustDirWhere,
 			"delete that file by hand; it is no longer read as a pin", derr)
 	}
 	if serr := syncTrustDir(r.dir); serr != nil {
@@ -801,7 +827,7 @@ func (r *DirKeyRing) Tombstones() ([]TrustTombstone, error) {
 		return []TrustTombstone{}, nil
 	}
 	if err != nil {
-		return nil, wrapError(KindConfig, "trust", "cannot read the trust store tombstone directory "+dir,
+		return nil, wrapError(KindConfig, "trust", "cannot read "+trustTombstoneDirWhere,
 			"check the directory is readable by this user", err)
 	}
 	out := make([]TrustTombstone, 0, len(entries))
@@ -870,7 +896,7 @@ func (r *DirKeyRing) writeTombstone(agentID, pubB64 string) error {
 	}
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		if err == nil {
-			err = errors.New(dir + " is not a directory")
+			err = errors.New(trustTombstoneDirWhere + " is not a directory")
 		}
 		return fail("cannot use the tombstone directory", err)
 	}
@@ -938,7 +964,7 @@ func (r *DirKeyRing) CaseVariants(agentID string) (exact bool, variants []string
 		return false, nil, nil
 	}
 	seen := map[string]bool{}
-	scan := func(dir, suffix string) error {
+	scan := func(dir, suffix, where string) error {
 		// Something that is not a directory holds no entries; the
 		// subcommand that runs next reports it with its own message.
 		if info, serr := os.Stat(dir); serr == nil && !info.IsDir() {
@@ -949,7 +975,7 @@ func (r *DirKeyRing) CaseVariants(agentID string) (exact bool, variants []string
 			return nil
 		}
 		if rerr != nil {
-			return wrapError(KindConfig, "trust", "cannot read the trust store directory "+dir,
+			return wrapError(KindConfig, "trust", "cannot read "+where,
 				"check the directory is readable by this user", rerr)
 		}
 		for _, e := range entries {
@@ -975,10 +1001,10 @@ func (r *DirKeyRing) CaseVariants(agentID string) (exact bool, variants []string
 		}
 		return nil
 	}
-	if err := scan(r.dir, trustedKeyFileSuffix); err != nil {
+	if err := scan(r.dir, trustedKeyFileSuffix, trustDirWhere); err != nil {
 		return false, nil, err
 	}
-	if err := scan(filepath.Join(r.dir, TrustTombstoneDirName), trustTombstoneSuffix); err != nil {
+	if err := scan(filepath.Join(r.dir, TrustTombstoneDirName), trustTombstoneSuffix, trustTombstoneDirWhere); err != nil {
 		return false, nil, err
 	}
 	sort.Strings(variants)

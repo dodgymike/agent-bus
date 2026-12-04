@@ -5289,3 +5289,43 @@ Remaining gaps: the comment above `causeText` in `client/pathfree.go` still desc
 (follow-up). The "the pinned key cannot be used" keyring path is handled by PLUGIN-127.
 
 - Test: `client/store_loadsavelock_pathfree_test.go` (`TestStoreLoadSaveLockPathFree`, 7 subtests).
+
+## PLUGIN-130 (2026-12-04): DirKeyRing error texts name no path
+
+`DirKeyRing` error texts reach CLI `--json` through `Error()`. They no longer name a path. Two phrases replace the
+directory path:
+
+- `trustDirWhere` = "the trust store directory (by default trusted-keys in <storeDirWhere>)". "By default" is
+  there because a ring built by `NewDirKeyRing` on another directory is not under the credential store.
+- `trustTombstoneDirWhere` = "the trust store tombstone directory (.removed in <trustDirWhere>)".
+
+| Source | Text |
+|---|---|
+| `MessagingKey` read error | "cannot read the trusted messaging key for <peer id>: <op>: <system error>" |
+| `Trust`, `PinIfAbsent` | "cannot create <trustDirWhere>" |
+| `List`, `CaseVariants` | "cannot read <trustDirWhere>" |
+| `Tombstones`, `CaseVariants` | "cannot read <trustTombstoneDirWhere>" |
+| `Remove` | "... was moved aside to .removing-<hex> in <trustDirWhere> but its tombstone could not be written"; "... was moved aside but could not be deleted: .removing-<hex> in <trustDirWhere>" |
+
+The `MessagingKey` cause is rendered through `causeText`, so the system error carries no path. The error still
+wraps the `*fs.PathError` (`Unwrap`), and `ErrNotExist` still maps to `ErrNoTrustedKey` first. It is not a
+`*client.Error`, so its kind is still "internal" and the exit code is unchanged. The tombstone-directory "is not a
+directory" cause also names no path. Exit codes, kinds and ops are unchanged.
+
+This closes the "Remaining gaps" mention of the keyring path in the PLUGIN-126 section above and the matching
+"Not yet covered" mention in `AGENT_PROTOCOL.md` (the PLUGIN-127 pinned-key case).
+
+## PLUGIN-131 (2026-12-04): saveJSON temp-file create text names the file
+
+The `saveJSON` temp-file create text is now "cannot create a temporary file for <what> beside <file name> in
+<storeDirWhere>". `<file name>` is relative to the store directory and can be a subdirectory path, such as
+`quarantine/<sender>/<message id>.json`. This supersedes the row "cannot create a temporary file for <what> in
+<storeDirWhere>" in the PLUGIN-126 section above, which was inaccurate for quarantined messages. Kind, op, exit code
+and cause are unchanged.
+
+## PLUGIN-129 (2026-12-04): causeText comment matches PLUGIN-126
+
+The comment above `causeText` in `client/pathfree.go` now describes the PLUGIN-126 behaviour: the `client/store.go`
+messages name no path, `causeText` still drops an `*Error` Message when the cause is a filesystem error, and the lock
+timeout names the lock by file name only. This closes the follow-up in the PLUGIN-126 section above ("the comment
+above `causeText` ... still describes the old behaviour"). Comment only; no behaviour change.

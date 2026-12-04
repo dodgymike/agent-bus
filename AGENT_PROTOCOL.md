@@ -4652,3 +4652,32 @@ path-free there as well. Exit codes, `kind`, `op` and the wrapped causes are unc
 Not yet covered: the "the pinned key cannot be used" quarantine warning can still include a keyring error with a
 path (`PLUGIN-127`). The comment above `causeText` in `client/pathfree.go` still describes the earlier behaviour
 and needs a follow-up edit.
+
+## PLUGIN-130 (2026-12-04): trust store errors name no path
+
+Errors from the trust store (the pinned keys kept under the credential store) no longer include a directory path.
+They name the directory in words: "the trust store directory (by default trusted-keys in the credential store
+directory (...))" and "the trust store tombstone directory (.removed in the trust store directory (...))". To find
+the directory, check `--identity`, then the identity-directory variable, then the default store.
+
+- Reading a pin: "cannot read the trusted messaging key for <peer id>: <op>: <system error>".
+- Creating, listing or scanning the directories: "cannot create ..." and "cannot read ..." followed by the phrases
+  above.
+- Removing a pin: "... was moved aside to .removing-<hex> in the trust store directory (...) but its tombstone
+  could not be written", and "... was moved aside but could not be deleted: .removing-<hex> in the trust store
+  directory (...)". In the second case, delete that file by hand; it is no longer read as a pin.
+
+Exit codes, `kind` and `op` are unchanged. This closes the "Not yet covered" mention of a keyring path in the
+PLUGIN-126 section above.
+
+## PLUGIN-131 (2026-12-04): temp-file create error names the file
+
+The write error is now "cannot create a temporary file for <what> beside <file name> in the credential store
+directory (...)". `<file name>` is relative to the store directory and can include a subdirectory, for example
+`quarantine/<sender>/<message id>.json`. This replaces the "cannot create a temporary file for <what> in ..." text
+in the PLUGIN-126 section above. Exit code, `kind`, `op` and the wrapped cause are unchanged.
+
+## PLUGIN-129 (2026-12-04): causeText comment updated
+
+The comment above `causeText` in `client/pathfree.go` now matches the PLUGIN-126 behaviour. This closes the
+follow-up noted in the PLUGIN-126 section above. Comment only; nothing an agent sees changes.

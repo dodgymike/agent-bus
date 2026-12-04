@@ -12084,3 +12084,34 @@ are in the task notes. No tier skipped.
   sandbox note says to run the helper from a script file. Reviewer note (a) (repo root) and (b) (duplicate POST
   example removed) also applied. Proof needles updated; RED verdict=FAIL exit=1, PASS verdict=PASS exit=0. Both gates
   re-run on the new content.
+## 2026-12-04 - DirKeyRing error texts name no path (PLUGIN-130, 4472ae94, feature-runner)
+- Change: `DirKeyRing.MessagingKey` read failure returns a private `pinReadError`; `Error()` is "cannot read the
+  trusted messaging key for <peer id>: " + `causeText(cause)`, `Unwrap` returns the cause (PLUGIN-127 kept). Not a
+  `*client.Error`, so kind and exit code are unchanged; `ErrNotExist` still maps to `ErrNoTrustedKey` first. Audit of
+  the other `client/keyring.go` texts: Trust mkdir, List, Remove (two staging texts), Tombstones, CaseVariants and the
+  tombstone "is not a directory" cause now use `trustDirWhere`/`trustTombstoneDirWhere` and the staging base name.
+- Files: `client/keyring.go`, `client/keyring_pathfree_test.go` (new); docs appended to `CONTRACTS-CLI.md`,
+  `AGENT_PROTOCOL.md`.
+- Proof: `go test -race -count=1 -run "^TestKeyringErrorsPathFree$" ./client`. Overlay HEAD + test: verdict=FAIL
+  exit=1 (8 run, 7 failed); HEAD + test + keyring.go: verdict=PASS exit=0 (8 run, 0 failed).
+- Gates: reviewer PASS (opus), security PASS (opus), both with reviewed-blobs blocks. Security NOT skipped.
+- Follow-up: task dd4527ab-addf-4468-9f09-545221667958 has the same title as PLUGIN-130 and is a duplicate; close it.
+## 2026-12-04 - saveJSON temp-file create text names the file's directory (PLUGIN-131, eacfa08d, feature-runner)
+- Change: the text is "cannot create a temporary file for <what> beside <f.name> in <storeDirWhere>"; `f.name` is
+  relative to the store directory, so a quarantined message reads quarantine/<sender>/<id>. Kind, op, cause unchanged.
+- Files: `client/store.go`, `client/savejson_tempcreate_text_test.go` (new); docs appended to `CONTRACTS-CLI.md`,
+  `AGENT_PROTOCOL.md`.
+- Proof: `go test -race -count=1 -run "^TestSaveJSONTempCreateNamesSubdirectory$" ./client`. Overlay HEAD + test:
+  verdict=FAIL exit=1; HEAD + test + store.go: verdict=PASS exit=0 (1 run).
+- Gates: reviewer PASS (sonnet), security PASS (opus), both with reviewed-blobs blocks. Security NOT skipped.
+## 2026-12-04 - causeText doc comment matches PLUGIN-126 (PLUGIN-129, 538ee8c0, feature-runner)
+- Change: comment above `causeText` in `client/pathfree.go` only; no code token changed.
+- Carve-out decision: NOT applied. `client/pathfree.go` is a `.go` product file, so the change is not docs-and-tests
+  only even though it is comment-only. Security ran.
+- Proof: `grep -q "Since PLUGIN-126 (c1d6215) the client/store.go messages" client/pathfree.go && ! grep -q "still
+  name the store" client/pathfree.go && ! grep -q "still names the lock path" client/pathfree.go`. Overlay HEAD:
+  verdict=FAIL exit=1; HEAD + pathfree.go: verdict=PASS exit=0.
+- Gates: reviewer PASS (sonnet), security PASS (sonnet), both with reviewed-blobs blocks.
+- Docs: short sections appended to `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` closing the stale-comment follow-up.
+- Shared files: `AGENT_LOG.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md` hold all three tasks' appends; they go in
+  the first of the three commits.
