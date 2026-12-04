@@ -11958,3 +11958,8 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Invariants read: 7, 10.
 - `AGENT_PROTOCOL.md` not changed: CLI output, exit codes, `--wake-read` gate, `--part` paging and hints are unchanged, so no agent-visible behaviour changed.
 - Gates: reviewer (opus) and security (opus) run; gate results: see task notes.
+## 2026-12-04 — bus-serve.sh start enrol guidance (task 1d45301f-2826-4cb4-82b9-9ee3c9f20907, feature-runner)
+- Task: `bus-serve.sh start` was reported to print a bare `enrol --bus ... --bus-fingerprint` line. Finding: the printed lines were already fixed on main by ad03e13 (DOCS-22: invite form, stop/mint/start steps). Remaining stale items: `CONTRACTS-AGENT.md` bus-serve section (line ~56) and a script header comment, and no test pinned the output.
+- Changes: `scripts/bus-serve-start-output_test.sh` (new; runs `start` against a throwaway run dir and port, asserts the invite form, and that `enrol --bus` / `--bus-fingerprint` are absent); `CONTRACTS-AGENT.md` (the "On success, start additionally prints" bullet); `scripts/bus-serve.sh` header comment only (no behaviour change).
+- RED/GREEN: the test run against `git show ad03e13^:scripts/bus-serve.sh` FAILs ("no invite-form enrol line"); against HEAD PASSes.
+- Flags checked via --help on a local build: `agent-bus invite mint -data-dir -bus-address -ttl -json`, `agent-busctl enrol --invite-file --name`. `agent-busctl operator` does not exist in this build.

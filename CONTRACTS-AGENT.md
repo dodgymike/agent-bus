@@ -52,10 +52,16 @@ break with it.
   URL `http://:8080/healthz` in that case, because the certificate deliberately does not name a
   wildcard bind.
 - On success, `start` additionally prints: the `https://host:port` URL, the certificate path, the
-  **certificate fingerprint** scraped from the log (`bus_cert_fingerprint=…`), and a ready-to-paste
-  `agent-busctl enrol --bus … --bus-fingerprint … --name <name>` line — because there is no
-  trust-on-first-use, an agent needs the fingerprint out of band before its first connection, and this
-  is where a human or a driving script gets it without reading the log by hand.
+  **certificate fingerprint** computed from the certificate file, and the invite-form next steps.
+  Enrolment is invite-only (invariant 3), so it does NOT print a bare
+  `agent-busctl enrol --bus … --bus-fingerprint …` line (that form gets a 403). It prints
+  `agent-busctl enrol --invite-file <path> --name <name>` for an agent that already has an invite, and for
+  one that needs an invite: `scripts/bus-serve.sh stop`, then
+  `agent-bus invite mint -data-dir <dir> -bus-address <url> -ttl 1h -json > invite.json`
+  (minting takes the data dir's exclusive lock, so the bus must be stopped), `chmod 0600 invite.json`,
+  `scripts/bus-serve.sh start`, then `agent-busctl enrol --invite-file invite.json --name <name>`. The
+  invite blob carries the certificate fingerprint. Pinned by `scripts/bus-serve-start-output_test.sh`
+  (task `1d45301f-2826-4cb4-82b9-9ee3c9f20907`, 2026-12-04).
 - Exit codes are **unchanged**: `start` 0/1/2, `status` 0/1/3, `stop` 0/2. A bus that refuses to start
   over unusable certificate material (it never falls back to plaintext) still surfaces as `start`
   exiting `1` with the log named in the failure message.

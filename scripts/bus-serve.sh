@@ -11,9 +11,9 @@
 # THE BUS SERVES https AND ONLY https (invariant 11, MTLS-LISTENER, 2026-08-07).
 # The probe below is therefore an https request whose certificate is VERIFIED
 # against the bus's own self-signed certificate in the data dir -- see the
-# HEALTH_URL block. `start` prints the certificate fingerprint an agent must
-# pass to `agent-busctl enrol --bus-fingerprint`, because there is deliberately
-# no trust-on-first-use -- and it computes that value FROM THE CERTIFICATE FILE,
+# HEALTH_URL block. `start` prints the certificate fingerprint, because there is
+# deliberately no trust-on-first-use (an enrolling agent gets it from its invite
+# blob, which carries it; this line lets you compare) -- and it computes that value FROM THE CERTIFICATE FILE,
 # never from the log (see cert_fingerprint). There is no plaintext mode and no
 # flag that asks for one; a bus with unusable key material REFUSES TO START
 # rather than degrading.
