@@ -235,13 +235,13 @@ func (c Credential) PrivateKey() (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, wrapError(KindConfig, "credential",
 			"the stored private key for "+c.AgentID+" is not valid base64",
-			"the credential store is damaged; re-enrol with `agent-busctl enrol --name <name>`",
+			"the credential store is damaged; re-enrol with an invite (`agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`)",
 			err)
 	}
 	if len(seed) != ed25519.SeedSize {
 		return nil, newError(KindConfig, "credential",
 			fmt.Sprintf("the stored private key for %s is %d bytes, expected %d", c.AgentID, len(seed), ed25519.SeedSize),
-			"the credential store is damaged; re-enrol with `agent-busctl enrol --name <name>`")
+			"the credential store is damaged; re-enrol with an invite (`agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`)")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
@@ -270,7 +270,7 @@ func (c Credential) PrivateKey() (ed25519.PrivateKey, error) {
 // and is the only advice that is never wrong; the alternative wording would be
 // hedged enough to read as optional, on a path where following the old advice
 // silently breaks every attestation-verifying peer.
-const damagedMessagingSeedRemedy = "the credential store is damaged; the bus recorded this messaging key at enrolment and cannot be told a new one, so re-enrol with `agent-busctl enrol --bus <url> --name <name>` — you will get a NEW agent id, and minting a replacement key locally would leave you signing with a key the bus does not attest"
+const damagedMessagingSeedRemedy = "the credential store is damaged; the bus recorded this messaging key at enrolment and cannot be told a new one, so re-enrol with an invite (`agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`) — you will get a NEW agent id, and minting a replacement key locally would leave you signing with a key the bus does not attest"
 
 // MessagingPrivateKey expands the stored messaging seed into a usable Ed25519
 // private key.
@@ -352,7 +352,7 @@ func (s *Store) EnsureMessagingKey(ref string) (Credential, error) {
 		if i < 0 {
 			return newError(KindConfig, "messaging key",
 				"identity "+cred.AgentID+" is not in the credential store",
-				"enrol with `agent-busctl enrol --bus <url> --name <name>`")
+				"enrol with an invite (`agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`)")
 		}
 		if d.Credentials[i].MessagingKeySeed == "" {
 			seed := make([]byte, ed25519.SeedSize)
@@ -747,7 +747,7 @@ func (s *Store) AddBusPin(ref string, pin BusFingerprint) (Identity, error) {
 		if isPlaintextBusURL(cred.BusURL) {
 			return newError(KindUsage, "pin",
 				"identity "+cred.AgentID+" enrolled against "+cred.BusURL+", which is a plaintext URL and presents no certificate",
-				"a pin there would be a check that never runs. If this bus now serves TLS, enrol against its https URL with `agent-busctl enrol --bus <https-url> --bus-fingerprint <hex> --name <name>`")
+				"a pin there would be a check that never runs. If this bus now serves TLS, enrol again with an invite for its https address (`agent-busctl enrol --invite-file <file> --name <name>`; the invite carries the certificate fingerprint)")
 		}
 		updated, err := current.With(pin)
 		if err != nil {
@@ -1233,7 +1233,7 @@ func resolveIn(d storeData, ref string) (Credential, error) {
 	case 0:
 		return Credential{}, newError(KindConfig, "identity",
 			"no enrolled identity matches "+ref,
-			"list them with `agent-busctl whoami --all`, or enrol with `agent-busctl enrol --bus <url> --name <name>`")
+			"list them with `agent-busctl whoami --all`, or enrol with an invite (`agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`)")
 	default:
 		ids := make([]string, 0, len(matches))
 		for _, m := range matches {

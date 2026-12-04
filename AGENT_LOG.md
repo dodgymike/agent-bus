@@ -11612,3 +11612,6 @@ Orchestrator (main session). Process record only; per-task work is in each task'
 - Gates: reviewer (opus) PASS. Security (opus) mandatory because the allow-list is guard-like (removing it
   disables a plugin contents check): first CHANGES-REQUIRED (all ignored files exempt; inherited git env),
   both fixed, re-verified PASS. Skipped tiers: none.
+
+## 2026-12-04 — PLUGIN-79 remaining enrol --bus remedies (feature-runner)
+Task: replace bare `enrol --bus <url> --name` remedies with the invite wording PLUGIN-78 used (invariant 3, invite-only). Changed client/store.go, client/session.go, client/pin.go, cmd/agent-busctl/whoami.go, leave.go, logout.go; added client/enrolremedy_test.go. Usage text in cmd/agent-busctl/enrol.go and the whoami pending-resume line are not remedies and were left. Documentation tier: no contract change (strings only), no doc edits. Security: not skipped (product strings in client/).

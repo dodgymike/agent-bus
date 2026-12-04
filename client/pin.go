@@ -700,7 +700,7 @@ func pinError(op, busURL string, err error) *Error {
 			"the bus's certificate CHANGED. Either it was legitimately rotated, or you are not talking to the bus you think you are — and those look identical from here. "+
 				"Confirm the presented value OUT OF BAND (the bus logs `bus_cert_fingerprint=…` at startup). If it is genuine, accept it ALONGSIDE the old one for the rollover: "+
 				"`agent-busctl pin add "+mismatch.Presented.String()+"`, then `agent-busctl pin remove <old>` once the bus has stopped serving the old certificate. "+
-				"To replace the pin outright instead, `agent-busctl logout <agent-id>` then `agent-busctl enrol --bus <url> --bus-fingerprint <new> --name <name>` — "+
+				"To replace the pin outright instead, `agent-busctl logout <agent-id>` then `agent-busctl enrol --invite-file <new-invite> --name <name>` (the invite carries the new fingerprint) — "+
 				"enrolling without the logout is refused, because the stored identity still pins the old certificate. "+
 				"Do NOT work around this by turning verification off: there is no flag that does, on purpose.",
 			err)

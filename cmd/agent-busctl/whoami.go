@@ -283,7 +283,7 @@ func runWhoamiAll(env *cliEnv, c *client.Client, storeDir string) error {
 			Kind:    client.KindEmpty,
 			Op:      "whoami",
 			Message: "no identities are enrolled",
-			Remedy:  "enrol with `agent-busctl enrol --bus <url> --name <name>`",
+			Remedy:  "enrol with an invite: `agent-busctl enrol --invite-file <file> --name <name>`; in a Claude Code plugin session, ask the user to run `/agent-bus:join <invite-file> <name>`",
 		}
 	}
 	res := whoamiListResult{Identities: ids, CurrentAgentID: current, StoreDir: storeDir, Pending: pending}

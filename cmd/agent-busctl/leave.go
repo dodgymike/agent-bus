@@ -98,7 +98,7 @@ func runLeave(ctx context.Context, env *cliEnv, args []string) error {
 		if res.Current != "" {
 			fmt.Fprintf(w, "now acting as %s\n", ts(res.Current))
 		} else {
-			fmt.Fprintf(w, "no identity is selected; enrol with `agent-busctl enrol --bus <url> --name <name>`\n")
+			fmt.Fprintf(w, "no identity is selected; enrol with an invite: `agent-busctl enrol --invite-file <file> --name <name>`\n")
 		}
 	})
 }
