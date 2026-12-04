@@ -12194,3 +12194,25 @@ are in the task notes. No tier skipped.
   and the index only, not untracked or unstaged guard-test content.
 - Doc review: `PITFALLS.md` §4.7 describes the recomputation but is not false; a dated note was appended
   there. `CONTRACTS-AGENT.md` does not describe the blob helper; unchanged.
+
+## 2026-12-04 — PROCESS bdfa0cf2: plain blob fallback text matches the `B` helper (mode test and order)
+
+- Change: the plain fallback (the no-function recipe that must reproduce the `B` helper's lines) now picks
+  mode 755 when `[ -x <path> ]` succeeds, the test `B` uses, instead of reading the owner x bit from `ls`.
+  It also requires all lines, symlink and deleted lines included, in path byte order (`LC_ALL=C sort -k3`),
+  as `B` prints them. Before, the fallback and `B` could disagree on mode or order. A disagreement only
+  caused a refusal, never a false pass.
+- Files: `.claude/agents/integrator.md`, `.claude/agents/reviewer.md`, `.claude/agents/security.md`
+  (gated; not edited by documentation).
+- Proof (overlay of agent-bus HEAD plus the 4395f625 files, the overlay's `proof-check.sh`): base
+  `proof-check: verdict=FAIL class=wrapper exit=1`; with the change `proof-check: verdict=PASS class=wrapper
+  exit=0`.
+- Gates: reviewer PASS, security PASS (opus), reviewed-blobs equal to the current files. Security RAN
+  (control-plane files), so there is no skip line.
+- Residual from security (LOW, pre-existing in `B`, now shared by the fallback): `[ -x ]` is not git's mode
+  rule. Git uses the owner x bit, or the index mode under `core.fileMode=false`. As root any x bit counts,
+  and for a non-owner an owner-only `chmod +x` is missed, so a mode-only change can go unnoticed when checks
+  run as root or as a non-owner. Blob ids still bind content. Follow-up: take the mode from the owner bit of
+  `stat -c %a`, or from `git ls-files -s`, in both `B` and the fallback.
+- Reviewer non-blocking: "which differs from it" could read "which can differ from it". Not changed (gated
+  files).

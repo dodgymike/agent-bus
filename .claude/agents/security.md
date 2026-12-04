@@ -86,8 +86,10 @@ submodule) → stop. Run `git --literal-pathspecs ls-files -s -- <remaining path
 `160000` (submodule) → stop. Then run `git hash-object --no-filters -- <path 1> <path 2> …` and
 `git hash-object -- <path 1> <path 2> …` on the remaining paths (one id per path, in argument
 order); a missing or empty id, or a path whose two ids differ → stop. Write `<blob id> 755 <path>`
-with the `--no-filters` id when the owner `x` bit is set (`-rwx…`), else `<blob id> 644 <path>`.
-Those are the lines `B` prints; the integrator states the same fallback.
+with the `--no-filters` id when `[ -x <path> ]` succeeds (the test `B` uses; not the `ls` permission
+string, which differs from it for a file you do not own), else `<blob id> 644 <path>`. Put all the
+lines, `symlink` and `deleted` included, in byte order of the path (`LC_ALL=C sort -k3`, as `B`
+does). Those are the lines `B` prints; the integrator states the same fallback.
 ```
 set -o pipefail
 X=; for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR; do [ -z "${!v+x}" ] || X="$X REFUSE $v is set;"; done

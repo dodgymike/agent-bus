@@ -14380,3 +14380,11 @@ Not covered (follow-ups): the check measures the worktree before the commit, not
 stateful clean filters, concurrent edits, `core.fileMode=false`); a post-commit `git ls-tree -z HEAD`
 comparison would close it. Invariants read: none of 1-11 touched (process rules); PITFALLS.md §4.7 and §8
 read.
+
+## 2026-12-04 — Plain blob fallback uses `B`'s own mode test and sort (PROCESS bdfa0cf2)
+
+The plain fallback must reproduce the lines `B` prints, byte for byte. It therefore uses `B`'s mode test
+(`[ -x <path> ]` gives 755) and `B`'s order (`LC_ALL=C sort -k3`, all lines including symlink and deleted).
+Changing the mode rule (for example to the owner bit of `stat -c %a`, or `git ls-files -s`, to match git
+under root, non-owner or `core.fileMode=false`) is a separate follow-up and must change `B` and the fallback
+together. Invariants read: none of 1-11 touched (process rules).

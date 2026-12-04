@@ -134,8 +134,11 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   (submodule) → **REFUSE**. Then run `git hash-object --no-filters -- <path 1> <path 2> …` and
   `git hash-object -- <path 1> <path 2> …` on the remaining paths (one id per path, in argument
   order); a missing or empty id, or a path whose two ids differ (a filter changes the committed
-  content) → **REFUSE**. Write `<blob id> 755 <path>` with the `--no-filters` id if the owner `x` bit
-  is set (`-rwx…`), else `<blob id> 644 <path>`. These are the lines `B` prints.
+  content) → **REFUSE**. Write `<blob id> 755 <path>` with the `--no-filters` id if
+  `[ -x <path> ]` succeeds (the test `B` uses; not the `ls` permission string, which differs from it
+  for a file you do not own), else `<blob id> 644 <path>`. Put all the lines, `symlink` and
+  `deleted` included, in byte order of the path (`LC_ALL=C sort -k3`, as `B` does). These are the
+  lines `B` prints.
   Compare `B "${C[@]}"` with the note's lines for those paths, and judge by empty `diff` output. For
   reviewer, and for security unless the carve-out applies, take the SAME note you named above (the
   gate's latest `kind=response`; never fall back to an older one) and:
