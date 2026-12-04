@@ -14089,3 +14089,37 @@ branch then, change `TestIsClientCertBoundRefusalMatchesCodeFirst`'s fallback ca
 `client/enrol_samebus_test.go` (the PLUGIN-100 tests that use it exercise the text fallback today and
 would fail without it). Removing it early is fail-safe (an uncoded refusal then KEEPS the material) but loses the
 cleanup against an older bus.
+## 2026-12-04 - PLUGIN-99: env.sh checks every directory above the env file's parent (task b6845099-80cd-4d6e-8409-6671914588d9, feature-runner)
+
+The PLUGIN-92 security review left four LOW findings on `plugins/agent-bus/hooks/env.sh`. All four are fixed.
+
+- **L5, ancestors.** `parent_ok` now also walks every directory from the parent's parent up to `/`.
+  Each directory must be owned by this user or root and be one of: sticky (like `/tmp`), writable by
+  nobody else, or group-writable only by the user's private group (the PLUGIN-92 rule for the parent).
+  A symlink on the way must be owned by this user or root, and its target text (from `readlink`) is
+  walked the same way, so a symlink sitting in a directory another user can write is refused even
+  when the resolved path is safe. Relative paths are anchored at `pwd -P`. The walk stops after 256
+  entries and refuses, so a symlink loop cannot hang the hook. Reason for allowing root-owned and
+  symlinked ancestors: `/home/<user>` is a root-owned symlink on the development machine, and
+  refusing it would stop identities loading in every session there.
+- **L6, env file owner.** An existing env file must be owned by this user (`[ -O ]`), checked at the
+  start and again after the create.
+- **L7, test skip.** The foreign-group test falls back to an arbitrary gid when it runs as root. A new
+  subtest puts an `id` stub on PATH that reports a different primary gid with matching user and group
+  names, so the private-group comparison is tested for any user. It runs a control (0700 parent,
+  must be created) first and skips only if the control is refused, which happens only when an
+  ancestor of the temp dir fails the check; it uses `/tmp` to avoid a group-writable `TMPDIR`.
+- **L8, find operands.** Every relative parent is passed to `find` as `./<parent>` (before, only a
+  parent starting with `-` was).
+- **Limits.** The L6 test and the symlink-owner branch of the walk can only be exercised as root (a
+  non-root user cannot give a file or symlink another owner in its own directory), so they SKIP or are
+  not mutation-tested on a non-root run. ACLs are not checked. The PLUGIN-92 limit on supplementary
+  members of the private group still holds. A missing `readlink` refuses any path with a symlinked
+  ancestor (fail closed).
+- **Gate fixes (2026-12-04).** Reviewer and security (opus) both returned CHANGES-REQUIRED with the same
+  two findings, now fixed. M1: `parent_ok` required `id -un` and `id -gn` to succeed, so a uid with no
+  name (a container run with a numeric `--user`) refused every parent; now only `id -u` and `id -g`
+  are required, and a missing name only removes the private-group allowance. L2: `$(dirname ...)` and
+  `$(pwd -P)` dropped trailing newlines, so a directory named `N<newline>` was checked as `N`; a
+  `dname` helper and the `&& echo x` / `${r%??}` pattern now keep the exact name. Each has a test that
+  failed before the fix.

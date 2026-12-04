@@ -2867,6 +2867,13 @@ Limits of the wake:
   group other than your own private group (group name equal to your user name). It creates a missing
   env file (mode 0600) only under the same conditions. The default
   `~/.claude/session-env/<session>/` directories pass these checks.
+- **Directories above the env file, and its owner** (`PLUGIN-99`, 2026-12-04). It also exports
+  nothing when an existing env file is owned by another user, or when any directory above the parent
+  is owned by someone other than you or root, or is writable by others (unless it has the sticky bit,
+  like `/tmp`), or is group-writable by a group other than your private group. A symlink above the
+  parent must be owned by you or root, and the directories its target passes through are checked the
+  same way. The default `~/.claude/session-env/<session>/` path passes, including when `/home/<user>`
+  is a root-owned symlink.
 - Messages are signature-verified before the allowlist is applied (`SIGN-9`). An allowlisted sender
   must ALSO have a pinned key (`agent-busctl trust add`), and its allowlist entry must be bound to that
   same key (`PLUGIN-70`): a message from a sender with no pinned key is quarantined and never wakes

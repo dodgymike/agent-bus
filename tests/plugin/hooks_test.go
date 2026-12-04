@@ -18,7 +18,9 @@ package plugin
 //  3. env.sh exits 0 and prints nothing in every case, writes nothing when
 //     CLAUDE_ENV_FILE is unset or not a regular file or no identity is
 //     enrolled or its parent is a symlink or writable by another user
-//     (PLUGIN-92), and with an identity appends exactly two lines that, when
+//     (PLUGIN-92) or a directory above the parent is writable by another user
+//     or the existing file belongs to another user (PLUGIN-99), and with an
+//     identity appends exactly two lines that, when
 //     sourced, export AGENT_BUS_IDENTITY=<store_dir> and
 //     AGENT_BUS_PERSIST_SESSION=1.
 
@@ -281,7 +283,15 @@ type envShRun struct {
 // the script reads it.
 func runEnvSh(t *testing.T, plug, proj string, env []string) envShRun {
 	t.Helper()
+	return runEnvShIn(t, "", plug, proj, env)
+}
+
+// runEnvShIn is runEnvSh with the working directory set to dir ("" keeps the
+// test's own). A later PATH in env replaces the default one.
+func runEnvShIn(t *testing.T, dir, plug, proj string, env []string) envShRun {
+	t.Helper()
 	cmd := exec.Command("/bin/sh", filepath.Join(plug, "hooks/env.sh"), proj)
+	cmd.Dir = dir
 	cmd.Env = append([]string{"PATH=/usr/bin:/bin"}, env...)
 	pr, pw, err := os.Pipe()
 	if err != nil {
@@ -523,6 +533,10 @@ func testEnvSh(t *testing.T, root, bin string) {
 
 	// Group write is accepted only for the user's private group: with umask
 	// 002, Claude Code's session-env directories are 0775.
+	// Without a supplementary group, root can still give the parent any gid
+	// (PLUGIN-99 L7: CI containers run as root with no supplementary group).
+	// A non-root user with no supplementary group is covered by the id-stub
+	// case below.
 	t.Run("missing env file, parent group-writable by another group", func(t *testing.T) {
 		other := -1
 		groups, _ := os.Getgroups()
@@ -532,8 +546,11 @@ func testEnvSh(t *testing.T, root, bin string) {
 				break
 			}
 		}
+		if other < 0 && os.Geteuid() == 0 {
+			other = unusedID(os.Getgid())
+		}
 		if other < 0 {
-			t.Skip("this user has no supplementary group to give the parent")
+			t.Skip("this user has no supplementary group and is not root; see the id-stub case")
 		}
 		d := chmodDir(t, 0o770)
 		if err := os.Chown(d, -1, other); err != nil {
@@ -571,6 +588,230 @@ func testEnvSh(t *testing.T, root, bin string) {
 		}
 	})
 
+	// PLUGIN-99 L7: the private-group branch is exercised for any user by an
+	// id stub that reports a primary gid other than the parent's group, with
+	// matching user and group names. The parent is 0770 with this user's real
+	// gid, so only the -group comparison can refuse it. A control run with a
+	// 0700 parent must succeed first, which shows the stub and the ancestors
+	// of the temp dir are accepted.
+	t.Run("missing env file, parent group-writable, id reports another primary group", func(t *testing.T) {
+		stub := t.TempDir()
+		fake := unusedID(os.Getgid())
+		script := "#!/bin/sh\ncase $1 in\n-un|-gn) echo same ;;\n-g) echo " + strconv.Itoa(fake) + " ;;\n*) exec /usr/bin/id \"$@\" ;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(stub, "id"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		env := append(append([]string{}, common...), "PATH="+stub+":/usr/bin:/bin")
+		// The ancestors of the temp dir must pass the ancestor check with the
+		// fake private gid, so prefer /tmp (sticky) over a TMPDIR that may be
+		// group-writable.
+		mk := func(mode os.FileMode) string {
+			d, err := os.MkdirTemp("/tmp", "envsh-idstub-")
+			if err != nil {
+				d = t.TempDir()
+			} else {
+				t.Cleanup(func() { os.RemoveAll(d) })
+			}
+			if err := os.Chmod(d, mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chown(d, -1, os.Getgid()); err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		ctl := filepath.Join(mk(0o700), "env")
+		mustClean(t, runEnvSh(t, plug, proj, append(env, "CLAUDE_ENV_FILE="+ctl)))
+		if _, err := os.Lstat(ctl); err != nil {
+			t.Skipf("control run with a 0700 parent wrote nothing (an ancestor of %s is not accepted): %v", filepath.Dir(ctl), err)
+		}
+		d := mk(0o770)
+		mustClean(t, runEnvSh(t, plug, proj, append(env, "CLAUDE_ENV_FILE="+filepath.Join(d, "env"))))
+		if ents, _ := os.ReadDir(d); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries in a parent group-writable by gid %d, not the reported primary gid %d", len(ents), os.Getgid(), fake)
+		}
+	})
+
+	// A uid with no user or group name (a container run with a numeric
+	// --user) loses only the private-group allowance: a 0700 parent is still
+	// accepted (PLUGIN-99 security finding M1).
+	t.Run("missing env file, id has no user or group name", func(t *testing.T) {
+		stub := t.TempDir()
+		script := "#!/bin/sh\ncase $1 in\n-un|-gn) echo 'id: cannot find name' >&2; exit 1 ;;\n*) exec /usr/bin/id \"$@\" ;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(stub, "id"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		d, err := os.MkdirTemp("/tmp", "envsh-noname-")
+		if err != nil {
+			t.Skipf("no /tmp: %v", err)
+		}
+		t.Cleanup(func() { os.RemoveAll(d) })
+		if err := os.Chmod(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(d, "env")
+		mustClean(t, runEnvSh(t, plug, proj, append(append([]string{}, common...), "PATH="+stub+":/usr/bin:/bin", "CLAUDE_ENV_FILE="+f)))
+		if _, err := os.Lstat(f); err != nil {
+			t.Fatalf("env.sh refused a 0700 parent when id has no names: %v", err)
+		}
+		assertSourced(t, f, storeDir)
+	})
+
+	// The walk keeps a trailing newline in a directory name: a 0777
+	// "N\n" must not be checked as its 0755 sibling "N" (PLUGIN-99 security
+	// finding L2).
+	t.Run("missing env file, ancestor name ends in a newline", func(t *testing.T) {
+		base := t.TempDir()
+		if err := os.Mkdir(filepath.Join(base, "N"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bad := filepath.Join(base, "N\n")
+		if err := os.Mkdir(bad, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(bad, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(bad, "p")
+		if err := os.Mkdir(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(p, "env"))))
+		if ents, _ := os.ReadDir(p); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries under a 0777 ancestor whose name ends in a newline", len(ents))
+		}
+	})
+
+	// PLUGIN-99 L5: every directory above the parent is checked. Another user
+	// who can write an ancestor could rename the parent away and put their
+	// own in its place between the checks and the write.
+	nested := func(t *testing.T, top string) string {
+		p := filepath.Join(top, "p")
+		if err := os.Mkdir(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	t.Run("missing env file, ancestor other-writable", func(t *testing.T) {
+		p := nested(t, chmodDir(t, 0o777))
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(p, "env"))))
+		if ents, _ := os.ReadDir(p); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries under a 0777 ancestor", len(ents))
+		}
+	})
+
+	t.Run("existing env file, ancestor other-writable", func(t *testing.T) {
+		f := filepath.Join(nested(t, chmodDir(t, 0o777)), "env")
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if got := readFile(t, f); got != "" {
+			t.Errorf("env.sh wrote to an env file under a 0777 ancestor:\n%s", got)
+		}
+	})
+
+	// A sticky other-writable ancestor (like /tmp) is accepted: others
+	// cannot rename entries they do not own there.
+	t.Run("missing env file, ancestor other-writable and sticky", func(t *testing.T) {
+		f := filepath.Join(nested(t, chmodDir(t, 0o777|os.ModeSticky)), "env")
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if _, err := os.Lstat(f); err != nil {
+			t.Fatalf("env.sh refused a parent under a sticky ancestor: %v", err)
+		}
+		assertSourced(t, f, storeDir)
+	})
+
+	// A symlinked ancestor (for example /home/<user> -> /mnt/...) is
+	// accepted when its target is safe, and refused when the target's
+	// directory is writable by others.
+	t.Run("missing env file, ancestor symlink to a safe directory", func(t *testing.T) {
+		target := t.TempDir()
+		nested(t, target)
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(link, "p", "env")
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if _, err := os.Lstat(f); err != nil {
+			t.Fatalf("env.sh refused a parent under a symlinked safe ancestor: %v", err)
+		}
+		assertSourced(t, f, storeDir)
+	})
+
+	t.Run("missing env file, ancestor symlink into an other-writable directory", func(t *testing.T) {
+		unsafe := chmodDir(t, 0o777)
+		top := filepath.Join(unsafe, "top")
+		if err := os.Mkdir(top, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		p := nested(t, top)
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(top, link); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(link, "p", "env"))))
+		if ents, _ := os.ReadDir(p); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries through a symlink into a 0777 directory", len(ents))
+		}
+	})
+
+	// The physical path here is all safe; only the symlink w, which sits in
+	// a 0777 directory and could be repointed, is unsafe. The walk follows
+	// the link's target text, not just the resolved path.
+	t.Run("missing env file, symlink chain through an other-writable directory", func(t *testing.T) {
+		safe := t.TempDir()
+		nested(t, safe)
+		unsafe := chmodDir(t, 0o777)
+		w := filepath.Join(unsafe, "w")
+		if err := os.Symlink(safe, w); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(w, link); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(link, "p", "env"))))
+		if ents, _ := os.ReadDir(filepath.Join(safe, "p")); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries through a symlink in a 0777 directory", len(ents))
+		}
+	})
+
+	// PLUGIN-99 L8: a relative parent named like a find operator or option
+	// is passed to find as ./<name>.
+	for _, name := range []string{"!", "(", ")", "-x"} {
+		name := name
+		t.Run("relative env file under "+name, func(t *testing.T) {
+			base := t.TempDir()
+			if err := os.Mkdir(filepath.Join(base, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			mustClean(t, runEnvShIn(t, base, plug, proj, append(common, "CLAUDE_ENV_FILE="+name+"/env")))
+			f := filepath.Join(base, name, "env")
+			if _, err := os.Lstat(f); err != nil {
+				t.Fatalf("env.sh refused the relative parent %q: %v", name, err)
+			}
+			assertSourced(t, f, storeDir)
+		})
+	}
+
+	// PLUGIN-99 L6: an existing env file owned by another user is refused.
+	// Only root can create one in a directory this user owns.
+	t.Run("existing env file owned by another user", func(t *testing.T) {
+		if os.Geteuid() != 0 {
+			t.Skip("only root can give a file another owner")
+		}
+		f := newEnvFile(t)
+		if err := os.Chown(f, unusedID(os.Getuid()), -1); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if got := readFile(t, f); got != "" {
+			t.Errorf("env.sh wrote to an env file owned by another user:\n%s", got)
+		}
+	})
+
 	t.Run("appends after existing content", func(t *testing.T) {
 		f := newEnvFile(t)
 		if err := os.WriteFile(f, []byte("export OTHER=1"), 0o600); err != nil {
@@ -591,6 +832,14 @@ func testEnvSh(t *testing.T, root, bin string) {
 			t.Errorf("env file = %q, want empty when AGENT_BUS_IDENTITY names another store", got)
 		}
 	})
+}
+
+// unusedID returns a numeric id other than mine, for chown and the id stub.
+func unusedID(mine int) int {
+	if mine == 54321 {
+		return 54322
+	}
+	return 54321
 }
 
 // assertSourced sources the env file in a clean sh and checks the two values.

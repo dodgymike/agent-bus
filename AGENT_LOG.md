@@ -11919,3 +11919,28 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
   with -count=5 alone in this worktree and on clean HEAD; keyring code is not touched by this task.
 - Live bus needs a rebuild and restart to send the code; the client works against the current bus
   through the text fallback.
+## 2026-12-04 - PLUGIN-99: env.sh residual hardening L5-L8 (task b6845099-80cd-4d6e-8409-6671914588d9, feature-runner)
+
+- Files: `plugins/agent-bus/hooks/env.sh`, `tests/plugin/hooks_test.go`, plus doc appends (`DECISIONS.md`,
+  `AGENT_PROTOCOL.md`, this entry).
+- env.sh: L5 `ancestors_ok` walks every directory above the parent to `/` (owner this uid or root; sticky,
+  or not writable by others, or group-writable only by the private group; symlinks must be owned by this
+  uid or root and their target text is walked too; capped at 256 steps). L6 `[ -O ]` on an existing env
+  file, before and after the create. L8 every relative parent is passed to find as `./<parent>`.
+  Gate fixes: `id -un`/`id -gn` failures no longer refuse (M1); a `dname` helper keeps trailing newlines
+  in directory names (L2).
+- Tests: L7 root fallback gid in the foreign-group test, plus an `id`-stub subtest; new subtests for
+  other-writable, sticky and symlinked ancestors, a symlink chain through a 0777 directory, relative
+  parents `!`, `(`, `)`, `-x`, a nameless uid, a newline-suffixed ancestor, and (root only, SKIPs
+  otherwise) an env file owned by another user.
+- Proof (clean overlay of 6791ab0):
+  `bash scripts/proof-check.sh 'memcap -m 4G -t 20m -- go test -race -count=1 -v -run "TestPluginHooksShape" ./tests/plugin'`
+  HEAD + test only: `verdict=FAIL class=test exit=1 tests_run=34 top_level=1 skipped=1 failed=9`;
+  HEAD + both files: `verdict=PASS class=test exit=0 tests_run=34 top_level=1 skipped=1 failed=0`.
+  `go test -race -count=1 -run "Hooks" ./tests/plugin`: ok. Full `./...` not run (batch rule: narrow only).
+- Mutations (pre-gate-fix version): each new env.sh clause RED except the symlink-owner check and the
+  env-file `-O` check, which need root to set up.
+- Gates: reviewer (opus) CHANGES-REQUIRED -> fixed -> PASS on re-verify; security (opus) CHANGES-REQUIRED
+  (M1 medium, L2 low) -> fixed -> PASS on re-verify. Documentation tier: performed inline by
+  feature-runner (DECISIONS.md, AGENT_PROTOCOL.md, this entry); the reviewer re-verify checked the doc
+  appends for accuracy and append-only. No CONTRACTS-*.md change: no route, flag, env var or record.
