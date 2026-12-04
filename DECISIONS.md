@@ -14303,3 +14303,46 @@ Consequence: the lock timeout no longer contains a path, so `causeText` renders 
 quarantine warnings. This closes LOW-1 from the e73b6c0d security gate. LOW-2 (keyring read error uses `%v`) is
 PLUGIN-127. The comment above `causeText` in `client/pathfree.go` is stale; it is outside this task's file
 boundary and left as a follow-up. Invariants read: 3, 7.
+
+## 2026-12-04 — Gate notes bind to blob ids (task 2f0669d2, PROCESS)
+
+Problem: the integrator took a gate's latest `kind=response` note as the verdict, but the note did not
+say what content it covered, so a PASS still applied after later edits to the reviewed paths.
+
+Decision: each gate note ends with a `reviewed-blobs:` block, one `<git blob id> <mode> <path>` line
+(or `deleted - <path>`) per reviewed path, computed by the gate with `git hash-object` in the tree it
+read. The mode (644 or 755) catches a `chmod` after the verdict. A symlink prints `symlink - <path>`
+and the integrator REFUSES it, because `git hash-object` hashes the link target's content, not the link.
+The integrator recomputes the same lines in the tree it commits from and REFUSES on a missing block,
+a committed path the block does not list, or any differing line. The integrator builds the checked
+set from the changed file names git reports (`git diff --name-only HEAD` plus untracked files), not
+from the pathspec strings, and REFUSES a pathspec element containing `..`, a leading `:` or a glob
+character: the security gate found that `SPEC/../.claude/agents/integrator.md` would otherwise match
+the `SPEC/` exemption and skip the check. Exempt names match only at the repo root: the record files the
+documentation step writes after the gates (`AGENT_LOG.md`, `DECISIONS.md`, `SESSION_REPORT.md`,
+`PITFALLS.md`, `README.md`, `CONTRACTS.md`, `CONTRACTS-*.md`, `AGENT_PROTOCOL.md`, `PROTOCOL.md`,
+`SPEC.md`, `SPEC/**`). Every other path is bound. No existing REFUSE condition changed.
+
+Why blob ids of file content, not a hash of the diff: the runner's worktree and `main` after a merge
+have different diff bases, so a diff hash differs even when the committed content is the same. A blob
+id depends only on the file's bytes (after git's path filters, which are the same in both trees of
+one repo). A pathspec commit ships worktree content, which is what `git hash-object <path>` reads.
+
+Why not note `created_at` against file mtimes: git does not preserve mtimes through checkout, merge
+or cherry-pick, so after the orchestrator merges into `main` every file is newer than every note and
+the check would refuse every commit. It would also compare the Spec Server clock with the local one,
+and it cannot tell a real edit from a rewrite with the same bytes. A blob comparison has none of
+these problems and refuses exactly when committed content differs from reviewed content.
+
+Consequence: a merge that combines a gated file with another agent's edit to the same file now
+refuses, because the merged content was not reviewed. A documentation-step edit to any non-exempt
+path (for example `CLAUDE.md`) after the gates now needs a new gate note. The block is text the gate
+chooses; it detects edits after a verdict and is not authentication (same limit as `PITFALLS.md`
+§4.6). An exempt file is never
+reviewed after the gates. That includes `DECISIONS.md`, where an invariant narrowing or an
+invariant-9 consent is recorded, and the `CONTRACTS-*.md` and `PROTOCOL.md` files that
+`tests/plugin/contracts_denies_test.go` and `tests/plugin/stalesig_test.go` read. Before this task no
+path was bound at all, so this is not a loosening; binding them would need a gate pass after the
+documentation step. Task 20313560 (name `scripts/spec-cloud.sh` in every notes read) was not combined: it edits the
+notes-read lines, which this change does not touch. Invariants read: none of 1-11 is touched (process
+rules only); CLAUDE.md "Agent roster" and PITFALLS.md §4.6 and §8 read.

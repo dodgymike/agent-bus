@@ -12062,3 +12062,25 @@ are in the task notes. No tier skipped.
   error text is the same string). Paths covered: `client/keyring.go`, `client/keyring_wrap_test.go`.
   No CONTRACTS-*.md or AGENT_PROTOCOL.md change applies. Security was NOT skipped.
 - Follow-up: the `MessagingKey` error `Error()` string still contains the pin path (see the filed follow-up task).
+## 2026-12-04 - Gate notes bind to blob ids (task 2f0669d2, PROCESS, feature-runner)
+- Change: each gate `kind=response` note ends with a `reviewed-blobs:` block (one blob id per reviewed path,
+  from git's hash-object). The integrator recomputes it in the tree it commits from and REFUSES on a missing block,
+  an unlisted path or a differing id. Exempt record files are listed in `.claude/agents/integrator.md` step 1.
+  Files: `.claude/agents/integrator.md`, `.claude/agents/reviewer.md`, `.claude/agents/security.md`,
+  `.claude/agents/feature-runner.md`, `PITFALLS.md` (§4.7), `DECISIONS.md`, `AGENT_LOG.md`.
+- Proof: section-scoped `scripts/doc-check.sh` assertions in five files. Clean overlay of de2ad2a: RED
+  verdict=FAIL exit=1; HEAD + these files: verdict=PASS exit=0.
+- Security NOT skipped: `.claude/**` is control plane. Reviewer and security run on opus.
+- SKIPPED: documentation tier as a separate agent. Reason: no CONTRACTS-*.md or AGENT_PROTOCOL.md surface
+  (no route, flag, env var, record or CLI subcommand); the records for this process rule are `PITFALLS.md` §4.7
+  and the `DECISIONS.md` entry, written in this task. Paths covered: `.claude/agents/integrator.md`,
+  `.claude/agents/reviewer.md`, `.claude/agents/security.md`, `.claude/agents/feature-runner.md`.
+- Not combined: task 20313560 (name `scripts/spec-cloud.sh` in every notes read). It edits the notes-read lines in
+  integrator.md and feature-runner.md; this change does not touch those lines, so it stays a separate task.
+- Round 2 (same task): security returned CHANGES-REQUESTED (MEDIUM-1: an exempt-looking pathspec such as
+  `SPEC/../.claude/agents/integrator.md` skipped the check; LOW-1 symlink/mode; LOW-2 unreviewed exempt docs; LOW-3
+  sandbox). Fixed: the checked set is built from git's changed file names, exempt names match at the repo root only,
+  `..`/`:`/glob pathspecs REFUSE, lines carry the file mode, symlinks REFUSE, LOW-2 stated in DECISIONS.md, the
+  sandbox note says to run the helper from a script file. Reviewer note (a) (repo root) and (b) (duplicate POST
+  example removed) also applied. Proof needles updated; RED verdict=FAIL exit=1, PASS verdict=PASS exit=0. Both gates
+  re-run on the new content.

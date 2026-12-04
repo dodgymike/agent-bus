@@ -133,6 +133,13 @@ lets several agents document in parallel.
    The integrator REFUSES a gate note missing either one, and `author_label` is null whenever the
    POST omitted `"author"`. Tell each gate this in its brief. If its note lacks either identifier,
    report that gate NOT COMPLETED and have it post again; do not post the corrected note yourself.
+   **A gate note also ends with a `reviewed-blobs:` block** (`git hash-object` per reviewed path; the
+   command is in `.claude/agents/reviewer.md`). Give each gate the exact path list in its brief.
+   Before reporting, recompute those lines in your worktree for every path you will list in FILES
+   FOR COORDINATED COMMIT except the exempt record files named in `.claude/agents/integrator.md`
+   step 1. If any differ, or a path is missing, you edited a reviewed path after the verdict: report
+   that gate NOT COMPLETED and send it back to review the current content. The integrator REFUSES on
+   any mismatch (`PITFALLS.md` §4.7).
 1. Files changed.
 2. The contract/API surface you added (routes, params, env, helper signatures).
 3. Test result — verbatim output if anything is red.

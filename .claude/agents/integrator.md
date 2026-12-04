@@ -62,6 +62,47 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   before 2026-12-04. A null label is a missing identifier, not a wildcard → **REFUSE** and ask the
   gate to post again with `"author":"<gate>"`. Neither identifier is authentication: both are text
   the poster chooses (`PITFALLS.md` §4.6).
+- **The verdict must cover the content you commit.** A PASS note says nothing about edits made after
+  it was posted, and runners edited reviewed paths after a PASS several times on 2026-12-04
+  (`PITFALLS.md` §4.7). So every gate note ends with a `reviewed-blobs:` block: one line per path the
+  gate reviewed, `<git blob id> <mode> <path>`, computed by the gate itself with `B` below. Recompute
+  it HERE, in the tree you commit from, because a pathspec commit ships that tree's worktree content.
+  A blob id hashes the file's content only, so it does not depend on the merge base, on mtimes, or on
+  which worktree the gate read.
+  ```
+  B() { for p in "$@"; do if [ -L "$p" ]; then echo "symlink - $p"; elif [ -e "$p" ]; then m=644; [ -x "$p" ] && m=755; echo "$(git hash-object -- "$p") $m $p"; else echo "deleted - $p"; fi; done | LC_ALL=C sort -k3; }
+  mapfile -t N < <({ git diff --name-only --no-renames HEAD -- "${P[@]}"; git ls-files --others --exclude-standard -- "${P[@]}"; } | LC_ALL=C sort -u)
+  C=(); for f in "${N[@]}"; do case "$f" in AGENT_LOG.md|DECISIONS.md|SESSION_REPORT.md|PITFALLS.md|README.md|CONTRACTS.md|AGENT_PROTOCOL.md|PROTOCOL.md|SPEC.md|SPEC/*) ;; CONTRACTS-*/*) C+=("$f") ;; CONTRACTS-*.md) ;; *) C+=("$f") ;; esac; done
+  B "${C[@]}"
+  ```
+  `P` is the commit pathspec (step 1's carve-out block). `C` is built from the CHANGED FILE NAMES git
+  reports, never from the pathspec strings, so a pathspec such as `SPEC/../CLAUDE.md` cannot match an
+  exempt name and drop a control-plane file from the check. Before building it: any element of `P`
+  that contains `..`, starts with `:` (pathspec magic) or contains `*`, `?` or `[` → **REFUSE**; name
+  each committed path literally. If your sandbox refuses the one-line helpers, put them in a script
+  file under your scratchpad and run that; do not edit them to get past it.
+  Compare `B "${C[@]}"` with the note's lines for those paths, and judge by empty `diff` output. For
+  reviewer, and for security unless the carve-out applies, take the SAME note you named above (the
+  gate's latest `kind=response`; never fall back to an older one) and:
+  - no `reviewed-blobs:` block → **REFUSE**: the verdict is not tied to any content;
+  - a path in `C` that the block does not list → **REFUSE**: the gate did not review it;
+  - any `symlink` line in your output → **REFUSE**: `git hash-object` hashes the target's content, not
+    the link, so a retargeted link would not be detected;
+  - a line differs (blob id, mode, or `deleted` on one side only) → **REFUSE**, naming the path and
+    both lines. The content changed after the verdict, or the merge into this tree combined it with
+    another agent's edit; either way it is not what the gate passed. The gate must review the current
+    content and post a new note.
+  Exempt from `C`, because the documentation step writes them after the gates by design: exactly
+  these names AT THE REPO ROOT, as the `case` above matches them — `AGENT_LOG.md`, `DECISIONS.md`,
+  `SESSION_REPORT.md`, `PITFALLS.md`, `README.md`, `CONTRACTS.md`, `CONTRACTS-<name>.md` (no `/` in
+  the name), `AGENT_PROTOCOL.md`, `PROTOCOL.md`, `SPEC.md`, and files under `SPEC/`. A file of the same
+  name in a subdirectory (for example `.claude/README.md`) is bound. Every other path is bound,
+  including every control-plane, guard, test and `.go` file. Do not extend this list on your own
+  judgement. An exempt file is never reviewed after the gates; that includes `DECISIONS.md` and the
+  `CONTRACTS-*.md`/`PROTOCOL.md` files some tests read (`DECISIONS.md` 2026-12-04 states this). Do not
+  use file mtimes or note `created_at` in place of blob ids: git does not keep mtimes through a merge
+  or checkout, so every merged file is newer than every note (`DECISIONS.md` 2026-12-04, "Gate notes
+  bind to blob ids").
 
 **Security must be COMPLETED too, unless the carve-out applies.** Since 2026-08-22 (`CLAUDE.md`
 "Agent roster"; rationale in `DECISIONS.md`) security is SKIPPED by default for a change touching

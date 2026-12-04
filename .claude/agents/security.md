@@ -55,17 +55,28 @@ On completion, POST to the task you worked (notes are append-only; use your agen
   though you do not change code — your verdict is the signal the journal depends on.
 - `kind=model` — `model=<exact-id>; tokens_in=<N>; tokens_out=<N>; tokens_total=<N>`.
 
-```
-bash scripts/spec-cloud.sh -s -X POST /api/v1/projects/agent-bus/tasks/<task-id>/notes \
-  -H 'Content-Type: application/json' \
-  -d '{"body":"kind=response; security: PASS. <key points>","author":"security"}'
-```
-
 Your `kind=response` body MUST start `kind=response; security: ` followed by the verdict word
 (`PASS`, `FAIL` or `CHANGES-REQUESTED`), and the POST MUST send `"author":"security"`. The integrator
 finds your verdict by both and REFUSES the commit if either is missing; the server's `author` is the
 same for every agent, so these are the only way it can tell your note from another agent's
 (`PITFALLS.md` §4.6). Post the note yourself; never ask another agent to post it for you.
+
+**End the body with a `reviewed-blobs:` block** — one `<blob id> <mode> <path>` line per path you
+reviewed, computed by you in the tree you reviewed, never copied from the runner's brief. Run it
+when you start and again just before you post; if a line changed, review that path again first. The integrator recomputes the same
+lines in the tree it commits and REFUSES on any difference, so an edit after your verdict needs a new
+note (`PITFALLS.md` §4.7). If your sandbox refuses the one-line helper, put it in a script file under
+your scratchpad and run that.
+```
+P=('<path 1>' '<path 2>')   # every path in the change you reviewed
+B() { for p in "$@"; do if [ -L "$p" ]; then echo "symlink - $p"; elif [ -e "$p" ]; then m=644; [ -x "$p" ] && m=755; echo "$(git hash-object -- "$p") $m $p"; else echo "deleted - $p"; fi; done | LC_ALL=C sort -k3; }
+BODY="kind=response; security: PASS. <key points>
+reviewed-blobs:
+$(B "${P[@]}")"
+bash scripts/spec-cloud.sh -s -X POST /api/v1/projects/agent-bus/tasks/<task-id>/notes \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg body "$BODY" '{body:$body,author:"security"}')"   # jq escapes the newlines
+```
 
 `<task-id>` = the task's `public_id`/`display_id`/`key`. `model` = exact model id (`claude-opus-4-8`
 or `claude-sonnet-4-6`) — the git footer is a fixed string; these notes are the auditable cost signal.

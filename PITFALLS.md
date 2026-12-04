@@ -263,6 +263,23 @@ omit it. So a gate note now also carries its gate in the body, `kind=response; <
 and the integrator requires both. A missing identifier is a REFUSE, never a wildcard. Neither is
 authentication.
 
+### 4.7 A gate verdict that predates the code it passed (2026-12-04)
+
+The integrator accepted a gate's latest `kind=response` note, but nothing in the note named the
+content it reviewed. Security raised this as a LOW on task eb675d7e (commit `b8dafb1`), and it
+happened several times on 2026-12-04: a runner changed a reviewed path after the gate's PASS, and the
+orchestrator sent the runner back by hand. The rule as written would have accepted the PASS.
+
+Rule (task 2f0669d2): each gate note ends with a `reviewed-blobs:` block, one
+`<git blob id> <mode> <path>` line per reviewed path, computed by the gate itself. The integrator recomputes the lines with
+`git hash-object` in the tree it commits from and REFUSES on a missing block, an unlisted path or any
+differing id. Only the record files the documentation step writes after the gates are exempt; the
+list is in `.claude/agents/integrator.md` step 1. A blob id depends only on file content, so it
+gives the same result in the runner's worktree and in `main` after a merge. File mtimes do not: git
+does not preserve them through a merge or checkout. Rationale: `DECISIONS.md` 2026-12-04, "Gate
+notes bind to blob ids". The block is text the gate chooses, like the identifiers in §4.6, so it
+detects edits made after a verdict; it does not authenticate the gate.
+
 ---
 
 ## 5. Documents that read as freshly checked
