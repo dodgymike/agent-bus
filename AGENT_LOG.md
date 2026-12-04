@@ -12014,3 +12014,21 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Proof via the overlay's `scripts/proof-check.sh` (overlay of HEAD 6d9feba): `doc-check.sh section INVARIANTS.md '### Invariant 3 ...' '`compat_version`'`. RED on HEAD `verdict=FAIL class=wrapper exit=1`; PASS with the edit `verdict=PASS class=wrapper exit=0`.
 - Gates: reviewer (sonnet) and security (sonnet, required: INVARIANTS.md is control plane); see task notes.
 - Skipped tiers: implementer, test-engineer, documentation performed inline by feature-runner (doc-only change). No CONTRACTS-*.md or AGENT_PROTOCOL.md surface changed. Paths covered: `INVARIANTS.md`, `AGENT_LOG.md`.
+## 2026-12-04 - Cursor, seen-set, quarantine and client TLS texts are path-free (task e73b6c0d-f263-429a-ac58-d3348790a131, feature-runner)
+- `client/store.go` (cursor-clear warning only), `client/cursorstore.go`, `client/inbox.go`, `client/quarantine.go`,
+  `client/clientcert.go`: warnings and errors no longer contain the store directory or a path under it. New
+  `client/pathfree.go` (`causeText`), `QuarantineStore.rel`, const `clientTLSDirWhere`. Kinds, exit codes,
+  sentinels and wrapped causes unchanged. `client/adopt.go` unchanged by decision (DECISIONS.md).
+- Tests: `client/store_paths_pathfree_test.go` (`TestStorePaths*`, 10 top-level), `client/pathfree_test.go`
+  (`TestCauseTextDropsPath`). `client/clientcert_test.go`: `TestClientCertRefusesAMateriallessDirectory` now
+  asserts the path is absent instead of present.
+- Proof: `go test -race -count=1 -run "^TestStorePaths" ./client` in clean overlays of e918f99: RED (test only)
+  verdict=FAIL tests_run=26 failed=26; PASS (all files) verdict=PASS tests_run=26 skipped=0 failed=0.
+- Follow-up: `client/store.go` load/saveJSON/lockFile messages and `client/keyring.go` messages still name paths.
+- Test gap (accepted by reviewer): no test drives `client/inbox.go` 607/634, the quarantine `releaseFinish` and
+  `releaseUndo` warnings, or the client TLS install (rename) error. Each is a one-line switch to `causeText`, which
+  has its own unit test (`TestCauseTextDropsPath`, PathError and LinkError); reaching them needs fault injection.
+- Gates: reviewer (opus) CHANGES-REQUESTED (contract over-claim, causeText Message drop undocumented, test gaps),
+  fixed and re-verified PASS. Security (opus) PASS with LOW-1 (lock timeout names the lock path) and LOW-2
+  (`client/keyring.go` read error uses %v), both recorded in DECISIONS.md. After the fixes: proof verdict=PASS
+  tests_run=26 skipped=0; `go test -race -count=1 ./client` ok 116.498s. Invariants read: 3, 7.

@@ -904,8 +904,14 @@ func TestClientCertRefusesAMateriallessDirectory(t *testing.T) {
 			if cerr.Remedy == "" {
 				t.Error("the error names no remedy, so an operator is told the client is broken and not how to fix it")
 			}
-			if !strings.Contains(cerr.Remedy+cerr.Message, dir) {
-				t.Errorf("neither the message nor the remedy names %s: %v / %v", dir, cerr.Message, cerr.Remedy)
+			// The directory is named by how it was chosen, never by its path
+			// (task e73b6c0d): the path can be the identity-directory
+			// variable's value, and this text reaches --json and hook output.
+			if !strings.Contains(cerr.Remedy, clientTLSDirWhere) {
+				t.Errorf("the remedy does not name %q: %v", clientTLSDirWhere, cerr.Remedy)
+			}
+			if strings.Contains(cerr.Remedy+cerr.Message, identityDir) {
+				t.Errorf("the message or remedy names the store path %s: %v / %v", identityDir, cerr.Message, cerr.Remedy)
 			}
 			// The remedy must be the one that WORKS. This state is permanent —
 			// re-running changes nothing — so a remedy of "try again" is worse

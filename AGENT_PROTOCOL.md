@@ -4616,3 +4616,16 @@ The `SessionStart` status line still names the bus and client versions. What fol
 A running bus sends the field only after it is rebuilt and restarted. An `agent-busctl` built before this
 change cannot read `/v1/info` from a rebuilt bus (`status` exits 6, the SessionStart line says the bus version is
 `unknown`, and an older `agent-bus-tui` shows an info error); rebuild it.
+
+### 2026-12-04 Cursor, quarantine and client TLS messages have no path (task e73b6c0d)
+
+Warnings and errors about the cursor file, the inbox seen-set, the quarantine and the client TLS material no
+longer include the store directory. They name the file (`cursors.json`, `inbox-seen.json`, `cert.pem`,
+`key.pem`), or a quarantine entry as `quarantine/<sender>/<id>.json`, and say it is in the credential store
+directory. The text is the same in human, `--json` and hook output; exit codes are unchanged. To find the
+directory, check `--identity`, then the identity-directory variable, then the default store. `agent-busctl adopt`
+is run by the user and still names the directories it was given.
+
+Not yet covered: an error from writing or locking a file in the store (for example "timed out waiting for the
+cursor lock ...") can still include a store path, in `--json` errors and inside the warnings above. That is a
+recorded follow-up.

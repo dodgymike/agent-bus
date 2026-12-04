@@ -1645,8 +1645,9 @@ func (s *Store) PromotePending(key string, cred Credential, makeCurrent bool) er
 		return nil
 	}
 	if cerr := s.ClearCursor(cred.AgentID, busID); cerr != nil {
-		s.warnf("enrolled %s but could not clear the stored read position left under its key (%v); a position left there belongs to a PREVIOUS holder of this id and would make the next watch SKIP past messages — run `agent-busctl watch --replay` once, or delete %s",
-			cred.AgentID, cerr, s.CursorPath())
+		// No path in this warning (task e73b6c0d): see causeText.
+		s.warnf("enrolled %s but could not clear the stored read position left under its key (%s); a position left there belongs to a PREVIOUS holder of this id and would make the next watch SKIP past messages — run `agent-busctl watch --replay` once, or delete %s in %s",
+			cred.AgentID, causeText(cerr), cursorsFileName, storeDirWhere)
 	}
 	return nil
 }

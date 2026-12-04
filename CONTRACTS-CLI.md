@@ -5242,3 +5242,26 @@ from `/v1/info`'s `compat_version`:
 
 `agent-busctl status --json` now includes `info.compat_version` when the bus sends it (it is omitted against
 an older bus). The human `status` output is unchanged.
+
+### 2026-12-04 Cursor, seen-set, quarantine and client TLS texts are path-free (task e73b6c0d)
+
+Follow-up to a484af39. These texts no longer contain the store directory or a path under it, in human, `--json`
+and hook output and in Store warnings: the cursor-clear warning after enrol, the `cursors.json` warnings
+(unreadable, not JSON, wrong version, dropped and collapsed records), the `inbox-seen.json` warnings and the
+"could not record ... message ids" warnings, every quarantine warning and error (entries are named relative to the
+store, e.g. `quarantine/<sender>/<id>.json`), and every client TLS error and warning (files are named `cert.pem` /
+`key.pem` in "the client-tls directory in" the store, named by its source as for store-open). A filesystem cause
+shown in parentheses keeps the operation and system error only, e.g. `cursor store: open: permission denied`;
+the wrapping error's message is dropped with the path. Exit codes, kinds, ops, `ErrClientCertIncomplete` and
+wrapped causes are unchanged. `agent-busctl adopt` keeps the `--from` and `--project-scope` store paths in its
+messages (user-run; see DECISIONS.md).
+
+**Exception (still names paths, follow-up).** Errors produced by the shared store write and lock code in
+`client/store.go` (`saveJSON`, `lockFile`, and `load` of the credential file) are not covered. Quarantine Put,
+Prune, List and Release, cursor writes and seen-set writes return them unchanged, so a `--json` error from a
+failed write or lock can still name the store directory or a file in it. Inside the warnings above, such an error
+is shown through the cause rendering, which removes the path when it wraps a filesystem error; the lock timeout
+("timed out waiting for ...") has no filesystem cause and still names the lock path there too. Pin and keyring
+errors in the "the pinned key cannot be used" quarantine warning were not audited.
+
+- Tests: `client/store_paths_pathfree_test.go` (`TestStorePaths*`), `client/pathfree_test.go`.

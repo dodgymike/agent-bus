@@ -367,6 +367,20 @@ func quarantineValidate(op, sender, msgID string, checkMsg bool) error {
 	return nil
 }
 
+// rel names path by where it sits inside the store directory, for example
+// "quarantine/<sender>/<id>.json", and never by the store directory's own path
+// (task e73b6c0d). The store directory can be the identity-directory
+// variable's value, and quarantine warnings and errors reach the model through
+// Store warnings, --json errors and hook output. A text that needs to say
+// where the store is appends storeDirWhere.
+func (q *QuarantineStore) rel(path string) string {
+	r, err := filepath.Rel(q.s.dir, path)
+	if err != nil || filepath.IsAbs(r) || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "a quarantine path"
+	}
+	return safeText(filepath.ToSlash(r), 200)
+}
+
 // rootDir returns the quarantine directory. With create it is made 0700 when
 // absent; without it, ok is false when absent. A symlink or non-directory is
 // refused. A directory with group or other bits is tightened and reported,
@@ -391,30 +405,30 @@ func (q *QuarantineStore) checkDir(op, dir, parent string, create bool) (bool, e
 			return false, nil
 		}
 		if merr := os.Mkdir(dir, quarantineDirMode); merr != nil && !errors.Is(merr, fs.ErrExist) {
-			return false, wrapError(KindConfig, op, "cannot create "+dir,
+			return false, wrapError(KindConfig, op, "cannot create "+q.rel(dir),
 				"check the store directory is writable", merr)
 		}
 		_ = syncDir(parent)
 		fi, err = os.Lstat(dir)
 	}
 	if err != nil {
-		return false, wrapError(KindConfig, op, "cannot stat "+dir, "check the store directory is readable", err)
+		return false, wrapError(KindConfig, op, "cannot stat "+q.rel(dir), "check the store directory is readable", err)
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
-		return false, newError(KindConfig, op, dir+" is a symlink; the quarantine refuses to follow it",
+		return false, newError(KindConfig, op, q.rel(dir)+" is a symlink; the quarantine refuses to follow it",
 			"remove the symlink; nothing outside the store directory is read or written")
 	}
 	if !fi.IsDir() {
-		return false, newError(KindConfig, op, dir+" exists and is not a directory",
-			"move it out of the way")
+		return false, newError(KindConfig, op, q.rel(dir)+" exists and is not a directory",
+			"move it out of "+storeDirWhere)
 	}
 	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
 		if cerr := os.Chmod(dir, quarantineDirMode); cerr != nil {
 			return false, wrapError(KindConfig, op,
-				fmt.Sprintf("%s is mode %#o and could not be tightened to %#o", dir, perm, quarantineDirMode),
-				"run: chmod 700 "+dir, cerr)
+				fmt.Sprintf("%s is mode %#o and could not be tightened to %#o", q.rel(dir), perm, quarantineDirMode),
+				"run chmod 700 on "+q.rel(dir)+" in "+storeDirWhere, cerr)
 		}
-		q.warn("", "directory %s was mode %#o; tightened to %#o", dir, perm, quarantineDirMode)
+		q.warn("", "directory %s was mode %#o; tightened to %#o", q.rel(dir), perm, quarantineDirMode)
 	}
 	return true, nil
 }
@@ -422,20 +436,23 @@ func (q *QuarantineStore) checkDir(op, dir, parent string, create bool) (bool, e
 // readEntry reads one quarantined message file. It refuses a symlink, a
 // non-regular file and a file over the size bound BEFORE reading it, and
 // re-checks after open that the file opened is the file that was checked.
+//
+// Its own error texts name no path; a caller names the entry with q.rel and
+// renders a filesystem error with causeText (task e73b6c0d).
 func (q *QuarantineStore) readEntry(path, sender, msgID string) (QuarantinedMessage, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return QuarantinedMessage{}, err
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
-		return QuarantinedMessage{}, fmt.Errorf("%s is a symlink; refused", path)
+		return QuarantinedMessage{}, errors.New("the file is a symlink; refused")
 	}
 	if !fi.Mode().IsRegular() {
-		return QuarantinedMessage{}, fmt.Errorf("%s is not a regular file; refused", path)
+		return QuarantinedMessage{}, errors.New("the file is not a regular file; refused")
 	}
 	max := q.lim.maxFileBytes()
 	if fi.Size() > max {
-		return QuarantinedMessage{}, fmt.Errorf("%s is %d bytes, over the %d-byte bound; refused unread", path, fi.Size(), max)
+		return QuarantinedMessage{}, fmt.Errorf("the file is %d bytes, over the %d-byte bound; refused unread", fi.Size(), max)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -447,40 +464,40 @@ func (q *QuarantineStore) readEntry(path, sender, msgID string) (QuarantinedMess
 		return QuarantinedMessage{}, err
 	}
 	if !os.SameFile(fi, ofi) {
-		return QuarantinedMessage{}, fmt.Errorf("%s changed while it was opened; refused", path)
+		return QuarantinedMessage{}, errors.New("the file changed while it was opened; refused")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return QuarantinedMessage{}, err
 	}
 	if int64(len(raw)) > max {
-		return QuarantinedMessage{}, fmt.Errorf("%s grew past the %d-byte bound while it was read; refused", path, max)
+		return QuarantinedMessage{}, fmt.Errorf("the file grew past the %d-byte bound while it was read; refused", max)
 	}
 	var d quarantineDoc
 	if err := json.Unmarshal(raw, &d); err != nil {
-		return QuarantinedMessage{}, fmt.Errorf("%s is not a quarantine document: %v", path, err)
+		return QuarantinedMessage{}, fmt.Errorf("the file is not a quarantine document: %v", err)
 	}
 	switch d.Version {
 	case quarantineFormatV1:
 		if d.Envelope != nil {
-			return QuarantinedMessage{}, fmt.Errorf("%s is format version 1 but carries an envelope; refused", path)
+			return QuarantinedMessage{}, errors.New("the file is format version 1 but carries an envelope; refused")
 		}
 	case quarantineFormatV2:
 		if d.Envelope == nil {
-			return QuarantinedMessage{}, fmt.Errorf("%s is format version 2 but has no envelope; refused", path)
+			return QuarantinedMessage{}, errors.New("the file is format version 2 but has no envelope; refused")
 		}
 		if d.Envelope.MessageID != msgID || d.Envelope.From != sender || len(d.Envelope.Body) != 0 {
-			return QuarantinedMessage{}, fmt.Errorf("%s has an envelope that does not match its path; refused", path)
+			return QuarantinedMessage{}, errors.New("the file has an envelope that does not match its path; refused")
 		}
 	default:
-		return QuarantinedMessage{}, fmt.Errorf("%s has format version %d, want %d or %d", path, d.Version, quarantineFormatV1, quarantineFormatV2)
+		return QuarantinedMessage{}, fmt.Errorf("the file has format version %d, want %d or %d", d.Version, quarantineFormatV1, quarantineFormatV2)
 	}
 	if d.Sender != sender || d.MessageID != msgID {
-		return QuarantinedMessage{}, fmt.Errorf("%s names sender %s message %s, which does not match its path",
-			path, safeText(d.Sender, 60), safeText(d.MessageID, 90))
+		return QuarantinedMessage{}, fmt.Errorf("the file names sender %s message %s, which does not match its path",
+			safeText(d.Sender, 60), safeText(d.MessageID, 90))
 	}
 	if len(d.Body) > q.lim.MaxBodyBytes {
-		return QuarantinedMessage{}, fmt.Errorf("%s holds a %d-byte body, over the %d-byte bound; refused", path, len(d.Body), q.lim.MaxBodyBytes)
+		return QuarantinedMessage{}, fmt.Errorf("the file holds a %d-byte body, over the %d-byte bound; refused", len(d.Body), q.lim.MaxBodyBytes)
 	}
 	return QuarantinedMessage{Sender: d.Sender, MessageID: d.MessageID, ReceivedAt: d.ReceivedAt, Body: d.Body, envelope: d.Envelope}, nil
 }
@@ -561,8 +578,8 @@ func (q *QuarantineStore) put(op, sender, msgID string, body []byte, env *Messag
 		held, rerr := q.readEntry(path, sender, msgID)
 		if rerr != nil {
 			return QuarantinePutResult{}, wrapError(KindConfig, op,
-				"message "+msgID+" from "+sender+" is already on disk but cannot be read: "+rerr.Error(),
-				"inspect or remove "+path+"; it is not overwritten", rerr)
+				"message "+msgID+" from "+sender+" is already on disk but cannot be read: "+causeText(rerr),
+				"inspect or remove "+q.rel(path)+" in "+storeDirWhere+"; it is not overwritten", rerr)
 		}
 		if bytes.Equal(held.Body, body) && (held.envelope == nil || env == nil || sameEnvelope(held.envelope, env)) {
 			return QuarantinePutResult{Duplicate: true, Pruned: []QuarantinePruned{}}, nil
@@ -573,7 +590,7 @@ func (q *QuarantineStore) put(op, sender, msgID string, body []byte, env *Messag
 			"message "+msgID+" from "+sender+" is already quarantined with a different body; refused",
 			"the original is kept; a message id names one body", ErrQuarantineConflict)
 	} else if !errors.Is(lerr, fs.ErrNotExist) {
-		return QuarantinePutResult{}, wrapError(KindConfig, op, "cannot stat "+path, "check the quarantine is readable", lerr)
+		return QuarantinePutResult{}, wrapError(KindConfig, op, "cannot stat "+q.rel(path), "check the quarantine is readable", lerr)
 	}
 
 	now := q.now()
@@ -633,7 +650,7 @@ type quarantineEntry struct {
 func (q *QuarantineStore) scanLocked(op, root string) ([]quarantineEntry, error) {
 	senders, err := os.ReadDir(root)
 	if err != nil {
-		return nil, wrapError(KindConfig, op, "cannot read "+root, "check the quarantine is readable", err)
+		return nil, wrapError(KindConfig, op, "cannot read "+q.rel(root), "check the quarantine is readable", err)
 	}
 	max := q.lim.maxFileBytes()
 	var out []quarantineEntry
@@ -641,30 +658,30 @@ func (q *QuarantineStore) scanLocked(op, root string) ([]quarantineEntry, error)
 		sender := sd.Name()
 		sdir := filepath.Join(root, sender)
 		if _, err := qualifyingBusID(sender); err != nil {
-			q.warn("name:"+sdir, "skipped %s: not a fully-qualified sender id", sdir)
+			q.warn("name:"+sdir, "skipped %s: not a fully-qualified sender id", q.rel(sdir))
 			continue
 		}
 		if sd.Type()&fs.ModeSymlink != 0 || !sd.IsDir() {
-			q.warn("type:"+sdir, "skipped %s: not a directory (a symlink is never followed)", sdir)
+			q.warn("type:"+sdir, "skipped %s: not a directory (a symlink is never followed)", q.rel(sdir))
 			continue
 		}
 		// Lstat here, not only the ReadDir type: this is the check that makes
 		// the per-sender sweep below safe.
 		if fi, lerr := os.Lstat(sdir); lerr != nil || fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir() {
-			q.warn("type:"+sdir, "skipped %s: not a directory (a symlink is never followed)", sdir)
+			q.warn("type:"+sdir, "skipped %s: not a directory (a symlink is never followed)", q.rel(sdir))
 			continue
 		}
 		q.s.sweepTempFiles(quarantineSweep(sender))
 		files, err := os.ReadDir(sdir)
 		if err != nil {
-			return nil, wrapError(KindConfig, op, "cannot read "+sdir, "check the quarantine is readable", err)
+			return nil, wrapError(KindConfig, op, "cannot read "+q.rel(sdir), "check the quarantine is readable", err)
 		}
 		for _, fe := range files {
 			path := filepath.Join(sdir, fe.Name())
 			msgID := msgIDFromName(fe.Name())
 			if msgID == "" {
 				if !strings.Contains(fe.Name(), ".tmp-") && !strings.HasSuffix(fe.Name(), quarantineReleasedSuffix) {
-					q.warn("name:"+path, "skipped %s: not a quarantine file name", path)
+					q.warn("name:"+path, "skipped %s: not a quarantine file name", q.rel(path))
 				}
 				continue
 			}
@@ -673,11 +690,11 @@ func (q *QuarantineStore) scanLocked(op, root string) ([]quarantineEntry, error)
 				continue // removed since ReadDir
 			}
 			if fi.Mode()&fs.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-				q.warn("type:"+path, "skipped %s: not a regular file (a symlink is never followed)", path)
+				q.warn("type:"+path, "skipped %s: not a regular file (a symlink is never followed)", q.rel(path))
 				continue
 			}
 			if fi.Size() > max {
-				q.warn("size:"+path, "skipped %s: %d bytes, over the %d-byte bound", path, fi.Size(), max)
+				q.warn("size:"+path, "skipped %s: %d bytes, over the %d-byte bound", q.rel(path), fi.Size(), max)
 				continue
 			}
 			out = append(out, quarantineEntry{sender: sender, msgID: msgID, path: path, mtime: fi.ModTime()})
@@ -705,7 +722,7 @@ func (q *QuarantineStore) pruneLocked(op, root string, now time.Time) ([]Quarant
 	touched := map[string]bool{}
 	drop := func(e quarantineEntry, reason string) error {
 		if err := os.Remove(e.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return wrapError(KindConfig, op, "cannot remove "+e.path+" while pruning the quarantine",
+			return wrapError(KindConfig, op, "cannot remove "+q.rel(e.path)+" while pruning the quarantine",
 				"check the quarantine is writable", err)
 		}
 		touched[filepath.Dir(e.path)] = true
@@ -784,7 +801,7 @@ func (q *QuarantineStore) listSender(op, sender string) ([]QuarantinedMessage, e
 	}
 	files, err := os.ReadDir(sdir)
 	if err != nil {
-		return nil, wrapError(KindConfig, op, "cannot read "+sdir, "check the quarantine is readable", err)
+		return nil, wrapError(KindConfig, op, "cannot read "+q.rel(sdir), "check the quarantine is readable", err)
 	}
 	out := []QuarantinedMessage{}
 	for _, fe := range files {
@@ -798,7 +815,7 @@ func (q *QuarantineStore) listSender(op, sender string) ([]QuarantinedMessage, e
 			continue // released or pruned since ReadDir
 		}
 		if err != nil {
-			q.warn("read:"+path, "skipped %s: %v", path, err)
+			q.warn("read:"+path, "skipped %s: %s", q.rel(path), causeText(err))
 			continue
 		}
 		out = append(out, m)
@@ -856,7 +873,7 @@ func (q *QuarantineStore) Release(sender string, deliver func([]QuarantinedMessa
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			_ = syncDir(sdir)
 			return msgs[:i], wrapError(KindConfig, op,
-				fmt.Sprintf("delivered %d messages from %s but could not remove %s", len(msgs), sender, path),
+				fmt.Sprintf("delivered %d messages from %s but could not remove %s", len(msgs), sender, q.rel(path)),
 				"remove it by hand; a later Release would deliver it again", err)
 		}
 	}
@@ -979,7 +996,7 @@ func (q *QuarantineStore) releaseCollect(ring KeyRing, self, ownBus string, deli
 	}
 	senders, err := os.ReadDir(root)
 	if err != nil {
-		return out, wrapError(KindConfig, op, "cannot read "+root, "check the quarantine is readable", err)
+		return out, wrapError(KindConfig, op, "cannot read "+q.rel(root), "check the quarantine is readable", err)
 	}
 	type held struct {
 		m    QuarantinedMessage
@@ -993,7 +1010,7 @@ func (q *QuarantineStore) releaseCollect(ring KeyRing, self, ownBus string, deli
 		}
 		sdir, ok, err := q.senderDir(op, root, sender, false)
 		if err != nil {
-			q.warn("type:"+filepath.Join(root, sender), "skipped %s while releasing: %v", filepath.Join(root, sender), err)
+			q.warn("type:"+filepath.Join(root, sender), "skipped %s while releasing: %s", q.rel(filepath.Join(root, sender)), causeText(err))
 			continue
 		}
 		if !ok {
@@ -1005,7 +1022,7 @@ func (q *QuarantineStore) releaseCollect(ring KeyRing, self, ownBus string, deli
 			if !errors.Is(kerr, ErrNoTrustedKey) {
 				// A damaged pin is an operator fault. Held messages are kept,
 				// not rejected, until it is repaired.
-				q.warn("key:"+sender, "not releasing held messages from %s: the pinned key cannot be used: %v", sender, kerr)
+				q.warn("key:"+sender, "not releasing held messages from %s: the pinned key cannot be used: %s", sender, causeText(kerr))
 			}
 			continue
 		}
@@ -1078,7 +1095,7 @@ func (q *QuarantineStore) releaseCollect(ring KeyRing, self, ownBus string, deli
 			reason = RejectedSignatureInvalid
 		}
 		if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return out, wrapError(KindConfig, op, "cannot remove "+h.path+" after it failed verification",
+			return out, wrapError(KindConfig, op, "cannot remove "+q.rel(h.path)+" after it failed verification",
 				"check the quarantine is writable", err)
 		}
 		touched[filepath.Dir(h.path)] = true
@@ -1203,7 +1220,7 @@ func (q *QuarantineStore) releaseMark(msgs []Message) error {
 	}
 	for dir := range dirs {
 		if err := syncDir(dir); err != nil {
-			return fail(wrapError(KindConfig, op, "cannot flush the released marker in "+dir+" to disk; nothing was released",
+			return fail(wrapError(KindConfig, op, "cannot flush the released marker in "+q.rel(dir)+" to disk; nothing was released",
 				"check for a full or read-only filesystem", err))
 		}
 	}
@@ -1232,7 +1249,7 @@ func (q *QuarantineStore) releaseFinish(msgs []Message) {
 			continue
 		}
 		if rerr := os.Remove(mark); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-			q.warn("", "delivered held message %s from %s but could not remove %s (%v); it is not delivered again", m.MessageID, m.From, mark, rerr)
+			q.warn("", "delivered held message %s from %s but could not remove %s (%s); it is not delivered again", m.MessageID, m.From, q.rel(mark), causeText(rerr))
 		}
 		touched[sdir] = true
 	}
@@ -1249,7 +1266,7 @@ func (q *QuarantineStore) releaseUndo(msgs []Message) {
 	defer q.mu.Unlock()
 	release, err := q.s.lockFile(quarantineLock)
 	if err != nil {
-		q.warn("", "could not return %d released message(s) to the quarantine after a failed hand-off (%v); they are not delivered again", len(msgs), err)
+		q.warn("", "could not return %d released message(s) to the quarantine after a failed hand-off (%s); they are not delivered again", len(msgs), causeText(err))
 		return
 	}
 	defer release()
@@ -1267,14 +1284,14 @@ func (q *QuarantineStore) undoLocked(msgs []Message) {
 		// existing file, and any other Lstat error means we cannot tell.
 		if _, lerr := os.Lstat(held); !errors.Is(lerr, fs.ErrNotExist) {
 			if lerr == nil {
-				q.warn("", "could not return held message %s from %s to the quarantine: %s exists; it is not delivered again", m.MessageID, m.From, held)
+				q.warn("", "could not return held message %s from %s to the quarantine: %s exists; it is not delivered again", m.MessageID, m.From, q.rel(held))
 			} else {
-				q.warn("", "could not return held message %s from %s to the quarantine: %s cannot be inspected (%v); it is not delivered again", m.MessageID, m.From, held, lerr)
+				q.warn("", "could not return held message %s from %s to the quarantine: %s cannot be inspected (%s); it is not delivered again", m.MessageID, m.From, q.rel(held), causeText(lerr))
 			}
 			continue
 		}
 		if rerr := os.Rename(mark, held); rerr != nil {
-			q.warn("", "could not return held message %s from %s to the quarantine (%v); it is not delivered again", m.MessageID, m.From, rerr)
+			q.warn("", "could not return held message %s from %s to the quarantine (%s); it is not delivered again", m.MessageID, m.From, causeText(rerr))
 			continue
 		}
 		// releaseMark set the mtime to the mark time; put back the receive

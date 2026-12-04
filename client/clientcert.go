@@ -68,6 +68,10 @@ import (
 // files so that creation is a single atomic rename — see createClientTLS.
 const ClientTLSDirName = "client-tls"
 
+// clientTLSDirWhere names the client TLS directory without its path, for the
+// remedies in this file (task e73b6c0d).
+const clientTLSDirWhere = "the " + ClientTLSDirName + " directory in " + storeDirWhere
+
 // The two files inside ClientTLSDirName. PEM, and the same encodings the bus
 // writes for its own material (PKCS#8 "PRIVATE KEY", "CERTIFICATE"), so an
 // operator debugging a handshake can point `openssl x509` at either end
@@ -228,6 +232,12 @@ func (c *ClientCertificate) certificate() *tls.Certificate {
 // error names the directory and the remedy. The alternative — carrying on
 // unauthenticated — is precisely the shape of failure that looks fine until the
 // day the bus starts checking.
+//
+// No error or warning names identityDir or a path under it (task e73b6c0d):
+// identityDir can be the identity-directory variable's value, and the CLI
+// prints these texts in --json errors, hook output and on stderr. They name
+// the client TLS directory by clientTLSDirWhere and each file by its fixed
+// name. Kinds, ErrClientCertIncomplete and the wrapped causes are unchanged.
 func LoadOrCreateClientCertificate(identityDir string) (*ClientCertificate, error) {
 	return loadOrCreateClientCertificate(identityDir, time.Now())
 }
@@ -269,8 +279,8 @@ func loadOrCreateClientCertificate(identityDir string, now time.Time) (*ClientCe
 			// a caller that is not a *client.Error, so it carries no Kind, no
 			// Remedy and exit code 1 rather than 3.
 			return nil, wrapError(KindConfig, "client-cert",
-				"the client TLS material at "+dir+" disappeared while it was being set up",
-				"re-run the command; if it keeps happening, something else is deleting "+dir, err)
+				"the client TLS material disappeared while it was being set up",
+				"re-run the command; if it keeps happening, something else is deleting "+clientTLSDirWhere, err)
 		}
 		return nil, err
 	}
@@ -301,26 +311,26 @@ func loadClientCertificate(dir string) (*ClientCertificate, error) {
 
 	switch {
 	case certMissing && keyMissing:
-		return nil, fmt.Errorf("%w: %s", fs.ErrNotExist, dir)
+		return nil, fmt.Errorf("%w: no client TLS material", fs.ErrNotExist)
 	case certMissing:
 		return nil, wrapError(KindConfig, "client-cert",
-			fmt.Sprintf("%s holds a private key but no certificate (%s is missing)", dir, ClientCertFileName),
+			fmt.Sprintf("the client TLS directory holds a private key but no certificate (%s is missing)", ClientCertFileName),
 			"the certificate cannot be regenerated from the key — a new one would have a different fingerprint, "+
-				"which is the value the bus binds to your agent id. Move the whole "+dir+" directory aside to mint a fresh identity, "+
+				"which is the value the bus binds to your agent id. Move the whole of "+clientTLSDirWhere+" aside to mint a fresh identity, "+
 				"then re-enrol; or restore "+ClientCertFileName+" from wherever it went",
 			ErrClientCertIncomplete)
 	case keyMissing:
 		return nil, wrapError(KindConfig, "client-cert",
-			fmt.Sprintf("%s holds a certificate but no private key (%s is missing)", dir, ClientKeyFileName),
-			"a certificate without its key proves nothing and cannot be used. Move the whole "+dir+" directory aside "+
+			fmt.Sprintf("the client TLS directory holds a certificate but no private key (%s is missing)", ClientKeyFileName),
+			"a certificate without its key proves nothing and cannot be used. Move the whole of "+clientTLSDirWhere+" aside "+
 				"to mint a fresh identity, then re-enrol; or restore "+ClientKeyFileName+" from wherever it went",
 			ErrClientCertIncomplete)
 	}
 	if certErr != nil {
-		return nil, wrapError(KindConfig, "client-cert", "cannot read "+certPath, "check the file is readable by this user", certErr)
+		return nil, wrapError(KindConfig, "client-cert", "cannot read "+ClientCertFileName+" in the client TLS directory", "check the file is readable by this user", certErr)
 	}
 	if keyErr != nil {
-		return nil, wrapError(KindConfig, "client-cert", "cannot read "+keyPath, "check the file is readable by this user", keyErr)
+		return nil, wrapError(KindConfig, "client-cert", "cannot read "+ClientKeyFileName+" in the client TLS directory", "check the file is readable by this user", keyErr)
 	}
 	// BOTH must be ordinary files. The size bound below is taken from stat, and
 	// stat reports 0 for a character device or a FIFO — so a cert.pem symlinked
@@ -334,8 +344,8 @@ func loadClientCertificate(dir string) (*ClientCertificate, error) {
 	}{{certPath, certInfo}, {keyPath, keyInfo}} {
 		if !f.info.Mode().IsRegular() {
 			return nil, newError(KindConfig, "client-cert",
-				f.path+" is not an ordinary file (mode "+f.info.Mode().String()+")",
-				"client TLS material is two ordinary PEM files; move "+dir+" aside in its entirety and re-run to mint fresh material")
+				filepath.Base(f.path)+" in the client TLS directory is not an ordinary file (mode "+f.info.Mode().String()+")",
+				"client TLS material is two ordinary PEM files; move "+clientTLSDirWhere+" aside in its entirety and re-run to mint fresh material")
 		}
 	}
 
@@ -365,20 +375,20 @@ func loadClientCertificate(dir string) (*ClientCertificate, error) {
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		return nil, wrapError(KindConfig, "client-cert",
-			"the client TLS material in "+dir+" is not a usable certificate and key",
-			"move the whole "+dir+" directory aside and re-run to mint fresh material, then re-enrol",
+			"the client TLS material is not a usable certificate and key",
+			"move the whole of "+clientTLSDirWhere+" aside and re-run to mint fresh material, then re-enrol",
 			err)
 	}
 	if len(pair.Certificate) == 0 {
 		return nil, newError(KindConfig, "client-cert",
-			certPath+" contains no certificate",
-			"move the whole "+dir+" directory aside and re-run to mint fresh material, then re-enrol")
+			ClientCertFileName+" in the client TLS directory contains no certificate",
+			"move the whole of "+clientTLSDirWhere+" aside and re-run to mint fresh material, then re-enrol")
 	}
 	leaf, err := x509.ParseCertificate(pair.Certificate[0])
 	if err != nil {
 		return nil, wrapError(KindConfig, "client-cert",
-			"cannot parse the certificate in "+certPath,
-			"move the whole "+dir+" directory aside and re-run to mint fresh material, then re-enrol",
+			"cannot parse the certificate in "+ClientCertFileName,
+			"move the whole of "+clientTLSDirWhere+" aside and re-run to mint fresh material, then re-enrol",
 			err)
 	}
 	// Leaf is populated so crypto/tls does not re-parse the DER on every
@@ -396,11 +406,11 @@ func (c *ClientCertificate) tightenPermissions(dir string, keyInfo, certInfo os.
 		if perm := info.Mode().Perm(); perm&0o077 != 0 {
 			if cerr := os.Chmod(dir, clientTLSDirMode); cerr != nil {
 				return wrapError(KindConfig, "client-cert",
-					fmt.Sprintf("the client TLS directory %s is mode %#o and could not be tightened to %#o", dir, perm, clientTLSDirMode),
-					"run: chmod 700 "+dir, cerr)
+					fmt.Sprintf("the client TLS directory is mode %#o and could not be tightened to %#o", perm, clientTLSDirMode),
+					"run chmod 700 on "+clientTLSDirWhere, cerr)
 			}
 			c.Warnings = append(c.Warnings, fmt.Sprintf(
-				"client TLS directory %s was mode %#o (others could traverse it); tightened to %#o", dir, perm, clientTLSDirMode))
+				"client TLS directory was mode %#o (others could traverse it); tightened to %#o", perm, clientTLSDirMode))
 		}
 	}
 	// Only the KEY earns the "assume it is compromised" wording. A certificate
@@ -409,12 +419,12 @@ func (c *ClientCertificate) tightenPermissions(dir string, keyInfo, certInfo os.
 	if perm := keyInfo.Mode().Perm(); perm&0o077 != 0 {
 		if cerr := os.Chmod(c.KeyPath, clientTLSFileMode); cerr != nil {
 			return wrapError(KindConfig, "client-cert",
-				fmt.Sprintf("the client TLS private key %s is mode %#o and could not be tightened to %#o", c.KeyPath, perm, clientTLSFileMode),
-				"run: chmod 600 "+c.KeyPath, cerr)
+				fmt.Sprintf("the client TLS private key %s is mode %#o and could not be tightened to %#o", ClientKeyFileName, perm, clientTLSFileMode),
+				"run chmod 600 on "+ClientKeyFileName+" in "+clientTLSDirWhere, cerr)
 		}
 		c.Warnings = append(c.Warnings, fmt.Sprintf(
 			"client TLS private key %s was mode %#o (readable by other local users); tightened to %#o — treat it as compromised and mint fresh material",
-			c.KeyPath, perm, clientTLSFileMode))
+			ClientKeyFileName, perm, clientTLSFileMode))
 	}
 	if perm := certInfo.Mode().Perm(); perm&0o077 != 0 {
 		// Tightened for tidiness, and NOT warned about: the certificate is
@@ -430,12 +440,12 @@ func (c *ClientCertificate) tightenPermissions(dir string, keyInfo, certInfo os.
 func readBoundedFile(path string, size int64) ([]byte, error) {
 	if size > maxClientCertFileBytes {
 		return nil, newError(KindConfig, "client-cert",
-			fmt.Sprintf("%s is %d bytes; a PEM certificate or key is under %d", path, size, maxClientCertFileBytes),
+			fmt.Sprintf("%s in the client TLS directory is %d bytes; a PEM certificate or key is under %d", filepath.Base(path), size, maxClientCertFileBytes),
 			"this file is not client TLS material — move it aside and re-run to mint fresh material")
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, wrapError(KindConfig, "client-cert", "cannot read "+path, "check the file is readable by this user", err)
+		return nil, wrapError(KindConfig, "client-cert", "cannot read "+filepath.Base(path)+" in the client TLS directory", "check the file is readable by this user", err)
 	}
 	return b, nil
 }
@@ -450,7 +460,7 @@ func readBoundedFile(path string, size int64) ([]byte, error) {
 func createClientTLS(identityDir, dir string, now time.Time) (bool, error) {
 	if err := os.MkdirAll(identityDir, clientTLSDirMode); err != nil {
 		return false, wrapError(KindConfig, "client-cert",
-			"cannot create the credential store directory "+identityDir,
+			"cannot create the credential store directory",
 			"check the path is writable, or point --identity somewhere else", err)
 	}
 
@@ -466,7 +476,7 @@ func createClientTLS(identityDir, dir string, now time.Time) (bool, error) {
 	tmp, err := os.MkdirTemp(identityDir, ".client-tls-tmp-")
 	if err != nil {
 		return false, wrapError(KindConfig, "client-cert",
-			"cannot stage new client TLS material in "+identityDir,
+			"cannot stage new client TLS material in the credential store directory",
 			"check the path is writable, or point --identity somewhere else", err)
 	}
 	// A no-op once the rename has moved it: RemoveAll on a path that no longer
@@ -513,8 +523,8 @@ func createClientTLS(identityDir, dir string, now time.Time) (bool, error) {
 				return false, nil
 			}
 			return false, wrapError(KindConfig, "client-cert",
-				dir+" already exists but does not hold usable client TLS material, so new material could not be installed there",
-				"move "+dir+" aside in its entirety (not just its contents) and re-run; if an identity was already enrolled with the certificate that used to be there, enrol again",
+				"the client TLS directory already exists but does not hold usable client TLS material, so new material could not be installed there",
+				"move "+clientTLSDirWhere+" aside in its entirety (not just its contents) and re-run; if an identity was already enrolled with the certificate that used to be there, enrol again",
 				err)
 		}
 		// The target is not there at all, so the rename failed for its OWN
@@ -529,7 +539,7 @@ func createClientTLS(identityDir, dir string, now time.Time) (bool, error) {
 		// an operator would otherwise be told "cannot install" with no hint of
 		// why, which is the least actionable error this file could produce.
 		return false, wrapError(KindConfig, "client-cert",
-			"cannot install the new client TLS material at "+dir+": "+err.Error(),
+			"cannot install the new client TLS material: "+causeText(err),
 			"check the credential store directory is writable and has free space, or point --identity somewhere else",
 			err)
 	}
@@ -570,41 +580,42 @@ func clientTLSIsComplete(dir string) (bool, error) {
 func writeSyncedFile(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, clientTLSFileMode)
 	if err != nil {
-		return wrapError(KindConfig, "client-cert", "cannot write "+path,
+		return wrapError(KindConfig, "client-cert", "cannot write the staged "+filepath.Base(path),
 			"check for a full or read-only filesystem", err)
 	}
 	if _, werr := f.Write(data); werr != nil {
 		_ = f.Close()
-		return wrapError(KindConfig, "client-cert", "cannot write "+path,
+		return wrapError(KindConfig, "client-cert", "cannot write the staged "+filepath.Base(path),
 			"check for a full or read-only filesystem", werr)
 	}
 	if serr := f.Sync(); serr != nil {
 		_ = f.Close()
-		return wrapError(KindConfig, "client-cert", "cannot flush "+path,
+		return wrapError(KindConfig, "client-cert", "cannot flush the staged "+filepath.Base(path),
 			"check for a full or read-only filesystem", serr)
 	}
 	if cerr := f.Close(); cerr != nil {
-		return wrapError(KindConfig, "client-cert", "cannot close "+path,
+		return wrapError(KindConfig, "client-cert", "cannot close the staged "+filepath.Base(path),
 			"check for a full or read-only filesystem", cerr)
 	}
 	return nil
 }
 
-// syncDir fsyncs a directory so that entries created in it are durable.
+// syncDir fsyncs a directory so that entries created in it are durable. Its
+// errors name no path (task e73b6c0d); the caller's op says which store.
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
-		return wrapError(KindConfig, "client-cert", "cannot open "+dir+" to flush it",
+		return wrapError(KindConfig, "client-cert", "cannot open a directory to flush it",
 			"check the directory is readable by this user", err)
 	}
 	serr := d.Sync()
 	cerr := d.Close()
 	if serr != nil {
-		return wrapError(KindConfig, "client-cert", "cannot flush the directory "+dir,
+		return wrapError(KindConfig, "client-cert", "cannot flush a directory to disk",
 			"check for a full or read-only filesystem", serr)
 	}
 	if cerr != nil {
-		return wrapError(KindConfig, "client-cert", "cannot close "+dir,
+		return wrapError(KindConfig, "client-cert", "cannot close a directory after flushing it",
 			"check for a full or read-only filesystem", cerr)
 	}
 	return nil

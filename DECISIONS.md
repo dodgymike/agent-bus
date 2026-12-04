@@ -14232,3 +14232,50 @@ Decision: a gate's verdict note carries two identifiers, and the integrator requ
 Rejected: accepting a null label when the body prefix matches. That would loosen the b8dafb1 rule. Rejected: a server-side label. The Spec Server is outside this repo, and a server label would still be chosen by the poster, because every agent uses one credential.
 
 Neither identifier is authentication. Both are text the poster chooses; the rule detects a careless or mis-addressed note, not an agent that impersonates a gate (`PITFALLS.md` §4.6).
+
+## 2026-12-04 - Cursor, seen-set, quarantine and client TLS texts are path-free; adopt keeps its paths (task e73b6c0d-f263-429a-ac58-d3348790a131, feature-runner)
+
+**Problem.** Follow-up to the store-open entry above (task a484af39, `db5de22`). These texts still named the store
+directory or a path under it: the cursor-clear warning after enrol (`client/store.go`), the cursor-file warnings
+(`client/cursorstore.go`), the seen-set and delivered-id warnings (`client/inbox.go`), the quarantine warnings and
+errors (`client/quarantine.go`), the client TLS errors and warnings (`client/clientcert.go`), and adopt's "the target
+store <to> is a symlink" (`client/adopt.go`). The store directory can be the identity-directory variable's value.
+Store warnings are printed on stderr in every mode; the errors reach `--json` and hook output.
+
+**Decision.** Path-free in every output mode, as for PLUGIN-107, PLUGIN-110 and a484af39.
+- A file in the store root is named by its fixed name (`cursors.json`, `inbox-seen.json`); a remedy that must say
+  where adds "in" plus `storeDirWhere`.
+- A quarantine entry is named relative to the store directory (`quarantine/<sender>/<id>.json`) by
+  `QuarantineStore.rel`. The parts below the store are fixed names, sender ids and message ids, not user paths.
+  `readEntry`'s own errors no longer contain the path; callers name the entry.
+- The client TLS directory is named by the new const `clientTLSDirWhere` ("the client-tls directory in" plus
+  `storeDirWhere`); each file by `ClientCertFileName` / `ClientKeyFileName`. `syncDir` and the staged-file write
+  errors name no path. The internal not-exist sentinel no longer carries the directory.
+- An `(%v)` of a filesystem error is replaced by the new `causeText` (`client/pathfree.go`). For an error that is
+  or wraps `*fs.PathError` or `*os.LinkError` it keeps the `*Error` Op, the fs operation and the system error
+  ("cursor store: open: permission denied") and drops the path. It also drops the `*Error`'s Message, even a
+  path-free one: some `client/store.go` Messages name the store directory or a parent of the fs error's path, and
+  a substring check cannot tell. Any other error is rendered with `Error()`.
+- Kinds, exit codes, ops, `ErrClientCertIncomplete`, `ErrQuarantineConflict` and the wrapped causes are unchanged.
+  `TestClientCertRefusesAMateriallessDirectory` asserted that the path was named; it now asserts the remedy names
+  `clientTLSDirWhere` and that the store path is absent.
+
+**adopt: no change.** `agent-busctl adopt` is user-run; the plugin's store guard (PLUGIN-86) denies a model tool
+call that runs it. Every path in adopt's errors and warnings is `--from`, the `--project-scope` store, or a path
+under one of them. `--from` is typed by the caller; the target store is derived from the `--project-scope`
+directory the caller typed. So even if the guard is bypassed the text shows only the caller's own arguments and
+paths derived from them, and adopt's success output prints both paths anyway. Removing them would make adopt's errors harder for the human who runs it to act on. The store warnings adopt
+copies into its result come from `OpenStore` and are already path-free. Revisit if adopt ever becomes
+model-runnable or gains a source that the caller did not name.
+
+**Residual (follow-up).** `client/store.go` outside `OpenStore` still names paths: `load` ("cannot read the
+credential store <path>", "not valid JSON", "format version"), `saveJSON` ("cannot create a temporary file in
+<dir>" and its other write errors), and `lockFile` ("cannot write/create <lock> <path>", "timed out waiting for
+<lock> <path>"). These are returned to `--json` directly (for example a failed `SetCursor`). `causeText` removes
+the path when they wrap an fs error; the lock timeout has no fs cause and still names the lock path. Pin and
+keyring errors (`client/keyring.go`), shown through the quarantine's "the pinned key cannot be used" warning,
+were not audited (`client/keyring.go` uses `%v`, not `%w`, for the read error, so `causeText` cannot strip it).
+Both are outside this task's file boundary. The `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` sections state the
+exception. Separately, `whoami --json` (`store_dir`, deliberate, PLUGIN-40), `wake-senders list --json` and
+`client-cert` print the store path on success; whether the store path is meant to be hidden from the model at all
+needs a decision. Invariants read: 3, 7.

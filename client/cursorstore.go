@@ -316,6 +316,10 @@ func cursorBusID(cred Credential) (string, error) {
 // is discovered when a watch starts. That is why Store.warnings is guarded by a
 // mutex rather than treated as write-once; the locking lives in warnf, where
 // both writers and Warnings() can share it.
+//
+// A cursor warning names the file by its fixed name, never by its path: the
+// store directory can be the identity-directory variable's value, and Store
+// warnings are printed in every output mode (task e73b6c0d).
 func (s *Store) warnCursor(format string, args ...interface{}) {
 	s.warnf(format, args...)
 }
@@ -328,12 +332,12 @@ func (s *Store) loadCursors() (cursorData, bool) {
 		return cursorData{Version: cursorFormatVersion}, true
 	}
 	if err != nil {
-		s.warnCursor("cannot read the cursor file %s (%v); starting from the beginning of the retained window", s.CursorPath(), err)
+		s.warnCursor("cannot read the cursor file %s (%s); starting from the beginning of the retained window", cursorsFileName, causeText(err))
 		return cursorData{}, false
 	}
 	var d cursorData
 	if err := json.Unmarshal(b, &d); err != nil {
-		s.warnCursor("the cursor file %s is not valid JSON; ignoring it and starting from the beginning of the retained window", s.CursorPath())
+		s.warnCursor("the cursor file %s is not valid JSON; ignoring it and starting from the beginning of the retained window", cursorsFileName)
 		return cursorData{}, false
 	}
 	if d.Version == 0 {
@@ -341,7 +345,7 @@ func (s *Store) loadCursors() (cursorData, bool) {
 	}
 	if d.Version != cursorFormatVersion {
 		s.warnCursor("the cursor file %s is format version %d and this build understands version %d; ignoring it and starting from the beginning of the retained window",
-			s.CursorPath(), d.Version, cursorFormatVersion)
+			cursorsFileName, d.Version, cursorFormatVersion)
 		return cursorData{}, false
 	}
 	s.migrateCursorRecords(&d)
@@ -435,7 +439,7 @@ func (s *Store) migrateCursorRecords(d *cursorData) {
 	}
 	if dropped > 0 {
 		s.warnCursor("dropped %d cursor record(s) in %s whose agent id is not fully qualified, so no bus id could be derived; those positions replay from the start of the retained window",
-			dropped, s.CursorPath())
+			dropped, cursorsFileName)
 	}
 	// A discard is ANNOUNCED, never silent. Invariant 6 rates a silent discard
 	// as the defect rather than the discard itself, and the same reasoning
@@ -445,7 +449,7 @@ func (s *Store) migrateCursorRecords(d *cursorData) {
 	// bus having re-sent something.
 	if collapsed > 0 {
 		s.warnCursor("collapsed %d duplicate cursor record(s) in %s onto one (agent, bus) key, keeping the most recently updated of each; this is the one-time migration off the old bus_url key and may replay the messages between the two positions",
-			collapsed, s.CursorPath())
+			collapsed, cursorsFileName)
 	}
 }
 

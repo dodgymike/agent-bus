@@ -501,8 +501,8 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		// the cursor, and a copy the bus serves later must count as a
 		// duplicate even if the cursor save below fails.
 		if serr := c.store.recordInboxSeen(agentID, busID, ids); serr != nil {
-			c.store.warnf("could not record released message ids in %s (%v); a later copy of them from the bus will not be suppressed",
-				c.store.inboxSeenPath(), serr)
+			c.store.warnf("could not record released message ids in %s (%s); a later copy of them from the bus will not be suppressed",
+				inboxSeenFileName, causeText(serr))
 		}
 	}
 	if opts.Peek {
@@ -527,8 +527,8 @@ func (c *Client) Inbox(ctx context.Context, opts InboxOptions) (InboxResult, err
 		if serr := c.store.recordInboxSeen(agentID, busID, ids); serr != nil {
 			// The cursor is already past these messages, so nothing is lost:
 			// the seen-set only suppresses redeliveries. Warn and succeed.
-			c.store.warnf("could not record delivered message ids in %s (%v); a later redelivery of them will not be suppressed",
-				c.store.inboxSeenPath(), serr)
+			c.store.warnf("could not record delivered message ids in %s (%s); a later redelivery of them will not be suppressed",
+				inboxSeenFileName, causeText(serr))
 		}
 	}
 	return res, nil
@@ -604,7 +604,7 @@ func (c *Client) inboxCollectRelease(cred Credential, pages []inboxPage, seenBef
 	}
 	rs, err := c.quarantineStore().releaseCollect(c.keyRing(), cred.AgentID, ownBus, seenBefore, skip, room)
 	if err != nil {
-		c.store.warnf("could not release held messages from the quarantine (%v); they stay held and the next read tries again", err)
+		c.store.warnf("could not release held messages from the quarantine (%s); they stay held and the next read tries again", causeText(err))
 	}
 	res.Rejected = append(res.Rejected, rs.Rejected...)
 	res.QuarantineUnreleasable = append(res.QuarantineUnreleasable, rs.Unreleasable...)
@@ -631,7 +631,7 @@ func (c *Client) inboxCollectRelease(cred Credential, pages []inboxPage, seenBef
 		// already. If the mark fails they stay held and the next call retries.
 		q := c.quarantineStore()
 		if merr := q.releaseMark(dups); merr != nil {
-			c.store.warnf("could not remove %d held duplicate message(s) from the quarantine (%v); they stay held and are not delivered", len(dups), merr)
+			c.store.warnf("could not remove %d held duplicate message(s) from the quarantine (%s); they stay held and are not delivered", len(dups), causeText(merr))
 		} else {
 			q.releaseFinish(dups)
 			for _, m := range dups {
@@ -663,8 +663,8 @@ func (c *Client) inboxRecordPeekSeen(agentID, busID string, res InboxResult, wan
 		return
 	}
 	if err := c.store.recordInboxSeen(agentID, busID, ids); err != nil {
-		c.store.warnf("could not record delivered message ids in %s (%v); a later read may show them again",
-			c.store.inboxSeenPath(), err)
+		c.store.warnf("could not record delivered message ids in %s (%s); a later read may show them again",
+			inboxSeenFileName, causeText(err))
 	}
 }
 
@@ -880,17 +880,17 @@ func (s *Store) loadInboxSeen() (inboxSeenData, bool) {
 		return inboxSeenData{Version: inboxSeenFormatVersion}, true
 	}
 	if err != nil {
-		s.warnf("cannot read the inbox seen-set file %s (%v); duplicates already delivered by `inbox` may be shown again", s.inboxSeenPath(), err)
+		s.warnf("cannot read the inbox seen-set file %s (%s); duplicates already delivered by `inbox` may be shown again", inboxSeenFileName, causeText(err))
 		return inboxSeenData{}, false
 	}
 	var d inboxSeenData
 	if err := json.Unmarshal(b, &d); err != nil {
-		s.warnf("the inbox seen-set file %s is not valid JSON; ignoring it, so duplicates already delivered by `inbox` may be shown again", s.inboxSeenPath())
+		s.warnf("the inbox seen-set file %s is not valid JSON; ignoring it, so duplicates already delivered by `inbox` may be shown again", inboxSeenFileName)
 		return inboxSeenData{}, false
 	}
 	if d.Version != inboxSeenFormatVersion {
 		s.warnf("the inbox seen-set file %s is format version %d and this build understands version %d; ignoring it",
-			s.inboxSeenPath(), d.Version, inboxSeenFormatVersion)
+			inboxSeenFileName, d.Version, inboxSeenFormatVersion)
 		return inboxSeenData{}, false
 	}
 	if len(d.Records) > maxInboxSeenKeys {
