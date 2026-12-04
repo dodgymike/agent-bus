@@ -5,19 +5,19 @@
 | Public id | `a319d17d-edbb-4a57-8213-e367e373d954` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T14:11:43.259500+00:00 |
-| Updated | 2026-12-04T14:11:43.259500+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:23:47.480778+00:00 |
+| Completed | 2026-12-04T15:23:47.480778+00:00 |
 
 ## Proof command
 
 ```sh
-echo placeholder: set a real proof_cmd before claiming
+go test -race -count=1 -run "^(TestReadTombstoneFileLstatErrorFailsTowardKeyChange|TestReadTombstoneFileENOTDIRFailsTowardKeyChange)$" ./client .
 ```
 
 ## Description
@@ -41,6 +41,15 @@ _None recorded._
 
 
 - [PLUGIN-95](../PLUGIN-95--fc9e86be/task.md) — PLUGIN-95: client/keyring.go readTombstoneFile: stat then ReadFile can block or read unbo… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-114](../PLUGIN-114--3c056347/task.md) — PLUGIN-114: Audit other trust-store Lstat-as-absence callers for the PLUGIN-111 rule (todo)
 
 ---
 

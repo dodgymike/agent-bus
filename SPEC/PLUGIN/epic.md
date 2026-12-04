@@ -2,34 +2,32 @@
 
 [← all epics](../../SPEC.md)
 
-**18 open / 114 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
+**16 open / 118 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (18)
+## Open tasks (16)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | PLUGIN-20 | PLUGIN-20: Plan W3-B: Wave 3: real Claude Code session test | in_progress | P1 | [task.md](PLUGIN-20--46fc371b/task.md) | blocked by [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md)<br>blocked by [PLUGIN-19](PLUGIN-19--67495f60/task.md) | — |
+| 1d45301f-2826-4cb4-82b9-9ee3c9f20907 | scripts/bus-serve.sh start prints a bare agent-busctl enrol line that cannot work on an i… | todo | P3 | [task.md](scripts-bus-serve.sh-start-prints-a-bare-agent-busctl-en--1d45301f/task.md) | — | [PLUGIN-97](PLUGIN-97--7bedfcfa/task.md) |
 | PLUGIN-101 | PLUGIN-101: PLUGIN-89 notes and proof_cmd were overwritten by another agent; proof v2 was… | todo | P3 | [task.md](PLUGIN-101--374cf246/task.md) | — | [PLUGIN-89](PLUGIN-89--67d4aa1c/task.md) [3620e131-fb19-4482-af70-b3875d1cf572](../SIGN/Embedder-trust-APIs-skip-the-own-bus-case-check-that-run--3620e131/task.md) |
 | PLUGIN-103 | PLUGIN-103: inbox --message scan makes up to 64 Client.Read calls, each with its own send… | todo | P3 | [task.md](PLUGIN-103--a967e3f0/task.md) | — | [PLUGIN-84](PLUGIN-84--20219c74/task.md) |
 | PLUGIN-106 | PLUGIN-106: Spec Server rewrites a note's author field to a user UUID and labelled docume… | todo | P3 | [task.md](PLUGIN-106--1b99f8da/task.md) | — | — |
 | PLUGIN-108 | PLUGIN-108: /v1/info has no protocol or compatibility version, so the version-skew note c… | todo | P3 | [task.md](PLUGIN-108--e0767ee7/task.md) | — | [PLUGIN-91](PLUGIN-91--1d5e3515/task.md) |
 | PLUGIN-109 | PLUGIN-109: Old identity-conflict wording still quoted in AGENT_PROTOCOL.md and CONTRACTS… | todo | P3 | [task.md](PLUGIN-109--e076fee7/task.md) | — | [PLUGIN-107](PLUGIN-107--f0ae7f27/task.md) |
-| PLUGIN-110 | PLUGIN-110: Other store-selection refusals may embed paths | todo | P3 | [task.md](PLUGIN-110--8a7f8ce5/task.md) | — | [PLUGIN-107](PLUGIN-107--f0ae7f27/task.md) |
-| PLUGIN-111 | PLUGIN-111: readTombstoneFile: a non-ENOENT Lstat error (e.g. EACCES) returns removed=fal… | todo | P3 | [task.md](PLUGIN-111--a319d17d/task.md) | — | [PLUGIN-95](PLUGIN-95--fc9e86be/task.md) |
 | PLUGIN-112 | PLUGIN-112: Run the full ./client -race suite on a quiet machine after PLUGIN-95 | todo | P3 | [task.md](PLUGIN-112--aaa87c4c/task.md) | — | [PLUGIN-95](PLUGIN-95--fc9e86be/task.md) |
-| PLUGIN-113 | PLUGIN-113: Bus sends no machine-readable code with the client-certificate-already-bound… | todo | P3 | [task.md](PLUGIN-113--78c14838/task.md) | — | [PLUGIN-100](PLUGIN-100--34542966/task.md) |
+| PLUGIN-114 | PLUGIN-114: Audit other trust-store Lstat-as-absence callers for the PLUGIN-111 rule | todo | P3 | [task.md](PLUGIN-114--3c056347/task.md) | — | [PLUGIN-111](PLUGIN-111--a319d17d/task.md) |
+| PLUGIN-115 | PLUGIN-115: TestDirKeyRingTrustConcurrentReportsWhatIsPinned times out on the trust store… | todo | P3 | [task.md](PLUGIN-115--80592947/task.md) | — | [PLUGIN-113](PLUGIN-113--78c14838/task.md) |
 | PLUGIN-31 | PLUGIN-31: test: cmd/agent-busctl -race suite runs 500-590s, near the 10m default go test… | todo | P3 | [task.md](PLUGIN-31--809a48ee/task.md) | follow-up of [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) | [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) |
 | PLUGIN-47 | PLUGIN-47: restricted agent-busctl send form that a permission rule can pin | todo | P3 | [task.md](PLUGIN-47--960260ab/task.md) | follow-up [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) | [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) |
 | PLUGIN-48 | PLUGIN-48: client: intermittent \`go test -race ./client\` failure under high load (flaky t… | todo | P3 | [task.md](PLUGIN-48--fa4741b8/task.md) | relates to [bd53aa11-2d53-415e-8b4f-4d4c69ae082f](../UNASSIGNED/TestLogRepairPredicateCatchesEveryLossyTruncation-leaves--bd53aa11/task.md) | [PLUGIN-24](PLUGIN-24--af729461/task.md) [PLUGIN-29](PLUGIN-29--aa49b83b/task.md) |
 | PLUGIN-73 | PLUGIN-73: client.Read must not accept a bus-sent rejected array | todo | P3 | [task.md](PLUGIN-73--e90d83a9/task.md) | follow-up [PLUGIN-38](PLUGIN-38--779f0e65/task.md) | [PLUGIN-38](PLUGIN-38--779f0e65/task.md) |
 | PLUGIN-96 | PLUGIN-96: tests/e2e TestThreeBusEndToEndAckNack fails under full-suite load (bus-serve.s… | todo | P3 | [task.md](PLUGIN-96--b2266506/task.md) | — | — |
-| PLUGIN-97 | PLUGIN-97: enrol help and usage text still show bare enrol --bus; PLUGIN-79 remedy test c… | todo | P3 | [task.md](PLUGIN-97--7bedfcfa/task.md) | — | [PLUGIN-79](PLUGIN-79--26e18fc1/task.md) |
-| PLUGIN-98 | PLUGIN-98: No test checks the trust skill's two 'already pinned' pointers to the wake line | todo | P3 | [task.md](PLUGIN-98--44f7b57e/task.md) | — | — |
-| PLUGIN-99 | PLUGIN-99: env.sh residual hardening L5-L8 (ancestor dirs, env file owner, other-group te… | todo | P3 | [task.md](PLUGIN-99--b6845099/task.md) | — | — |
+| a484af39-c267-43e1-b481-9587fd7c28d6 | Store-open errors and warnings embed the store directory | todo | P3 | [task.md](Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) | follow-up of [PLUGIN-110](PLUGIN-110--8a7f8ce5/task.md) | [PLUGIN-110](PLUGIN-110--8a7f8ce5/task.md) [PLUGIN-107](PLUGIN-107--f0ae7f27/task.md) |
 
-## Closed tasks (96) — done, cancelled, superseded
+## Closed tasks (102) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -100,6 +98,9 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | 88acff94-13b5-4748-bce6-14e55e26d8ac | store-guard.sh: the verb must come directly after wake-senders; remove the 'known gap: qu… | done | P3 | [task.md](store-guard.sh-the-verb-must-come-directly-after-wake-se--88acff94/task.md) | follow-up [PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER](PLUGIN-70-FU-WAKE-SENDERS-FLAG-ORDER--84c6fc25/task.md) | — |
 | PLUGIN-105 | PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… | done | P3 | [task.md](PLUGIN-105--13ba248b/task.md) | relates to [PLUGIN-88](PLUGIN-88--aad07fc2/task.md) | [PLUGIN-86](PLUGIN-86--9d2385fd/task.md) [PLUGIN-88](PLUGIN-88--aad07fc2/task.md) |
 | PLUGIN-107 | PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… | done | P3 | [task.md](PLUGIN-107--f0ae7f27/task.md) | — | [PLUGIN-85](PLUGIN-85--85d3b351/task.md) |
+| PLUGIN-110 | PLUGIN-110: Other store-selection refusals may embed paths | done | P3 | [task.md](PLUGIN-110--8a7f8ce5/task.md) | follow-up [a484af39-c267-43e1-b481-9587fd7c28d6](Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) | [PLUGIN-107](PLUGIN-107--f0ae7f27/task.md) |
+| PLUGIN-111 | PLUGIN-111: readTombstoneFile: a non-ENOENT Lstat error (e.g. EACCES) returns removed=fal… | done | P3 | [task.md](PLUGIN-111--a319d17d/task.md) | — | [PLUGIN-95](PLUGIN-95--fc9e86be/task.md) |
+| PLUGIN-113 | PLUGIN-113: Bus sends no machine-readable code with the client-certificate-already-bound… | done | P3 | [task.md](PLUGIN-113--78c14838/task.md) | — | [PLUGIN-100](PLUGIN-100--34542966/task.md) |
 | PLUGIN-12-FU-CLAIM-MAX-AGE | PLUGIN-12-FU-CLAIM-MAX-AGE: optional max age for session claim | done | P3 | [task.md](PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md) | follow-up of [PLUGIN-46](PLUGIN-46--10caf679/task.md)<br>relates to [PLUGIN-12](PLUGIN-12--ff4b2692/task.md) | [PLUGIN-12](PLUGIN-12--ff4b2692/task.md) |
 | PLUGIN-27 | PLUGIN-27: Plan W4-E: Phase 2: PreToolUse guard for the identity store | done | P3 | [task.md](PLUGIN-27--c25c181c/task.md) | blocked by [PLUGIN-9](PLUGIN-9--46837360/task.md) | — |
 | PLUGIN-29 | PLUGIN-29: client: wrap conversation create/membership refusals in writeFailed so the ide… | done | P3 | [task.md](PLUGIN-29--aa49b83b/task.md) | follow-up of [PLUGIN-6](PLUGIN-6--6586b539/task.md) | [PLUGIN-6](PLUGIN-6--6586b539/task.md) |
@@ -129,6 +130,9 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-91 | PLUGIN-91: SessionStart 'bus and client versions differ' warning gives no hint whether it… | done | P3 | [task.md](PLUGIN-91--1d5e3515/task.md) | — | — |
 | PLUGIN-93 | PLUGIN-93: tests/plugin contents allow-list fails in a checkout with a locally built libe… | done | P3 | [task.md](PLUGIN-93--77057349/task.md) | — | — |
 | PLUGIN-95 | PLUGIN-95: client/keyring.go readTombstoneFile: stat then ReadFile can block or read unbo… | done | P3 | [task.md](PLUGIN-95--fc9e86be/task.md) | — | — |
+| PLUGIN-97 | PLUGIN-97: enrol help and usage text still show bare enrol --bus; PLUGIN-79 remedy test c… | done | P3 | [task.md](PLUGIN-97--7bedfcfa/task.md) | — | [PLUGIN-79](PLUGIN-79--26e18fc1/task.md) |
+| PLUGIN-98 | PLUGIN-98: No test checks the trust skill's two 'already pinned' pointers to the wake line | done | P3 | [task.md](PLUGIN-98--44f7b57e/task.md) | — | — |
+| PLUGIN-99 | PLUGIN-99: env.sh residual hardening L5-L8 (ancestor dirs, env file owner, other-group te… | done | P3 | [task.md](PLUGIN-99--b6845099/task.md) | — | — |
 
 ## Epic description
 

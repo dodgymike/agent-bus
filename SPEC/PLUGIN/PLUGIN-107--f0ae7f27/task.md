@@ -50,7 +50,8 @@ _None recorded._
 
 
 - [PLUGIN-109](../PLUGIN-109--e076fee7/task.md) — PLUGIN-109: Old identity-conflict wording still quoted in AGENT_PROTOCOL.md and CONTRACTS… (todo)
-- [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (todo)
+- [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (done)
+- [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (todo)
 
 ---
 

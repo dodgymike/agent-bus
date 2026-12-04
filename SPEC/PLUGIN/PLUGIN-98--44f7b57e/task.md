@@ -5,19 +5,19 @@
 | Public id | `44f7b57e-6d70-4bd3-b44b-8922c4e292cb` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | follow-up |
 | Created | 2026-12-04T12:45:37.401444+00:00 |
-| Updated | 2026-12-04T12:45:37.401444+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:23:44.660098+00:00 |
+| Completed | 2026-12-04T15:23:44.660098+00:00 |
 
 ## Proof command
 
 ```sh
-memcap -m 4G -t 20m -- go test -race -count=1 -run "TestTrustSkillPrintsWakeLine|TestPluginTrustSkill" ./tests/plugin
+go test -race -count=1 -run "TestTrustSkillAlreadyPinnedPointers" ./tests/plugin
 ```
 
 ## Description

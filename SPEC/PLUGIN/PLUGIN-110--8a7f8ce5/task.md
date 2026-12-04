@@ -5,20 +5,24 @@
 | Public id | `8a7f8ce5-a041-421d-82e7-f2c542e9469d` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T14:11:42.739476+00:00 |
-| Updated | 2026-12-04T14:11:42.739476+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:23:45.896839+00:00 |
+| Completed | 2026-12-04T15:23:45.896839+00:00 |
 
 ## Proof command
 
 ```sh
-echo placeholder: set a real proof_cmd before claiming
+go test -race -count=1 -run "^TestPlugin110" ./client ./cmd/agent-busctl
 ```
+
+## Status note
+
+code complete in worktree, awaiting gates and commit; proof RED on HEAD+tests (verdict=FAIL tests_run=7 failed=6), PASS on HEAD+fix (verdict=PASS tests_run=7 skipped=0 failed=0)
 
 ## Description
 
@@ -31,7 +35,7 @@ Audit the ProjectScopeDir failure and the whitespace-only identity variable refu
 > task's own field.
 
 
-_None recorded._
+- **follow-up** [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +45,15 @@ _None recorded._
 
 
 - [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (todo)
 
 ---
 

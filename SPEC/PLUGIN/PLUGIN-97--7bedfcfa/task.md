@@ -5,19 +5,19 @@
 | Public id | `7bedfcfa-ea51-45ed-9636-2f1e7b4d00ce` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | follow-up |
 | Created | 2026-12-04T12:45:36.781353+00:00 |
-| Updated | 2026-12-04T12:45:36.781353+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:23:45.056335+00:00 |
+| Completed | 2026-12-04T15:23:45.056335+00:00 |
 
 ## Proof command
 
 ```sh
-memcap -m 4G -t 10m -- go test -race -count=1 -run "TestEnrol" ./cmd/agent-busctl ./client
+memcap -m 4G -t 10m -- go test -race -count=1 -run "TestEnrolRemediesNameInviteNotBareBus|TestNoBareEnrolBusInRemedySource|TestEnrolHelpAndWhoamiNameInviteNotBareBus" ./cmd/agent-busctl ./client
 ```
 
 ## Description
@@ -41,6 +41,15 @@ _None recorded._
 
 
 - [PLUGIN-79](../PLUGIN-79--26e18fc1/task.md) — PLUGIN-79: remaining no-identity remedies in client/store.go still say enrol --bus &lt;url&gt;… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [1d45301f-2826-4cb4-82b9-9ee3c9f20907](../scripts-bus-serve.sh-start-prints-a-bare-agent-busctl-en--1d45301f/task.md) — scripts/bus-serve.sh start prints a bare agent-busctl enrol line that cannot work on an i… (todo)
 
 ---
 

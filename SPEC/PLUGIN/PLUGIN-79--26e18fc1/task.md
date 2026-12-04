@@ -49,7 +49,7 @@ client/store.go (~238, ~244, 273, ~355, ~1236) still say `enrol --bus <url> --na
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-97](../PLUGIN-97--7bedfcfa/task.md) — PLUGIN-97: enrol help and usage text still show bare enrol --bus; PLUGIN-79 remedy test c… (todo)
+- [PLUGIN-97](../PLUGIN-97--7bedfcfa/task.md) — PLUGIN-97: enrol help and usage text still show bare enrol --bus; PLUGIN-79 remedy test c… (done)
 
 ---
 

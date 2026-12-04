@@ -44,7 +44,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-113](../PLUGIN-113--78c14838/task.md) — PLUGIN-113: Bus sends no machine-readable code with the client-certificate-already-bound… (todo)
+- [PLUGIN-113](../PLUGIN-113--78c14838/task.md) — PLUGIN-113: Bus sends no machine-readable code with the client-certificate-already-bound… (done)
 
 ---
 
