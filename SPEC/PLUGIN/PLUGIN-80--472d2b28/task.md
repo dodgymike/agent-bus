@@ -5,19 +5,19 @@
 | Public id | `472d2b28-7c9a-4f73-b79b-6c8af2615409` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-21T07:48:25.909655+00:00 |
-| Updated | 2026-11-21T07:48:25.909655+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:48:48.001371+00:00 |
+| Completed | 2026-12-04T13:48:48.001371+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -count=1 -run "TestWatchNoIdentity" ./cmd/agent-busctl
+go test -race -count=1 -run "TestStoreDirAbsentTable|TestWatchNoIdentity|TestInboxHookContextNoIdentity" ./cmd/agent-busctl .
 ```
 
 ## Description

@@ -5,20 +5,24 @@
 | Public id | `26e31ec4-9c5a-44c0-9755-dd95ec812a71` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:56.225290+00:00 |
-| Updated | 2026-12-04T12:17:56.225290+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:48:49.128826+00:00 |
+| Completed | 2026-12-04T13:48:49.128826+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER-replace-with-proof-RED-before-fix && false
+go test -race -count=1 -run "TestSessionStartWakeWatcherClause" ./cmd/agent-busctl .
 ```
+
+## Status note
+
+code complete in worktree, awaiting commit
 
 ## Description
 

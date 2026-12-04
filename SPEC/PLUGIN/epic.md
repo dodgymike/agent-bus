@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**19 open / 108 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
+**17 open / 109 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (19)
+## Open tasks (17)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -17,20 +17,18 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-103 | PLUGIN-103: inbox --message scan makes up to 64 Client.Read calls, each with its own send… | todo | P3 | [task.md](PLUGIN-103--a967e3f0/task.md) | — | [PLUGIN-84](PLUGIN-84--20219c74/task.md) |
 | PLUGIN-106 | PLUGIN-106: Spec Server rewrites a note's author field to a user UUID and labelled docume… | todo | P3 | [task.md](PLUGIN-106--1b99f8da/task.md) | — | — |
 | PLUGIN-107 | PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… | todo | P3 | [task.md](PLUGIN-107--f0ae7f27/task.md) | — | [PLUGIN-85](PLUGIN-85--85d3b351/task.md) |
+| PLUGIN-108 | PLUGIN-108: /v1/info has no protocol or compatibility version, so the version-skew note c… | todo | P3 | [task.md](PLUGIN-108--e0767ee7/task.md) | — | [PLUGIN-91](PLUGIN-91--1d5e3515/task.md) |
 | PLUGIN-31 | PLUGIN-31: test: cmd/agent-busctl -race suite runs 500-590s, near the 10m default go test… | todo | P3 | [task.md](PLUGIN-31--809a48ee/task.md) | follow-up of [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) | [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) |
 | PLUGIN-47 | PLUGIN-47: restricted agent-busctl send form that a permission rule can pin | todo | P3 | [task.md](PLUGIN-47--960260ab/task.md) | follow-up [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) | [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) |
 | PLUGIN-48 | PLUGIN-48: client: intermittent \`go test -race ./client\` failure under high load (flaky t… | todo | P3 | [task.md](PLUGIN-48--fa4741b8/task.md) | relates to [bd53aa11-2d53-415e-8b4f-4d4c69ae082f](../UNASSIGNED/TestLogRepairPredicateCatchesEveryLossyTruncation-leaves--bd53aa11/task.md) | [PLUGIN-24](PLUGIN-24--af729461/task.md) [PLUGIN-29](PLUGIN-29--aa49b83b/task.md) |
 | PLUGIN-73 | PLUGIN-73: client.Read must not accept a bus-sent rejected array | todo | P3 | [task.md](PLUGIN-73--e90d83a9/task.md) | follow-up [PLUGIN-38](PLUGIN-38--779f0e65/task.md) | [PLUGIN-38](PLUGIN-38--779f0e65/task.md) |
-| PLUGIN-80 | PLUGIN-80: extract one shared store-directory-absent helper for inbox.go and watch_identi… | todo | P3 | [task.md](PLUGIN-80--472d2b28/task.md) | follow-up [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) | [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) |
-| PLUGIN-87 | PLUGIN-87: SessionStart status does not say the plugin already runs a wake watcher | todo | P3 | [task.md](PLUGIN-87--26e31ec4/task.md) | — | — |
-| PLUGIN-91 | PLUGIN-91: SessionStart 'bus and client versions differ' warning gives no hint whether it… | todo | P3 | [task.md](PLUGIN-91--1d5e3515/task.md) | — | — |
 | PLUGIN-95 | PLUGIN-95: client/keyring.go readTombstoneFile: stat then ReadFile can block or read unbo… | todo | P3 | [task.md](PLUGIN-95--fc9e86be/task.md) | — | — |
 | PLUGIN-96 | PLUGIN-96: tests/e2e TestThreeBusEndToEndAckNack fails under full-suite load (bus-serve.s… | todo | P3 | [task.md](PLUGIN-96--b2266506/task.md) | — | — |
 | PLUGIN-97 | PLUGIN-97: enrol help and usage text still show bare enrol --bus; PLUGIN-79 remedy test c… | todo | P3 | [task.md](PLUGIN-97--7bedfcfa/task.md) | — | [PLUGIN-79](PLUGIN-79--26e18fc1/task.md) |
 | PLUGIN-98 | PLUGIN-98: No test checks the trust skill's two 'already pinned' pointers to the wake line | todo | P3 | [task.md](PLUGIN-98--44f7b57e/task.md) | — | — |
 | PLUGIN-99 | PLUGIN-99: env.sh residual hardening L5-L8 (ancestor dirs, env file owner, other-group te… | todo | P3 | [task.md](PLUGIN-99--b6845099/task.md) | — | — |
 
-## Closed tasks (89) — done, cancelled, superseded
+## Closed tasks (92) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -120,8 +118,11 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-75-FU-JOIN | PLUGIN-75-FU-JOIN-NEWSESSION \[P3\]: /agent-bus:join skill should tell the user to start a… | done | P3 | [task.md](PLUGIN-75-FU-JOIN--53dbee41/task.md) | follow-up [PLUGIN-75-FU-PROJECT](PLUGIN-75-FU-PROJECT--f75aaef2/task.md) | — |
 | PLUGIN-79 | PLUGIN-79: remaining no-identity remedies in client/store.go still say enrol --bus &lt;url&gt;… | done | P3 | [task.md](PLUGIN-79--26e18fc1/task.md) | follow-up [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) | [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) |
 | PLUGIN-8 | PLUGIN-8: agent-busctl: sanitise agent names in human output | done | P3 | [task.md](PLUGIN-8--b8919d9e/task.md) | follow-up [PLUGIN-36](PLUGIN-36--b6dbe36b/task.md)<br>follow-up of [PLUGIN-4](PLUGIN-4--abd4aaac/task.md) | [PLUGIN-4](PLUGIN-4--abd4aaac/task.md) |
+| PLUGIN-80 | PLUGIN-80: extract one shared store-directory-absent helper for inbox.go and watch_identi… | done | P3 | [task.md](PLUGIN-80--472d2b28/task.md) | follow-up [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) | [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) |
 | PLUGIN-81 | PLUGIN-81: test that the remaining --for budget bounds watch --signal after an identity a… | done | P3 | [task.md](PLUGIN-81--2ea8c445/task.md) | follow-up [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) | [PLUGIN-78](PLUGIN-78--e2fb4e9a/task.md) |
+| PLUGIN-87 | PLUGIN-87: SessionStart status does not say the plugin already runs a wake watcher | done | P3 | [task.md](PLUGIN-87--26e31ec4/task.md) | — | — |
 | PLUGIN-88 | PLUGIN-88: store-guard false positives: docs mentioning the pin verb, and printing the id… | done | P3 | [task.md](PLUGIN-88--aad07fc2/task.md) | relates to [PLUGIN-105](PLUGIN-105--13ba248b/task.md) | — |
+| PLUGIN-91 | PLUGIN-91: SessionStart 'bus and client versions differ' warning gives no hint whether it… | done | P3 | [task.md](PLUGIN-91--1d5e3515/task.md) | — | — |
 | PLUGIN-93 | PLUGIN-93: tests/plugin contents allow-list fails in a checkout with a locally built libe… | done | P3 | [task.md](PLUGIN-93--77057349/task.md) | — | — |
 
 ## Epic description

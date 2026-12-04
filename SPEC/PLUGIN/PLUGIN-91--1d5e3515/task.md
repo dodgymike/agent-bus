@@ -5,19 +5,19 @@
 | Public id | `1d5e3515-4b92-492a-af76-8d8f61ac481c` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:59.241458+00:00 |
-| Updated | 2026-12-04T12:17:59.241458+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:48:48.602317+00:00 |
+| Completed | 2026-12-04T13:48:48.602317+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER-replace-with-proof-RED-before-fix && false
+go test -race -count=1 -run "TestPlugin91VersionSkewNoteIsInformational" ./cmd/agent-busctl .
 ```
 
 ## Description
@@ -34,6 +34,15 @@ proof_cmd is a placeholder: the implementer must replace it with a proof that is
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-108](../PLUGIN-108--e0767ee7/task.md) — PLUGIN-108: /v1/info has no protocol or compatibility version, so the version-skew note c… (todo)
 
 ---
 
