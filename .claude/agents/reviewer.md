@@ -54,24 +54,52 @@ relative, and from a subdirectory every line reads `deleted`. Write each path as
 If you take names from git, use `-c core.quotePath=false` and `-z` as in the comment below: without
 them git prints a name with a non-ASCII byte, tab, newline, `"` or `\` in quoted form
 (`"\303\251.go"`), `B` prints `deleted` for it, and the integrator REFUSES your note.
+The helper fails closed (task `4395f625`): a `REFUSE` line means the lines are not a measurement, so
+the block does not post. Fix the cause (unset the variable, run inside the repository, drop the
+directory or submodule from `P`) and run it again; never post a block that has a `REFUSE` line or is
+missing a path. If you list names from git, check that the listing succeeded, as the comment shows:
+a failed listing prints nothing, and an empty block is not a review of nothing.
 If your sandbox refuses the helper, put it in a script file under your scratchpad and run that. If
-you have no Write tool or that is refused too, use the plain fallback: from the repo root run
+you have no Write tool or that is refused too, use the plain fallback. Any `git` command in it that
+exits non-zero → stop, do not post. `env` must show none of `GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`; `git rev-parse --show-toplevel` must
+print a directory and `cd` into it must succeed. From there run
 `ls -ld -- <path 1> <path 2> …` (or `stat -c '%A %n' -- …`) and write `symlink - <path>` when the
-first character is `l`, `deleted - <path>` when `ls` reports no such file; then run
+first character is `l`, `deleted - <path>` when `ls` reports no such file; a `d` (directory or
+submodule) → stop. Run `git --literal-pathspecs ls-files -s -- <remaining paths>`; a line starting
+`160000` (submodule) → stop. Then run `git hash-object --no-filters -- <path 1> <path 2> …` and
 `git hash-object -- <path 1> <path 2> …` on the remaining paths (one id per path, in argument
-order) and write `<blob id> 755 <path>` when the owner `x` bit is set (`-rwx…`), else
-`<blob id> 644 <path>`. Those are the lines `B` prints; the integrator states the same fallback.
+order); a missing or empty id, or a path whose two ids differ → stop. Write `<blob id> 755 <path>`
+with the `--no-filters` id when the owner `x` bit is set (`-rwx…`), else `<blob id> 644 <path>`.
+Those are the lines `B` prints; the integrator states the same fallback.
 ```
-cd "$(git rev-parse --show-toplevel)"
+set -o pipefail
+X=; for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR; do [ -z "${!v+x}" ] || X="$X REFUSE $v is set;"; done
+R=$(git rev-parse --show-toplevel) && [ -n "$R" ] && cd -- "$R" || X="$X REFUSE cannot cd to the repo root;"
 P=('<path 1>' '<path 2>')   # every path in the change you reviewed, raw names
-# from git instead: mapfile -d '' -t P < <(git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- <paths>; git -c core.quotePath=false ls-files -z --others --exclude-standard -- <paths>)
-B() { for p in "$@"; do if [ -L "$p" ]; then echo "symlink - $p"; elif [ -e "$p" ]; then m=644; [ -x "$p" ] && m=755; echo "$(git hash-object -- "$p") $m $p"; else echo "deleted - $p"; fi; done | LC_ALL=C sort -k3; }
+# from git instead (the final empty record is printed only if BOTH listings exit 0):
+#   mapfile -d '' -t P < <(git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- <paths> && git -c core.quotePath=false ls-files -z --others --exclude-standard -- <paths> && printf '\0')
+#   if [ "${#P[@]}" -gt 0 ] && [ -z "${P[-1]}" ]; then unset 'P[-1]'; else X="$X REFUSE a git listing failed;"; fi
+B() { local p s id fid m o=(); for p in "$@"; do
+    if [ -L "$p" ]; then o+=("symlink - $p")
+    elif [ -d "$p" ]; then echo "REFUSE directory or submodule: $p"; return 1
+    elif [ -e "$p" ]; then
+      s=$(git --literal-pathspecs ls-files -s -- "$p") || { echo "REFUSE ls-files failed: $p"; return 1; }
+      case "$s" in 160000*) echo "REFUSE submodule: $p"; return 1 ;; esac
+      id=$(git hash-object --no-filters -- "$p") && fid=$(git hash-object -- "$p") || { echo "REFUSE hash-object failed: $p"; return 1; }
+      case "$id" in ''|*[!0-9a-f]*) echo "REFUSE empty or malformed blob id: $p"; return 1 ;; esac
+      [ "$id" = "$fid" ] || { echo "REFUSE a filter changes the committed content: $p"; return 1; }
+      m=644; [ -x "$p" ] && m=755; o+=("$id $m $p")
+    else o+=("deleted - $p"); fi
+  done; [ "${#o[@]}" -eq 0 ] || printf '%s\n' "${o[@]}" | LC_ALL=C sort -k3; }
+L=; if [ -z "$X" ] && L=$(B "${P[@]}"); then
 BODY="kind=response; reviewer: PASS. <key points>
 reviewed-blobs:
-$(B "${P[@]}")"
+$L"
 bash scripts/spec-cloud.sh -s -X POST /api/v1/projects/agent-bus/tasks/<task-id>/notes \
   -H 'Content-Type: application/json' \
   -d "$(jq -n --arg body "$BODY" '{body:$body,author:"reviewer"}')"   # jq escapes the newlines
+else echo "NOT POSTED:$X $L"; fi
 ```
 
 `<task-id>` = the task's `public_id`/`display_id`/`key`. `model` = exact model id (`claude-opus-4-8`

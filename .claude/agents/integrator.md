@@ -72,12 +72,37 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   A blob id hashes the file's content only, so it does not depend on the merge base, on mtimes, or on
   which worktree the gate read.
   ```
-  cd "$(git rev-parse --show-toplevel)"   # git names are repo-root relative; if this fails, stop
-  B() { for p in "$@"; do if [ -L "$p" ]; then echo "symlink - $p"; elif [ -e "$p" ]; then m=644; [ -x "$p" ] && m=755; echo "$(git hash-object -- "$p") $m $p"; else echo "deleted - $p"; fi; done | LC_ALL=C sort -k3; }
-  mapfile -d '' -t N < <({ git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- "${P[@]}"; git -c core.quotePath=false ls-files -z --others --exclude-standard -- "${P[@]}"; } | LC_ALL=C sort -zu)
+  set -o pipefail
+  for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR; do [ -z "${!v+x}" ] || echo "REFUSE $v is set"; done
+  R=$(git rev-parse --show-toplevel) && [ -n "$R" ] && cd -- "$R" || echo "REFUSE cannot cd to the repo root"
+  B() { local p s id fid m o=(); for p in "$@"; do
+      if [ -L "$p" ]; then o+=("symlink - $p")
+      elif [ -d "$p" ]; then echo "REFUSE directory or submodule: $p"; return 1
+      elif [ -e "$p" ]; then
+        s=$(git --literal-pathspecs ls-files -s -- "$p") || { echo "REFUSE ls-files failed: $p"; return 1; }
+        case "$s" in 160000*) echo "REFUSE submodule: $p"; return 1 ;; esac
+        id=$(git hash-object --no-filters -- "$p") && fid=$(git hash-object -- "$p") || { echo "REFUSE hash-object failed: $p"; return 1; }
+        case "$id" in ''|*[!0-9a-f]*) echo "REFUSE empty or malformed blob id: $p"; return 1 ;; esac
+        [ "$id" = "$fid" ] || { echo "REFUSE a filter changes the committed content: $p"; return 1; }
+        m=644; [ -x "$p" ] && m=755; o+=("$id $m $p")
+      else o+=("deleted - $p"); fi
+    done; [ "${#o[@]}" -eq 0 ] || printf '%s\n' "${o[@]}" | LC_ALL=C sort -k3; }
+  # The final empty record is the success marker: git never prints an empty name, and printf runs only if BOTH listings exit 0.
+  mapfile -d '' -t N < <(git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- "${P[@]}" && git -c core.quotePath=false ls-files -z --others --exclude-standard -- "${P[@]}" && printf '\0')
+  if [ "${#N[@]}" -gt 0 ] && [ -z "${N[-1]}" ]; then unset 'N[-1]'; else echo "REFUSE a git listing failed"; N=(); fi
   C=(); for f in "${N[@]}"; do case "$f" in *$'\n'*) printf 'newline - %q\n' "$f" ;; AGENT_LOG.md|DECISIONS.md|SESSION_REPORT.md|PITFALLS.md|README.md|CONTRACTS.md|AGENT_PROTOCOL.md|PROTOCOL.md|SPEC.md|SPEC/*.md) ;; CONTRACTS-*/*) C+=("$f") ;; CONTRACTS-*.md) ;; *) C+=("$f") ;; esac; done
   B "${C[@]}"
   ```
+  **Any line starting `REFUSE` → REFUSE**, whatever else the block printed. The check fails closed
+  (task `4395f625`): before it did, a failed `git` listing printed nothing, `C` was empty, `B`
+  compared nothing, and the check passed. So every `git` exit status is checked; `GIT_DIR`,
+  `GIT_WORK_TREE` and the other repository-redirecting variables are refused because they point
+  `git` at a different repository or index, whose names and blob ids are not the tree you commit; a
+  directory or submodule (`160000` entry) is refused because its content is not a blob the gate
+  could have hashed; and an empty or malformed id is refused because it is not a measurement.
+  `--no-filters` hashes the bytes the gate read. `B` also hashes with filters and refuses when the
+  two ids differ, because a clean filter or line-ending conversion would make the commit store
+  content that differs from those bytes.
   `P` is the commit pathspec (step 1's carve-out block). `C` is built from the CHANGED FILE NAMES git
   reports, never from the pathspec strings, so a pathspec such as `SPEC/../CLAUDE.md` cannot match an
   exempt name and drop a control-plane file from the check. Before building it: any element of `P`
@@ -94,16 +119,23 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   If your sandbox refuses the helpers, first put them in a script file under your scratchpad and run
   that; do not edit them to get past it. If that is refused too, use the plain fallback below.
 
-  **Plain fallback (any agent, no script file, no function).** Run from the repo root. List the names
+  **Plain fallback (any agent, no script file, no function).** Any `git` command below that exits
+  non-zero → **REFUSE**; an empty listing is a result only when the command exited 0. First, `env`
+  must show none of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_COMMON_DIR` → otherwise **REFUSE**. Run from the repo root: `git rev-parse --show-toplevel`
+  must print a directory and `cd` into it must succeed → otherwise **REFUSE**. List the names
   with `git -c core.quotePath=false diff --name-only --no-renames HEAD -- <paths>` and
   `git -c core.quotePath=false ls-files --others --exclude-standard -- <paths>`; a name printed inside
   double quotes contains a tab, newline, `"` or `\` → **REFUSE** (the integrator) or say so in your
   note (a gate). Drop the exempt names listed below. Then run `ls -ld -- <path 1> <path 2> …` (or
   `stat -c '%A %n' -- …`) and write one line per path: `symlink - <path>` if the first character is
-  `l`; `deleted - <path>` if `ls` reports no such file; otherwise run
+  `l`; a `d` (directory or submodule) → **REFUSE**; `deleted - <path>` if `ls` reports no such file.
+  Run `git --literal-pathspecs ls-files -s -- <remaining paths>`; a line starting `160000`
+  (submodule) → **REFUSE**. Then run `git hash-object --no-filters -- <path 1> <path 2> …` and
   `git hash-object -- <path 1> <path 2> …` on the remaining paths (one id per path, in argument
-  order) and write `<blob id> 755 <path>` if the owner `x` bit is set (`-rwx…`), else
-  `<blob id> 644 <path>`. These are the lines `B` prints.
+  order); a missing or empty id, or a path whose two ids differ (a filter changes the committed
+  content) → **REFUSE**. Write `<blob id> 755 <path>` with the `--no-filters` id if the owner `x` bit
+  is set (`-rwx…`), else `<blob id> 644 <path>`. These are the lines `B` prints.
   Compare `B "${C[@]}"` with the note's lines for those paths, and judge by empty `diff` output. For
   reviewer, and for security unless the carve-out applies, take the SAME note you named above (the
   gate's latest `kind=response`; never fall back to an older one) and:
@@ -143,16 +175,22 @@ means the carve-out applies; (0) non-empty means the checks never ran at all and
 worth nothing.
 
 ```
+set -o pipefail
 P=('<path 1>' '<path 2>')   # ONE QUOTED element per path — unquoted, `dir with space/x.md` splits into three
-S() { git status --porcelain --no-renames -- "${P[@]}" | sed 's/^...//'; }
+S() { git -c core.quotePath=false status --porcelain -z --no-renames -- "${P[@]}" | sed -z 's/^...//' || printf '%s\0' 'REFUSE git status failed'; }
 G='go/ast|go/parser|InsecureSkipVerify|VerifyPeerCertificate'
 for p in "${P[@]}"; do [ -n "$(git status --porcelain --no-renames -- "$p")" ] || echo "UNMATCHED $p"; done   # (0) pathspec really matches
-S | grep -Ev '\.md$|_test\.go$'                                      # (a) not doc/test
-S | grep -Ei 'guard'                                                 # (b) guard by NAME
-S | grep -E '^(CLAUDE|AGENTS|INVARIANTS)\.md$|^\.claude/|^docs/.*\.tsv$|^scripts/.*(check|audit|guard|gate|verify|lint)'   # (c) control plane
-T=$(S | grep -E '_test\.go$')                                        # (d) guard by CONTENT, both sides
-[ -z "$T" ] || { git grep -lE "$G" HEAD -- $T; git grep --cached -lE "$G" -- $T; }
+S | grep -zEv '\.md$|_test\.go$' | tr '\0' '\n'                     # (a) not doc/test
+S | grep -zEi 'guard' | tr '\0' '\n'                                # (b) guard by NAME
+S | grep -zE '^(CLAUDE|AGENTS|INVARIANTS)\.md$|^\.claude/|^docs/.*\.tsv$|^scripts/.*(check|audit|guard|gate|verify|lint)' | tr '\0' '\n'   # (c) control plane
+mapfile -d '' -t T < <(S | grep -zE '_test\.go$')                   # (d) guard by CONTENT, both sides
+[ "${#T[@]}" -eq 0 ] || { git --literal-pathspecs grep -lE "$G" HEAD -- "${T[@]}"; [ $? -le 1 ] || echo "REFUSE git grep failed"; git --literal-pathspecs grep --cached -lE "$G" -- "${T[@]}"; [ $? -le 1 ] || echo "REFUSE git grep failed"; }
 ```
+
+The names are read NUL-separated (`status -z`, `sed -z`, `grep -z`, `mapfile -d ''`): without `-z`
+git C-quotes a name containing a tab, newline, `"` or `\`, so (c)'s `^`-anchored patterns and
+(d)'s `git grep` never see the real name. A `REFUSE` line in any output → **REFUSE**; a failed
+`git status` prints one, which (a) also shows, so the failure cannot read as an empty check.
 
 Use `git status`, not `git diff HEAD --name-only`. For a RENAME the diff prints only the NEW path
 (measured 2026-08-22: `docs/policy.md -> .claude/agents/newreviewer.md` appeared as
@@ -184,8 +222,9 @@ agent may `git add` it before you commit, and then it ships, so classify it now.
 - Report claims the carve-out, checks contradict it → **REFUSE**. A wrong claim about the gate set is
   itself a finding; say so rather than silently running the heavier path.
 - A path these checks cannot classify — a script, `go.mod`, a data fixture — is not mechanically a
-  doc or a test. Default-deny: security is REQUIRED. A path git C-quotes (a space or an unusual
-  character) reaches (a) with its quotes attached and so default-denies for the same reason.
+  doc or a test. Default-deny: security is REQUIRED. With `-z` git does not C-quote names, so a name
+  with an unusual character is classified by its real text, and a name containing a newline is one
+  record whose `^` and `$` are the start and end of the whole name.
 - **(b) and (d) are a FLOOR, not the whole rule — apply the definition, not the two patterns.** The
   definition (`CLAUDE.md` "Agent roster") is "an AST guard, any `*guard*_test.go`, any test whose
   removal disables an invariant check", which is a superset of both. Measured 2026-08-22 over
@@ -206,7 +245,14 @@ agent may `git add` it before you commit, and then it ships, so classify it now.
   factor, which makes the coverage gap look closed when it is not. Do not record an absolute walk
   count anywhere — it rots as worktrees come and go (snapshot, 2026-08-22: the same two counts were
   recorded as 148/61 and measured 114/45 later the same day, while `git ls-files` gave 16/5 both
-  times).
+  times). Read the tracked names NUL-separated, and treat a failed enumeration as no measurement:
+  ```
+  git -c core.quotePath=false grep -z -lE 'go/ast|go/parser' -- '*.go' | tr -cd '\0' | wc -c; echo "rc=${PIPESTATUS[0]}"   # AST walks; rc 0 or 1
+  git -c core.quotePath=false ls-files -z -- '*guard*' | tr -cd '\0' | wc -c; echo "rc=${PIPESTATUS[0]}"                   # guard by name; rc 0
+  ```
+  `git grep` searches exactly the tracked files `git ls-files` lists. Any other `rc` means the
+  enumeration failed and the count is not a measurement. Without `-z` a name with a tab, newline,
+  `"` or `\` comes back C-quoted, so it cannot be opened or matched by its real name.
 - **Check (c) is CONTROL PLANE, and its list will go stale — apply the principle, not the regex.** A
   file that determines WHAT is checked, or that PERFORMS the check, is control plane: `CLAUDE.md`,
   `AGENTS.md`, `INVARIANTS.md`, anything under `.claude/`, `scripts/doc-check.sh`,

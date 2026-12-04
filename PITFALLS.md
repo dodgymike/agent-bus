@@ -280,6 +280,12 @@ does not preserve them through a merge or checkout. Rationale: `DECISIONS.md` 20
 notes bind to blob ids". The block is text the gate chooses, like the identifiers in §4.6, so it
 detects edits made after a verdict; it does not authenticate the gate.
 
+Note (2026-12-04, task 4395f625): the recomputation above originally passed when a git listing command
+failed, because nothing was compared. It now prints a `REFUSE ...` line and refuses on a failed listing, a
+redirecting `GIT_*` variable, a directory or submodule path, an empty id, or content a filter changes
+(`git hash-object --no-filters` against the filtered id). It still measures the worktree before the commit,
+not the stored tree. Rationale: `DECISIONS.md` 2026-12-04, "Blob check fails closed".
+
 ---
 
 ## 5. Documents that read as freshly checked

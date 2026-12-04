@@ -12162,3 +12162,35 @@ are in the task notes. No tier skipped.
   delivered via a 0600 file, piped and file bodies intact, 401 retry carries the new token, no temp file left.
   RED on HEAD (token in argv), PASS with the fix (proof-check overlay).
 - Security tier RUN (opus), not skipped: `scripts/spec-cloud.sh` is product-adjacent tooling that handles a credential.
+## 2026-12-04 — Integrator blob check fails closed (task 4395f625, PROCESS)
+
+- Problem: in the integrator's step-1 blob check and the reviewer/security gate helper, a failed git listing
+  (`diff --name-only`, `ls-files --others`) printed nothing, `C` was empty, `B` compared nothing and the
+  check passed. The HEAD block, run in throwaway repos, passed 10 of 10 injected failures.
+- Change: the block now prints a `REFUSE ...` line, and any such line means REFUSE, when: `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` or `GIT_COMMON_DIR` is set; `git rev-parse
+  --show-toplevel` or the `cd` fails; either name listing exits non-zero (a trailing empty NUL record is
+  printed only after both succeed); `B` meets a directory, a 160000 index entry, a failing
+  `ls-files`/`hash-object`, an empty or non-hex id, or a file whose `git hash-object --no-filters` id differs
+  from its filtered id. The gate posting block posts only when no REFUSE occurred, else prints NOT POSTED.
+  The carve-out (0)-(d) block reads names with `status -z`/`sed -z`/`grep -z` under pipefail, prints `REFUSE
+  git status failed` on a status failure, passes test names to git grep as an array with
+  `--literal-pathspecs`, and treats git grep exit >1 as REFUSE. The guard enumeration example uses `git grep
+  -z -l` / `ls-files -z` and reports the exit code. The plain fallback text has the same refusals.
+- Files: `.claude/agents/integrator.md`, `.claude/agents/reviewer.md`, `.claude/agents/security.md`.
+- Proof (overlay of HEAD, overlay's `proof-check.sh`): HEAD only `proof-check: verdict=FAIL class=wrapper
+  exit=1`; HEAD plus the files `proof-check: verdict=PASS class=wrapper exit=0`. Harness: HEAD "== 1 ok, 10
+  wrong", new block "== 11 ok, 0 wrong" (10 injected failures refused, a normal change still passes).
+- Gates: reviewer PASS (note 2026-12-04T17:22:52Z) and security PASS (note 2026-12-04T17:23:31Z), both opus,
+  both with `reviewed-blobs:` blocks matching the current files. Security RAN (control-plane files), so there
+  is no skip line. Documentation ran as a separate agent.
+- Residuals reported by the gates, not fixed here (candidate follow-ups): (1) the check measures the worktree
+  before the commit, not the stored tree: a pre-commit hook via repo-local `core.hooksPath` running `git add`,
+  a stateful clean filter, a concurrent edit between check and commit, or `core.fileMode=false` could make
+  the committed blob or mode differ from the note; suggested fix is a post-commit `git ls-tree -z HEAD`
+  comparison and/or committing with hooks disabled. (2) A gate whose `P` is empty posts an empty
+  `reviewed-blobs` block (the integrator still refuses on a missing path). (3) A 160000 entry whose worktree
+  path is missing prints `deleted` rather than REFUSE (consistent on both sides). (4) Check (d) searches HEAD
+  and the index only, not untracked or unstaged guard-test content.
+- Doc review: `PITFALLS.md` §4.7 describes the recomputation but is not false; a dated note was appended
+  there. `CONTRACTS-AGENT.md` does not describe the blob helper; unchanged.

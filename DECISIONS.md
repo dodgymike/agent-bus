@@ -14356,3 +14356,27 @@ changed names with `-z` and `core.quotePath=false` because git's default C-quoti
 name into a string that is not a file name, so its content was never compared. A name containing a
 newline cannot be written as one note line and REFUSES. Invariants read: none of 1-11 touched (process
 rules); PITFALLS.md §4.6, §4.7 and §8 read.
+
+## 2026-12-04 — Blob check fails closed (task 4395f625, PROCESS)
+
+Amends "Gate notes bind to blob ids". A git failure in the blob check is a REFUSE, never an empty
+comparison. Before this, a failed name listing printed nothing, `C` was empty, `B` compared nothing and the
+check passed.
+
+Decisions:
+- Any failed git command, a directory path, a 160000 (submodule) index entry, an empty or non-hex id, or
+  content changed by a filter prints a `REFUSE ...` line, and any such line means REFUSE. The name listings
+  end with an empty NUL record printed only after both succeed, so a failure is detectable.
+- `git hash-object --no-filters` is used and compared with the filtered id. A difference means a clean
+  filter or eol conversion would commit different bytes than the gate reviewed, so it REFUSES.
+- The check REFUSES when any of five named variables is set: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`. They can point the check at a different repository than the one
+  that is committed. Not refused: `GIT_CONFIG_PARAMETERS`/`GIT_CONFIG_COUNT`, `core.worktree` and
+  `GIT_ATTR_SOURCE`, which act the same on the check and on the commit. `GIT_CEILING_DIRECTORIES` can only
+  cause a refusal, not a pass.
+- The gate posting block posts only when no REFUSE occurred, else it prints NOT POSTED.
+
+Not covered (follow-ups): the check measures the worktree before the commit, not the stored tree (hooks,
+stateful clean filters, concurrent edits, `core.fileMode=false`); a post-commit `git ls-tree -z HEAD`
+comparison would close it. Invariants read: none of 1-11 touched (process rules); PITFALLS.md §4.7 and §8
+read.
