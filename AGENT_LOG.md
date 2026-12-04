@@ -11986,3 +11986,8 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Change: `AGENT_PROTOCOL.md` (PLUGIN-85 plugin-users section) and `CONTRACTS-CLI.md` (PLUGIN-85 entry-point section) now quote the PLUGIN-107 fixed message instead of the path-bearing wording. `DECISIONS.md` gets a dated correction of the PLUGIN-107 "every mode" wording.
 - Proof: `bash scripts/doc-check.sh section` on both sections plus pinned absence greps; RED before the edit, PASS after.
 - Security tier: SKIPPED (docs-only carve-out). Paths covered: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`. No guard file and no control-plane file among them.
+
+## 2026-12-04 - PLUGIN-116: bus-serve.sh start prints the invite mint under umask 077 (feature-runner)
+
+- Change: `scripts/bus-serve.sh start` prints `( umask 077; <bin> invite mint ... -json > invite.json )` instead of a redirect followed by `chmod 0600`, so invite.json is owner-only from creation. Printed text only. `scripts/bus-serve-start-output_test.sh` pins the umask form and the absence of the chmod line. `CONTRACTS-AGENT.md` "start additionally prints" bullet updated in place. `AGENT_PROTOCOL.md:1111` documents saving a received invite, not the printed step, and is unchanged.
+- Gates: reviewer (sonnet) PASS, security (sonnet) PASS, both in task notes.

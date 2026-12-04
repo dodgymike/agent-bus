@@ -31,6 +31,11 @@ echo "$out" | grep -qF 'enrolling requires an invite' \
   || fail "start output does not say enrolment requires an invite: ${out}"
 echo "$out" | grep -qF 'invite mint -data-dir' \
   || fail "start output does not show how to mint an invite: ${out}"
+echo "$out" | grep -qE '\( umask 077; .* invite mint .* > invite\.json \)' \
+  || fail "start output does not mint invite.json under umask 077: ${out}"
+if echo "$out" | grep -q 'chmod 0600 invite.json'; then
+  fail "start output still creates invite.json before a chmod: ${out}"
+fi
 if echo "$out" | grep -qE 'enrol --bus|--bus-fingerprint'; then
   fail "start output still prints the bare enrol --bus form: ${out}"
 fi

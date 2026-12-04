@@ -439,8 +439,8 @@ cmd_start() {
         echo "agent-bus: enrolling requires an invite. Already have one? agent-busctl enrol --invite-file <path> --name <name>"
         echo "agent-bus: need one? mint takes this bus's data-dir lock, so stop it first:"
         echo "agent-bus:   scripts/bus-serve.sh stop"
-        echo "agent-bus:   ${BIN_FILE} invite mint -data-dir ${DATA_DIR} -bus-address https://${PROBE_ADDR} -ttl 1h -json > invite.json"
-        echo "agent-bus:   chmod 0600 invite.json   # it holds a bearer credential; agent-busctl refuses a wider mode"
+        echo "agent-bus:   ( umask 077; ${BIN_FILE} invite mint -data-dir ${DATA_DIR} -bus-address https://${PROBE_ADDR} -ttl 1h -json > invite.json )"
+        echo "agent-bus:   # the umask makes invite.json owner-only (0600) from creation; it holds a bearer credential and agent-busctl refuses a wider mode"
         echo "agent-bus:   scripts/bus-serve.sh start"
         echo "agent-bus:   agent-busctl enrol --invite-file invite.json --name <name>"
       else

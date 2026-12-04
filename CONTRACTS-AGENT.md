@@ -57,8 +57,8 @@ break with it.
   `agent-busctl enrol --bus … --bus-fingerprint …` line (that form gets a 403). It prints
   `agent-busctl enrol --invite-file <path> --name <name>` for an agent that already has an invite, and for
   one that needs an invite: `scripts/bus-serve.sh stop`, then
-  `agent-bus invite mint -data-dir <dir> -bus-address <url> -ttl 1h -json > invite.json`
-  (minting takes the data dir's exclusive lock, so the bus must be stopped), `chmod 0600 invite.json`,
+  `( umask 077; agent-bus invite mint -data-dir <dir> -bus-address <url> -ttl 1h -json > invite.json )`
+  (minting takes the data dir's exclusive lock, so the bus must be stopped; the umask creates the file owner-only),
   `scripts/bus-serve.sh start`, then `agent-busctl enrol --invite-file invite.json --name <name>`. The
   invite blob carries the certificate fingerprint. Pinned by `scripts/bus-serve-start-output_test.sh`
   (task `1d45301f-2826-4cb4-82b9-9ee3c9f20907`, 2026-12-04).
