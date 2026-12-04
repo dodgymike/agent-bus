@@ -5,19 +5,19 @@
 | Public id | `2ea8c445-1630-40c0-8d4d-1f61a9c48a56` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-11-21T07:48:26.529653+00:00 |
-| Updated | 2026-11-21T07:48:26.529653+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:35:45.311889+00:00 |
+| Completed | 2026-12-04T13:35:45.311889+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -count=1 -run "TestWatchNoIdentity" ./cmd/agent-busctl
+go test -race -count=1 -run "TestWatchNoIdentitySignalForRemainingBudget" ./cmd/agent-busctl .
 ```
 
 ## Description

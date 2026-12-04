@@ -5,19 +5,19 @@
 | Public id | `aad07fc2-b064-458a-9751-4bc195ad9e73` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:56.944408+00:00 |
-| Updated | 2026-12-04T12:43:22.075078+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:35:53.492399+00:00 |
+| Completed | 2026-12-04T13:35:53.492399+00:00 |
 
 ## Proof command
 
 ```sh
-go test -count=1 -run "^TestStoreGuardInertTextAllowed$" ./tests/plugin/
+go test -count=1 -run "^TestStoreGuardInertTextAllowed$" ./tests/plugin/ .
 ```
 
 ## Status note
@@ -46,7 +46,7 @@ proof_cmd is a placeholder: the implementer must replace it with a proof that is
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-105](../PLUGIN-105--13ba248b/task.md) — PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… (todo)
+- [PLUGIN-105](../PLUGIN-105--13ba248b/task.md) — PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… (done)
 
 ---
 

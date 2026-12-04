@@ -46,7 +46,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-105](../PLUGIN-105--13ba248b/task.md) — PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… (todo)
+- [PLUGIN-105](../PLUGIN-105--13ba248b/task.md) — PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… (done)
 
 ---
 

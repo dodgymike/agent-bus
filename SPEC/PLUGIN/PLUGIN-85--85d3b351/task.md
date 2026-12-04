@@ -5,20 +5,24 @@
 | Public id | `85d3b351-814b-4c8c-bb18-9dadb73e52d4` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:54.641406+00:00 |
-| Updated | 2026-12-04T12:17:54.641406+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:35:53.934836+00:00 |
+| Completed | 2026-12-04T13:35:53.934836+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER-replace-with-proof-RED-before-fix && false
+go test -race -count=1 -run "TestPlugin85" ./cmd/agent-busctl .
 ```
+
+## Status note
+
+code complete in worktree agent-a31c368d2aeee488a, in review; not committed
 
 ## Description
 
@@ -34,6 +38,15 @@ proof_cmd is a placeholder: the implementer must replace it with a proof that is
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (todo)
 
 ---
 

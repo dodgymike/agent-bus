@@ -5,19 +5,19 @@
 | Public id | `13ba248b-3a0e-4d3e-a4b0-1cac6fd18b97` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T13:13:44.010024+00:00 |
-| Updated | 2026-12-04T13:13:44.010024+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:35:46.368004+00:00 |
+| Completed | 2026-12-04T13:35:46.368004+00:00 |
 
 ## Proof command
 
 ```sh
-PLACEHOLDER: implementer must replace with a proof that is RED before the fix (no test exists yet)
+go test -count=1 -run "^TestStoreGuardInertTextAllowed$" ./tests/plugin/ .
 ```
 
 ## Description
@@ -41,7 +41,7 @@ The store-guard rule added by PLUGIN-86 (adopt kept user-run) denies a git commi
 
 
 - [PLUGIN-86](../PLUGIN-86--9d2385fd/task.md) — PLUGIN-86: No user-run way to adopt an existing enrolled identity into the plugin's proje… (done)
-- [PLUGIN-88](../PLUGIN-88--aad07fc2/task.md) — PLUGIN-88: store-guard false positives: docs mentioning the pin verb, and printing the id… (in_progress)
+- [PLUGIN-88](../PLUGIN-88--aad07fc2/task.md) — PLUGIN-88: store-guard false positives: docs mentioning the pin verb, and printing the id… (done)
 
 ---
 
