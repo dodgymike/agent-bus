@@ -375,11 +375,26 @@ func testEnvSh(t *testing.T, root, bin string) {
 		}
 	})
 
-	t.Run("CLAUDE_ENV_FILE does not exist", func(t *testing.T) {
+	// Claude Code passes the env file's PATH without creating it: the hook has
+	// to create it (0600) once an identity is confirmed — see "missing env file
+	// is created" below. Without an identity it must still create nothing.
+	t.Run("CLAUDE_ENV_FILE does not exist, no identity", func(t *testing.T) {
 		f := filepath.Join(t.TempDir(), "absent")
 		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
 		if _, err := os.Stat(f); err == nil {
-			t.Errorf("env.sh created %s", f)
+			t.Errorf("env.sh created %s with no identity enrolled", f)
+		}
+	})
+
+	t.Run("CLAUDE_ENV_FILE is a symlink", func(t *testing.T) {
+		d := t.TempDir()
+		target, link := filepath.Join(d, "target"), filepath.Join(d, "link")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+link)))
+		if _, err := os.Lstat(target); err == nil {
+			t.Errorf("env.sh wrote through the symlink to %s", target)
 		}
 	})
 
@@ -421,6 +436,27 @@ func testEnvSh(t *testing.T, root, bin string) {
 		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
 		if again := readFile(t, f); again != got {
 			t.Errorf("second run changed the env file:\n%s", again)
+		}
+	})
+
+	t.Run("missing env file is created", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "sessionstart-hook-0.sh")
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		st, err := os.Lstat(f)
+		if err != nil {
+			t.Fatalf("env.sh did not create the missing env file: %v", err)
+		}
+		if !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
+			t.Errorf("env file mode = %v, want a regular 0600 file", st.Mode())
+		}
+		assertSourced(t, f, storeDir)
+	})
+
+	t.Run("missing env file, parent missing", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "nodir", "env")
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if _, err := os.Stat(filepath.Dir(f)); err == nil {
+			t.Errorf("env.sh created the parent directory %s", filepath.Dir(f))
 		}
 	})
 

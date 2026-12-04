@@ -12,17 +12,30 @@
 # with --project-scope. CLAUDE_PROJECT_DIR is not set in the Bash tool, so
 # --project-scope cannot be used there.
 #
-# It writes nothing when CLAUDE_ENV_FILE is unset or not a regular file, when
-# no project dir is given, when no identity is enrolled, or when the store
-# directory cannot be confirmed. It always exits 0, never writes to stdout
-# (SessionStart stdout becomes model context) and never reads stdin.
+# Claude Code passes the PATH of the env file and does NOT create it first: the
+# hook is expected to create it. So a missing file is created (mode 0600,
+# never through a symlink, never over a file that appeared meanwhile), but only
+# when its parent is an existing directory owned by this user and only once an
+# identity is confirmed. It writes nothing when CLAUDE_ENV_FILE is unset, is a
+# symlink or exists but is not a regular file, when its parent is not a
+# directory owned by this user, when no project dir is given, when no identity
+# is enrolled, or when the store directory cannot be confirmed. It always exits
+# 0, never writes to stdout (SessionStart stdout becomes model context) and
+# never reads stdin.
 set -u
 exec </dev/null >/dev/null 2>&1
 
 envfile=${CLAUDE_ENV_FILE-}
 proj=${1-}
-[ -n "$envfile" ] && [ -f "$envfile" ] || exit 0
+[ -n "$envfile" ] || exit 0
 [ -n "$proj" ] || exit 0
+[ ! -L "$envfile" ] || exit 0
+if [ -e "$envfile" ]; then
+	[ -f "$envfile" ] || exit 0
+else
+	parent=$(dirname -- "$envfile")
+	[ -d "$parent" ] && [ ! -L "$parent" ] && [ -O "$parent" ] || exit 0
+fi
 
 case $0 in
 */*) self=$0 ;;
@@ -54,6 +67,14 @@ AGENT_BUS_IDENTITY=$store "$ctl" whoami --project-scope "$proj" || exit 0
 q=$(printf '%s' "$store" | sed "s/'/'\\\\''/g")
 line1="export AGENT_BUS_IDENTITY='$q'"
 line2="export AGENT_BUS_PERSIST_SESSION=1"
+
+# Create the env file if Claude Code has not (it normally does not). noclobber
+# makes the create fail rather than follow or truncate anything that appeared
+# since the check above.
+if [ ! -e "$envfile" ]; then
+	(umask 077 && set -C && : >"$envfile") || exit 0
+fi
+[ -f "$envfile" ] && [ ! -L "$envfile" ] || exit 0
 
 # SessionStart fires again on resume, clear and compact: do not repeat lines.
 if grep -qxF -- "$line1" "$envfile" && grep -qxF -- "$line2" "$envfile"; then
