@@ -13965,3 +13965,14 @@ fixed: `TestPlugin85WatchSignalOneLineNoPath` now runs both orders.
 
 ## 2026-12-04 PLUGIN-91: build difference is informational, not a version warning
 Decision: the SessionStart status does not call a bus/client build difference a version mismatch. `/v1/info` has no protocol or compatibility field, so there is nothing to compare that would indicate incompatibility. The text is "(different builds; informational unless something fails)". Follow-up if wanted: add a protocol/compat number to `/v1/info` (server change, not done here), then warn only when that differs.
+
+## 2026-12-04 - PLUGIN-87: SessionStart status names the plugin's wake watcher only on the plugin path
+
+The SessionStart `additionalContext` ends with "The plugin starts a wake watcher for this session; do not
+start another." when `--project-scope` was given, and nothing about a watcher otherwise. The plugin's hooks
+always pass `--project-scope`, and its monitor (`plugins/agent-bus/monitors/monitors.json`) runs
+`watch --signal --project-scope .`. A hook run without `--project-scope` was not started by the plugin, so
+the status makes no claim about a watcher. The clause is in `additionalContext` only, not the `systemMessage`,
+which stays limited to unread messages and version skew. Limit: the hook cannot see whether the monitor
+actually started; the clause states what the plugin configures. Option rejected: probing for a running
+watcher (extra bus call or lock check at session start, for a P3 hint).

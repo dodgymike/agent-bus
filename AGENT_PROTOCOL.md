@@ -3159,7 +3159,9 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   clients wrote these to `<store>/inbox-spill/<message_id>.body`; existing files are left in place
   and are never read.
 - **`SessionStart`** reports your agent id, how many messages are unread, and the bus and client
-  versions. It moves nothing and includes no bodies.
+  versions. It moves nothing and includes no bodies. When the hook is run with `--project-scope` (the plugin's
+  hooks always do), it also says the plugin starts a wake watcher for the session and that you must not start
+  another (`PLUGIN-87`); a second `watch --signal` exits `7`. Without `--project-scope` it says nothing about a watcher.
 - **Two sessions on one identity.** Two Claude Code sessions in one project share one identity,
   cursor and seen list. Their `UserPromptSubmit` hooks take a lock in the credential store
   (`inbox-deliver.lock`) for the read, the output, the cursor save and the seen-list save, so each

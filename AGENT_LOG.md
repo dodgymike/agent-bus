@@ -11828,3 +11828,11 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Test: `TestPlugin91VersionSkewNoteIsInformational` (cmd/agent-busctl/versionskew_plugin91_test.go). The stub bus answers unauthenticated routes with 401, so the hook's /v1/info path is not reachable in a unit test; the test pins the note text.
 - Invariants read: 7 (CLI surface), 3 (/v1/info is on the unauthenticated allow-list; no field added).
 - Gates: reviewer and security run on the diff; verdicts are in the Spec Server notes.
+
+## 2026-12-04 - PLUGIN-87: wake-watcher clause in the SessionStart status (feature-runner)
+
+- `cmd/agent-busctl/inbox.go`: new `(*inboxHook).wakeWatcherClause`, appended to the SessionStart
+  `additionalContext` when `--project-scope` is set. Test: `cmd/agent-busctl/wakewatcher_plugin87_test.go`.
+- Docs: `AGENT_PROTOCOL.md` (SessionStart bullet), `CONTRACTS-CLI.md` (SessionStart row), `DECISIONS.md`.
+- Invariants read: 7 (CLI surface), 3 (store selection / hook text on the trust boundary).
+- Gates: see the final report; reviewer and security rows are posted as spec notes.

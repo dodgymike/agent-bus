@@ -1488,7 +1488,7 @@ func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
 			sys += "; bus version " + bv + ", client version " + cv + " " + versionSkewNote
 		}
 	}
-	if err := h.emit(text.String(), sys); err != nil {
+	if err := h.emit(text.String()+h.wakeWatcherClause(), sys); err != nil {
 		hookNote(h.env, "%v", err)
 	}
 }
@@ -1497,6 +1497,20 @@ func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
 // carries no protocol or compatibility number, so a build difference (often
 // docs-only) cannot be classified; it is informational unless something fails.
 const versionSkewNote = "(different builds; informational unless something fails)"
+
+// wakeWatcherClause tells the model that the plugin already runs the wake
+// watcher (PLUGIN-87), so it does not start a second `watch --signal`, which
+// exits 7 (one long poll per identity). The plugin's monitor
+// (plugins/agent-bus/monitors/monitors.json) runs `watch --signal
+// --project-scope .`, and the plugin's hooks always pass --project-scope, so
+// the clause is written only when --project-scope was given. Without it the
+// hook was not started by the plugin and nothing is known about a watcher.
+func (h *inboxHook) wakeWatcherClause() string {
+	if !h.env.g.projectScope.set {
+		return ""
+	}
+	return " The plugin starts a wake watcher for this session; do not start another."
+}
 
 func hookUnreadCount(n int, more bool) string {
 	switch {
