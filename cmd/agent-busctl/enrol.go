@@ -16,7 +16,6 @@ func enrolCommand() command {
 
 USAGE
   agent-busctl enrol --invite-file <path> --name <name> [flags]
-  agent-busctl enrol --bus <url> --name <name> [flags]
 
 WHAT IT DOES
   Generates TWO Ed25519 key pairs locally, sends ONLY their public halves,
@@ -100,7 +99,7 @@ THE BUS'S CERTIFICATE — IT COMES FROM THE INVITE
   steps, in this order:
 
       agent-busctl logout <agent-id>
-      agent-busctl enrol --bus <url> --bus-fingerprint <new> --name <name>
+      agent-busctl enrol --invite-file <new-invite> --name <name>
 
   Enrolling without the logout first is REFUSED: the stored identity still
   pins the old certificate, and a flag that silently overrode it would turn a

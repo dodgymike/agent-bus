@@ -14026,3 +14026,10 @@ invites, with a bus restart between their requests. Reviewer judged it acceptabl
 still holds the material in memory and promotes it.
 
 Rejected: a server-side machine-readable code for this 409. Outside this task; follow-up.
+
+## 2026-12-04 — PLUGIN-97: keep the non-invite resume line in `whoami`
+`cmd/agent-busctl/whoami.go` prints `enrol --bus <url> --name <name> --idempotency-key <key>` for a
+pending enrolment that has no invite id. The client still supports a non-invite enrolment
+(`client/enrol.go`) and the key resumes it, so the line is valid against a bus that does not require
+invites. The shipped bus requires them (invariant 3, `enrolmentInviteRequired = true`), so such a
+pending record normally cannot exist there. Left unchanged; not widened into this task.

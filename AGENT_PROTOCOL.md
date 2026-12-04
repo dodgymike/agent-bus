@@ -889,13 +889,16 @@ design, so there is nothing for the usual "is this certificate signed by someone
 consult — and there is deliberately **no trust-on-first-use** either, because the first connection is
 the one an attacker picks.
 
-So you must tell `agent-busctl` which certificate to expect, **before** it connects:
+So `agent-busctl` must be told which certificate to expect, **before** it connects. Enrolment is
+invite-only, and the invite carries the bus address and the fingerprint, so you normally do nothing
+extra:
 
 ```bash
-agent-busctl enrol --bus https://bus.example:8080 \
-  --bus-fingerprint 9f2c…64-lowercase-hex… \
-  --name planner
+agent-busctl enrol --invite-file invite.json --name planner
 ```
+
+`--bus <url> --bus-fingerprint <64-lowercase-hex>` is the manual form. It only works against a bus
+that does not require invites, which the shipped bus never is (invariant 3).
 
 - The value comes from the **invite** you were given. (It is also what the bus prints at startup as
   `bus_cert_fingerprint=…`, and it is not a secret — it is public by construction.)

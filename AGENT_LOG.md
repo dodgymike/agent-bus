@@ -11882,3 +11882,9 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Reviewer: self-checked only (test-only change, one new file).
 - Security: SKIPPED under the docs/tests carve-out. Paths covered: `tests/plugin/skill_trust_pinned_pointer_test.go`, `AGENT_LOG.md`. Not a guard file (no go/ast, no TLS verification, removal disables no invariant check) and no control-plane file touched.
 - PLUGIN-98 correction: the "Reviewer: self-checked only" line above is superseded. The reviewer agent (sonnet) ran independently and returned PASS (kind=response posted on the task). `go vet ./tests/plugin` clean.
+## 2026-12-04 — PLUGIN-97 (feature-runner)
+- Task: enrol help/usage text still showed bare `enrol --bus`; PLUGIN-79 remedy test covered 4 of 9 changed strings.
+- Changed: `cmd/agent-busctl/enrol.go` (usage line removed; re-pin example uses `--invite-file`), `client/enrolremedy_test.go` (named table of 10 remedies + source scan), `cmd/agent-busctl/enrolhelp_plugin97_test.go` (new), `AGENT_PROTOCOL.md` ("The bus's certificate is pinned" example now `--invite-file`), `DECISIONS.md`.
+- `CONTRACTS-CLI.md` (negative statement about `enrol --bus`) left unchanged. `CONTRACTS-AGENT.md:56` describes what `scripts/bus-serve.sh start` prints; the script itself still prints the bare form and is out of scope (follow-up).
+- Proof RED (HEAD + tests): `proof-check: verdict=FAIL class=test exit=1 tests_run=15 top_level=3 skipped=0 failed=2 empty_pkgs=0`; PASS with change: `verdict=PASS ... tests_run=15 failed=0`.
+- Gates: reviewer COMPLETED PASS; security COMPLETED PASS (sonnet); documentation: AGENT_PROTOCOL.md edit, reviewer re-check of doc hunks.
