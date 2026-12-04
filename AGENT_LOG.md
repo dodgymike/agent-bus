@@ -12115,3 +12115,40 @@ are in the task notes. No tier skipped.
 - Docs: short sections appended to `CONTRACTS-CLI.md` and `AGENT_PROTOCOL.md` closing the stale-comment follow-up.
 - Shared files: `AGENT_LOG.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md` hold all three tasks' appends; they go in
   the first of the three commits.
+## 2026-12-04 - Blob-binding round-2 LOWs (task 12ea6352, PROCESS, feature-runner)
+- Correction to the 2f0669d2 entry above: its last line, "Both gates re-run on the new content.", was written
+  before either gate had re-run. The round-2 notes (reviewer 16:48:56, security 16:49:50) were posted after that
+  line was written. The line is left as written; this entry records the correction.
+- Change (`.claude/agents/integrator.md` step 1, `.claude/agents/reviewer.md`, `.claude/agents/security.md`):
+  (1) the exemption is `SPEC.md|SPEC/*.md`, so a non-.md file under `SPEC/` (for example `SPEC/x.go`) is bound;
+  (2) names are listed with `git -c core.quotePath=false ... -z` and read with `mapfile -d ''`, so a non-ASCII,
+  tab or quote name is compared by content instead of printing `deleted - "<quoted>"`; a name with a newline
+  prints `newline -` and REFUSES; (3) a plain fallback (`ls -ld` or `stat`, then `git hash-object`) for an agent
+  that cannot run a function or write a script file; (4) the helper starts with
+  `cd "$(git rev-parse --show-toplevel)"`. Gates' helper got the same `cd`, raw-name rule and fallback.
+- Test: helper extracted from integrator.md and run in a throwaway repo (root and a subdirectory) with
+  `SPEC/evil.go`, a `café.go`, a name with a tab, a name with a newline, an exempt `SPEC/EP/t1/task.md` and
+  `AGENT_LOG.md`, and `sub/README.md`. All bound files printed their blob line, no `deleted` line, exempt files
+  absent, newline name printed `newline -`. The 7885840 helper on the same repo printed `deleted - "caf\303\251.go"`
+  and omitted `SPEC/evil.go`.
+- Security NOT skipped (control plane). Documentation tier SKIPPED as a separate agent: no CONTRACTS-*.md or
+  AGENT_PROTOCOL.md surface; paths covered: `.claude/agents/integrator.md`, `.claude/agents/reviewer.md`,
+  `.claude/agents/security.md`.
+## 2026-12-04 - Name spec-cloud.sh in every notes read (task 20313560, PROCESS, feature-runner)
+- Change: the notes-read instructions in `.claude/agents/integrator.md` (step 1, "Name the note"),
+  `.claude/agents/feature-runner.md` (final report item 0) and `.claude/agents/spec-keeper.md` (Rules, notes)
+  now give `bash scripts/spec-cloud.sh -s /api/v1/projects/agent-bus/tasks/<id>/notes` and say never a
+  hand-built `curl` and never `-v`. The epic-notes and `?scope=` feed reads in spec-keeper.md sit in the same
+  paragraph and are covered by the new sentence there; no other notes read is described in `.claude/`,
+  `CLAUDE.md` or `AGENTS.md`.
+- Shares `.claude/agents/integrator.md` with task 12ea6352 (different lines). A pathspec commit takes the whole
+  file, so integrator.md ships with whichever of the two commits includes it.
+- Security NOT skipped (control plane). Documentation tier SKIPPED as a separate agent: no CONTRACTS-*.md or
+  AGENT_PROTOCOL.md surface; paths covered: `.claude/agents/integrator.md`, `.claude/agents/feature-runner.md`,
+  `.claude/agents/spec-keeper.md`.
+- Gates (both tasks): reviewer and security PASS on each, opus, notes posted by the gates. Non-blocking LOWs
+  raised, not fixed here (reported as follow-ups): the fallback text does not say to sort lines by path as `B`
+  does (a gate using it gets a false REFUSE); the helper fails open when `git rev-parse`/`diff`/`ls-files` errors
+  (empty `C`); a submodule or directory path hashes to an empty id on both sides; `git hash-object` applies
+  clean filters (`--no-filters`); two other integrator.md name listings lack `-z`; task (not notes) reads in
+  implementer.md, test-engineer.md, reviewer.md, spec-keeper.md, CLAUDE.md, AGENTS.md give a bare GET path.

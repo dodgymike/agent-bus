@@ -119,7 +119,9 @@ lets several agents document in parallel.
    If a gate returned CHANGES-REQUESTED and you fixed the findings, say so and say whether it
    re-verified.
    **Quote each gate's own note, read back from the server.** Before reporting, run
-   `GET /api/v1/projects/agent-bus/tasks/<task-id>/notes` and, for each COMPLETED gate, quote its
+   `bash scripts/spec-cloud.sh -s /api/v1/projects/agent-bus/tasks/<task-id>/notes` (a GET; always
+   through this wrapper, never a hand-built `curl` and never `-v`, which prints the bearer token)
+   and, for each COMPLETED gate, quote its
    latest `kind=response` note: `author_label`, `kind`, `created_at`, and the body's first words
    (e.g. `reviewer · kind=response · 2026-12-04T15:49:43Z · "kind=response; reviewer: PASS. Scope is…"`). Notes carry
    no id and every note has the same server-side `author`, so `author_label` and the body are the

@@ -14346,3 +14346,13 @@ path was bound at all, so this is not a loosening; binding them would need a gat
 documentation step. Task 20313560 (name `scripts/spec-cloud.sh` in every notes read) was not combined: it edits the
 notes-read lines, which this change does not touch. Invariants read: none of 1-11 is touched (process
 rules only); CLAUDE.md "Agent roster" and PITFALLS.md §4.6 and §8 read.
+
+## 2026-12-04 — Blob-binding exemption narrowed to SPEC .md files; NUL-separated names (task 12ea6352, PROCESS)
+
+Amends "Gate notes bind to blob ids" above. The `SPEC/**` exemption is now `SPEC.md` and `.md` files
+under `SPEC/` only. The mirror generator writes only `.md` files there, so any other file under `SPEC/`
+was never written by the documentation step and is bound like every other path. The integrator lists
+changed names with `-z` and `core.quotePath=false` because git's default C-quoting turned a non-ASCII
+name into a string that is not a file name, so its content was never compared. A name containing a
+newline cannot be written as one note line and REFUSES. Invariants read: none of 1-11 touched (process
+rules); PITFALLS.md §4.6, §4.7 and §8 read.

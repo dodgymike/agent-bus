@@ -52,7 +52,9 @@ Set a base var for brevity: `B=/api/v1`.
   PASS/FAIL/CHANGES + key points), `kind=model` (every agent — auditable cost signal:
   `model=<exact-id>; tokens_in=<N>; tokens_out=<N>; tokens_total=<N>`). Example:
   `bash scripts/spec-cloud.sh -s -X POST $B/projects/agent-bus/tasks/<id>/notes -d '{"body":"kind=report; <text>","author":"<slug>"}'`.
-  `GET .../tasks/<id>/notes` lists them (oldest-first, append-only). Epic-level notes exist too
+  `bash scripts/spec-cloud.sh -s $B/projects/agent-bus/tasks/<id>/notes` (a GET) lists them
+  (oldest-first, append-only); every notes read, like every write, goes through `scripts/spec-cloud.sh`,
+  never a hand-built `curl` and never `-v`, which prints the bearer token. Epic-level notes exist too
   (`POST|GET .../epics/<key>/notes`) for epic-scope journaling; the merged feed
   `GET .../notes?scope=task|epic|all&epic=<key>` lists both. Do NOT
   flip a task to `done` until each agent has posted at minimum `kind=report` + `kind=model`

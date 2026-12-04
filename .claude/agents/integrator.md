@@ -42,7 +42,9 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
 - No report at all for these paths → **REFUSE**. Work appearing in the tree and passing tests is not
   a signal it is finished; it may be mid-edit.
 - **Name the note each gate verdict rests on.** Read the task's notes yourself
-  (`GET /api/v1/projects/agent-bus/tasks/<task-id>/notes`) and, for reviewer and for security unless
+  (`bash scripts/spec-cloud.sh -s /api/v1/projects/agent-bus/tasks/<task-id>/notes`, a GET; always
+  through this wrapper, which adds the bearer token, never a hand-built `curl` and never `-v`, which
+  prints the token) and, for reviewer and for security unless
   the carve-out applies, quote in your output the specific note you rely on: `author_label`, `kind`,
   `created_at`, first words. It must be that gate's LATEST `kind=response` note, its `author_label`
   must be the gate's slug (`reviewer`, `security`), and its verdict must match the report (a
@@ -70,17 +72,38 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   A blob id hashes the file's content only, so it does not depend on the merge base, on mtimes, or on
   which worktree the gate read.
   ```
+  cd "$(git rev-parse --show-toplevel)"   # git names are repo-root relative; if this fails, stop
   B() { for p in "$@"; do if [ -L "$p" ]; then echo "symlink - $p"; elif [ -e "$p" ]; then m=644; [ -x "$p" ] && m=755; echo "$(git hash-object -- "$p") $m $p"; else echo "deleted - $p"; fi; done | LC_ALL=C sort -k3; }
-  mapfile -t N < <({ git diff --name-only --no-renames HEAD -- "${P[@]}"; git ls-files --others --exclude-standard -- "${P[@]}"; } | LC_ALL=C sort -u)
-  C=(); for f in "${N[@]}"; do case "$f" in AGENT_LOG.md|DECISIONS.md|SESSION_REPORT.md|PITFALLS.md|README.md|CONTRACTS.md|AGENT_PROTOCOL.md|PROTOCOL.md|SPEC.md|SPEC/*) ;; CONTRACTS-*/*) C+=("$f") ;; CONTRACTS-*.md) ;; *) C+=("$f") ;; esac; done
+  mapfile -d '' -t N < <({ git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- "${P[@]}"; git -c core.quotePath=false ls-files -z --others --exclude-standard -- "${P[@]}"; } | LC_ALL=C sort -zu)
+  C=(); for f in "${N[@]}"; do case "$f" in *$'\n'*) printf 'newline - %q\n' "$f" ;; AGENT_LOG.md|DECISIONS.md|SESSION_REPORT.md|PITFALLS.md|README.md|CONTRACTS.md|AGENT_PROTOCOL.md|PROTOCOL.md|SPEC.md|SPEC/*.md) ;; CONTRACTS-*/*) C+=("$f") ;; CONTRACTS-*.md) ;; *) C+=("$f") ;; esac; done
   B "${C[@]}"
   ```
   `P` is the commit pathspec (step 1's carve-out block). `C` is built from the CHANGED FILE NAMES git
   reports, never from the pathspec strings, so a pathspec such as `SPEC/../CLAUDE.md` cannot match an
   exempt name and drop a control-plane file from the check. Before building it: any element of `P`
   that contains `..`, starts with `:` (pathspec magic) or contains `*`, `?` or `[` → **REFUSE**; name
-  each committed path literally. If your sandbox refuses the one-line helpers, put them in a script
-  file under your scratchpad and run that; do not edit them to get past it.
+  each committed path literally. The `cd` comes first because `B` reads paths relative to the
+  current directory and git reports them relative to the repo root; from a subdirectory every line
+  would read `deleted`. The names are read NUL-separated (`-z`, `mapfile -d ''`) with
+  `core.quotePath=false`, because without them git prints a name containing a non-ASCII byte, tab,
+  newline, `"` or `\` in C-quoted form (`"\303\251.go"`), `B` finds no such file and prints `deleted`,
+  and the content is never compared. Any `newline -` line in the output → **REFUSE**: a note line
+  cannot name that file; the runner must rename it. A note line whose path starts with `"` is git's
+  quoted form, not the file name → the gate did not list the file → **REFUSE** and ask it to post the
+  raw name.
+  If your sandbox refuses the helpers, first put them in a script file under your scratchpad and run
+  that; do not edit them to get past it. If that is refused too, use the plain fallback below.
+
+  **Plain fallback (any agent, no script file, no function).** Run from the repo root. List the names
+  with `git -c core.quotePath=false diff --name-only --no-renames HEAD -- <paths>` and
+  `git -c core.quotePath=false ls-files --others --exclude-standard -- <paths>`; a name printed inside
+  double quotes contains a tab, newline, `"` or `\` → **REFUSE** (the integrator) or say so in your
+  note (a gate). Drop the exempt names listed below. Then run `ls -ld -- <path 1> <path 2> …` (or
+  `stat -c '%A %n' -- …`) and write one line per path: `symlink - <path>` if the first character is
+  `l`; `deleted - <path>` if `ls` reports no such file; otherwise run
+  `git hash-object -- <path 1> <path 2> …` on the remaining paths (one id per path, in argument
+  order) and write `<blob id> 755 <path>` if the owner `x` bit is set (`-rwx…`), else
+  `<blob id> 644 <path>`. These are the lines `B` prints.
   Compare `B "${C[@]}"` with the note's lines for those paths, and judge by empty `diff` output. For
   reviewer, and for security unless the carve-out applies, take the SAME note you named above (the
   gate's latest `kind=response`; never fall back to an older one) and:
@@ -95,8 +118,10 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   Exempt from `C`, because the documentation step writes them after the gates by design: exactly
   these names AT THE REPO ROOT, as the `case` above matches them — `AGENT_LOG.md`, `DECISIONS.md`,
   `SESSION_REPORT.md`, `PITFALLS.md`, `README.md`, `CONTRACTS.md`, `CONTRACTS-<name>.md` (no `/` in
-  the name), `AGENT_PROTOCOL.md`, `PROTOCOL.md`, `SPEC.md`, and files under `SPEC/`. A file of the same
-  name in a subdirectory (for example `.claude/README.md`) is bound. Every other path is bound,
+  the name), `AGENT_PROTOCOL.md`, `PROTOCOL.md`, `SPEC.md`, and `.md` files under `SPEC/`
+  (`SPEC/*.md`, at any depth). A file of the same name in a subdirectory (for example
+  `.claude/README.md`) is bound, and so is every non-`.md` file under `SPEC/` (for example
+  `SPEC/x.go`): the mirror generator writes only `.md` files there. Every other path is bound,
   including every control-plane, guard, test and `.go` file. Do not extend this list on your own
   judgement. An exempt file is never reviewed after the gates; that includes `DECISIONS.md` and the
   `CONTRACTS-*.md`/`PROTOCOL.md` files some tests read (`DECISIONS.md` 2026-12-04 states this). Do not

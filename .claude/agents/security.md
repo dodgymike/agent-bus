@@ -65,10 +65,22 @@ same for every agent, so these are the only way it can tell your note from anoth
 reviewed, computed by you in the tree you reviewed, never copied from the runner's brief. Run it
 when you start and again just before you post; if a line changed, review that path again first. The integrator recomputes the same
 lines in the tree it commits and REFUSES on any difference, so an edit after your verdict needs a new
-note (`PITFALLS.md` §4.7). If your sandbox refuses the one-line helper, put it in a script file under
-your scratchpad and run that.
+note (`PITFALLS.md` §4.7). Run it from the repo root (the `cd` line): git names are repo-root
+relative, and from a subdirectory every line reads `deleted`. Write each path as its raw file name.
+If you take names from git, use `-c core.quotePath=false` and `-z` as in the comment below: without
+them git prints a name with a non-ASCII byte, tab, newline, `"` or `\` in quoted form
+(`"\303\251.go"`), `B` prints `deleted` for it, and the integrator REFUSES your note.
+If your sandbox refuses the helper, put it in a script file under your scratchpad and run that. If
+you have no Write tool or that is refused too, use the plain fallback: from the repo root run
+`ls -ld -- <path 1> <path 2> …` (or `stat -c '%A %n' -- …`) and write `symlink - <path>` when the
+first character is `l`, `deleted - <path>` when `ls` reports no such file; then run
+`git hash-object -- <path 1> <path 2> …` on the remaining paths (one id per path, in argument
+order) and write `<blob id> 755 <path>` when the owner `x` bit is set (`-rwx…`), else
+`<blob id> 644 <path>`. Those are the lines `B` prints; the integrator states the same fallback.
 ```
-P=('<path 1>' '<path 2>')   # every path in the change you reviewed
+cd "$(git rev-parse --show-toplevel)"
+P=('<path 1>' '<path 2>')   # every path in the change you reviewed, raw names
+# from git instead: mapfile -d '' -t P < <(git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- <paths>; git -c core.quotePath=false ls-files -z --others --exclude-standard -- <paths>)
 B() { for p in "$@"; do if [ -L "$p" ]; then echo "symlink - $p"; elif [ -e "$p" ]; then m=644; [ -x "$p" ] && m=755; echo "$(git hash-object -- "$p") $m $p"; else echo "deleted - $p"; fi; done | LC_ALL=C sort -k3; }
 BODY="kind=response; security: PASS. <key points>
 reviewed-blobs:
