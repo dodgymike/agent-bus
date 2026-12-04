@@ -11963,3 +11963,7 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Changes: `scripts/bus-serve-start-output_test.sh` (new; runs `start` against a throwaway run dir and port, asserts the invite form, and that `enrol --bus` / `--bus-fingerprint` are absent); `CONTRACTS-AGENT.md` (the "On success, start additionally prints" bullet); `scripts/bus-serve.sh` header comment only (no behaviour change).
 - RED/GREEN: the test run against `git show ad03e13^:scripts/bus-serve.sh` FAILs ("no invite-form enrol line"); against HEAD PASSes.
 - Flags checked via --help on a local build: `agent-bus invite mint -data-dir -bus-address -ttl -json`, `agent-busctl enrol --invite-file --name`. `agent-busctl operator` does not exist in this build.
+## 2026-12-04 PLUGIN-114: non-ENOENT stat errors in client trust code
+- Changed `client/keyring.go` (readPinFile), `client/quarantine.go` (undoLocked); new `client/trust_store_nonenoent_test.go`. Audit result in DECISIONS.md.
+- Proof RED before fix (3 failed) and PASS after (3 ran, 0 skipped). `go test -race ./client` ok; `TestBusctlNeverPrompts$` ok; vet and gofmt clean.
+- Documentation tier: SKIPPED. No CONTRACTS-*.md or AGENT_PROTOCOL.md surface changed. Paths covered: `client/keyring.go`, `client/quarantine.go`, `client/trust_store_nonenoent_test.go`.

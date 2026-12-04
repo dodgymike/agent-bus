@@ -1263,8 +1263,14 @@ func (q *QuarantineStore) undoLocked(msgs []Message) {
 		if err != nil {
 			continue
 		}
-		if _, lerr := os.Lstat(held); lerr == nil {
-			q.warn("", "could not return held message %s from %s to the quarantine: %s exists; it is not delivered again", m.MessageID, m.From, held)
+		// Only a genuinely absent path is safe to rename onto: rename replaces an
+		// existing file, and any other Lstat error means we cannot tell.
+		if _, lerr := os.Lstat(held); !errors.Is(lerr, fs.ErrNotExist) {
+			if lerr == nil {
+				q.warn("", "could not return held message %s from %s to the quarantine: %s exists; it is not delivered again", m.MessageID, m.From, held)
+			} else {
+				q.warn("", "could not return held message %s from %s to the quarantine: %s cannot be inspected (%v); it is not delivered again", m.MessageID, m.From, held, lerr)
+			}
 			continue
 		}
 		if rerr := os.Rename(mark, held); rerr != nil {

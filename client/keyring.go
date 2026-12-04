@@ -711,11 +711,13 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 // readPinFile reads a pin file the way Remove reports it: follow a symlink,
 // regular file only, at most maxTrustedKeyFileBytes. pub is the standard
 // base64 of the key, or "" when the file holds no valid key. exists is false
-// only when nothing is at path.
+// only when the path is genuinely absent (fs.ErrNotExist); any other Lstat
+// error (EACCES, ENOTDIR, EIO) reports exists=true with no key, a damaged pin,
+// so PinIfAbsent refuses rather than pinning over a path it could not inspect.
 func readPinFile(path string) (pub string, exists bool) {
 	raw, err := readTrustedKeyFile(path)
 	if err != nil {
-		if _, lerr := os.Lstat(path); lerr != nil {
+		if _, lerr := os.Lstat(path); errors.Is(lerr, fs.ErrNotExist) {
 			return "", false
 		}
 		return "", true // dangling symlink, not a regular file, oversized or unreadable: a damaged pin

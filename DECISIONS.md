@@ -14123,3 +14123,17 @@ The PLUGIN-92 security review left four LOW findings on `plugins/agent-bus/hooks
   `$(pwd -P)` dropped trailing newlines, so a directory named `N<newline>` was checked as `N`; a
   `dname` helper and the `&& echo x` / `${r%??}` pattern now keep the exact name. Each has a test that
   failed before the fix.
+
+## 2026-12-04: Audit of non-ENOENT stat/open errors in the client trust code (PLUGIN-114)
+
+Follow-up to PLUGIN-111. Rule: only `fs.ErrNotExist` means "absent"; any other Lstat, Stat or open error fails toward key change or refusal for pins and tombstones, toward "do not wake" for the wake allowlist, and toward "stay quarantined" for releases.
+
+Changed:
+- `readPinFile` (`client/keyring.go`) returned exists=false on any Lstat error. `heldPin` therefore did not see a pin it could not inspect. It now returns exists=true (a damaged pin) unless the error is ErrNotExist, so PinIfAbsent returns PinRefused/ErrPinConflict. Side effect: `Remove` on an uninspectable pin path may write an "unknown" tombstone before its rename fails; the pin is still present and a retry overwrites the tombstone with the real fingerprint.
+- `undoLocked` (`client/quarantine.go`) renamed a released marker back over the held name when Lstat(held) failed for any reason, and rename replaces an existing file. It now leaves the marker in place (logged, not delivered again) unless the held path is genuinely absent.
+
+Already safe, no change:
+- `DirKeyRing.MessagingKey` / `readTrustedKeyFile`: only ErrNotExist becomes ErrNoTrustedKey; every other error is a distinct error. Callers (verify.go, senderpolicy `Decide`, `addAllowedSender`, `FetchKeyBundle`, `releaseCollect`) treat it as refusal / pin unreadable / keep held.
+- `List`, `Tombstones`, `CaseVariants`, `Remove` (`os.Stat(r.dir)`): non-ENOENT errors are returned as errors. A path that makes Stat fail non-ENOENT also fails the later rename or lock.
+- `readSenderPolicy` and `readWakeBudget`: only ErrNotExist is the empty/default state; other errors are returned and every caller (inbox hook, watch, wake-read, `--message`) does not wake on error. A corrupt budget file is treated as spent.
+- Quarantine `checkDir`, Put's Lstat, `releaseSweepStale`, `listSender` Lstat (an entry that cannot be stat-ed is skipped and stays held), `readEntry`: none delete or deliver on a non-ENOENT error.
