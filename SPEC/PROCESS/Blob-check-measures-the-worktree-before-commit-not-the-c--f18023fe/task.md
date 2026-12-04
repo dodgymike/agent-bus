@@ -5,14 +5,14 @@
 | Public id | `f18023fe-424d-495f-b1b3-36cb8777bc7a` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T17:34:17.611634+00:00 |
-| Updated | 2026-12-04T17:48:07.014150+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T18:01:13.635657+00:00 |
+| Completed | 2026-12-04T18:01:13.635657+00:00 |
 
 ## Proof command
 
@@ -36,6 +36,15 @@ A repo-local core.hooksPath pre-commit hook that runs git add, a stateful clean 
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [587826e4-2301-4e11-b2ff-3225119ed96d](../Gates-running-in-worktree-isolation-cannot-post-notes-wh--587826e4/task.md) — Gates running in worktree isolation cannot post notes whose body contains the word git (todo)
 
 ---
 
