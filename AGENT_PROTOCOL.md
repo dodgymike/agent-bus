@@ -4592,3 +4592,10 @@ and the remedies are unchanged.
 - A program embedding `client/` can test `e.Code == client.ErrorCodeClientCertificateBound` on the
   `*client.Error`. Against an older bus `Code` is empty for this refusal.
 - A running bus sends the code only after it is rebuilt and restarted.
+
+### 2026-12-04 Store-open errors and warnings have no path (task a484af39)
+
+When the credential store cannot be created, read or tightened, the error no longer includes the store
+directory, and the "was mode ... tightened to ..." warnings no longer include it either. The text is the same
+in human, `--json` and hook output. Exit code 3 is unchanged. To find the directory, check `--identity`, then
+the identity-directory variable, then the default store; once the store opens, `agent-busctl whoami` prints it.

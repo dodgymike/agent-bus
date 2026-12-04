@@ -11967,3 +11967,17 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Changed `client/keyring.go` (readPinFile), `client/quarantine.go` (undoLocked); new `client/trust_store_nonenoent_test.go`. Audit result in DECISIONS.md.
 - Proof RED before fix (3 failed) and PASS after (3 ran, 0 skipped). `go test -race ./client` ok; `TestBusctlNeverPrompts$` ok; vet and gofmt clean.
 - Documentation tier: SKIPPED. No CONTRACTS-*.md or AGENT_PROTOCOL.md surface changed. Paths covered: `client/keyring.go`, `client/quarantine.go`, `client/trust_store_nonenoent_test.go`.
+## 2026-12-04 - Store-open errors and warnings are path-free (task a484af39-c267-43e1-b481-9587fd7c28d6, feature-runner)
+- `client/store.go`: `OpenStore` create, stat, not-a-directory and chmod errors, their remedies, and the two
+  tightening warnings no longer contain the store directory or a path under it. New const `storeDirWhere`
+  words the chmod remedies. Exit 3, kind `config`, op `store` and wrapped causes unchanged.
+- Tests: `client/store_open_pathfree_test.go` (`TestStoreOpen*`, 4 tests). The chmod-refusal tests probe with
+  a same-mode chmod and skip when it succeeds (security LOW finding, CAP_FOWNER), and skip as root.
+- Proof: `go test -race -count=1 -run "^TestStoreOpen" ./client` in a clean overlay of 4d0e8cc: RED (test only)
+  verdict=FAIL tests_run=4 failed=4; PASS (test + fix) verdict=PASS tests_run=4 skipped=0 failed=0.
+- `go test -race ./client` on working-tree @ 4d0e8cc: all pass except TestInboxKeyCheckBudgetSharedAcrossPages,
+  a deadline timing test, under high load; it passes 3/3 alone in the worktree and 3/3 at HEAD.
+- Docs: dated sections in `DECISIONS.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`.
+- Gates: reviewer (opus) PASS. Security (opus) PASS with one LOW in the tests (CAP_FOWNER), fixed, re-verified
+  RESOLVED. Invariants read: 3, 7.
+- Follow-up filed: e73b6c0d-f263-429a-ac58-d3348790a131 (other client warnings and errors embed store paths).

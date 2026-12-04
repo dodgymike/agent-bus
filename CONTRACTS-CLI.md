@@ -5215,3 +5215,14 @@ const FindMessageMaxReads = 32
   contradicts its agent id), `FindMessage` scans from the start of the retained window only.
 - **CLI surface unchanged.** Output, exit codes, the `--wake-read` gate, `--part` paging and hints are
   the same as before. `AGENT_PROTOCOL.md` is not affected.
+### 2026-12-04 Store-open errors and warnings are path-free (task a484af39)
+
+`client.OpenStore` (`client/store.go`) errors and warnings no longer contain the store directory or a path
+under it: `cannot create the credential store directory`, `cannot stat the credential store directory`,
+`the credential store path exists and is not a directory`, `the credential store directory is mode M and
+could not be tightened to 0700`, `the credential file <fixed name> is mode M and could not be tightened to
+0600`. The chmod remedies name the directory by its source (`--identity`, else the identity-directory
+variable, else the default store). The two tightening warnings keep their wording without the path. Exit 3,
+kind `config`, op `store` and the wrapped fs cause are unchanged. The text is the same in human, `--json` and
+hook output.
+- Tests: `client/store_open_pathfree_test.go` (`TestStoreOpen*`).

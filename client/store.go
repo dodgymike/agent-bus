@@ -545,19 +545,24 @@ func OpenStore(dir string) (*Store, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, usagef("store", "pass --identity <dir> or set "+EnvIdentityDir, "no credential store directory")
 	}
+	// No error or warning below names dir or a path under it (task a484af39).
+	// dir can be the identity-directory variable's value, and the CLI prints
+	// these texts in --json errors and, in hook mode, on the hook's stderr,
+	// both of which can reach the model. The filesystem cause stays wrapped
+	// for errors.Is and errors.As; Error.Error() does not render it.
 	if err := os.MkdirAll(dir, storeDirMode); err != nil {
 		return nil, wrapError(KindConfig, "store",
-			"cannot create the credential store directory "+dir,
+			"cannot create the credential store directory",
 			"check the path is writable, or point --identity somewhere else",
 			err)
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
-		return nil, wrapError(KindConfig, "store", "cannot stat the credential store directory "+dir, "check the path is readable", err)
+		return nil, wrapError(KindConfig, "store", "cannot stat the credential store directory", "check the path is readable", err)
 	}
 	if !info.IsDir() {
 		return nil, newError(KindConfig, "store",
-			dir+" exists and is not a directory",
+			"the credential store path exists and is not a directory",
 			"point --identity at a directory, or move the file out of the way")
 	}
 
@@ -565,26 +570,30 @@ func OpenStore(dir string) (*Store, error) {
 	if perm := info.Mode().Perm(); perm&0o077 != 0 {
 		if err := os.Chmod(dir, storeDirMode); err != nil {
 			return nil, wrapError(KindConfig, "store",
-				fmt.Sprintf("the credential store directory %s is mode %#o and could not be tightened to %#o", dir, perm, storeDirMode),
-				"run: chmod 700 "+dir,
+				fmt.Sprintf("the credential store directory is mode %#o and could not be tightened to %#o", perm, storeDirMode),
+				"run chmod 700 on "+storeDirWhere,
 				err)
 		}
-		s.warnf("credential store directory %s was mode %#o (others could traverse it); tightened to %#o", dir, perm, storeDirMode)
+		s.warnf("credential store directory was mode %#o (others could traverse it); tightened to %#o", perm, storeDirMode)
 	}
 	if finfo, ferr := os.Stat(s.Path()); ferr == nil {
 		if perm := finfo.Mode().Perm(); perm&0o077 != 0 {
 			if err := os.Chmod(s.Path(), storeFileMode); err != nil {
 				return nil, wrapError(KindConfig, "store",
-					fmt.Sprintf("the credential file %s is mode %#o and could not be tightened to %#o", s.Path(), perm, storeFileMode),
-					"run: chmod 600 "+s.Path(),
+					fmt.Sprintf("the credential file %s is mode %#o and could not be tightened to %#o", storeFileName, perm, storeFileMode),
+					"run chmod 600 on "+storeFileName+" in "+storeDirWhere,
 					err)
 			}
 			s.warnf("credential file %s was mode %#o (readable by other local users); tightened to %#o — treat every key in it as compromised and re-enrol",
-				s.Path(), perm, storeFileMode)
+				storeFileName, perm, storeFileMode)
 		}
 	}
 	return s, nil
 }
+
+// storeDirWhere names the credential store directory without its path, for
+// OpenStore's chmod remedies (task a484af39).
+const storeDirWhere = "the credential store directory (the --identity directory, else the one " + EnvIdentityDir + " names, else the default store)"
 
 func (s *Store) warnf(format string, args ...interface{}) {
 	s.warnMu.Lock()

@@ -14137,3 +14137,36 @@ Already safe, no change:
 - `List`, `Tombstones`, `CaseVariants`, `Remove` (`os.Stat(r.dir)`): non-ENOENT errors are returned as errors. A path that makes Stat fail non-ENOENT also fails the later rename or lock.
 - `readSenderPolicy` and `readWakeBudget`: only ErrNotExist is the empty/default state; other errors are returned and every caller (inbox hook, watch, wake-read, `--message`) does not wake on error. A corrupt budget file is treated as spent.
 - Quarantine `checkDir`, Put's Lstat, `releaseSweepStale`, `listSender` Lstat (an entry that cannot be stat-ed is skipped and stays held), `readEntry`: none delete or deliver on a non-ENOENT error.
+## 2026-12-04 - Store-open errors and warnings are path-free (task a484af39-c267-43e1-b481-9587fd7c28d6, feature-runner)
+
+**Problem.** `client.OpenStore` (`client/store.go`) put the store directory, or the credential file path under
+it, in its create, stat, not-a-directory and chmod errors and in its two tightening warnings. The directory can
+be the identity-directory variable's value. The errors reach the model through `--json` and, in hook mode,
+through `hookNote` from `env.client()`. The warnings are printed on stderr by `env.client()` in every mode,
+including `--json` and hook mode, and `adopt` copies them into its result.
+
+**Decision.** Path-free in every output mode, following PLUGIN-107 and PLUGIN-110. The errors are now "cannot
+create the credential store directory", "cannot stat the credential store directory", "the credential store
+path exists and is not a directory", and the two chmod refusals name the mode and, for the file, only the fixed
+credential file name (the `storeFileName` constant, not user data). The chmod remedies say "run chmod 700 on"
+(or "chmod 600 on" the file "in") the `storeDirWhere` text: "the credential store directory (the --identity
+directory, else the one <identity-directory variable> names, else the default store)". The two warnings keep
+their wording ("was mode M ...; tightened to ...", and "treat every key in it as compromised and re-enrol" for
+the file) without the path.
+
+**Human-only path considered and rejected.** The warnings are strings recorded in the `client` package (an
+embedder reads them through `Store.Warnings()`), and the CLI prints them on the same stderr in human, `--json`
+and hook mode. Keeping the path for humans would need a structured warning or a CLI-side mode switch. The
+warnings report a repair that already happened, so nothing needs the path to act. For the chmod errors the
+human chose the directory (`--identity`, the variable, or the default), and the remedy lists those sources in
+order. When the store opens, `agent-busctl whoami` prints it as `store` / `store_dir`.
+
+Exit code 3 (config), kind `config`, op `store` and the wrapped filesystem cause (`errors.Is` for
+`fs.ErrPermission` and `syscall.ENOTDIR`) are unchanged. `Error.Error()` renders Op and Message only. Invariants
+read: 3, 7.
+
+**Not done (follow-up).** Other texts that can include the store directory: the cursor-clear warning after
+enrol in `client/store.go` (`CursorPath()`), the cursor-file warnings in `client/cursorstore.go`, the seen-set
+and delivered-id warnings in `client/inbox.go`, the quarantine warnings and errors in `client/quarantine.go`,
+the client TLS directory errors and warnings in `client/clientcert.go` (including its own "cannot create the
+credential store directory <dir>"), and adopt's "the target store <to> is a symlink".
