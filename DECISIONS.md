@@ -14451,3 +14451,24 @@ through shell parsing. The gates still do not edit repository files; the text sa
 tool. Not done here: ORCHESTRATION.md is unchanged by this task, because task e665a918 edits the same
 file and the two need separate commits; the rule lives in the two gate definitions, which are what the
 gates read. Invariants read: none of 1-11 touched (process rules); PITFALLS.md §4.6, §4.7, §8 read.
+## 2026-12-04 — Integrator step 3 loads a sha256-verified state file before anything else (PROCESS 0ff985c0)
+
+Decision: the save command writes only `P`, `N` and `C` to a fresh `mktemp` file and prints its sha256.
+Step 3 checks that sha256 and sources the file first, before `F`, `R`, `NOTES` and `B` exist. `B` is
+defined inline in the step 3 block.
+
+Rejected:
+- Reordering only. Sourcing runs the file as shell code, so a file that defines functions such as `diff`
+  or `git` would still change what later commands do. Verification of the file is needed as well.
+- Dropping the state file and recomputing `N` in step 3. That loses the check that the commit contains
+  only paths step 1 listed.
+
+Also: the undo is `git update-ref -m "integrator: undo $H1" HEAD "$H0" "$H1"` instead of
+`git reset --soft HEAD~1`. `update-ref` with the old value fails if HEAD is not `H1` when it writes, so
+the check and the move are one step. This supersedes the undo described in "The integrator checks the
+committed tree after the commit (PROCESS f18023fe)" above, which is left unchanged.
+
+Known limits (follow-ups): a file whose sha256 matches is still run as code (`readonly -f R` in it would
+block the later `R`); loading `P`/`N`/`C` as NUL-separated data with `mapfile` would remove that. A
+same-user change between the sha256 check and the `source` is accepted. Invariants read: none of 1-11
+touched (process rules).

@@ -609,3 +609,7 @@ once per byte offset, 18365 times. `t.TempDir` is removed only when the test fin
 coexisted: peak 1025 MB. Runs killed by a timeout left the tree in /tmp; 15 of them filled the root
 disk. Rule: a loop that makes a fixture per iteration removes it per iteration; `t.TempDir` is not a
 bound on peak size, and nothing in-process cleans up after SIGKILL, so bound the footprint instead.
+
+2026-12-04 (task `0ff985c0`): the undo in step 3 is now `git update-ref HEAD <H0> <H1>`, not
+`git reset --soft HEAD~1`, and the state file is checked by sha256 and sourced before `F`, `R`, `NOTES`
+and `B` are set. See `DECISIONS.md` "Integrator step 3 loads a sha256-verified state file".

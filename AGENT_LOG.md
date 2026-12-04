@@ -12294,3 +12294,32 @@ are in the task notes. No tier skipped.
   difference undoes the commit" omits the NOT UNDONE case; "Added 2026-08-07" now follows the step 3
   sentences. Not changed, to keep the reviewed blob.
 - Security is required (control-plane file); no skip line.
+## 2026-12-04 — PROCESS 0ff985c0: integrator step 3 loads a verified state file first (documentation)
+
+Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrator.md` step 3:
+- The save command now writes only `declare -p P N C` to a fresh `mktemp` file under the scratchpad and
+  prints the file's sha256 and name. `B` is no longer saved; it is defined inline in the step 3 block.
+- The step 3 block checks the file's sha256 against `SUM` and sources the file first, before `F`, `R` and
+  `NOTES` are set. Before, it sourced the file after them, so a stale or edited state file could
+  redefine `B`, `R`, `F` or `NOTES` and skip the pre-commit checks.
+- A failed `git commit` prints `NOT COMMITTED (commit failed)` when HEAD is still `H0`. If HEAD moved it
+  prints `NOT UNDONE`. An empty `H1` also prints `NOT UNDONE`.
+- The undo is `git update-ref -m "integrator: undo $H1" HEAD "$H0" "$H1"`, which fails if HEAD is no
+  longer `H1`. It replaces `git reset --soft HEAD~1`.
+- The temp dir `W` is removed by an `EXIT` trap.
+- Gates: reviewer PASS (note 2026-12-04T18:17:25.777605Z), security PASS (note
+  2026-12-04T18:18:18.862686Z), both bound to blob `eb4418be233f9f1d9da29f2c72700f6eace87087`
+  (`644 .claude/agents/integrator.md`). Security was not skipped (control-plane file).
+- Test: harness at `/mnt/sdb4/claude-tmp/claude-1000/-mnt-sdb4-mike-mike-source-agent-bus/b828c013-a5a5-4da0-b21c-d56d21066f9e/scratchpad/0ff985c0/`.
+  The 15 earlier f18023fe cases give identical results. Six new cases (state-edit, state-edit-rehash,
+  state-stale, emptyh1, commitfail, race) were wrong on the f3b5fac block and are correct on the new one.
+- Proof: `doc-check section` proof; overlay verdicts `verdict=FAIL class=wrapper exit=1` (HEAD) and
+  `verdict=PASS class=wrapper exit=0` (HEAD + file).
+- Follow-ups from the gates, not fixed here:
+  - Security L1: a state file with a matching sha256 is trusted as code. `readonly -f R` in the file would
+    block the later `R` definition. The stronger fix is to load `P`, `N`, `C` as NUL-separated data with
+    `mapfile`.
+  - Security L2: a gap between the sha256 check and the `source` (accepted; same user only).
+  - Security L3: `SUM` must be the 64 hex characters only; anything else fails closed.
+  - Reviewer: `B` now exists in three places (integrator step 1, step 3, `reviewer.md`) with no equality
+    guard. The plain fallback does not say what to report when the commit fails and HEAD moved.
