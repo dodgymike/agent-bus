@@ -12032,3 +12032,9 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
   fixed and re-verified PASS. Security (opus) PASS with LOW-1 (lock timeout names the lock path) and LOW-2
   (`client/keyring.go` read error uses %v), both recorded in DECISIONS.md. After the fixes: proof verdict=PASS
   tests_run=26 skipped=0; `go test -race -count=1 ./client` ok 116.498s. Invariants read: 3, 7.
+
+### 2026-12-04 — dd1beb77: gate verdict word unified to CHANGES-REQUESTED
+Edited `.claude/agents/integrator.md` and `.claude/agents/feature-runner.md` (CHANGES-REQUIRED ->
+CHANGES-REQUESTED) and added an explicit "any word other than PASS -> REFUSE" line to the integrator.
+Recorded in DECISIONS.md. Control-plane change: security required. Reviewer and security gate results
+are in the task notes. No tier skipped.

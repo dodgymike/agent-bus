@@ -116,7 +116,7 @@ lets several agents document in parallel.
    "Dispatched" is not a status; a gate that has not returned has found nothing yet. The orchestrator
    commits on this line, and has shipped ungated code three times when it was missing — including a
    relay SSRF and an unbounded input, both caught by gates still running at the moment of the commit.
-   If a gate returned CHANGES-REQUIRED and you fixed the findings, say so and say whether it
+   If a gate returned CHANGES-REQUESTED and you fixed the findings, say so and say whether it
    re-verified.
    **Quote each gate's own note, read back from the server.** Before reporting, run
    `GET /api/v1/projects/agent-bus/tasks/<task-id>/notes` and, for each COMPLETED gate, quote its

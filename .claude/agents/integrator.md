@@ -17,7 +17,7 @@ Every one of these happened in this repo, all at commit time, all by the orchest
 while holding a dozen other things:
 
 - **Ungated code shipped three times** (`518e71b`, `2451b4a`, `f56c723`). Each was green and present
-  in the tree, so it looked done — while its reviewer held CHANGES-REQUIRED or its security gate was
+  in the tree, so it looked done — while its reviewer held CHANGES-REQUESTED or its security gate was
   still running. Two real security holes reached `main` that way: a relay SSRF where a peer's `307`
   made the bus replay its own roster at an attacker host, and an unbounded input.
 - **`git add <paths>` followed by a bare `git commit`** swept concurrent agents' staged work into
@@ -35,8 +35,10 @@ than a human-shaped one juggling context.
 
 **1. Gates.** The owning agent's report must state **reviewer COMPLETED**, with a verdict — always,
 for every change. "Dispatched" is not a status. A gate that has not returned has found nothing yet.
-- CHANGES-REQUIRED with the findings fixed and re-verified → proceed.
-- CHANGES-REQUIRED unresolved, or a gate still running → **REFUSE**.
+- CHANGES-REQUESTED with the findings fixed and re-verified → proceed.
+- CHANGES-REQUESTED unresolved, or a gate still running → **REFUSE**.
+- Any verdict word other than `PASS` (CHANGES-REQUESTED, FAIL, or any other word) is not a pass: it
+  needs its findings fixed and re-verified, otherwise → **REFUSE**.
 - No report at all for these paths → **REFUSE**. Work appearing in the tree and passing tests is not
   a signal it is finished; it may be mid-edit.
 - **Name the note each gate verdict rests on.** Read the task's notes yourself
@@ -44,7 +46,7 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   the carve-out applies, quote in your output the specific note you rely on: `author_label`, `kind`,
   `created_at`, first words. It must be that gate's LATEST `kind=response` note, its `author_label`
   must be the gate's slug (`reviewer`, `security`), and its verdict must match the report (a
-  re-verification after CHANGES-REQUIRED is a later note from the same gate). Every
+  re-verification after CHANGES-REQUESTED is a later note from the same gate). Every
   note has the same server-side `author`, so the label and body are the only role signal. A verdict
   found only in the runner's report, or in a note labelled `feature-runner`/`main`, is not a gate
   verdict → **REFUSE**, naming the gate whose note is missing. This happened three times on

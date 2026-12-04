@@ -14279,3 +14279,15 @@ Both are outside this task's file boundary. The `CONTRACTS-CLI.md` and `AGENT_PR
 exception. Separately, `whoami --json` (`store_dir`, deliberate, PLUGIN-40), `wake-senders list --json` and
 `client-cert` print the store path on success; whether the store path is meant to be hidden from the model at all
 needs a decision. Invariants read: 3, 7.
+
+## 2026-12-04 — Gate verdict word is CHANGES-REQUESTED (task dd1beb77, PROCESS)
+
+The agent definitions used two words for the same verdict: CHANGES-REQUESTED (reviewer, security,
+architecture-reviewer, performance-reviewer, reliability-reviewer) and CHANGES-REQUIRED (integrator,
+feature-runner). Chosen word: **CHANGES-REQUESTED**, because it is what the five gate definitions
+tell gates to post. `.claude/agents/integrator.md` and `feature-runner.md` now use it. No rule
+changed: the integrator still REFUSES on any verdict word other than `PASS`, and now says so in its
+Gates checklist item. `.claude/ORCHESTRATION.md`, `CLAUDE.md`, `AGENTS.md` and `PITFALLS.md` did not
+contain either word in this sense (CLAUDE.md says "CHANGES" as a prefix), so they are unchanged and
+AGENTS.md needs no re-sync. Older DECISIONS.md and AGENT_LOG.md entries keep the old word; they are
+history. Invariants read: none touched (process wording only).
