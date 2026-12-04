@@ -11858,3 +11858,20 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Invariants read: 3 and 11 (trust store handling), 6 (fail toward key change, not first contact).
 - SKIPPED: documentation tier, paths client/keyring.go and client/keyring_tombstone_regular_test.go. No route, flag, env var, on-disk format or agent-facing surface changed, so no CONTRACTS-*.md or AGENT_PROTOCOL.md entry is needed.
 - Gates: reviewer and security verdicts are posted as spec notes on the task.
+## 2026-12-04 - PLUGIN-100: one identity per bus per store (feature-runner)
+
+- Files: `client/enrol.go`, `client/store.go`, `client/transport.go`, `cmd/agent-busctl/enrol.go` (help
+  text), `plugins/agent-bus/skills/join/SKILL.md`; tests `client/enrol_samebus_test.go`,
+  `client/enrol_test.go`, `client/pendinginvite_test.go`, `tests/plugin/joinoneidentity_test.go`.
+  Docs: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`. SESSION_REPORT.md does not exist
+  in the repo, so it was not written.
+- Invariants read: 1, 3 (enrolment), 10 (idempotency), 11 (TLS pinning), 7 (CLI surface).
+- Gates: reviewer CHANGES-REQUIRED, one MEDIUM (same URL, different bus was refused): fixed. Security
+  PASS with one LOW (drop not limited to pinned connections): fixed. Both fixes were re-verified by the
+  feature-runner's tests. Re-verification: security PASS; reviewer CHANGES-REQUIRED, one MEDIUM (the
+  in-call-retry subtest ran over plaintext, so it no longer tested the send-count condition): the
+  subtest now runs over a pinned TLS bus. Reviewer re-verified after that fix (see spec notes).
+- Security tier: RAN (product code changed); not skipped.
+- Proof RED before the fix: `proof-check: verdict=FAIL class=test exit=1 tests_run=11 top_level=4 skipped=0 failed=7 empty_pkgs=0`.
+- Batch boundary: `client/transport.go` was touched outside the listed boundary (`request.sent`, a
+  9-line hunk by the implementer's count; `git diff --stat` shows 11 insertions).

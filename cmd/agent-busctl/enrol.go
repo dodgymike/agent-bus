@@ -39,6 +39,23 @@ WHAT IT DOES
   0700 directory) BEFORE the request is sent, and never leave this machine.
   The new identity becomes the current one unless --keep-current is given.
 
+ONE IDENTITY PER BUS PER STORE
+  A credential store holds ONE client TLS certificate, and an https bus binds
+  that certificate to the agent it enrols. So a store can hold one identity
+  per bus. A second enrolment from the same store onto a bus where it already
+  holds an identity is refused HERE (exit 2) before anything is sent: nothing
+  is written and the invite is not used. To run a second agent on that bus,
+  enrol from another project directory (for example a git worktree) or another
+  store (--identity <dir>). Identities on DIFFERENT buses can share a store.
+
+  If the bus itself refuses with "this client certificate is already bound to
+  an agent" (exit 7), and that was the only request sent under this
+  idempotency key, the bus created no agent and spent no invite, and the key
+  material generated for the attempt is removed. If an earlier request under
+  the key may have reached the bus (a retry or a resume), the material is KEPT
+  and the error says so. Stored identities and the client TLS files are never
+  removed by a failed enrolment.
+
 THE INVITE — THE NORMAL WAY IN
   An operator mints an invite with ` + "`agent-bus invite mint -json`" + ` and hands you
   the JSON blob. Save it to a file readable only by you and redeem it:

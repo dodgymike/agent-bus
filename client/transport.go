@@ -211,6 +211,14 @@ type request struct {
 	// a memory-safety bound: an 8-byte enrolment reply has no business being
 	// allowed a multi-megabyte body just because a message batch is.
 	maxResponse int64
+
+	// sent, when non-nil, is incremented once for every round trip do()
+	// starts for this request, including one that fails before anything
+	// reaches the bus. Enrol reads it (PLUGIN-100): a refusal may drop key
+	// material only when it answered the ONLY request sent under its
+	// idempotency key, and an in-call retry means an earlier one may have been
+	// applied.
+	sent *int
 }
 
 // response is what the caller of do gets back.
@@ -307,6 +315,9 @@ func (c *Client) do(ctx context.Context, req request) (*response, error) {
 			if err := c.sleep(ctx, c.backoff(attempt, lastErr)); err != nil {
 				return nil, err
 			}
+		}
+		if req.sent != nil {
+			*req.sent++
 		}
 		resp, err := c.attempt(ctx, doer, target.String(), payload, req)
 		if err == nil {

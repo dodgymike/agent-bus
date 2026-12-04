@@ -5146,3 +5146,27 @@ separate refusal and is not reported this way.
 Supersedes the PLUGIN-85 line "Error text unchanged" above for this refusal. The message is now
 `AGENT_BUS_IDENTITY names a different store than --project-scope selects` with no path and no variable value, in
 text and `--json` output. Exit 2, kind `usage`, and the remedy are unchanged.
+## `agent-busctl enrol`: one identity per bus per store (`PLUGIN-100`, 2026-12-04)
+
+No new flags or env vars. Contract changes:
+
+- **Local refusal, exit `2` (`KindUsage`).** A FRESH enrolment (`client.Enrol` with Save, or the CLI) is
+  refused before any request, with nothing written and the invite unused, when the store already holds
+  an identity on the target bus. Same bus: if the stored identity has pinned fingerprints, a shared
+  fingerprint (matches the same bus at another address; does not match a bus replaced at the same
+  address with a new certificate); if it has no stored pins, the canonical bus URL. It applies only on
+  pinned (https) connections; a plaintext loopback bus is not refused. A local replay or a resume
+  (`--idempotency-key` with a pending record) is never refused. Remedy text: enrol from another project
+  directory or store (`--identity <dir>`), or `agent-busctl use <id>`, or `agent-busctl logout <id>` if
+  the bus is gone.
+- **409 "this client certificate is already bound to an agent" (exit `7`).** The pending enrolment
+  record for that (idempotency key, bus URL) is removed, and the remedy says nothing was applied and the
+  invite was not spent, only when ALL of: the attempt was fresh (not resumed), exactly one round trip
+  was sent under the key, and the connection was pinned. Otherwise the material is kept and the remedy
+  says so. Stored credentials, the current selection and the client-tls directory are never removed.
+  The remedy names the one-identity-per-bus cause; it no longer says an idempotency key was reused.
+- The 409 is matched on the bus's error text because the bus sends no machine-readable code for it. If
+  the text changes, the match fails and the material is kept.
+- Code: `client/enrol.go`, `client/store.go`; `client/transport.go` `request.sent` (optional `*int`
+  counting round trips `do()` starts; nil for other requests). Tests: `client/enrol_samebus_test.go`,
+  `tests/plugin/joinoneidentity_test.go`.

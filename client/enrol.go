@@ -367,7 +367,20 @@ func (c *Client) Enrol(ctx context.Context, opts EnrolOptions) (EnrolResult, err
 		// Durability before the acknowledgement — the client side of the
 		// principle invariant 4 states for the server — and the decision about
 		// what this attempt IS, both under one lock.
-		claim, cerr := c.store.ClaimEnrolment(want, c.now())
+		// One store holds one client TLS certificate, and on a pinned
+		// connection the bus binds it to the agent it enrols. A second fresh
+		// enrolment from this store onto a bus where it already holds an
+		// identity would present that certificate again and be refused with a
+		// 409, so it is refused here instead, before anything is sent and
+		// before anything is written (PLUGIN-100). Not on a plaintext loopback
+		// bus: no certificate is presented there, so the bus binds nothing and
+		// a second identity is accepted.
+		var sameBus func(Credential) bool
+		if !pins.IsEmpty() {
+			target, targetPins := busURL.String(), pins.Strings()
+			sameBus = func(cr Credential) bool { return identityOnBus(cr.Identity, target, targetPins) }
+		}
+		claim, cerr := c.store.claimEnrolment(want, sameBus, c.now())
 		if cerr != nil {
 			return EnrolResult{}, cerr
 		}
@@ -461,6 +474,10 @@ func (c *Client) Enrol(ctx context.Context, opts EnrolOptions) (EnrolResult, err
 	}
 
 	var body enrolResponseBody
+	// sent counts the round trips do() starts under this key, retries
+	// included. enrolFailed may drop key material on a definite refusal only
+	// when exactly one went out (PLUGIN-100).
+	sent := 0
 	resp, err := c.do(ctx, request{
 		method: http.MethodPost,
 		path:   routeEnroll,
@@ -489,9 +506,16 @@ func (c *Client) Enrol(ctx context.Context, opts EnrolOptions) (EnrolResult, err
 		// the original 201 body, with Idempotency-Replayed: true — and NOT a
 		// second spend of a single-use invite.
 		retryable: true,
+		sent:      &sent,
 	})
 	if err != nil {
-		return EnrolResult{}, c.enrolFailed(op, idemKey, busURL.String(), opts, resumed, err)
+		// soleSend: exactly one round trip went out under this key, over a
+		// pinned connection. Only a pinned connection presents a client
+		// certificate, so only there can the cert-bound 409 be genuine; on a
+		// plaintext URL it would be a forgery by whatever answered, and the
+		// material is kept.
+		soleSend := sent == 1 && !pins.IsEmpty()
+		return EnrolResult{}, c.enrolFailed(op, idemKey, busURL.String(), opts, resumed, soleSend, err)
 	}
 	// The bus is authoritative on ids (invariant 1) — which makes them
 	// authoritative, not unvalidated. These values are STORED and reprinted by
@@ -708,7 +732,26 @@ func (c *Client) inviteEndpoint(op string, inv *Invite) (*url.URL, BusPinSet, er
 // documents an empty key as meaning no key ever existed, which was false for
 // every failed enrol before this fix (`enrol --json`'s idempotency_key field
 // was silently empty where `send`'s was not).
-func (c *Client) enrolFailed(op, idemKey, busURL string, opts EnrolOptions, resumed bool, err error) error {
+//
+// # The one 409 that may drop: the client certificate is already bound
+//
+// PLUGIN-100. The bus answers 409 "this client certificate is already bound to
+// an agent" when the store's one client certificate is bound to another agent
+// on that bus. The bus checks its idempotency table BEFORE the binding and
+// refuses BEFORE it mints an id, and a refused enrolment releases the invite
+// reservation (internal/auth Service.Enrol). So that refusal says THIS request
+// created nothing and spent no invite. It says nothing about an EARLIER request
+// under the same key, because the bus's enrolment idempotency table is in
+// memory only and a restart in between would turn that request's replay into
+// this same 409. So the drop needs all three: the material is this call's own
+// (!resumed), exactly one round trip went out under the key over a pinned
+// connection (soleSend; no client certificate is presented on a plaintext URL,
+// so a cert-bound 409 there is not genuine), and the refusal is that 409.
+// Anything else keeps the material as before, and the remedy names the cause
+// either way. The drop removes only the pending record
+// for (idemKey, busURL); stored credentials and the client TLS directory are
+// never touched.
+func (c *Client) enrolFailed(op, idemKey, busURL string, opts EnrolOptions, resumed, soleSend bool, err error) error {
 	// errors.As, not a type assertion — see annotateSessionError. Stamped
 	// before the opts.Save branch below: the key was sent to the bus either
 	// way, and IdempotencyKeyOf(err) must answer it regardless of whether the
@@ -756,6 +799,20 @@ func (c *Client) enrolFailed(op, idemKey, busURL string, opts EnrolOptions, resu
 		}
 		return e
 	default:
+		if isClientCertBoundRefusal(e) {
+			e.Remedy = clientCertBoundRemedy
+			if !resumed && soleSend {
+				clause := "nothing was applied: the bus refused before creating an agent, and the invite was not spent; the key material generated for this attempt has been removed"
+				if derr := c.store.DropPending(idemKey, busURL); derr != nil {
+					clause = "nothing was applied: the bus refused before creating an agent, and the invite was not spent; the key material generated for this attempt could NOT be removed (" +
+						safeText(derr.Error(), maxDetailBytes) + ") and expires from the store on its own"
+				}
+				e.Remedy = clause + "; " + e.Remedy
+				return e
+			}
+			// Fall through to the keep branch below: an earlier request under
+			// this key may have reached the bus.
+		}
 		// A 409 counts EVEN WHEN the material is this call's own: it means a
 		// request under this key already reached the bus, which an in-call
 		// retry can achieve without any pending record having pre-existed. See
@@ -910,6 +967,68 @@ func inviteConflict(op, key, storedInvite, presentedInvite, busURL string) *Erro
 	e.IdempotencyKey = key
 	return e
 }
+
+// sameBusIdentityRefusal is the LOCAL refusal of a fresh enrolment from a store
+// that already holds an identity on the target bus (PLUGIN-100).
+//
+// The store holds ONE client TLS keypair (clientcert.go: it exists before any
+// agent id does, so it is per store, not per identity), and the bus binds that
+// certificate's fingerprint to the agent it enrols. A second enrolment from
+// the same store onto the same bus presents the same certificate and the bus
+// refuses it with a 409. Refusing here costs nothing: nothing has been sent,
+// nothing has been written, and the invite is untouched.
+//
+// The stored agent id and bus id go through safeText: the store is a file on
+// disk that could have been edited, and this text reaches a terminal.
+func sameBusIdentityRefusal(op string, held Identity, busURL string) *Error {
+	return newError(KindUsage, op,
+		"this credential store already holds "+safeText(held.AgentID, maxDetailBytes)+" on bus "+safeText(held.BusID, maxDetailBytes)+
+			" ("+safeText(busURL, maxDetailBytes)+"); one store holds one identity per bus, because the bus binds the store's single client TLS certificate to one agent",
+		"to run a second agent on this bus, enrol from another project directory (for example a git worktree) or another store (--identity <dir>). Nothing was sent and the invite was not used. To use the existing identity instead, select it with `agent-busctl use "+safeText(held.AgentID, maxDetailBytes)+
+			"`; if its bus no longer exists, remove it with `agent-busctl logout "+safeText(held.AgentID, maxDetailBytes)+"` and enrol again")
+}
+
+// identityOnBus reports whether a stored identity is on the bus an enrolment
+// targets.
+//
+// A stored identity that pins certificates is matched by FINGERPRINT only. A
+// shared fingerprint is the same bus, even at another address. A different
+// certificate at the same address is a different bus (one replaced at the same
+// host and port); it holds no binding for this store's certificate, so it must
+// not be refused. Only an identity with no stored pins falls back to the
+// canonical bus URL. If stored pins are stale (a rotation never re-pinned), the
+// request reaches the bus and enrolFailed handles its 409. Both sides are
+// canonical strings written by this package (parseBusURL, BusPinSet.Strings).
+func identityOnBus(held Identity, busURL string, pins []string) bool {
+	if len(held.BusFingerprints) == 0 {
+		return held.BusURL == busURL
+	}
+	for _, have := range held.BusFingerprints {
+		for _, want := range pins {
+			if have != "" && have == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// clientCertBoundDetail is the bus's 409 text for a client certificate already
+// bound to another agent (internal/httpapi writeAuthError,
+// auth.ErrCertFingerprintBound). The bus sends no machine-readable code for it,
+// so it is matched by text. If the text drifts, the match fails and the
+// material is KEPT, which is the safe direction.
+const clientCertBoundDetail = "this client certificate is already bound to an agent"
+
+// isClientCertBoundRefusal reports whether e is the bus's 409 for a client
+// certificate already bound to another agent.
+func isClientCertBoundRefusal(e *Error) bool {
+	return e != nil && e.Status == http.StatusConflict && strings.Contains(e.Message, clientCertBoundDetail)
+}
+
+// clientCertBoundRemedy replaces the generic 409 remedy ("an idempotency key
+// was reused"), which names the wrong cause for this refusal.
+const clientCertBoundRemedy = "this credential store's client TLS certificate is already bound to an agent on this bus, and one store holds one identity per bus. To run a second agent on this bus, enrol from another project directory (for example a git worktree) or another store (--identity <dir>)"
 
 // validateAgentName checks a requested name against the server's rule, with a
 // message that names the remedy.

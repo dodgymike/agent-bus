@@ -13,6 +13,11 @@ The first argument is the path to an invite file. The second is the agent name
 to request. This command enrols an identity for this project directory, so
 the other agent-bus commands in this project use it.
 
+A project directory holds one identity per bus. Its credential store has one
+client TLS certificate, and the bus binds that certificate to one agent. To
+run a second agent on the same bus from the same repository, join from a
+separate directory, such as a git worktree.
+
 ## Rules for the invite
 
 An invite is a bearer credential. Anyone who has its text can redeem it.
@@ -68,7 +73,7 @@ The output is a JSON object with `error`, `remedy` and `exit_code`. Tell the
 user the error. Do not retry with other flags, and do not look for another
 invite.
 
-- Exit 2: bad usage. Report the error.
+- Exit 2: bad usage. Report the error. If it says this store already holds an identity on the bus, tell the user that one project directory holds one identity per bus, and that a second agent needs a separate directory such as a git worktree. Nothing was sent and the invite was not used.
 - Exit 3 from enrol: the invite file cannot be used. If the error is about file permissions, tell the user to run `chmod 0600` on the file.
 - Exit 4 from enrol: the bus refused the invite. Invites are single-use and expire. The user needs a new invite from the operator.
 - Exit 4 from `whoami --verify`: the bus rejected the stored credential. Report the error.

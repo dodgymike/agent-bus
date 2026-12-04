@@ -890,7 +890,7 @@ func TestEnrolFailedComposesRemedyAndStampsKey(t *testing.T) {
 			}
 			beforeRemedy := before.Remedy
 
-			got := c.enrolFailed("enrol", idemKey, busURL, EnrolOptions{Save: tc.save}, tc.resumed, built)
+			got := c.enrolFailed("enrol", idemKey, busURL, EnrolOptions{Save: tc.save}, tc.resumed, true, built)
 
 			var e *Error
 			if !errors.As(got, &e) {

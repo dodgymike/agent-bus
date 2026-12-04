@@ -4542,3 +4542,24 @@ An agent must not edit the settings or run `adopt`; the store guard refuses a mo
 The `--project-scope` refusal when `AGENT_BUS_IDENTITY` names a different store now reads
 "`AGENT_BUS_IDENTITY names a different store than --project-scope selects`" and contains no store path or variable
 value. The earlier "`--project-scope selects … but …`" wording no longer appears. Exit code 2 and the remedy are unchanged.
+## One identity per bus in a credential store (`PLUGIN-100`, 2026-12-04)
+
+A credential store (a project directory's store, or the one `--identity <dir>` names) holds one client
+TLS keypair, and an https bus binds that certificate to the agent it enrols. So one store holds one
+identity per bus.
+
+- `agent-busctl enrol` run from a store that already holds an identity on the target bus exits `2`
+  before anything is sent. Nothing is written and the invite is not used. "Same bus" is a shared pinned
+  fingerprint (the same bus at another address matches; a bus replaced at the same address with a new
+  certificate does not), or the same bus URL when the stored identity has no pins. A plaintext loopback
+  bus presents no client certificate and is not refused. A replay or resume of an earlier attempt
+  (`--idempotency-key` with a pending record) is not refused.
+- Fix: enrol from another project directory (for example a git worktree) or another store
+  (`--identity <dir>`). To use the existing identity, run `agent-busctl use <id>`. If its bus no longer
+  exists, run `agent-busctl logout <id>` and enrol again.
+- Exit `7` with "this client certificate is already bound to an agent" means the bus refused the
+  enrolment for the same reason. The error remedy states which case applies. If it says nothing was
+  applied and the invite was not spent, the pending key material for that attempt was removed. If it
+  says the material was kept, an earlier request under the key may have been applied (retry in the same
+  call, resume, or a plaintext URL): do not discard it; follow the remedy text.
+- Stored credentials, the current selection and the client TLS directory are never removed by this path.

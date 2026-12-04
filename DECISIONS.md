@@ -13996,3 +13996,33 @@ errors).
 **Why it cannot wake.** A message from a sender with no pinned key is quarantined by `Client.Read` (`client/verify.go`, `RejectedNoTrustedKey` -> `quarantineReceived`), so it is not in `Batch.Messages` and `wakeSignal.onBatch` never sees it; stderr gets the count-only quarantine notice. A pinned sender that is not on the allowlist reaches `SenderPolicy.Decide`, which checks the allowlist before the pin and returns `SenderReasonNotAllowed`, `Wake=false`. That is the same gate `inbox --wake-read` prints by.
 
 **Attribution.** At `ed65596`, `inboxHook.promptMetadata` (the UserPromptSubmit metadata-only path, PLUGIN-74) printed that exact line, via `signalWakeLine`, for every waiting sender. PLUGIN-82 (`f7823a4`) fixed it and recorded the same symptom (wake read prints nothing, exit 8). The 2026-12-04 observation matches that defect, not `watch --signal`. This attribution is inferred from the code at `ed65596`; the original report did not say which path printed the line. No product code changes in PLUGIN-104; the test pins the behaviour.
+## 2026-12-04 PLUGIN-100: refuse a second same-bus enrolment from one store locally; drop pending material only on a definite single-send pinned cert-bound 409
+
+Context: a store holds one client TLS keypair (`client/clientcert.go`) and an https bus binds that
+certificate's fingerprint to the agent it enrols, so a second enrolment from the same store onto the same
+bus is refused by the bus with 409.
+
+Decisions:
+1. Refuse locally (exit 2, before any request). It costs no round trip, writes nothing and leaves the
+   invite unused. Applies on pinned connections only; a plaintext loopback bus presents no certificate
+   and binds nothing.
+2. Match "same bus" by fingerprint first. A stored identity with pins matches only on a shared
+   fingerprint; the URL is used only when there are no stored pins. A bus replaced at the same address
+   with a new certificate holds no binding for this store, so it must not be refused (reviewer finding:
+   the first version matched on URL and refused it). A stale stored pin sends the request, and the bus's
+   409 is handled as below.
+3. On the cert-bound 409, drop the pending record for (idempotency key, bus URL) only when the attempt
+   was not resumed, exactly one round trip went out under the key, and the connection was pinned. Basis:
+   `internal/auth` `Service.Enrol` checks the idempotency table before the certificate binding, refuses
+   before minting, and aborts the invite reservation on refusal. The pinned requirement is a security
+   finding: on plaintext a local listener could forge the 409 and cause deletion of the only copy of the
+   keys of an identity that was applied. The one-send requirement exists because an earlier request under
+   the key may have been applied and the bus's enrolment idempotency table is in memory only.
+4. The 409 is matched on the error text, because the bus sends no machine-readable code. If the text
+   drifts the match fails and the material is kept (fail-safe direction).
+
+Accepted residual risk: two concurrent processes sharing an explicit `--idempotency-key` on a bus without
+invites, with a bus restart between their requests. Reviewer judged it acceptable: the resuming process
+still holds the material in memory and promotes it.
+
+Rejected: a server-side machine-readable code for this 409. Outside this task; follow-up.

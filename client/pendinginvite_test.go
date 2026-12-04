@@ -598,7 +598,7 @@ func TestEnrolFailedKeepsResumedMaterialForANonClientError(t *testing.T) {
 			c := seed(t)
 			opaque := errors.New("something unclassified went wrong")
 
-			got := c.enrolFailed("enrol", key, busURL, EnrolOptions{Save: true}, tc.resumed, opaque)
+			got := c.enrolFailed("enrol", key, busURL, EnrolOptions{Save: true}, tc.resumed, true, opaque)
 			if !errors.Is(got, opaque) {
 				t.Fatalf("enrolFailed returned %v, want the original error passed through unchanged", got)
 			}

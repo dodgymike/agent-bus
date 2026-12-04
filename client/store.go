@@ -1471,6 +1471,26 @@ type enrolClaim struct {
 // it gets the winner's key material back and its request is byte-identical, so
 // its retry is legitimate.
 func (s *Store) ClaimEnrolment(want pendingEnrolment, now time.Time) (enrolClaim, error) {
+	return s.claimEnrolment(want, nil, now)
+}
+
+// claimEnrolment is ClaimEnrolment with one extra refusal on the FRESH path
+// (PLUGIN-100).
+//
+// sameBus, when non-nil, reports whether a stored credential is on the bus this
+// attempt targets. If any stored credential is, a fresh attempt is refused with
+// sameBusIdentityRefusal and NOTHING is written. Enrol passes it only on a
+// pinned (https) connection, where the store's one client TLS certificate is
+// presented and the bus binds it to one agent; that bus would refuse the
+// request with a 409.
+//
+// It is consulted only after the applied and pending loops, so a local replay
+// and a resume of an earlier attempt are never refused by it: an earlier
+// attempt may already be applied, and refusing its resume would strand its key
+// material. It runs under the same lock as the insert, so two concurrent fresh
+// enrolments into one store cannot both pass it on the strength of an unlocked
+// read.
+func (s *Store) claimEnrolment(want pendingEnrolment, sameBus func(Credential) bool, now time.Time) (enrolClaim, error) {
 	var claim enrolClaim
 	err := s.update(func(d *storeData) error {
 		for i := range d.Credentials {
@@ -1510,6 +1530,13 @@ func (s *Store) ClaimEnrolment(want pendingEnrolment, now time.Time) (enrolClaim
 			claim.Pending = p
 			claim.Resumed = true
 			return nil
+		}
+		if sameBus != nil {
+			for i := range d.Credentials {
+				if sameBus(d.Credentials[i]) {
+					return sameBusIdentityRefusal("enrol", d.Credentials[i].Identity, want.BusURL)
+				}
+			}
 		}
 		d.Pending = append(d.Pending, want)
 		claim.Pending = want
