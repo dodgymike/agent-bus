@@ -11776,3 +11776,16 @@ guard file or a control-plane file. Reviewer gate: required, not skipped.
 - Skipped tier: documentation, for client/keyring.go — no contract, protocol or help text quoted the old
   "character device"/"block device" wording (CONTRACTS-CLI.md already says "device"); only DECISIONS.md and
   this log were written.
+
+## 2026-12-04 - PLUGIN-81: test that the remaining --for budget bounds watch --signal after a mid-wait enrolment (feature-runner)
+
+- Added `TestWatchNoIdentitySignalForRemainingBudget` in `cmd/agent-busctl/watch_identitywait_budget_test.go`
+  (new file, test only; `watch_identitywait.go` unchanged, it already passes the remaining budget).
+  `--for 4s`, identity installed at about 2.5s, stub bus never answers a wait. The run must end between
+  3.8s and 5s after start. With the remaining-budget assignment removed in an overlay it ended at 6.53s
+  (exit 8) and the test failed; with the real code it passes under `-race -count=3`.
+- Invariants read: 3 (enrolment and identity), 7 (CLI surface; exit codes).
+- Skipped tier: security, for `cmd/agent-busctl/watch_identitywait_budget_test.go` and `AGENT_LOG.md` — tests
+  and docs only; no guard file, no control-plane file, no product code touched.
+- Skipped tier: documentation, for `cmd/agent-busctl/watch_identitywait_budget_test.go` — no contract,
+  protocol or help text changed.
