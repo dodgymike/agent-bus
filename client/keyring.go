@@ -191,7 +191,7 @@ func (r *DirKeyRing) MessagingKey(agentID string) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("the trusted messaging key file for %s is %d bytes; a key file holds one base64 line", safeText(agentID, 60), big.size)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the trusted messaging key for %s: %v", safeText(agentID, 60), err)
+		return nil, fmt.Errorf("cannot read the trusted messaging key for %s: %w", safeText(agentID, 60), err)
 	}
 	return decodeMessagingPublicKey(strings.TrimSpace(string(raw)))
 }

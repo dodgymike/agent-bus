@@ -12049,3 +12049,16 @@ are in the task notes. No tier skipped.
 - Docs appended: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, this entry. `SESSION_REPORT.md` does not
   exist in the repo and was not created.
 - Open: stale comment above `causeText` in `client/pathfree.go`; keyring path is PLUGIN-127. Invariants read: 3, 7.
+## 2026-12-04 - PLUGIN-127 (feature-runner): pin read error wrapped with %w
+- Change: `client/keyring.go` `DirKeyRing.MessagingKey` read-error branch uses `%w` instead of `%v`, so `causeText`
+  can drop the pin path in the quarantine warning "the pinned key cannot be used". Test:
+  `client/keyring_wrap_test.go` (`TestMessagingKeyReadErrorWrapsCausePathFree`).
+- Callers checked: `fs.ErrNotExist` is mapped to `ErrNoTrustedKey` before the wrap; no caller branches on a wrapped
+  fs sentinel. Fail-safe direction unchanged.
+- Proof (clean overlay of ccfbf2c): RED (test only) verdict=FAIL tests_run=1 failed=1; PASS (all files)
+  verdict=PASS tests_run=1 skipped=0 failed=0. `go test -race -count=1 ./client` ok 124.570s.
+- Gates: reviewer (opus) PASS; security (opus) PASS.
+- SKIPPED: documentation tier. Reason: no surface change (no route, flag, env var, record or CLI subcommand; the
+  error text is the same string). Paths covered: `client/keyring.go`, `client/keyring_wrap_test.go`.
+  No CONTRACTS-*.md or AGENT_PROTOCOL.md change applies. Security was NOT skipped.
+- Follow-up: the `MessagingKey` error `Error()` string still contains the pin path (see the filed follow-up task).
