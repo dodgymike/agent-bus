@@ -17,15 +17,16 @@ import (
 // kept: "cursor store: open: permission denied".
 //
 // The *Error's Message is DROPPED in that case, even when it is path-free.
-// Some client/store.go messages (saveJSON, lockFile) still name the store
-// directory or a file under it, and a substring check against the fs error's
-// path cannot tell, because a Message can name a parent of that path. Losing
-// the Message is the price of not leaking it.
+// Since PLUGIN-126 (c1d6215) the client/store.go messages (load, saveJSON,
+// lockFile) name no path, but causeText does not rely on that: a Message
+// built elsewhere may still name one, and a substring check against the fs
+// error's path cannot tell, because a Message can name a parent of that
+// path. Dropping the Message keeps this function path-free for any caller.
 //
 // Any other error is rendered with Error(). An *Error built in this package
 // renders Op and Message only, so it is path-free when its Message is. The
-// client/store.go lock timeout has no fs cause and still names the lock path;
-// that is a recorded follow-up.
+// client/store.go lock timeout has no fs cause, so it reaches here as
+// Error(); since PLUGIN-126 its Message names the lock by file name only.
 func causeText(err error) string {
 	if err == nil {
 		return ""
