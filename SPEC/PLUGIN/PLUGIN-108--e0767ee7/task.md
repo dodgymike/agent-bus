@@ -5,20 +5,24 @@
 | Public id | `e0767ee7-b655-4903-be7a-64b45d965941` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T13:48:58.262532+00:00 |
-| Updated | 2026-12-04T13:48:58.262532+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T16:24:15.173472+00:00 |
+| Completed | 2026-12-04T16:24:15.173472+00:00 |
 
 ## Proof command
 
 ```sh
-placeholder: no test named yet; replace when the task is claimed
+go test -race -count=1 -v -run "^(TestPlugin108.*|TestCompatVersionMatchesClient|TestHealthzInfo|TestServerDurable|TestStatusCommandJSONShape)$" ./internal/httpapi ./client ./cmd/agent-busctl
 ```
+
+## Status note
+
+code complete in worktree agent-a05d552f04dfff312, in review; not committed
 
 ## Description
 
@@ -41,6 +45,15 @@ _None recorded._
 
 
 - [PLUGIN-91](../PLUGIN-91--1d5e3515/task.md) — PLUGIN-91: SessionStart 'bus and client versions differ' warning gives no hint whether it… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-125](../PLUGIN-125--7ae4bcf3/task.md) — PLUGIN-125: INVARIANTS.md invariant 3 /v1/info field list omits compat_version (done)
 
 ---
 

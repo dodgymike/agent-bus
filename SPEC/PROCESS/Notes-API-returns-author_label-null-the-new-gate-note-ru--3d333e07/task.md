@@ -5,20 +5,24 @@
 | Public id | `3d333e07-4845-40cf-b8c5-0923b57fdf6a` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:56:22.374431+00:00 |
-| Updated | 2026-12-04T15:56:22.374431+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T16:24:02.921837+00:00 |
+| Completed | 2026-12-04T16:24:02.921837+00:00 |
 
 ## Proof command
 
 ```sh
-placeholder: the implementer defines a real proof_cmd (names no test)
+bash scripts/doc-check.sh section .claude/agents/integrator.md 'The checklist — run ALL of it, in order, every time' 'kind=response; reviewer: PASS' 'is null when the POST body had no' && bash scripts/doc-check.sh section .claude/agents/reviewer.md 'Record your work as Spec Server task notes (REQUIRED)' 'kind=response; reviewer: PASS.' && bash scripts/doc-check.sh section .claude/agents/security.md 'Record your work as Spec Server task notes (REQUIRED)' 'kind=response; security: PASS.' && bash scripts/doc-check.sh section .claude/agents/feature-runner.md 'Final report (always this shape)' 'kind=response; reviewer: PASS.' && bash scripts/doc-check.sh section PITFALLS.md '### 4.6 A gate verdict that was never posted (2026-12-04)' 'the integrator requires both'
 ```
+
+## Status note
+
+feature-runner working; identifier = body prefix kind=response; <gate>: <VERDICT> plus author_label
 
 ## Description
 

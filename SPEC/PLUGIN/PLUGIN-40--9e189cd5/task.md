@@ -52,6 +52,7 @@ Source: PLUGIN-11.
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [PLUGIN-128](../PLUGIN-128--d3c3b3ac/task.md) — PLUGIN-128: Decide whether the credential store path must be hidden from the model (todo)
 - [PLUGIN-54](../PLUGIN-54--7d3740cc/task.md) — PLUGIN-54: whoami prints the agent's own messaging-key fingerprint (done)
 
 ---

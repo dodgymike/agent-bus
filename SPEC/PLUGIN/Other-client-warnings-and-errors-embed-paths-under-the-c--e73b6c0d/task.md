@@ -5,20 +5,24 @@
 | Public id | `e73b6c0d-f263-429a-ac58-d3348790a131` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:39:09.370519+00:00 |
-| Updated | 2026-12-04T15:39:09.370519+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T16:24:04.178837+00:00 |
+| Completed | 2026-12-04T16:24:04.178837+00:00 |
 
 ## Proof command
 
 ```sh
-echo placeholder: set a real proof_cmd before claiming
+go test -race -count=1 -run "^TestStorePaths" ./client
 ```
+
+## Status note
+
+code complete in feature-runner worktree, awaiting gates and commit
 
 ## Description
 
@@ -38,7 +42,10 @@ Follow PLUGIN-107, PLUGIN-110 and the a484af39 DECISIONS entry. Keep exit codes,
 > task's own field.
 
 
+- **follow-up of** [PLUGIN-126](../PLUGIN-126--07b163ff/task.md)
+- **follow-up of** [PLUGIN-127](../PLUGIN-127--4f9791e3/task.md)
 - **follow-up of** [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md)
+- **follow-up of** [PLUGIN-128](../PLUGIN-128--d3c3b3ac/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -50,6 +57,17 @@ Follow PLUGIN-107, PLUGIN-110 and the a484af39 DECISIONS entry. Keep exit codes,
 - [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (done)
 - [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (done)
 - [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (todo)
+- [PLUGIN-127](../PLUGIN-127--4f9791e3/task.md) — PLUGIN-127: client/keyring.go pin read error uses %v so its path cannot be stripped (todo)
+- [PLUGIN-128](../PLUGIN-128--d3c3b3ac/task.md) — PLUGIN-128: Decide whether the credential store path must be hidden from the model (todo)
 
 ---
 

@@ -40,7 +40,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [3d333e07-4845-40cf-b8c5-0923b57fdf6a](../../PROCESS/Notes-API-returns-author_label-null-the-new-gate-note-ru--3d333e07/task.md) — Notes API returns author_label null; the new gate-note rule cannot identify the gate by l… (todo)
+- [3d333e07-4845-40cf-b8c5-0923b57fdf6a](../../PROCESS/Notes-API-returns-author_label-null-the-new-gate-note-ru--3d333e07/task.md) — Notes API returns author_label null; the new gate-note rule cannot identify the gate by l… (done)
 
 ---
 

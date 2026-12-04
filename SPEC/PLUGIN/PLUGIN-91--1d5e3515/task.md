@@ -42,7 +42,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-108](../PLUGIN-108--e0767ee7/task.md) — PLUGIN-108: /v1/info has no protocol or compatibility version, so the version-skew note c… (todo)
+- [PLUGIN-108](../PLUGIN-108--e0767ee7/task.md) — PLUGIN-108: /v1/info has no protocol or compatibility version, so the version-skew note c… (done)
 
 ---
 
