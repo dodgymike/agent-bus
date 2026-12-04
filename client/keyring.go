@@ -825,7 +825,9 @@ func (r *DirKeyRing) Tombstones() ([]TrustTombstone, error) {
 // A tombstone is 64 hex characters, far under maxTrustedKeyFileBytes.
 func readTombstoneFile(p string) (fingerprint string, removed bool) {
 	if _, err := os.Lstat(p); err != nil {
-		return "", false
+		// Only a genuine not-exist means "never pinned". Any other error
+		// (EACCES, ENOTDIR, EIO, ...) fails toward key change (PLUGIN-111).
+		return "", !errors.Is(err, fs.ErrNotExist)
 	}
 	raw, err := readTrustedKeyFile(p)
 	if err != nil {

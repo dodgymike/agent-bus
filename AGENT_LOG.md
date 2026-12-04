@@ -11944,3 +11944,9 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
   (M1 medium, L2 low) -> fixed -> PASS on re-verify. Documentation tier: performed inline by
   feature-runner (DECISIONS.md, AGENT_PROTOCOL.md, this entry); the reviewer re-verify checked the doc
   appends for accuracy and append-only. No CONTRACTS-*.md change: no route, flag, env var or record.
+## 2026-12-04 - PLUGIN-111 readTombstoneFile fails toward key change on a non-ENOENT Lstat error (feature-runner)
+- Change: `client/keyring.go` readTombstoneFile returns `"", !errors.Is(err, fs.ErrNotExist)` on an Lstat error. Only a genuine not-exist means "never pinned"; EACCES, ENOTDIR, EIO and the rest report removed=true. Same rule PLUGIN-95 (b817608) applied to read errors.
+- Callers checked with removed=true and an empty fingerprint (PinIfAbsent, Tombstone, Tombstones, writeTombstone, peerTrustResult in `client/trustkey.go`): no panic; PinIfAbsent reports PinKeyChange with an empty previous fingerprint.
+- Tests: `client/keyring_tombstone_lstat_test.go` (new): EACCES via chmod 0 on `.removed` (skips cleanly when run as root) and ENOTDIR via a regular file at `.removed`.
+- Reviewer tier: RAN (PASS). Security tier: RAN (PASS, sonnet).
+- Documentation tier: SKIPPED. No CONTRACTS-*.md or AGENT_PROTOCOL.md surface changed. Paths covered: `client/keyring.go`, `client/keyring_tombstone_lstat_test.go`.
