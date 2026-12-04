@@ -5170,3 +5170,16 @@ No new flags or env vars. Contract changes:
 - Code: `client/enrol.go`, `client/store.go`; `client/transport.go` `request.sent` (optional `*int`
   counting round trips `do()` starts; nil for other requests). Tests: `client/enrol_samebus_test.go`,
   `tests/plugin/joinoneidentity_test.go`.
+
+### 2026-12-04 PLUGIN-110: path-free --project-scope refusals
+
+`resolveProjectDir` (`client/projectscope.go`) refusals no longer contain the `--project-scope` argument:
+`cannot make the --project-scope directory absolute`, `the --project-scope directory cannot be resolved`,
+`cannot stat the --project-scope directory`, `the --project-scope path is not a directory`. The empty-argument
+text `--project-scope needs a directory` is unchanged. Exit 2, kind `usage`, op `project-scope`, remedies and the
+wrapped fs cause (`errors.Is(err, fs.ErrNotExist)`) are unchanged; `client.Error.Error()` renders only Op and
+Message, so the cause is not printed. A whitespace-only identity-directory variable is refused with
+`no credential store directory` (path-free, tested). `OpenStore` errors and store Warnings still embed the
+store directory; tracked as a follow-up.
+- Tests: `client/projectscope_plugin110_test.go`, `cmd/agent-busctl/projectscope_plugin110_test.go`
+  (`TestPlugin110*`).

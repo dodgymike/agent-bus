@@ -56,6 +56,11 @@ func projectScopeDirUnder(base, projectDir string) (string, error) {
 
 // resolveProjectDir returns the absolute, symlink-resolved, cleaned form of
 // projectDir, refusing anything that is not an existing directory.
+//
+// No refusal names projectDir (PLUGIN-110). The plugin hooks print this text
+// on stderr and the trust skill shows --json errors to the model; the caller
+// already holds the value it passed. The filesystem cause stays wrapped for
+// errors.Is and errors.As, and Error.Error() does not render it.
 func resolveProjectDir(projectDir string) (string, error) {
 	if strings.TrimSpace(projectDir) == "" {
 		return "", usagef("project-scope", "pass --project-scope <dir> naming an existing directory", "--project-scope needs a directory")
@@ -63,24 +68,24 @@ func resolveProjectDir(projectDir string) (string, error) {
 	abs, err := filepath.Abs(projectDir)
 	if err != nil {
 		return "", wrapError(KindUsage, "project-scope",
-			"cannot make --project-scope "+projectDir+" absolute",
+			"cannot make the --project-scope directory absolute",
 			"pass an absolute path to an existing directory", err)
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return "", wrapError(KindUsage, "project-scope",
-			"--project-scope "+projectDir+" cannot be resolved",
+			"the --project-scope directory cannot be resolved",
 			"pass a path to an EXISTING directory; the store is keyed on its resolved path", err)
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
 		return "", wrapError(KindUsage, "project-scope",
-			"cannot stat --project-scope "+projectDir,
+			"cannot stat the --project-scope directory",
 			"pass a path to an existing directory", err)
 	}
 	if !info.IsDir() {
 		return "", usagef("project-scope", "pass the project DIRECTORY, not a file inside it",
-			"--project-scope %s is not a directory", projectDir)
+			"the --project-scope path is not a directory")
 	}
 	return filepath.Clean(resolved), nil
 }

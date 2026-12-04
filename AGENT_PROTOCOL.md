@@ -4566,3 +4566,11 @@ identity per bus.
   says the material was kept, an earlier request under the key may have been applied (retry in the same
   call, resume, or a plaintext URL): do not discard it; follow the remedy text.
 - Stored credentials, the current selection and the client TLS directory are never removed by this path.
+
+### 2026-12-04 PLUGIN-110: --project-scope refusals have no path
+
+The `--project-scope` refusals no longer include the directory argument. The messages are "cannot make the
+--project-scope directory absolute", "the --project-scope directory cannot be resolved", "cannot stat the
+--project-scope directory" and "the --project-scope path is not a directory". "--project-scope needs a
+directory" (empty argument) is unchanged. The text is the same in human, `--json` and hook output. Exit code 2
+and the remedies are unchanged.

@@ -14033,3 +14033,31 @@ pending enrolment that has no invite id. The client still supports a non-invite 
 (`client/enrol.go`) and the key resumes it, so the line is valid against a bus that does not require
 invites. The shipped bus requires them (invariant 3, `enrolmentInviteRequired = true`), so such a
 pending record normally cannot exist there. Left unchanged; not widened into this task.
+## 2026-12-04 - PLUGIN-110: the --project-scope refusals are path-free in every output mode
+
+**Problem.** `resolveProjectDir` (`client/projectscope.go`) put the `--project-scope` argument in its
+refusal messages. The trust skill shows `--json` errors to the model, and `inbox --hook-context` prints
+these errors on stderr through `hookNote`.
+
+**Decision.** The messages are now fixed text: "cannot make the --project-scope directory absolute",
+"the --project-scope directory cannot be resolved", "cannot stat the --project-scope directory",
+"the --project-scope path is not a directory". "--project-scope needs a directory" (empty argument) is
+unchanged. The text is path-free in every output mode (human, `--json`, hook). No path is kept for humans:
+they passed the directory themselves and can read it in the command they ran. Exit 2, kind `usage`, op
+`project-scope`, the remedies and the wrapped fs cause (`errors.Is(err, fs.ErrNotExist)` still holds) are
+unchanged. `client.Error.Error()` renders only Op and Message, so the cause is not printed.
+
+**Audit of the other store-selection refusals.** A whitespace-only identity-directory variable is refused by
+`client.New`/`OpenStore` (`client/store.go`) with the fixed text "no credential store directory", already
+path-free, now pinned by a test. The other `resolveIdentityDir` errors (the `--identity` plus
+`--project-scope` refusal, and the `DefaultIdentityDir` failure "cannot determine the user configuration
+directory") were already path-free.
+
+**Not done.** `OpenStore`'s other errors (cannot create, cannot stat, exists and is not a directory, could not
+be tightened) and the store Warnings embed the store directory, which can be the identity variable's value. In
+hook mode they reach `hookNote` from `env.client()`. Filed as a separate follow-up task ("Store-open errors and
+warnings embed the store directory").
+
+**Residual (LOW).** The wrapped `*fs.PathError` holds the path. Nothing renders it today;
+`TestPlugin110*` fails if `Error()` or the JSON payload starts showing it. Invariants read: 3 (store
+selection, hook text on the trust boundary), 7 (CLI surface, `--json` errors).

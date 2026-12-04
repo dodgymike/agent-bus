@@ -11888,3 +11888,11 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - `CONTRACTS-CLI.md` (negative statement about `enrol --bus`) left unchanged. `CONTRACTS-AGENT.md:56` describes what `scripts/bus-serve.sh start` prints; the script itself still prints the bare form and is out of scope (follow-up).
 - Proof RED (HEAD + tests): `proof-check: verdict=FAIL class=test exit=1 tests_run=15 top_level=3 skipped=0 failed=2 empty_pkgs=0`; PASS with change: `verdict=PASS ... tests_run=15 failed=0`.
 - Gates: reviewer COMPLETED PASS; security COMPLETED PASS (sonnet); documentation: AGENT_PROTOCOL.md edit, reviewer re-check of doc hunks.
+## 2026-12-04 - PLUGIN-110: path-free --project-scope refusals (feature-runner)
+- `client/projectscope.go`: `resolveProjectDir` messages no longer include the argument. Tests:
+  `client/projectscope_plugin110_test.go`, `cmd/agent-busctl/projectscope_plugin110_test.go`.
+- Proof: `go test -race -count=1 -run "^TestPlugin110" ./client ./cmd/agent-busctl` in a clean overlay of 6791ab0:
+  RED (tests only) verdict=FAIL, tests_run=7, failed=6; PASS (tests+fix) verdict=PASS, tests_run=7, failed=0.
+- Docs: `DECISIONS.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md` (dated notes).
+- Gates: reviewer (sonnet) PASS; security (opus) PASS (ran, product code changed). Invariants read: 3, 7.
+- Follow-up filed: store-open errors and warnings embed the store directory.
