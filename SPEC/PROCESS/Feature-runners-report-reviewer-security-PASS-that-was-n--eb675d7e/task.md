@@ -54,8 +54,8 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [20313560-3df7-4471-936a-3a93d9cc5d9c](../Agent-definitions-name-the-spec-cloud.sh-wrapper-whereve--20313560/task.md) — Agent definitions: name the spec-cloud.sh wrapper wherever a notes read is described (todo)
-- [2f0669d2-5859-4703-b1a1-c0f849af5c04](../Gate-notes-a-kind-response-is-not-tied-to-the-revision-i--2f0669d2/task.md) — Gate notes: a kind=response is not tied to the revision it reviewed (todo)
+- [20313560-3df7-4471-936a-3a93d9cc5d9c](../Agent-definitions-name-the-spec-cloud.sh-wrapper-whereve--20313560/task.md) — Agent definitions: name the spec-cloud.sh wrapper wherever a notes read is described (done)
+- [2f0669d2-5859-4703-b1a1-c0f849af5c04](../Gate-notes-a-kind-response-is-not-tied-to-the-revision-i--2f0669d2/task.md) — Gate notes: a kind=response is not tied to the revision it reviewed (done)
 
 ---
 

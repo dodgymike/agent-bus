@@ -5,19 +5,19 @@
 | Public id | `4472ae94-4287-4356-bcdd-15222eb1d542` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T16:40:17.286670+00:00 |
-| Updated | 2026-12-04T16:40:17.286670+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:08:22.083703+00:00 |
+| Completed | 2026-12-04T17:08:22.083703+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+go test -race -count=1 -run "^TestKeyringErrorsPathFree$" ./client
 ```
 
 ## Description

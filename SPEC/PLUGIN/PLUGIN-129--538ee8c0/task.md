@@ -5,19 +5,19 @@
 | Public id | `538ee8c0-3308-4228-9e47-e7dcf524a38b` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T16:40:16.886283+00:00 |
-| Updated | 2026-12-04T16:40:16.886283+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:08:24.245874+00:00 |
+| Completed | 2026-12-04T17:08:24.245874+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+grep -q "Since PLUGIN-126 (c1d6215) the client/store.go messages" client/pathfree.go && ! grep -q "still name the store" client/pathfree.go && ! grep -q "still names the lock path" client/pathfree.go
 ```
 
 ## Description

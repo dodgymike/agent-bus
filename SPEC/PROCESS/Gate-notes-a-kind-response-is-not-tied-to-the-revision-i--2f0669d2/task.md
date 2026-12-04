@@ -5,19 +5,19 @@
 | Public id | `2f0669d2-5859-4703-b1a1-c0f849af5c04` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:56:21.668834+00:00 |
-| Updated | 2026-12-04T15:56:21.668834+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:08:12.621821+00:00 |
+| Completed | 2026-12-04T17:08:12.621821+00:00 |
 
 ## Proof command
 
 ```sh
-placeholder: the implementer defines a real proof_cmd (names no test)
+bash scripts/doc-check.sh section .claude/agents/integrator.md 'The checklist — run ALL of it, in order, every time' 'reviewed-blobs:' 'git hash-object' 'a line differs (blob id, mode' 'CHANGED FILE NAMES' && bash scripts/doc-check.sh section .claude/agents/reviewer.md 'Record your work as Spec Server task notes (REQUIRED)' 'reviewed-blobs:' 'git hash-object' && bash scripts/doc-check.sh section .claude/agents/security.md 'Record your work as Spec Server task notes (REQUIRED)' 'reviewed-blobs:' 'git hash-object' && bash scripts/doc-check.sh section .claude/agents/feature-runner.md 'Final report (always this shape)' 'reviewed-blobs:' && bash scripts/doc-check.sh section PITFALLS.md '4.7 A gate verdict that predates the code it passed (2026-12-04)' 'reviewed-blobs:'
 ```
 
 ## Description
@@ -31,7 +31,7 @@ Source: security LOW from task eb675d7e (commit b8dafb1). The integrator rule ta
 > task's own field.
 
 
-_None recorded._
+- **follow-up of** [12ea6352-1917-4818-aeac-b6d1f50132e0](../Gate-blob-binding-quoted-names-SPEC-exemption-width-sand--12ea6352/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +41,15 @@ _None recorded._
 
 
 - [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [12ea6352-1917-4818-aeac-b6d1f50132e0](../Gate-blob-binding-quoted-names-SPEC-exemption-width-sand--12ea6352/task.md) — Gate blob binding: quoted names, SPEC/ exemption width, sandbox fallback (done)
 
 ---
 

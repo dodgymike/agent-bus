@@ -5,19 +5,19 @@
 | Public id | `20313560-3df7-4471-936a-3a93d9cc5d9c` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:56:22.047036+00:00 |
-| Updated | 2026-12-04T15:56:22.047036+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:08:25.762971+00:00 |
+| Completed | 2026-12-04T17:08:25.762971+00:00 |
 
 ## Proof command
 
 ```sh
-placeholder: the implementer defines a real proof_cmd (names no test)
+bash scripts/doc-check.sh section .claude/agents/integrator.md "The checklist — run ALL of it, in order, every time" "bash scripts/spec-cloud.sh -s /api/v1/projects/agent-bus/tasks/" "never a hand-built" && bash scripts/doc-check.sh section .claude/agents/feature-runner.md "Final report (always this shape)" "bash scripts/spec-cloud.sh -s /api/v1/projects/agent-bus/tasks/" "never a hand-built" && bash scripts/doc-check.sh section .claude/agents/spec-keeper.md "Rules" "(a GET) lists them" "every notes read, like every write, goes through"
 ```
 
 ## Description

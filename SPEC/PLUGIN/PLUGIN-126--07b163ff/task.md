@@ -52,8 +52,8 @@ Found by task e73b6c0d-f263-429a-ac58-d3348790a131. Outside OpenStore, client/st
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-129](../PLUGIN-129--538ee8c0/task.md) — PLUGIN-129: client/pathfree.go causeText doc comment is stale after PLUGIN-126 (todo)
-- [PLUGIN-131](../PLUGIN-131--eacfa08d/task.md) — PLUGIN-131: Quarantine per-message temp-create error says 'in the credential store direct… (todo)
+- [PLUGIN-129](../PLUGIN-129--538ee8c0/task.md) — PLUGIN-129: client/pathfree.go causeText doc comment is stale after PLUGIN-126 (done)
+- [PLUGIN-131](../PLUGIN-131--eacfa08d/task.md) — PLUGIN-131: Quarantine per-message temp-create error says 'in the credential store direct… (done)
 
 ---
 

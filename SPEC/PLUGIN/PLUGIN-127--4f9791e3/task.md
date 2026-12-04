@@ -49,8 +49,7 @@ Found by task e73b6c0d-f263-429a-ac58-d3348790a131. client/keyring.go (~line 194
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-130](../PLUGIN-130--4472ae94/task.md) — PLUGIN-130: MessagingKey error Error() string still contains the pin path and reaches CLI… (todo)
-- [dd4527ab-addf-4468-9f09-545221667958](../MessagingKey-error-Error-string-still-contains-the-pin-p--dd4527ab/task.md) — MessagingKey error Error() string still contains the pin path and reaches CLI --json (todo)
+- [PLUGIN-130](../PLUGIN-130--4472ae94/task.md) — PLUGIN-130: MessagingKey error Error() string still contains the pin path and reaches CLI… (done)
 
 ---
 

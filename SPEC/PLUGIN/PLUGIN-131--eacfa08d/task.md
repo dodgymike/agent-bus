@@ -5,19 +5,19 @@
 | Public id | `eacfa08d-a75a-4566-b683-16874e534d03` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T16:40:17.726004+00:00 |
-| Updated | 2026-12-04T16:40:17.726004+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:08:23.580142+00:00 |
+| Completed | 2026-12-04T17:08:23.580142+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+go test -race -count=1 -run "^TestSaveJSONTempCreateNamesSubdirectory$" ./client
 ```
 
 ## Description
