@@ -818,15 +818,16 @@ func (r *DirKeyRing) Tombstones() ([]TrustTombstone, error) {
 // readTombstoneFile reads one tombstone. Anything present but unreadable or
 // malformed is reported as removed with an unknown fingerprint, so it fails
 // toward "key change" and never toward "first contact".
+//
+// The read goes through readTrustedKeyFile: the decision is made on the opened
+// descriptor (regular file only, O_NONBLOCK, bounded), so a FIFO or device
+// swapped in after a path stat can neither block nor be read without limit.
+// A tombstone is 64 hex characters, far under maxTrustedKeyFileBytes.
 func readTombstoneFile(p string) (fingerprint string, removed bool) {
 	if _, err := os.Lstat(p); err != nil {
 		return "", false
 	}
-	info, err := os.Stat(p)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxTrustedKeyFileBytes {
-		return "", true
-	}
-	raw, err := os.ReadFile(p)
+	raw, err := readTrustedKeyFile(p)
 	if err != nil {
 		return "", true
 	}

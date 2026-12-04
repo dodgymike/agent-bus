@@ -11852,3 +11852,9 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - security: SKIPPED under the docs-and-tests carve-out. Paths: `cmd/agent-busctl/watch_signal_unpinned_plugin104_test.go`, `DECISIONS.md`, `AGENT_LOG.md`. None is a guard file (no go/ast or go/parser import, no TLS verification code, not an invariant check whose removal disables one of the eleven invariants) and none is control plane.
 - documentation: done inline by feature-runner (this entry and the DECISIONS.md entry). No route, flag, env var, exit code or agent-facing text changed, so no CONTRACTS-*.md or AGENT_PROTOCOL.md edit.
 - SESSION_REPORT.md does not exist in the repo, so it was not written.
+## 2026-12-04 PLUGIN-95: tombstone read goes through readTrustedKeyFile (feature-runner)
+- `client/keyring.go`: `readTombstoneFile` keeps its Lstat (missing => removed=false) and then reads with `readTrustedKeyFile` (O_NONBLOCK|O_NOCTTY, fstat on the open descriptor, regular file only, 4 KiB LimitReader). The old os.Stat + os.ReadFile is removed. Any read error still returns ("", true). No fs.ModeCharDevice added.
+- Tests: `client/keyring_tombstone_regular_test.go` (`TestReadTombstoneFileNonRegularAndRegular`, `TestReadTombstoneFileUsesBoundedReader`). Only the source-text test is RED before the fix; the behavioural cases pass on the old code because the path stat already refused static non-regular files.
+- Invariants read: 3 and 11 (trust store handling), 6 (fail toward key change, not first contact).
+- SKIPPED: documentation tier, paths client/keyring.go and client/keyring_tombstone_regular_test.go. No route, flag, env var, on-disk format or agent-facing surface changed, so no CONTRACTS-*.md or AGENT_PROTOCOL.md entry is needed.
+- Gates: reviewer and security verdicts are posted as spec notes on the task.
