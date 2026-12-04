@@ -622,6 +622,13 @@ func (s *Store) load() (storeData, error) {
 			"check the file is readable by this user",
 			err)
 	}
+	return s.parse(b)
+}
+
+// parse decodes the bytes of the credential file. load reads the file and
+// calls it; Adopt calls it on bytes it read with its own size and symlink
+// checks (PLUGIN-86).
+func (s *Store) parse(b []byte) (storeData, error) {
 	var d storeData
 	if err := json.Unmarshal(b, &d); err != nil {
 		return storeData{}, wrapError(KindConfig, "store",

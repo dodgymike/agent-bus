@@ -29,6 +29,7 @@ func TestContractsListsGuardDenies(t *testing.T) {
 		"- model-run `trust remove`, including a quoted verb",
 		"- model-run `wake-senders add`\n",
 		"- model-run `wake-senders remove`\n",
+		"- model-run `adopt` with `--from` or `-from` after it (`PLUGIN-86`",
 		"- shell quoting, for all four above:",
 		"- store path rules:",
 		"- best-effort:",

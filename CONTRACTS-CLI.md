@@ -3398,6 +3398,7 @@ variable or a script bypasses it.
 - model-run `wake-senders add`
 - model-run `wake-senders remove`
 - shell quoting, for all four above: a quoted command word (`"trust" add`, `'wake-senders' remove`), an empty-quote split (`a''dd`, `tr""ust`, `agent-b""usctl`) and a backslash escape (`\add`, `tr\ust`, a backslash-newline inside a word). Every check runs on the command as written first, in the earlier order, so every command denied as written is still denied with the same reason; only then are the trust and wake-senders checks run with that quoting removed. A word whose quotes do not pair up (part of a quoted string with a space in it, such as a message body `"trust add x"`) is not changed; an escaped space, an escaped backslash or an escaped quote keeps the word from matching. The normalisation is per word, not a shell parser: it can deny a command the shell would not run as the action (a word inside a longer quoted string, such as `'agent-busctl trust \remove x'`), and it removes a backslash in a PowerShell command too, where PowerShell keeps it
+- model-run `adopt` with `--from` or `-from` after it (`PLUGIN-86`, 2026-12-04), including a quoted verb or flag. `adopt` without `--from` is allowed because the CLI refuses it (exit `2`) before reading anything; requiring `--from` keeps most message bodies containing the word "adopt" from being denied, but a body containing `adopt --from` on an `agent-busctl` command line is still denied (a best-effort false positive, as for `trust add`)
 - store path rules: Bash and PowerShell commands, and the path arguments of Read, Edit, MultiEdit, Write, NotebookEdit and Grep, that name the credential store (`identities.json`, `.config/agent-bus`, `Application Support/agent-bus`, `agent-bus/projects`, `$AGENT_BUS_IDENTITY`, `$XDG_CONFIG_HOME/agent-bus`)
 - allowed: `trust list`, `trust show`, `wake-senders list`
 - best-effort: the guard matches text and is not a security boundary. Known gaps (not an exhaustive list), each asserted ALLOWED by a test: a variable that builds the command (`x=add; agent-busctl trust $x`), ANSI-C `$'...'` quoting, bash `$"..."` locale quoting, brace expansion (`trust {add,}`), a `;`, `&` or `|` inside a global flag value before the subcommand (`--bus 'https://h/#;' trust add`; the guard splits on those characters without regard to quotes), a command substitution (`$(echo add)`), a script file written by another tool (the Write content is not checked) and then run, a redirection between the subcommand (`trust` or `wake-senders`) and the verb, a PowerShell backtick line continuation, and a word the shell removes before the verb (a zsh `(N)` glob qualifier, a nullglob pattern). A flag between `wake-senders` and its verb is not matched by the guard; this CLI refuses it (exit `2`). A parse failure, a timeout or a crash allows the call (fails open).
@@ -5039,3 +5040,38 @@ read: `MessagingKey` returns an error naming the agent id and the file kind (it 
 and verification treats it as a damaged pin. The file is checked with a path stat, then opened
 `O_RDONLY|O_NONBLOCK|O_NOCTTY` and checked again on the open descriptor, and read through a
 4 KiB + 1 limit. No exit code, flag or on-disk format changed.
+## `agent-busctl adopt` (`PLUGIN-86`, 2026-12-04)
+
+`agent-busctl adopt --from <store-dir> --project-scope <project-dir> [--as <agent-id>] [--json]`.
+Source: `cmd/agent-busctl/adopt.go`, `client/adopt.go` (`client.Adopt(from, to, agentID string)
+(AdoptResult, []string, error)`). Purely local: no bus request. Never prompts.
+
+- Copies ONE enrolled identity from the credential store directory `--from` into the store that
+  `--project-scope` selects (`client.ProjectScopeDir`). `--project-scope` is required; `--identity`
+  is refused with it (exit `2`, as for every command). `--as` (flag only) chooses the identity when
+  the source holds several.
+- Writes a new `identities.json` holding only that credential, selected as current. The bus
+  certificate pins (`bus_fingerprints`) and the bus signing key move with it. Also copies, when
+  present: `client-tls/`, `trusted-keys/` (with `.removed/`), `sender-policy.json`, `cursors.json`,
+  `inbox-seen.json`, `quarantine/`. Every other top-level entry is skipped and listed in `skipped`
+  (lock files, temp files, `session-*.json`, `session-claim.json`, `wake-budget.json`, operator files,
+  `projects/`). Below the top level, every dot-name except `trusted-keys/.removed` is skipped and
+  listed by store-relative path (`.tmp-*`, `.removing-*`, `.trust.lock`). The source is read without
+  its locks: no file is torn (all are written by rename), but a concurrent write can leave a mixed
+  snapshot. An existing identical target file with a looser mode is set to `0600` with a warning. Files are written `0600` and directories `0700`, each through a temp file, fsync and
+  rename; `identities.json` is written last, under the target store's lock. The source is never
+  written.
+- A re-run after an interrupted adopt completes it: a target file with the same bytes as its source
+  counts as copied.
+- `--json`: `{"ok":true,"identity":{<public Identity fields>},"from","store_dir","copied":[...],"skipped":[...],"source_kept":true}`.
+  `copied` holds store-relative paths with `identities.json` last. No field holds key material.
+  Warnings (a source directory or credential file readable by other users) go to stderr.
+- Exit `0` adopted. Exit `2`: no `--from`, no `--project-scope`, a positional argument, the source
+  is missing, a symlink, or not a directory, the source is the target store, or the source holds
+  several identities and `--as` is not given. Exit `3`: the source holds no identity (or not the
+  `--as` one), its `identities.json` is not a regular file, the source tree holds a symlink, a
+  special file, a file over 16 MiB, more than 10000 entries or nesting deeper than 4; the target
+  store already holds an identity or a pending enrolment, or a file adopt would replace with
+  different content. Every refusal writes nothing to the target (the target directory itself may be
+  created).
+- The plugin store guard denies a model-run `adopt` with `--from` (see the deny list above).

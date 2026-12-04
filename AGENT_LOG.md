@@ -11706,3 +11706,21 @@ Proof: `doc-check.sh section CONTRACTS.md` on that section, RED before the edit.
 
 SKIPPED: security tier, docs-only carve-out. Paths covered: `CONTRACTS.md`, `AGENT_LOG.md`. Neither is a
 guard file or a control-plane file. Reviewer gate: required, not skipped.
+## 2026-12-04 - PLUGIN-86: `agent-busctl adopt` copies an enrolled identity into a project store (task 9d2385fd-db43-4f6a-8c07-c038e6012505, feature-runner)
+
+- Change: `client/adopt.go` (new, `client.Adopt`), `client/store.go` (`load` split into `load` + `parse`),
+  `cmd/agent-busctl/adopt.go` (new), `cmd/agent-busctl/root.go` (registration),
+  `plugins/agent-bus/hooks/store-guard.sh` (new `adopt_cmd` rule; minimal, PLUGIN-88 edits the same file),
+  `plugins/agent-bus/skills/join/SKILL.md` (tells the user to run adopt with `!`).
+- Tests: `cmd/agent-busctl/adopt_test.go`, `tests/plugin/storeguard_adopt_test.go`,
+  `tests/plugin/contracts_denies_test.go` (one row). RED before the fix in a HEAD overlay: verdict=FAIL
+  17/17 (cmd half) and 87/127 (guard half). After: verdict=PASS tests_run=149 failed=0.
+- Docs: CONTRACTS-CLI.md (new section, one deny-list bullet), AGENT_PROTOCOL.md, DECISIONS.md.
+- Chain: spec-keeper not dispatched for code work (the task already existed); implementer, test-engineer
+  and documentation work done inline by feature-runner (tiers not dispatched separately; paths: the files
+  above). Reviewer and security dispatched as separate agents.
+- Gates: reviewer PASS with findings; security CHANGES-REQUIRED (1 MEDIUM, 2 LOW). All fixed except tests
+  for the size/entry/depth limits; see DECISIONS.md PLUGIN-86 "Gate fixes". Security re-verify of the fix
+  diff: PASS with findings (2 LOW, informational); finding 1 answered with a comment in client/adopt.go.
+- Not caused by this change: TestStoreGuardShellQuotingForms/busybox "one long word of empty quotes" took
+  2.26s vs a 2s bound at load ~50; unmodified HEAD took 1.3-2.8s on the same input.

@@ -4429,3 +4429,23 @@ line for you to type yourself, labelled as optional and as yours to type:
 
 The protocol skill now says that `/agent-bus:trust` prints this line, so a model asked to let a
 sender wake the session points you there. It still never writes the command out itself.
+## Using an existing identity in a project store: `agent-busctl adopt` (`PLUGIN-86`, 2026-12-04)
+
+`agent-busctl adopt --from <store-dir> --project-scope <project-dir> [--as <agent-id>] [--json]`
+copies one enrolled identity from another credential store directory into the project's store, so
+the plugin uses it without a new invite. It keeps the agent id, keys, bus certificate pins and client
+certificate, and copies peer key pins, the wake sender list, cursors and the quarantine. It does not
+contact the bus and never prints key material. The source is left in place; the user removes it once
+`agent-busctl whoami --project-scope <project-dir>` shows the identity.
+
+**An agent must not run it.** The plugin's store guard refuses a model-run `adopt --from`. If your
+user wants this project to use an identity they already have, tell them to run the command
+themselves (in Claude Code, with the `!` prefix). `/agent-bus:join` says the same.
+
+Refusals write nothing to the target. Exit `2`: missing `--from` or `--project-scope`, the source is
+missing, a symlink or not a directory, the source is the target, or the source holds several
+identities and `--as` is not given. Exit `3`: the source holds no identity, holds a symlink or
+special file, or the project store already holds an identity or a pending enrolment, or a file adopt
+would replace with different content. A refusal may still create the empty target store directory.
+The full contract is in
+`CONTRACTS-CLI.md`, section "`agent-busctl adopt`".

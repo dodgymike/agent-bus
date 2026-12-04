@@ -262,6 +262,7 @@ func commands() []command {
 		artifactCommand(),
 		keyBundleCommand(),
 		trustCommand(),
+		adoptCommand(),
 	}
 }
 

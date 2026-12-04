@@ -13742,3 +13742,43 @@ Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as 
 **Supersedes** the PLUGIN-74 sentence "The count covers all senders, not only wake-allowlisted ones" for the `additionalContext` (the `systemMessage` total still covers all senders). The PLUGIN-74 section is not edited.
 
 No new flag, env var, exit code or route. Invariant 7 read: no new capability, so no new subcommand.
+## 2026-12-04 - PLUGIN-86: `agent-busctl adopt` copies an enrolled identity into a project store
+
+Task 9d2385fd-db43-4f6a-8c07-c038e6012505. Before this, the only way to give a plugin project an
+existing identity was to move the store directory by hand to the hashed project path, which the
+model cannot do because of the store guard.
+
+- **Name and shape:** `agent-busctl adopt --from <store-dir> --project-scope <project-dir>
+  [--as <agent-id>] [--json]`. A top-level verb rather than a `/agent-bus:join` mode, because the
+  model runs the join skill and the store guard must refuse this action from the model. The join
+  skill only tells the user to run it with `!`.
+- **Copy, not move.** The source is never written. A failed or interrupted move could lose the only
+  copy of a private key the bus cannot re-issue. The cost: the same identity is in two stores until
+  the user deletes the source; the help text and `source_kept` say so.
+- **One identity.** The target gets a new `identities.json` holding only the chosen credential
+  (current), with its bus pins and bus signing key. A source with several identities needs `--as`.
+  Pending enrolments are not copied.
+- **Allow-list of copied entries:** `client-tls/` (the mTLS key pair the bus bound to the agent id,
+  invariant 11), `trusted-keys/`, `sender-policy.json`, `cursors.json`, `inbox-seen.json`,
+  `quarantine/`. An allow-list rather than a deny-list because the default store holds every project
+  store under `projects/`, and because session tokens, locks and operator files belong to the source
+  store, not the identity.
+- **Refusals before any write:** the target already holds an identity or a pending enrolment (exit 3;
+  adopt never replaces an identity); the source is missing, a symlink or not a directory (exit 2); a
+  symlink or special file inside the source (exit 3); a target file with different content (exit 3).
+  A target file with the same bytes is accepted, so a re-run after a crash completes the copy.
+  `identities.json` is written last, under the target store lock.
+- **Exit codes:** existing `2` and `3` only; none reserved.
+- **Guard:** `store-guard.sh` denies `agent-busctl ... adopt ... --from` (or `-from`) from the model.
+  The `--from` requirement keeps most message bodies with the word "adopt" from being denied (a body
+  containing `adopt --from` is still denied, as a body containing `trust add` is); `adopt` without
+  `--from` is refused by the CLI before reading anything. No crypto changed (invariant 9).
+- **Gate fixes (2026-12-04).** Security CHANGES-REQUIRED, reviewer PASS with findings. Fixed:
+  security 1 (a peer named `tmp-...` had its pin, tombstone and quarantine skipped because any name
+  containing `.tmp-` was skipped; now only dot-names other than `.removed` are skipped, and each is
+  listed), security 2 (an identical target file with a loose mode is set to 0600 with a warning),
+  security 3 (the source credential file is read through the same size and SameFile checks;
+  `Store.load` split into `load` + `parse`), reviewer 1 (`.trust.lock` and `.removing-*` skipped),
+  reviewer 2 (source read without locks: accepted and documented), reviewer 3-5 (docs and help),
+  reviewer 6 (tests for a pending-enrolment target, a conflict copying nothing, a loose identical
+  file, a `tmp-` peer). Not added: tests for the 16 MiB / 10000-entry / depth limits.

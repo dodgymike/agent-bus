@@ -58,6 +58,10 @@ or `;`.
 
 5. Tell the user to start a new Claude Code session now. The bus commands that run through Bash, including the wake read, choose this identity only when a session starts, so the current session keeps using the old selection until then.
 
+## If the user already has an identity in another store
+
+If the user wants this project to use an identity that is already enrolled in another credential store directory, do not enrol a new one. Tell the user to run this command themselves with the `!` prefix, with the store directory in place of `<store-dir>`; the plugin refuses it when you run it: `! agent-busctl adopt --from '<store-dir>' --project-scope '${CLAUDE_PROJECT_DIR}'`. Then run step 3 to confirm.
+
 ## If a step fails
 
 The output is a JSON object with `error`, `remedy` and `exit_code`. Tell the
