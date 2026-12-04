@@ -13711,3 +13711,22 @@ Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as 
 - The protocol skill's "the user runs /agent-bus:trust" line now says that skill also prints the
   optional wake line, so the model's pointer to `/agent-bus:trust` for a wake request is accurate.
   The prohibition line is unchanged.
+
+## 2026-12-04 - PLUGIN-92: env.sh parent-directory check accepts group write only for the user's private group (task 82975b3c-863a-48c9-8d9b-054ca1be3ff4, feature-runner)
+
+- `plugins/agent-bus/hooks/env.sh` now checks the env file's parent directory whether or not the file
+  exists, and checks it again immediately before the create. The parent must be a directory, not a
+  symlink, owned by this user, and not writable by others.
+- The security review asked to refuse any group-writable parent. That was not done: Claude Code's
+  `~/.claude/session-env/<session>/` directories are `drwxrwxr-x` on this machine (umask 0002, user
+  private groups), so the hook would have written nothing in every real session. Group write is
+  accepted only when the parent's group is the user's primary gid AND `id -un` equals `id -gn`.
+  Reviewer and security (opus) both accepted this.
+- Known limit: the hook does not check that the private group has no supplementary members (that needs
+  `getent`, which is not POSIX). Another user added to the private group, or sharing the primary gid,
+  could swap the env file between the checks and the append. That requires an administrator to set
+  it up.
+- The noclobber create now ends in `|| :` instead of `|| exit 0`. If a file appeared in the window, the
+  regular-file and not-a-symlink check that follows decides whether to write to it, so the identity is
+  still exported that session.
+- `parent_ok` fails closed: if `find` or `id` fails, it prints nothing and the parent is refused.

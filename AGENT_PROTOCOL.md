@@ -2844,6 +2844,12 @@ Limits of the wake:
   it (exit `2`) because `AGENT_BUS_IDENTITY` names another store. A monitor restarted in another
   directory (the plugin-reload gap above) can wake for that directory's store; the wake read still
   reads the store `AGENT_BUS_IDENTITY` names, which is the one the hooks use.
+- **When `env.sh` writes nothing because of the env file's location** (`PLUGIN-92`, 2026-12-04). The
+  hook also exports nothing when `CLAUDE_ENV_FILE` is a symlink or not a regular file, or when its
+  parent directory is a symlink, is not owned by you, is writable by others, or is group-writable by a
+  group other than your own private group (group name equal to your user name). It creates a missing
+  env file (mode 0600) only under the same conditions. The default
+  `~/.claude/session-env/<session>/` directories pass these checks.
 - Messages are signature-verified before the allowlist is applied (`SIGN-9`). An allowlisted sender
   must ALSO have a pinned key (`agent-busctl trust add`), and its allowlist entry must be bound to that
   same key (`PLUGIN-70`): a message from a sender with no pinned key is quarantined and never wakes

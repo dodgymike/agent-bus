@@ -17,7 +17,8 @@ package plugin
 //     from this tree.
 //  3. env.sh exits 0 and prints nothing in every case, writes nothing when
 //     CLAUDE_ENV_FILE is unset or not a regular file or no identity is
-//     enrolled, and with an identity appends exactly two lines that, when
+//     enrolled or its parent is a symlink or writable by another user
+//     (PLUGIN-92), and with an identity appends exactly two lines that, when
 //     sourced, export AGENT_BUS_IDENTITY=<store_dir> and
 //     AGENT_BUS_PERSIST_SESSION=1.
 
@@ -26,10 +27,12 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -386,18 +389,6 @@ func testEnvSh(t *testing.T, root, bin string) {
 		}
 	})
 
-	t.Run("CLAUDE_ENV_FILE is a symlink", func(t *testing.T) {
-		d := t.TempDir()
-		target, link := filepath.Join(d, "target"), filepath.Join(d, "link")
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatal(err)
-		}
-		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+link)))
-		if _, err := os.Lstat(target); err == nil {
-			t.Errorf("env.sh wrote through the symlink to %s", target)
-		}
-	})
-
 	t.Run("no project dir", func(t *testing.T) {
 		f := newEnvFile(t)
 		mustClean(t, runEnvSh(t, plug, "", append(common, "CLAUDE_ENV_FILE="+f)))
@@ -457,6 +448,126 @@ func testEnvSh(t *testing.T, root, bin string) {
 		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
 		if _, err := os.Stat(filepath.Dir(f)); err == nil {
 			t.Errorf("env.sh created the parent directory %s", filepath.Dir(f))
+		}
+	})
+
+	// The symlink, parent and permission cases run with an identity enrolled,
+	// so the hook reaches the write: before seedIdentity it exits at whoami and
+	// these cases would pass with the checks removed (PLUGIN-92).
+	t.Run("CLAUDE_ENV_FILE is a symlink to a regular file", func(t *testing.T) {
+		d := t.TempDir()
+		target, link := filepath.Join(d, "target"), filepath.Join(d, "link")
+		if err := os.WriteFile(target, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+link)))
+		if got := readFile(t, target); got != "" {
+			t.Errorf("env.sh wrote through the symlink to %s:\n%s", target, got)
+		}
+	})
+
+	t.Run("CLAUDE_ENV_FILE is a dangling symlink", func(t *testing.T) {
+		d := t.TempDir()
+		target, link := filepath.Join(d, "target"), filepath.Join(d, "link")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+link)))
+		if _, err := os.Lstat(target); err == nil {
+			t.Errorf("env.sh created %s through the dangling symlink", target)
+		}
+	})
+
+	t.Run("parent is a symlink to a directory", func(t *testing.T) {
+		realDir := t.TempDir()
+		linkDir := filepath.Join(t.TempDir(), "linkdir")
+		if err := os.Symlink(realDir, linkDir); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(linkDir, "env"))))
+		if ents, _ := os.ReadDir(realDir); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries through the symlinked parent", len(ents))
+		}
+	})
+
+	// A parent owned by this user that another user can write: that user
+	// could swap the file for a symlink between the checks and the write.
+	chmodDir := func(t *testing.T, mode os.FileMode) string {
+		d := t.TempDir()
+		if err := os.Chmod(d, mode); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	t.Run("missing env file, parent other-writable", func(t *testing.T) {
+		d := chmodDir(t, 0o777)
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(d, "env"))))
+		if ents, _ := os.ReadDir(d); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries in a 0777 parent", len(ents))
+		}
+	})
+
+	t.Run("existing env file, parent other-writable", func(t *testing.T) {
+		f := filepath.Join(chmodDir(t, 0o777), "env")
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		if got := readFile(t, f); got != "" {
+			t.Errorf("env.sh wrote to an env file in a 0777 parent:\n%s", got)
+		}
+	})
+
+	// Group write is accepted only for the user's private group: with umask
+	// 002, Claude Code's session-env directories are 0775.
+	t.Run("missing env file, parent group-writable by another group", func(t *testing.T) {
+		other := -1
+		groups, _ := os.Getgroups()
+		for _, g := range groups {
+			if g != os.Getgid() {
+				other = g
+				break
+			}
+		}
+		if other < 0 {
+			t.Skip("this user has no supplementary group to give the parent")
+		}
+		d := chmodDir(t, 0o770)
+		if err := os.Chown(d, -1, other); err != nil {
+			t.Skipf("chown to group %d: %v", other, err)
+		}
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+filepath.Join(d, "env"))))
+		if ents, _ := os.ReadDir(d); len(ents) != 0 {
+			t.Errorf("env.sh created %d entries in a parent writable by group %d", len(ents), other)
+		}
+	})
+
+	t.Run("missing env file, parent group-writable by own group", func(t *testing.T) {
+		d := chmodDir(t, 0o770)
+		if err := os.Chown(d, -1, os.Getgid()); err != nil {
+			t.Fatal(err)
+		}
+		u, err := user.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := user.LookupGroupId(strconv.Itoa(os.Getgid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(d, "env")
+		mustClean(t, runEnvSh(t, plug, proj, append(common, "CLAUDE_ENV_FILE="+f)))
+		_, serr := os.Lstat(f)
+		if u.Username == g.Name {
+			if serr != nil {
+				t.Fatalf("env.sh refused a parent writable only by the private group %s: %v", g.Name, serr)
+			}
+			assertSourced(t, f, storeDir)
+		} else if serr == nil {
+			t.Errorf("env.sh created %s in a parent writable by shared group %s", f, g.Name)
 		}
 	})
 

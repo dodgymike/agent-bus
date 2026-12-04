@@ -11657,3 +11657,31 @@ Task: replace bare `enrol --bus <url> --name` remedies with the invite wording P
 - Gates: reviewer PASS (two non-blocking notes), security PASS (one LOW informational). Documentation tier:
   performed inline by feature-runner (AGENT_PROTOCOL.md, DECISIONS.md, this entry); no separate documentation
   agent was spawned. No CONTRACTS-*.md change: no route, flag, env var or record changed.
+
+## 2026-12-04 - PLUGIN-92: env.sh parent and symlink hardening after the retroactive review of 42a6f90 (task 82975b3c-863a-48c9-8d9b-054ca1be3ff4, feature-runner)
+
+- Files: `plugins/agent-bus/hooks/env.sh`, `tests/plugin/hooks_test.go`, plus these doc appends
+  (`DECISIONS.md`, `AGENT_LOG.md`, `AGENT_PROTOCOL.md`).
+- env.sh: `parent_ok` (directory, not a symlink, owned by this user, not other-writable, group-writable
+  only for the user's private group) now runs on every path and again right before the create. The
+  noclobber create ends in `|| :`. Exit 0, empty stdout, no stdin read, umask 077 and the idempotent
+  append are unchanged.
+- Tests: the symlink case moved after `seedIdentity` and now targets an existing regular file that must
+  stay empty. New cases: dangling symlink, parent symlinked to a directory, 0777 parent (missing and
+  existing file), parent group-writable by a foreign supplementary group, and parent group-writable by
+  the user's own group.
+- Proof (clean overlay of 42a6f90 plus the two files):
+  `bash scripts/proof-check.sh 'memcap -m 4G -t 20m -- go test -race -count=1 -v -run "TestPluginHooksShape" ./tests/plugin'`
+  -> `verdict=PASS class=test exit=0 tests_run=20 top_level=1 skipped=0 failed=0`. With HEAD's env.sh
+  and the new tests: `verdict=FAIL ... failed=5`.
+- Mutations: both env-file `-L` checks removed -> symlink-to-file RED; also removing `set -C` -> dangling
+  RED; both `parent_ok` calls removed -> parent-symlink, 0777 x2, foreign-group RED; mode check removed
+  -> 0777 x2 and foreign-group RED; `-group` removed -> foreign-group RED. GREEN by design: either
+  single `parent_ok` call, `set -C` alone, `! -L "$parent"` alone (on Linux find sees the symlink's own
+  0777 mode).
+- Gates: reviewer (opus) PASS; security (opus) PASS. Full `go test -race ./...` not run (fan-out rule:
+  narrow tests only).
+- Follow-ups (security LOW, not done): L5 directories above the parent are not checked; L6 the
+  existing env file's owner is not checked (`[ -O "$envfile" ]`); L7 the foreign-group test skips when
+  the user has no supplementary group (root, CI containers); L8 relative parents named `!` or `(` are
+  refused because find mis-parses them.
