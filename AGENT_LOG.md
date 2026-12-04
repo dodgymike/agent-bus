@@ -11875,3 +11875,10 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Proof RED before the fix: `proof-check: verdict=FAIL class=test exit=1 tests_run=11 top_level=4 skipped=0 failed=7 empty_pkgs=0`.
 - Batch boundary: `client/transport.go` was touched outside the listed boundary (`request.sent`, a
   9-line hunk by the implementer's count; `git diff --stat` shows 11 insertions).
+
+## 2026-12-04 — PLUGIN-98: pin the trust skill's two "already pinned" wake-line pointers
+- Added `tests/plugin/skill_trust_pinned_pointer_test.go` (`TestTrustSkillAlreadyPinnedPointers`). It scopes to step 2 of `plugins/agent-bus/skills/trust/SKILL.md` and requires each of the two "If `pinned` is true and ..." paragraphs to end with the wake-line pointer.
+- Proof (overlay of HEAD 6791ab0 + test): PASS with the unmodified skill (`verdict=PASS ... tests_run=3 ... failed=0`); FAIL with either pointer removed (`verdict=FAIL class=test exit=1 tests_run=3 failed=2`, once per pointer).
+- Reviewer: self-checked only (test-only change, one new file).
+- Security: SKIPPED under the docs/tests carve-out. Paths covered: `tests/plugin/skill_trust_pinned_pointer_test.go`, `AGENT_LOG.md`. Not a guard file (no go/ast, no TLS verification, removal disables no invariant check) and no control-plane file touched.
+- PLUGIN-98 correction: the "Reviewer: self-checked only" line above is superseded. The reviewer agent (sonnet) ran independently and returned PASS (kind=response posted on the task). `go vet ./tests/plugin` clean.
