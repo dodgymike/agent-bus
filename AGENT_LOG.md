@@ -11789,3 +11789,12 @@ guard file or a control-plane file. Reviewer gate: required, not skipped.
   and docs only; no guard file, no control-plane file, no product code touched.
 - Skipped tier: documentation, for `cmd/agent-busctl/watch_identitywait_budget_test.go` — no contract,
   protocol or help text changed.
+
+## 2026-12-04 - PLUGIN-88: store-guard treats here-document bodies, identity-variable tests and commit messages as data (task aad07fc2-b064-458a-9751-4bc195ad9e73, feature-runner)
+
+- Files: plugins/agent-bus/hooks/store-guard.sh (new `relax()`, Bash only; unescape decodes `< > & '`; 64 KB cap), tests/plugin/storeguard_inert_test.go, CONTRACTS-CLI.md (one bullet in the store guard deny list paragraph), DECISIONS.md, AGENT_LOG.md.
+- Chain: spec-keeper (sonnet), implementer = feature-runner, reviewer (opus) x3, security (opus) x3, documentation (sonnet). Security ran because store-guard.sh is a guard file; no skip line needed.
+- Gates: security CHANGES-REQUIRED twice, PASS on the third pass. Reviewer CHANGES-REQUIRED twice, PASS on the third pass.
+- Proof: `go test -count=1 -run "^TestStoreGuardInertTextAllowed$" ./tests/plugin/` was RED at HEAD (verdict=FAIL); after the change `proof-check: verdict=PASS class=test exit=0 tests_run=1331 top_level=1 skipped=0 failed=0`.
+- Residuals are listed in DECISIONS.md PLUGIN-88 and CONTRACTS-CLI.md.
+- SESSION_REPORT.md does not exist in the repo, so no entry was added there.

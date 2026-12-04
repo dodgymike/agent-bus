@@ -38,6 +38,12 @@
 #     matched when they are in THIS process's environment. Claude Code does
 #     not document passing CLAUDE_ENV_FILE exports (env.sh) to hooks, so
 #     AGENT_BUS_IDENTITY is usually set here only if the user exports it.
+#   - Bash only (PLUGIN-88): before those checks, relax() removes text the
+#     shell treats as data: the body of a quoted here-document written to a
+#     file by cat, a test of $AGENT_BUS_IDENTITY that prints nothing,
+#     ${AGENT_BUS_IDENTITY:+word}, and a quoted git commit -m message.
+#     Any form it does not model is checked unchanged. See the comment
+#     above relax().
 #   - Everything else, and ANY parse trouble: allow (exit 0, no output), so a
 #     malformed input or a broken awk never locks the user out.
 #
@@ -58,7 +64,9 @@ verdict=$(LC_ALL=C awk -v RS='"' '
 # length. JSON forbids raw control characters in a string, so SOH cannot occur
 # literally and is safe as a placeholder for an escaped backslash. Every
 # \uXXXX becomes "?": Claude Code escapes only control characters that way,
-# and nothing this script matches contains one.
+# and nothing this script matches contains one. The exceptions are < > & and
+# the single quote, which some JSON encoders (Go) escape: they are decoded, so
+# relax sees the same here-documents and separators as the shell (PLUGIN-88).
 function unescape(s,   soh, bs) {
 	if (index(s, "\\") == 0) return s
 	soh = sprintf("%c", 1)
@@ -72,6 +80,10 @@ function unescape(s,   soh, bs) {
 	if (index(s, "\\t")) gsub(/\\t/, "\t", s)
 	if (index(s, "\\r")) gsub(/\\r/, "\r", s)
 	if (index(s, "\\b") || index(s, "\\f")) gsub(/\\[bf]/, " ", s)
+	if (index(s, "\\u003c") || index(s, "\\u003C")) gsub(/\\u003[cC]/, "<", s)
+	if (index(s, "\\u003e") || index(s, "\\u003E")) gsub(/\\u003[eE]/, ">", s)
+	if (index(s, "\\u0026")) gsub(/\\u0026/, "\\&", s)
+	if (index(s, "\\u0027")) gsub(/\\u0027/, sprintf("%c", 39), s)
 	if (index(s, "\\u")) gsub(/\\u[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/, "?", s)
 	# "\\" is one backslash; gawk, mawk, busybox and BWK awk all insert it
 	# literally. TestStoreReadGuard runs under each one that is installed.
@@ -197,6 +209,274 @@ function joinwords(w, n,   i, j) {
 		for (i = 1; i <= n; i += 2) {
 			j++
 			if (i < n) w[j] = w[i] " " w[i + 1]
+			else w[j] = w[i]
+		}
+		n = j
+	}
+	return w[1]
+}
+# relax (PLUGIN-88): for a Bash command only, take out text that the shell
+# treats as data before the checks run, so it does not count as running a
+# guarded command or as naming the store. Four forms:
+#   1. The body of a here-document whose command is exactly
+#      `cat > FILE <<"D"` or `cat <<"D" > FILE`, D quoted with either
+#      quote character or a backslash (also >> and <<-),
+#      FILE a plain path not under /dev, /proc or /sys and without "..".
+#      The body is written to FILE, not run. An unquoted D is taken only
+#      when the body has no $, backtick or backslash (nothing expands).
+#      The body lines are blanked.
+#   2. `[ -n "$AGENT_BUS_IDENTITY" ]`, the same with -z, with [[ ]] (the
+#      variable may be unquoted there) or with test, and the spellings
+#      ${AGENT_BUS_IDENTITY} and ${AGENT_BUS_IDENTITY:-}. A test prints
+#      nothing, provided nothing but blanks follows it before the end of
+#      the line or ; & | (an extra operand makes the shell print the value
+#      in an error message). Replaced by `true`.
+#   3. ${AGENT_BUS_IDENTITY:+word} or ${AGENT_BUS_IDENTITY+word}, word made
+#      of one or more lowercase letters, digits and _: it expands to the
+#      word or to nothing, never to the value, in any context. Replaced by
+#      the word everywhere (plusword), so a verb spelled this way is still
+#      matched. Lowercase and not empty, so the expansion cannot spell or
+#      join the variable name for a later eval.
+#   4. The message of `git commit ... -m MSG` (also -am, --message=, --message
+#      MSG): a single-quoted MSG, or a double-quoted MSG with no $, backtick
+#      or backslash, is blanked. git stores the message; it does not run it.
+#      Taken only when the command has no here-document taken by form 1 and
+#      none of EDITOR, VISUAL, export, GIT_, edit, template,
+#      fixup, squash or a short option cluster with c, e or t (an editor or a
+#      hook could be handed the message file). The whole command, with the
+#      message blanked, must be `git commit ARGS`, optionally preceded by
+#      `git add PATHS &&` (plain paths), with no ; & | < > ( ) $ backtick
+#      * ? [ { } or backslash in ARGS, no .git anywhere (so .gitignore is not
+#      relaxed either) and no COMMIT_EDITMSG,
+#      and at most 16 KB, so no job started before the commit can read
+#      the message back. The git commit must be the
+#      last command: anything but blanks after it (; && | or a new line
+#      with a command, which could read the message back with git log or
+#      COMMIT_EDITMSG and run it) and any function definition (one could
+#      shadow git) make relax give up. -F FILE is not blanked.
+# Forms 1, 2 and 4 are taken only at a command position at the top level: not
+# inside quotes, a comment, ( ), $( ) or after a redirection. One pass over
+# the command tracks the quoting to find that. The command is returned with
+# only form 3 applied (checked as before) when the pass meets something it
+# does not model: a backtick, ANSI-C $-quoting, a here-string, any other
+# here-document, <( or >(, an unbalanced ")", a ${...} with quotes or spaces,
+# a "#" right after ( ) < >, an unclosed quote; when what is left has a word
+# that can change what cat, [ or test do or show a test (alias, trap, eval,
+# exec, case, function, shopt, hash, enable, source, xtrace, BASH_ENV,
+# PATH=, set -x, a definition of cat, test or [); for form 1, when it has
+# any function definition or a compound command piped onward, with or
+# without a redirection before the pipe (} | ..., done 2>&1 | ...), more
+# than 8 here-documents, a FILE of digits only, any $, *,
+# ? or [ left in the command (a variable or a glob could name FILE), or a
+# /dev, /proc or /sys path; when the name of FILE appears again anywhere
+# other than after @ (curl -d @FILE), so a file written and run by name,
+# variable or glob in the same command stays denied; or when the command is
+# longer than 64 KB. Not covered: a name computed some other way (a
+# command substitution, base64); for form 4, a commit-msg or
+# prepare-commit-msg hook, gpg.program or trailer command set up in an
+# earlier tool call; a file run in a later tool call, the same
+# gap as a file written with the Write tool; and a file that a program in
+# the same command reads by a fixed name without it being named (Makefile
+# then make, ~/.bashrc then bash -i, conftest.py then pytest).
+# Cost: one pass over the characters, a bounded window per candidate, at
+# most 64 tries of the cat and test patterns (busybox awk recompiles a
+# pattern built from strings on every call), 32 masks, 8 here-documents
+# and 50 name matches per here-document, and shnorm once, so it stays
+# linear.
+function relax(c,   gitend, hv, na, sn, gitc, qk, qj, qok, ngit, me, mf, mr, x, L, n, k, ln, len, j, ch, nx, mode, stk, depth, cp, pm, cont, jump, s, t, u, d, p, q, dash, unq, e, i, nm, mk, mj, ntg, tg, r, g, sq, Q, U, rp, rd)
+{
+	if (index(c, "AGENT_BUS_IDENTITY")) c = plusword(c)
+	if (length(c) > 65536) return c
+	if (index(c, "<<") == 0 && index(c, "AGENT_BUS_IDENTITY") == 0 && index(c, "commit") == 0) return c
+	sq = sprintf("%c", 39)
+	Q = "\"[$]([{]AGENT_BUS_IDENTITY(:?-)?[}]|AGENT_BUS_IDENTITY)\""
+	U = "[$]([{]AGENT_BUS_IDENTITY(:?-)?[}]|AGENT_BUS_IDENTITY)"
+	rp = "[A-Za-z0-9._/~+-]+"
+	rd = "(" sq "[A-Za-z0-9_.-]+" sq "|\"[A-Za-z0-9_.-]+\"|[\\\\][A-Za-z0-9_.-]+|[A-Za-z0-9_.-]+)"
+	n = split(c, L, "\n")
+	mode = "P"; depth = 0; cp = 1; pm = 1; nm = 0; ntg = 0; gitc = 0; gitend = 0; qk = 0; ngit = 0
+	for (k = 1; k <= n; k++) {
+		ln = L[k]; len = length(ln); cont = 0; jump = 0; hv = index(ln, "AGENT_BUS_IDENTITY") > 0
+		for (j = 1; j <= len; j++) {
+			ch = substr(ln, j, 1)
+			if (mode == "S") {
+				if (ch != sq) continue
+				mode = "P"
+				if (qk) { if (++nm > 32) return c; mk[nm] = qk; mj[nm] = qj + 1; me[nm] = k; mf[nm] = j - 1; mr[nm] = ""; ngit++; qk = 0 }
+				continue
+			}
+			if (mode == "D") {
+				if (ch == "\\") { qok = 0; if (j == len) cont = 1; j++; continue }
+				if (ch == "\"") {
+					mode = "P"
+					if (qk && qok) { if (++nm > 32) return c; mk[nm] = qk; mj[nm] = qj + 1; me[nm] = k; mf[nm] = j - 1; mr[nm] = ""; ngit++ }
+					qk = 0
+					continue
+				}
+				if (ch == "`") return c
+				if (ch == "$") {
+					qok = 0
+					nx = substr(ln, j + 1, 1)
+					if (nx == "(") { stk[++depth] = "D"; mode = "P"; cp = 1; pm = 1; j++ }
+					else if (nx == "{") { if (!match(substr(ln, j, 100), /^[$][{][A-Za-z0-9_#:+=?%\/*@!-]*[}]/)) return c; j += RLENGTH - 1 }
+				}
+				continue
+			}
+			if (ch == " " || ch == "\t") { pm = 1; continue }
+			if (gitend) return c
+			if (ch == "\\") { if (j == len) { cont = 1; continue }; j++; cp = 0; pm = 0; continue }
+			if (ch == sq || ch == "\"") {
+				mode = (ch == sq) ? "S" : "D"; cp = 0; pm = 0
+				x = (j > 13) ? j - 13 : 1
+				if (gitc && depth == 0 && substr(ln, x, j - x) ~ /(^|[ \t])(-[A-Za-z]*m[ \t]*|--message[= ][ \t]*)$/) { qk = k; qj = j; qok = 1 }
+				continue
+			}
+			if (ch == "`") return c
+			if (ch == "#") {
+				if (pm) { if (j > 1 && substr(ln, j - 1, 1) ~ /[()<>]/) return c; j = len; continue }
+				cp = 0; continue
+			}
+			if (ch == "$") {
+				nx = substr(ln, j + 1, 1)
+				if (nx == "(") { stk[++depth] = "P"; cp = 1; pm = 1; j++; continue }
+				if (nx == sq) return c
+				if (nx == "{") { if (!match(substr(ln, j, 100), /^[$][{][A-Za-z0-9_#:+=?%\/*@!-]*[}]/)) return c; j += RLENGTH - 1 }
+				cp = 0; pm = 0; continue
+			}
+			if (ch == "(") { stk[++depth] = "P"; cp = 1; pm = 1; if (gitc && ngit) gitend = 1; gitc = 0; continue }
+			if (ch == ")") { if (depth == 0) return c; mode = stk[depth--]; cp = 0; pm = 1; if (gitc && ngit) gitend = 1; gitc = 0; continue }
+			if (ch == ";" || ch == "&" || ch == "|") { cp = 1; pm = 1; if (gitc && ngit) gitend = 1; gitc = 0; continue }
+			if (ch == "<" || ch == ">") {
+				nx = substr(ln, j + 1, 1)
+				if (nx == "(" || (ch == "<" && nx == "<")) return c
+				if (nx == "&" || nx == ">" || (ch == ">" && nx == "|")) j++
+				cp = 0; pm = 1; continue
+			}
+			if (cp && pm && depth == 0) {
+				if (ch == "c" && len - j < 400 && substr(ln, j, 3) == "cat" && ++na <= 64 && match(substr(ln, j), "^cat[ \t]+(>>?[ \t]*" rp "[ \t]*<<-?[ \t]*" rd "|<<-?[ \t]*" rd "[ \t]*>>?[ \t]*" rp ")[ \t]*$")) {
+					s = substr(ln, j)
+					match(s, /<<-?[ \t]*/)
+					dash = (substr(s, RSTART + 2, 1) == "-")
+					t = substr(s, RSTART + RLENGTH); q = substr(t, 1, 1); unq = 0
+					if (q == sq || q == "\"") { d = substr(t, 2); d = substr(d, 1, index(d, q) - 1) }
+					else if (q == "\\") { match(t, /^[\\][A-Za-z0-9_.-]+/); d = substr(t, 2, RLENGTH - 1) }
+					else { match(t, /^[A-Za-z0-9_.-]+/); d = substr(t, 1, RLENGTH); unq = 1 }
+					match(s, />>?[ \t]*/)
+					u = substr(s, RSTART + RLENGTH)
+					match(u, "^" rp)
+					p = substr(u, 1, RLENGTH)
+					if (norm(p) ~ /^\/(dev|proc|sys)(\/|$)/ || p ~ /(^|\/)\.\.(\/|$)/) return c
+					for (e = k + 1; e <= n; e++) {
+						t = L[e]
+						if (dash) sub(/^\t+/, "", t)
+						if (t == d) break
+						if (unq && (index(t, "$") || index(t, "`") || index(t, "\\"))) return c
+					}
+					if (e > n) return c
+					for (i = k + 1; i < e; i++) L[i] = ""
+					if (++ntg > 8 || p ~ /^[0-9]+$/) return c
+					tg[ntg] = p
+					jump = e
+					break
+				}
+				if ((ch == "[" || ch == "t") && hv && ++na <= 64 && (match(substr(ln, j, 120), "^[[][ \t]+-[nz][ \t]+" Q "[ \t]+[]]") || match(substr(ln, j, 120), "^[[][[][ \t]+-[nz][ \t]+(" Q "|" U ")[ \t]+[]][]]") || match(substr(ln, j, 120), "^test[ \t]+-[nz][ \t]+" Q))) {
+					nx = substr(ln, j + RLENGTH, 80)
+					if (nx ~ /^[ \t]*([;&|]|$)/) {
+						if (++nm > 32) return c
+						mk[nm] = k; mj[nm] = j; me[nm] = k; mf[nm] = j + RLENGTH - 1; mr[nm] = "true"
+						j += RLENGTH - 1; cp = 0; pm = 0; continue
+					}
+				}
+				if (ch == "g" && match(substr(ln, j, 12), /^git[ \t]+commit([ \t]|$)/)) { gitc = 1; j += RLENGTH - 1; cp = 0; pm = 1; continue }
+				if (match(substr(ln, j, 7), /^(if|then|elif|else|do|while|until|time|!|[{])([ \t]|$)/)) { j += RLENGTH - 1; pm = 1; continue }
+			}
+			cp = 0; pm = 0
+		}
+		if (jump) { k = jump; mode = "P"; cp = 1; pm = 1; continue }
+		if (mode == "P" && !cont) { cp = 1; pm = 1; if (gitc && ngit) gitend = 1; gitc = 0 }
+	}
+	if (mode != "P" || depth != 0) return c
+	if (nm == 0 && ntg == 0) return c
+	for (i = nm; i >= 1; i--) {
+		if (mk[i] == me[i]) { L[mk[i]] = substr(L[mk[i]], 1, mj[i] - 1) mr[i] substr(L[mk[i]], mf[i] + 1); continue }
+		L[me[i]] = substr(L[me[i]], mf[i] + 1)
+		for (x = mk[i] + 1; x < me[i]; x++) L[x] = ""
+		L[mk[i]] = substr(L[mk[i]], 1, mj[i] - 1) mr[i]
+	}
+	r = joinlines(L, n)
+	sn = shnorm(r)
+	g = r "\n" sn
+	if (g ~ /(^|[^A-Za-z0-9_])(alias|trap|eval|exec|coproc|case|function|shopt|hash|enable|source|xtrace|BASH_ENV)([^A-Za-z0-9_]|$)/) return c
+	if (g ~ /(^|[^A-Za-z0-9_])PATH[+]?=/) return c
+	if (g ~ /(^|[^A-Za-z0-9_])set[ \t]+[^;&|\n]*-[A-Za-z]*x/) return c
+	if (g ~ /(^|[^A-Za-z0-9_])(cat|test|[[])[ \t]*[(][ \t]*[)]/) return c
+	if (ngit > 0) {
+		if (ntg > 0) return c
+		if (g ~ /[A-Za-z0-9_.:-][ \t]*[(][ \t]*[)]/) return c
+		if (g ~ /(EDITOR|VISUAL|export|GIT_|edit|template|fixup|squash)/) return c
+		if (g ~ /(^|[ \t])-[A-Za-z]*[cet]/) return c
+		if (length(r) > 16384 || index(r, ".git") || index(r, "COMMIT_EDITMSG")) return c
+		if (r !~ /^[ \t\n]*(git[ \t]+add([ \t]+[A-Za-z0-9._\/:=@+-]+)*[ \t]*&&[ \t\n]*)*git[ \t]+commit([ \t\n]+[^;&|<>()$`*?[{}\\]*)?$/) return c
+	}
+	if (ntg > 0) {
+		if (g ~ /[A-Za-z0-9_.:-][ \t]*[(][ \t]*[)]/) return c
+		if (g ~ /([})]|(^|[^A-Za-z0-9_])(done|fi|esac))([ \t]*[0-9]*[<>]+&?[^ \t|;&]*)*[ \t]*[|]([^|]|$)/) return c
+		if (index(r, "$") || index(r, "*") || index(r, "?") || index(r, "[")) return c
+		if (g ~ /\/(dev|proc|sys)(\/|[^A-Za-z0-9_.-]|$)/) return c
+		for (i = 1; i <= ntg; i++)
+			if (named_again(r, tg[i]) || named_again(sn, tg[i])) return c
+	}
+	return r
+}
+# plusword replaces each ${AGENT_BUS_IDENTITY:+word} or ${AGENT_BUS_IDENTITY+word}, word one
+# or more of a-z 0-9 _, by the word: the expansion when the variable is set
+# (env.sh sets it), so a verb spelled this way is still seen. At most 16;
+# with more, c is returned unchanged.
+function plusword(c,   out, w, i, re) {
+	re = "[$][{]AGENT_BUS_IDENTITY:?[+][a-z0-9_]+[}]"
+	out = ""
+	for (i = 0; match(c, re); i++) {
+		if (i >= 16) return out c
+		w = substr(c, RSTART, RLENGTH)
+		sub(/^[^+]*[+]/, "", w); sub(/[}]$/, "", w)
+		out = out substr(c, 1, RSTART - 1) w
+		c = substr(c, RSTART + RLENGTH)
+	}
+	return out c
+}
+# named_again: the base name of p occurs in r as a whole name more than once
+# (the redirection is one), not counting an occurrence right after "@"
+# (with any directory part between). Over 50 occurrences counts as yes.
+function named_again(r, p,   b, a, off, s, i, cnt, seen, pre, post, ts, lb)
+{
+	b = p; sub(/.*\//, "", b)
+	if (b == "") return 1
+	lb = length(b); cnt = 0; off = 0; seen = 0
+	while ((i = index(substr(r, off + 1), b)) > 0) {
+		if (++seen > 50) return 1
+		a = off + i; off = a + lb - 1
+		post = substr(r, a + lb, 1)
+		if (post ~ /[A-Za-z0-9._~+-]/) continue
+		pre = (a > 1) ? substr(r, a - 1, 1) : ""
+		if (pre ~ /[A-Za-z0-9._~+-]/) continue
+		ts = a
+		if (pre == "/") {
+			ts = a - 1
+			while (ts > 1 && a - ts < 400 && substr(r, ts - 1, 1) ~ /[A-Za-z0-9._\/~+-]/) ts--
+		}
+		if (ts > 1 && substr(r, ts - 1, 1) == "@") continue
+		if (++cnt > 1) return 1
+	}
+	return 0
+}
+# joinlines joins w[1..n] with newlines in pairwise rounds (see joinparts).
+function joinlines(w, n,   i, j) {
+	if (n == 0) return ""
+	while (n > 1) {
+		j = 0
+		for (i = 1; i <= n; i += 2) {
+			j++
+			if (i < n) w[j] = w[i] "\n" w[i + 1]
 			else w[j] = w[i]
 		}
 		n = j
@@ -356,7 +636,9 @@ END {
 	t = val["tool_name"]
 	if (t == "Bash" || t == "PowerShell") {
 		c = val["tool_input.command"]
-		# Every check on the command as written runs first, in the order
+		if (t == "Bash") c = relax(c)
+		# relax (Bash) only removes data text; the checks below run on its
+		# result. Every check on the command as written runs first, in the order
 		# used before shnorm existed, so each command denied then is denied
 		# now with the same reason. Only then (when the command has a quote
 		# or a backslash) are the trust and wake-senders checks run again on

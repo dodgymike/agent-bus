@@ -13911,3 +13911,18 @@ Alternatives rejected:
 Cost: the error message is less specific ("device" instead of "character device"/"block device").
 No contract or doc quoted the old wording. `TestMessagingKeyRefusesNonRegular` already asserted the
 substring "device".
+
+## 2026-12-04 — PLUGIN-88: store-guard treats here-document bodies, identity-variable tests and commit messages as data (feature-runner)
+
+Context: false positives seen 2026-12-04. The guard denied (1) a heredoc writing a markdown file that mentions the pin command, (2) a test of whether the identity variable is set that printed set/unset, (3) a Spec Server filing body naming those strings, (4) a `git commit` whose message quotes the adopt command (PLUGIN-86) or other guarded commands.
+
+Decisions (the comment above `relax` in `plugins/agent-bus/hooks/store-guard.sh` is the authoritative description):
+- `relax()` runs on Bash only, before the existing checks, and removes text the shell treats as data. Edit/Write content stays unchecked as before.
+- Why each form is safe: (1) a quoted-delimiter heredoc body is not expanded or run by the shell; it only becomes a file. (2) A test that prints nothing cannot reveal the value, and is relaxed only when followed by end, `;`, `&` or `|`. (3) `${VAR:+word}` and `${VAR+word}` expand to the lowercase word, never the value. (4) A commit message is an argument to `git commit`; git does not run it. This holds only when the whole command is `git add <plain paths> && ... git commit ARGS`.
+- Inline quoted arguments stay denied. The guard cannot tell whether the receiving program runs its argument (`sh -c`, `python -c`, `ssh`, `eval`). A body is allowed only as heredoc-to-file then `-d @FILE`.
+- Fail closed: every form has many give-up conditions. When the guard is unsure, the text is left in place and the existing checks deny it.
+- Limits: input is capped at 64 KB and the number of relax attempts is capped, so work stays linear. Reason: busybox timing is slow, and a hook timeout fails open, so a slow match would allow the call.
+- The JSON unescape now decodes `<`, `>`, `&` and `'`. Go's JSON encoder writes these for `<`, `>`, `&`, `'`; the old code replaced them with `?`, which broke heredoc and quote matching.
+- Accepted gaps: a file written by form 1 and read by a program under a fixed name in the same command (Makefile then `make`, `~/.bashrc` then `bash -i`, `conftest.py` then `pytest`); a name computed by command substitution or base64; a file run in a later tool call (same as the Write-tool gap); for form 4, a hook, `gpg.program` or trailer command set up in an earlier tool call. Not relaxed: `.git` anywhere in `git add` (for example `.gitignore`), and `git commit` with a trailing command or other prefix commands.
+- The PLUGIN-27 "accepted false positive" (a commit message naming the pin command is denied) is now allowed in the narrow git-commit shape above. Other commit shapes remain denied.
+- `echo "$VAR"` stays denied.
