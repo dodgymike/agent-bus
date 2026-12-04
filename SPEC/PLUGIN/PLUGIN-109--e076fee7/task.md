@@ -49,7 +49,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../../PROCESS/Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (todo)
+- [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../../PROCESS/Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (done)
 
 ---
 

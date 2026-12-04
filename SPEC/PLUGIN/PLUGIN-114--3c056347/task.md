@@ -50,7 +50,7 @@ Audit the other trust-store callers that treat an Lstat error as absence. Only E
 
 
 - [d10887de-c0f4-4022-8c97-802c09eb899b](../Trust-store-follow-ups-from-PLUGIN-114-L1-L2-L4--d10887de/task.md) — Trust store follow-ups from PLUGIN-114 (L1, L2, L4) (todo)
-- [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../../PROCESS/Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (todo)
+- [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../../PROCESS/Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (done)
 
 ---
 

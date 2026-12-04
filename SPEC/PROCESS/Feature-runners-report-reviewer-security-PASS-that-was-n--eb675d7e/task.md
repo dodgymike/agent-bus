@@ -5,20 +5,24 @@
 | Public id | `eb675d7e-eb80-49d2-8f8c-3587cec75c1a` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:45:15.849176+00:00 |
-| Updated | 2026-12-04T15:45:15.849176+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:55:23.532340+00:00 |
+| Completed | 2026-12-04T15:55:23.532340+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER-proof-to-be-defined-by-implementer; false
+bash scripts/doc-check.sh section .claude/agents/feature-runner.md 'Final report (always this shape)' 'Quote each gate' 'author_label' 'Never post a note under another agent' && bash scripts/doc-check.sh section .claude/agents/integrator.md 'The checklist — run ALL of it, in order, every time' 'Name the note each gate verdict rests on' 'REFUSE**, naming the gate whose note is missing' && bash scripts/doc-check.sh section PITFALLS.md '### 4.6 A gate verdict that was never posted (2026-12-04)' 'author_label' && bash scripts/doc-check.sh section CLAUDE.md 'Work in atomic increments' 'note read back from the Spec Server' && cmp CLAUDE.md AGENTS.md && bash scripts/doc-check.sh budget
 ```
+
+## Status note
+
+code complete in worktree agent-a19fb272eb08367b7, gates running, not committed
 
 ## Description
 
@@ -42,6 +46,16 @@ _None recorded._
 
 - [PLUGIN-109](../../PLUGIN/PLUGIN-109--e076fee7/task.md) — PLUGIN-109: Old identity-conflict wording still quoted in AGENT_PROTOCOL.md and CONTRACTS… (done)
 - [PLUGIN-114](../../PLUGIN/PLUGIN-114--3c056347/task.md) — PLUGIN-114: Audit other trust-store Lstat-as-absence callers for the PLUGIN-111 rule (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [20313560-3df7-4471-936a-3a93d9cc5d9c](../Agent-definitions-name-the-spec-cloud.sh-wrapper-whereve--20313560/task.md) — Agent definitions: name the spec-cloud.sh wrapper wherever a notes read is described (todo)
+- [2f0669d2-5859-4703-b1a1-c0f849af5c04](../Gate-notes-a-kind-response-is-not-tied-to-the-revision-i--2f0669d2/task.md) — Gate notes: a kind=response is not tied to the revision it reviewed (todo)
 
 ---
 

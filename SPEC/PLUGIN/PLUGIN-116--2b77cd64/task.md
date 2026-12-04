@@ -5,19 +5,19 @@
 | Public id | `2b77cd64-2f33-4b39-bfa8-14c373bab9bd` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:45:15.046189+00:00 |
-| Updated | 2026-12-04T15:45:15.046189+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:55:23.176965+00:00 |
+| Completed | 2026-12-04T15:55:23.176965+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER-proof-to-be-defined-by-implementer; false
+bash scripts/bus-serve-start-output_test.sh
 ```
 
 ## Description
@@ -32,6 +32,15 @@ Source: the bus-serve.sh start-output task (commit 440d1b9), security LOW. The i
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [3d333e07-4845-40cf-b8c5-0923b57fdf6a](../../PROCESS/Notes-API-returns-author_label-null-the-new-gate-note-ru--3d333e07/task.md) — Notes API returns author_label null; the new gate-note rule cannot identify the gate by l… (todo)
 
 ---
 
