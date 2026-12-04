@@ -167,7 +167,8 @@ func TestHealthzInfo(t *testing.T) {
 		}
 
 		// Security-relevant assertion: the unauthenticated endpoint's field
-		// set must stay exactly {bus_id, version, uptime_seconds, discovery}.
+		// set must stay exactly {bus_id, version, uptime_seconds, discovery,
+		// compat_version}.
 		// A future change that adds data-dir, listen addr, peer list or agent
 		// roster must fail this test.
 		//
@@ -183,7 +184,13 @@ func TestHealthzInfo(t *testing.T) {
 		// Raising this count again requires proving the new field is equally
 		// state-free; anything derived from this bus's contents or wiring is
 		// exactly what this assertion exists to catch.
-		wantKeys := map[string]bool{"bus_id": true, "version": true, "uptime_seconds": true, "discovery": true}
+		//
+		// "compat_version" (PLUGIN-108) met that bar: its value is the
+		// COMPILE-TIME CONSTANT httpapi.CompatVersion, the same on every bus
+		// built from the same client API, and it carries no bus state,
+		// identity, configuration or timing. It reveals no more than
+		// "version" already does. TestPlugin108InfoCompatVersion pins it.
+		wantKeys := map[string]bool{"bus_id": true, "version": true, "uptime_seconds": true, "discovery": true, "compat_version": true}
 		if len(firstGeneric) != len(wantKeys) {
 			t.Fatalf("field count = %d, want %d; got fields %v", len(firstGeneric), len(wantKeys), keysOf(firstGeneric))
 		}

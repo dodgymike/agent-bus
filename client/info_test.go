@@ -28,6 +28,9 @@ func countingHandler(hits *int32, next http.Handler) http.Handler {
 // decoded strictly (decodeStrict rejects unknown fields): a field added to the
 // server's HealthResponse, InfoResponse or DiscoveryResponse without a matching
 // field here fails this test instead of failing every caller in production.
+// Info is the exception since PLUGIN-108: it ignores unknown fields so an older
+// client survives a newer bus, and TestPlugin108BusInfoCoversServerFields does
+// that check for InfoResponse instead.
 func TestClientInfoHealthDiscovery(t *testing.T) {
 	const busID = "bus-infotest"
 	cert := newSelfSignedBusCert(t)

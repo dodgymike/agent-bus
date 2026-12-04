@@ -14173,3 +14173,53 @@ credential store directory <dir>"), and adopt's "the target store <to> is a syml
 ## 2026-12-04 - PLUGIN-109: correction to the PLUGIN-107 entry on where the path-free refusal applies
 
 The PLUGIN-107 entry above is titled "path-free everywhere" and says the message is the same "in every output mode" while also saying the refusal "only fires under `--project-scope`". Read together these look contradictory. Correction: "every mode" means both output modes (text and `--json`) and nothing else. The refusal itself is raised only when `--project-scope` is given and the identity-directory variable names a different store; without `--project-scope` it does not exist. "Everywhere" in the title means those two output modes, not other store-selection errors (the `ProjectScopeDir` failure and the whitespace-variable refusal were not audited for path content). The fixed message is unchanged. The older quotes of the pre-PLUGIN-107 wording in `AGENT_PROTOCOL.md` and `CONTRACTS-CLI.md` (PLUGIN-85 sections) were updated in place to the current message. The quote inside the earlier wake-scope evidence entry is a dated observation of a past test failure and is left as written.
+
+## 2026-12-04 - PLUGIN-108: client-API compatibility number on GET /v1/info (feature-runner)
+
+**What.** `GET /v1/info` gains `compat_version` (JSON integer). It is the compile-time constant
+`httpapi.CompatVersion`; the client's copy is `client.CompatVersion`. Both are `1`.
+
+**No existing number fitted.** The repo has no client-to-bus API version. `relay-wire-version`,
+`relay-convquery-version` and the others version bus-to-bus peer frames or on-disk formats, which change
+independently of the client API, so reusing one would bump for the wrong reasons.
+
+**Reserved, not chosen.** Value `1` was reserved from the new Spec Server namespace
+`client-api-compat-version` on 2026-12-04 (reserved_by feature-runner, PLUGIN-108). The next value comes from
+the same namespace.
+
+**Meaning.** Two builds with the same `compat_version` speak the same client API: a client built at one can
+use a bus built at the other. A different number means a request may fail.
+
+**Bump rule.** Reserve the next value and change BOTH constants in the same commit
+(`TestCompatVersionMatchesClient` fails otherwise) when a change means a client built against the previous
+value can no longer work with this bus, or this bus can no longer serve such a client. Examples: a
+client-facing route removed or renamed; a request field made required; a response field removed or its meaning
+changed; an error code or shape a client branches on changed; the enrolment or session handshake changed. Do
+NOT bump for an additive change: a new route, a new optional request field, or a new response field that an
+older client ignores. Bus-to-bus peer frames and on-disk formats have their own namespaces and do not bump this.
+
+**Older clients and new response fields.** The client decodes every 2xx body strictly (unknown fields are an
+error), so before this change ANY new response field broke older clients on that route. `client.Info` now
+decodes `/v1/info` leniently about unknown fields (a non-JSON body and trailing data are still refused by the
+transport; a body that is not an object fails the decode, and `null` decodes to an empty `bus_id`, which the
+`bus_id` validation refuses; `version` is still validated; a negative `compat_version` is `KindServer`). This is limited to
+`/v1/info` because it is the route whose job is to report skew between builds.
+`TestPlugin108BusInfoCoversServerFields` replaces, for this route, the in-tree check that strictness gave.
+Consequence for the rollout: a client built BEFORE this change still decodes `/v1/info` strictly, so against a
+rebuilt bus its `Info` call fails. Its `agent-busctl status` exits 6 and its SessionStart line reports the bus
+version as `unknown`; an older `agent-bus-tui` shows an info error. Rebuilding the client fixes all three. A new client against an old bus (no field) works:
+`compat_version` reads as 0.
+
+**SessionStart (decision asked for by the task).**
+- Bus `compat_version` present and different from the client's: a WARNING after the version line, in both
+  `additionalContext` and `systemMessage`, naming both numbers.
+- Bus `compat_version` equal to the client's and the builds differ: NO note and no `systemMessage` on account
+  of versions. The version line still names both builds for the model. The difference cannot affect the client
+  API by the definition above, so showing it to the user every session is noise.
+- Bus sent no `compat_version` (built before PLUGIN-108): unchanged PLUGIN-91 behaviour, the informational
+  "(different builds; informational unless something fails)" note when the builds differ.
+
+**Invariant 3.** `/v1/info` is unauthenticated. `compat_version` is a compile-time constant, identical on every
+bus built from the same client API, and carries no bus state, identity, configuration or timing. It reveals no
+more than the `version` field already served. The field-set pins in `internal/httpapi/healthz_info_test.go`
+and `durable_test.go` were raised by exactly this one key.

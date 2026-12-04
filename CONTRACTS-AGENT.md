@@ -1365,3 +1365,19 @@ the credential passed to `claude`.
 Exit codes: 0 PASS, 1 FAIL (an assertion or setup failed), 2 usage, 3 SKIPPED (`claude`, credentials
 or a required tool is missing; nothing was checked). It is not part of `go test` and spends one short
 haiku run. `scripts/proof-check.sh` reports exit 3 as `verdict=FAIL class=wrapper`, never PASS.
+
+## `client.BusInfo.CompatVersion` and `client.CompatVersion` (`PLUGIN-108`, 2026-12-04)
+
+Adds to the `Info`/`BusInfo` exported API listed in the ADMIN-2 section above (that listing predates the field):
+
+```go
+type BusInfo struct{ BusID, Version string; UptimeSeconds float64; Discovery string; CompatVersion int }
+const CompatVersion = 1 // the client-API compatibility number this client speaks
+```
+
+- `BusInfo.CompatVersion` is the bus's `compat_version` from `GET /v1/info`; `0` when the bus is older than
+  PLUGIN-108 and did not send it. `0` means unknown, not incompatible.
+- `Info` ignores unknown `/v1/info` fields (only this route); a negative `compat_version` fails with
+  `KindServer`. Meaning and bump rule: `DECISIONS.md`, 2026-12-04 PLUGIN-108.
+- An embedder built before this change decodes `/v1/info` strictly and gets a `KindServer` error from `Info`
+  against a rebuilt bus; rebuild against this `client/` package.

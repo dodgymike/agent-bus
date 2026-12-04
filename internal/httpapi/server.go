@@ -980,12 +980,36 @@ type HealthResponse struct {
 // document (GET /v1/discovery) instead of having to guess the path. This
 // endpoint stays a liveness and version probe; the protocol guide lives at
 // that other path so each can be pinned on its own. See discovery.go.
+//
+// CompatVersion (PLUGIN-108) is the second compile-time constant: the
+// client-API compatibility number, the same in every build that speaks the
+// same client API, independent of this bus's identity, state and
+// configuration. It tells a client whether a build difference matters.
 type InfoResponse struct {
 	BusID         string  `json:"bus_id"`
 	Version       string  `json:"version"`
 	UptimeSeconds float64 `json:"uptime_seconds"`
 	Discovery     string  `json:"discovery"`
+	CompatVersion int     `json:"compat_version"`
 }
+
+// CompatVersion is the client-API compatibility number served by /v1/info as
+// compat_version (PLUGIN-108). It was RESERVED from the Spec Server namespace
+// `client-api-compat-version` (value 1, 2026-12-04), never hand-picked.
+//
+// Bump rule (DECISIONS.md, 2026-12-04 PLUGIN-108): reserve the next value from
+// that namespace when a change means a client built against the previous value
+// can no longer work with this bus, or this bus can no longer serve such a
+// client: a client-facing route removed or renamed, a request field made
+// required, a response field removed or its meaning changed, an error shape a
+// client branches on changed, or the enrolment/session handshake changed. An
+// additive change (a new route, a new optional request field, a new response
+// field an old client ignores) does NOT bump it. Bus-to-bus peer frames have
+// their own namespaces (relay-wire-version and others) and do not bump this.
+//
+// client.CompatVersion is the client's copy; TestCompatVersionMatchesClient
+// fails if the two differ in one tree.
+const CompatVersion = 1
 
 // handleHealthz serves GET /healthz: liveness only, no auth, no state.
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -1078,7 +1102,8 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, r, status, ReadyResponse{Status: readiness, Federation: fed})
 }
 
-// handleInfo serves GET /v1/info: bus id, version and uptime, no auth.
+// handleInfo serves GET /v1/info: bus id, version, uptime, discovery path and
+// compatibility number, no auth.
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if !s.requireGET(w, r) {
 		return
@@ -1092,6 +1117,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		Version:       s.version,
 		UptimeSeconds: math.Round(uptime*1000) / 1000,
 		Discovery:     RouteDiscovery,
+		CompatVersion: CompatVersion,
 	})
 }
 

@@ -75,6 +75,8 @@ func TestStatusCommandJSONShape(t *testing.T) {
 				Version       string   `json:"version"`
 				UptimeSeconds *float64 `json:"uptime_seconds"`
 				Discovery     string   `json:"discovery"`
+				// PLUGIN-108: the bus's client-API compatibility number.
+				CompatVersion *int `json:"compat_version"`
 			} `json:"info"`
 			Enrolment struct {
 				InviteRequired *bool `json:"invite_required"`
@@ -90,6 +92,9 @@ func TestStatusCommandJSONShape(t *testing.T) {
 			body.Info.UptimeSeconds == nil || body.Info.Discovery != httpapi.RouteDiscovery ||
 			body.Enrolment.InviteRequired == nil || body.Enrolment.InviteAccepted == nil {
 			t.Errorf("unexpected status body: %s", out)
+		}
+		if body.Info.CompatVersion == nil || *body.Info.CompatVersion != client.CompatVersion {
+			t.Errorf("info.compat_version missing or not %d: %s", client.CompatVersion, out)
 		}
 	})
 

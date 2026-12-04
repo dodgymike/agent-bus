@@ -1453,8 +1453,10 @@ func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
 	h.ok()
 
 	busVersion := ""
+	busCompat := 0
 	if info, ierr := h.c.Info(ctx); ierr == nil {
 		busVersion = info.Version
+		busCompat = info.CompatVersion
 	}
 	agentID := "not printable"
 	if hookPrintableID.MatchString(ident.AgentID) {
@@ -1476,16 +1478,17 @@ func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
 	}
 	cv := client.TerminalSafe(version, false)
 	text.WriteString("Bus version " + bv + ", client version " + cv + ".")
-	skew := busVersion != "" && version != "unversioned" && busVersion != version
+	note := sessionStartSkewNote(busVersion, busCompat, version)
+	skew := note != ""
 	if skew {
-		text.WriteString(" " + versionSkewNote)
+		text.WriteString(" " + note)
 	}
 
 	var sys string
 	if unread > 0 || res.More || skew {
 		sys = "agent-bus: " + agentID + ", " + count
 		if skew {
-			sys += "; bus version " + bv + ", client version " + cv + " " + versionSkewNote
+			sys += "; bus version " + bv + ", client version " + cv + " " + note
 		}
 	}
 	if err := h.emit(text.String()+h.wakeWatcherClause(), sys); err != nil {
@@ -1493,10 +1496,42 @@ func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
 	}
 }
 
-// versionSkewNote follows the version line when the builds differ. /v1/info
-// carries no protocol or compatibility number, so a build difference (often
-// docs-only) cannot be classified; it is informational unless something fails.
+// versionSkewNote follows the version line when the builds differ and the bus
+// sent no compat_version (a bus built before PLUGIN-108). Without that number
+// a build difference (often docs-only) cannot be classified; it is
+// informational unless something fails.
 const versionSkewNote = "(different builds; informational unless something fails)"
+
+// compatMismatchFormat follows the version line when the bus's
+// compat_version differs from client.CompatVersion (PLUGIN-108). The two
+// %d are the bus's number and the client's number; both are integers, so
+// the text is safe to print.
+const compatMismatchFormat = "WARNING: the bus speaks client-API compatibility version %d and this client speaks version %d; requests may fail until the older side is rebuilt."
+
+// sessionStartSkewNote decides the note after the SessionStart version line
+// (PLUGIN-108). busVersion and busCompat come from /v1/info ("" and 0 when
+// the call failed or the field was absent); clientVersion is this build's
+// version string.
+//
+//   - busCompat set and different from client.CompatVersion: the warning.
+//   - busCompat absent (0) and the builds differ: versionSkewNote, as before
+//     PLUGIN-108.
+//   - busCompat equal to client.CompatVersion: no note, even when the builds
+//     differ. The version line still names both builds; the difference does
+//     not affect the client API, so nothing is shown to the user (DECISIONS.md,
+//     2026-12-04 PLUGIN-108).
+//
+// An empty result means no note and no systemMessage on account of versions.
+func sessionStartSkewNote(busVersion string, busCompat int, clientVersion string) string {
+	switch {
+	case busCompat > 0 && busCompat != client.CompatVersion:
+		return fmt.Sprintf(compatMismatchFormat, busCompat, client.CompatVersion)
+	case busCompat == 0 && busVersion != "" && clientVersion != "unversioned" && busVersion != clientVersion:
+		return versionSkewNote
+	default:
+		return ""
+	}
+}
 
 // wakeWatcherClause tells the model that the plugin already runs the wake
 // watcher (PLUGIN-87), so it does not start a second `watch --signal`, which

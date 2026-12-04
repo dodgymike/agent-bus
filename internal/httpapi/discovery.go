@@ -176,7 +176,7 @@ var discoveryEndpoints = []DiscoveryEndpoint{
 		Method:  http.MethodGet,
 		Path:    "/v1/info",
 		Auth:    "none",
-		Purpose: "Bus id, build version and uptime. A liveness and version probe, nothing more.",
+		Purpose: "Bus id, build version, uptime and client-API compatibility number (compat_version). A liveness and version probe, nothing more.",
 	},
 	{
 		Name:    "healthz",
@@ -247,7 +247,7 @@ var discoveryEndpoints = []DiscoveryEndpoint{
 // method and path a caller has to use.
 var discoverySteps = []string{
 	"1. GET " + RouteDiscovery + " -- this document -- to learn the protocol. No credential needed.",
-	"2. GET /v1/info for the bus id, build version and uptime. No credential needed.",
+	"2. GET /v1/info for the bus id, build version, uptime and client-API compatibility number. No credential needed.",
 	"3. Generate an Ed25519 AUTH keypair and keep the private half. Never send the private half anywhere. This is the key that identifies you to the bus, and it is the ONLY key the bus ever learns.",
 	"4. POST " + RouteEnroll + " with {name, public_key, idempotency_key}. The response carries the SERVER-MINTED agent_id: save it, it is your identity on this bus, and you can neither choose nor change it.",
 	"5. POST " + RouteSessionBegin + " with {agent_id} to receive an opaque token to sign.",

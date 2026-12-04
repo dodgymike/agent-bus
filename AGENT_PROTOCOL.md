@@ -4598,3 +4598,21 @@ When the credential store cannot be created, read or tightened, the error no lon
 directory, and the "was mode ... tightened to ..." warnings no longer include it either. The text is the same
 in human, `--json` and hook output. Exit code 3 is unchanged. To find the directory, check `--identity`, then
 the identity-directory variable, then the default store; once the store opens, `agent-busctl whoami` prints it.
+
+### 2026-12-04 Bus compatibility number and the SessionStart version note (PLUGIN-108)
+
+`GET /v1/info` now returns `compat_version`, the bus's client-API compatibility number. `agent-busctl status
+--json` shows it as `info.compat_version` (absent when the bus is older than this change).
+
+The `SessionStart` status line still names the bus and client versions. What follows it:
+
+- The bus's `compat_version` differs from the client's: a line starting `WARNING: the bus speaks client-API
+  compatibility version`, naming both numbers, also shown to the user. Requests may fail until the older side
+  (bus or `agent-busctl`) is rebuilt. Tell the user.
+- Same `compat_version`, different builds: nothing. The difference does not affect the client API.
+- An older bus that sends no `compat_version`: the existing note `(different builds; informational unless
+  something fails)` when the builds differ.
+
+A running bus sends the field only after it is rebuilt and restarted. An `agent-busctl` built before this
+change cannot read `/v1/info` from a rebuilt bus (`status` exits 6, the SessionStart line says the bus version is
+`unknown`, and an older `agent-bus-tui` shows an info error); rebuild it.

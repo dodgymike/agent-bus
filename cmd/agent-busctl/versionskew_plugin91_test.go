@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// PLUGIN-91: /v1/info carries no protocol or compatibility number, so a build
-// difference between the bus and the client is reported as informational, not
-// as a warning that the versions "differ".
+// PLUGIN-91: when /v1/info carries no compatibility number (a bus built before
+// PLUGIN-108), a build difference between the bus and the client is reported
+// as informational, not as a warning that the versions "differ".
 func TestPlugin91VersionSkewNoteIsInformational(t *testing.T) {
 	for _, want := range []string{"different builds", "informational unless something fails"} {
 		if !strings.Contains(versionSkewNote, want) {

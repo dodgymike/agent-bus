@@ -139,7 +139,12 @@ func TestServerDurable(t *testing.T) {
 						// which is the property this subtest exists to pin. Any
 						// FURTHER field must fail here until it is proved to be
 						// equally state-free.
-						if k != "bus_id" && k != "version" && k != "uptime_seconds" && k != "discovery" {
+						//
+						// "compat_version" (PLUGIN-108) is the second such
+						// field: the compile-time constant httpapi.CompatVersion,
+						// identical in every server in this table, so it cannot
+						// vary with Options.Durable either.
+						if k != "bus_id" && k != "version" && k != "uptime_seconds" && k != "discovery" && k != "compat_version" {
 							t.Fatalf("%s: GET /v1/info leaked field %q: %v", tc.name, k, generic)
 						}
 					}

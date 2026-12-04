@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 )
 
@@ -20,13 +21,28 @@ type HealthStatus struct {
 }
 
 // BusInfo is the body of GET /v1/info: the bus id, its build version, its
-// uptime, and the path of the discovery document.
+// uptime, the path of the discovery document, and its client-API
+// compatibility number.
+//
+// CompatVersion is 0 when the bus did not send compat_version: a bus built
+// before PLUGIN-108. 0 means "unknown", not "incompatible"; see CompatVersion.
 type BusInfo struct {
 	BusID         string  `json:"bus_id"`
 	Version       string  `json:"version"`
 	UptimeSeconds float64 `json:"uptime_seconds"`
 	Discovery     string  `json:"discovery"`
+	CompatVersion int     `json:"compat_version,omitempty"`
 }
+
+// CompatVersion is the client-API compatibility number this client speaks
+// (PLUGIN-108). A bus serves its own number as compat_version on GET
+// /v1/info. Equal numbers mean a build difference between client and bus does
+// not affect the client API; different numbers mean it may. The value is
+// reserved from the Spec Server namespace `client-api-compat-version`, and the
+// bump rule is in DECISIONS.md (2026-12-04, PLUGIN-108). It must equal
+// internal/httpapi.CompatVersion in the same tree; a test in that package
+// checks it.
+const CompatVersion = 1
 
 // DiscoveryDocument is the body of GET /v1/discovery, the bus's description
 // of its own protocol.
@@ -114,18 +130,42 @@ func (c *Client) Health(ctx context.Context) (HealthStatus, error) {
 // Info calls GET /v1/info. See Health for the connection rules.
 //
 // BusID and Version are checked against the id alphabet; a value outside it
-// fails the call with KindServer, so both are safe to print.
+// fails the call with KindServer, so both are safe to print. A negative
+// compat_version also fails with KindServer; an absent one is 0.
 func (c *Client) Info(ctx context.Context) (BusInfo, error) {
 	const op = "info"
-	var out BusInfo
-	if err := c.unauthenticatedGet(ctx, op, routeInfo, &out); err != nil {
+	// /v1/info is the version probe, so it is the one response decoded
+	// LENIENTLY about unknown fields (PLUGIN-108). The transport still decodes
+	// strictly into a RawMessage, which refuses a non-JSON body and trailing
+	// data; the object is then decoded with encoding/json's default rules, so
+	// a field a later bus adds is ignored instead of failing the call. Strict
+	// decoding here would make every new /v1/info field an incompatible change
+	// for every older client, which is the skew this route exists to report.
+	// Nothing unmodelled is kept or printed; bus_id and version are still
+	// validated below.
+	var raw json.RawMessage
+	if err := c.unauthenticatedGet(ctx, op, routeInfo, &raw); err != nil {
 		return BusInfo{}, err
+	}
+	var out BusInfo
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return BusInfo{}, wrapError(KindServer, op,
+			"the bus returned a /v1/info body that is not the expected JSON object",
+			"check that --bus points at an agent-bus server and not at another service",
+			err)
 	}
 	if err := validateServerField(op, "bus id", out.BusID); err != nil {
 		return BusInfo{}, err
 	}
 	if err := validateServerField(op, "version", out.Version); err != nil {
 		return BusInfo{}, err
+	}
+	// An absent compat_version decodes to 0 (a bus built before PLUGIN-108).
+	// A negative value is not a number any bus sends.
+	if out.CompatVersion < 0 {
+		return BusInfo{}, newError(KindServer, op,
+			"the bus returned a negative compat_version",
+			"this is not a well-formed agent-bus response; check that --bus points at the bus you intended")
 	}
 	return out, nil
 }

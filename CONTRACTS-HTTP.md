@@ -3586,3 +3586,28 @@ The `409` for a client certificate already bound to an agent (`auth.ErrCertFinge
   `/v1/send` is unaffected (`TestCrossMintIsIndistinguishableFromAnHonestSpentReservation` passes).
 - A bus built before this change sends the same `409` without `code`. Clients must still accept that
   (see the `client/` fallback in `DECISIONS.md`, 2026-12-04 PLUGIN-113).
+
+## `GET /v1/info` carries `compat_version` (`PLUGIN-108`, 2026-12-04)
+
+This supersedes the `/v1/info` body in the route table at the top of this file and the field list in the
+"`/v1/info`'s payload is deliberately minimal" paragraph. The body is now:
+
+```
+200 {"bus_id":"...","version":"...","uptime_seconds":0.0,"discovery":"/v1/discovery","compat_version":1}
+```
+
+| field | type | meaning |
+|---|---|---|
+| `compat_version` | integer, `>= 1` | The bus's client-API compatibility number, `httpapi.CompatVersion`. Equal numbers on client and bus mean a build difference does not affect the client API. Reserved from the Spec Server namespace `client-api-compat-version` (value `1`, 2026-12-04); the bump rule is in `DECISIONS.md` (2026-12-04, PLUGIN-108). |
+
+- Still unauthenticated and on the allow-list (invariant 3). The value is a compile-time constant: the same on
+  every bus built from the same client API, independent of bus id, configuration and state. It reveals nothing
+  the `version` field does not.
+- A bus built before this change omits the field. Clients must treat absence as "unknown" (`client.BusInfo`
+  reads it as `0`), not as incompatible.
+- `client.Info` decodes this route leniently about unknown fields (and only this route), so a later bus can add
+  a field without breaking this client. A client built before PLUGIN-108 decodes it strictly and fails `Info`
+  against a bus that sends `compat_version` (`agent-busctl status`, SessionStart and `agent-bus-tui` are
+  affected); rebuild the client.
+- `GET /v1/discovery`'s `info` endpoint purpose and step 2 now mention the compatibility number.
+- A running bus sends the field only after it is rebuilt and restarted.

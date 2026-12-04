@@ -5226,3 +5226,19 @@ variable, else the default store). The two tightening warnings keep their wordin
 kind `config`, op `store` and the wrapped fs cause are unchanged. The text is the same in human, `--json` and
 hook output.
 - Tests: `client/store_open_pathfree_test.go` (`TestStoreOpen*`).
+
+## SessionStart version note uses `compat_version` (`PLUGIN-108`, 2026-12-04)
+
+Supersedes the version-note sentence in the PLUGIN-91 `SessionStart` row of the hook table. The note after
+the "Bus version X, client version Y." line is chosen by `sessionStartSkewNote` (`cmd/agent-busctl/inbox.go`)
+from `/v1/info`'s `compat_version`:
+
+| bus `compat_version` | builds | note (in `additionalContext`, and in `systemMessage`, which is then sent) |
+|---|---|---|
+| present, differs from `client.CompatVersion` | any | `WARNING: the bus speaks client-API compatibility version B and this client speaks version C; requests may fail until the older side is rebuilt.` |
+| present, equal | differ | none; no `systemMessage` on account of versions. The version line still names both builds. |
+| absent (bus built before PLUGIN-108) | differ | `(different builds; informational unless something fails)` (PLUGIN-91, unchanged) |
+| absent, or `/v1/info` failed | same, or bus version unknown, or client `unversioned` | none |
+
+`agent-busctl status --json` now includes `info.compat_version` when the bus sends it (it is omitted against
+an older bus). The human `status` output is unchanged.
