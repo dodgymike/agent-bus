@@ -12152,3 +12152,13 @@ are in the task notes. No tier skipped.
   (empty `C`); a submodule or directory path hashes to an empty id on both sides; `git hash-object` applies
   clean filters (`--no-filters`); two other integrator.md name listings lack `-z`; task (not notes) reads in
   implementer.md, test-engineer.md, reviewer.md, spec-keeper.md, CLAUDE.md, AGENTS.md give a bare GET path.
+
+## 2026-12-04 — PLUGIN-132: spec-cloud.sh bearer token out of curl argv (feature-runner)
+
+- `scripts/spec-cloud.sh`: the Authorization header goes to curl as `-H @<0600 mktemp file>`, removed by
+  an EXIT trap (INT/TERM/HUP route to exit). Stdin stays the caller's, so `-d @-` still works. 401 re-mint
+  and cache permissions unchanged.
+- New `scripts/spec-cloud-token-argv_test.sh`: fake curl/aws on PATH; asserts no token in argv, header
+  delivered via a 0600 file, piped and file bodies intact, 401 retry carries the new token, no temp file left.
+  RED on HEAD (token in argv), PASS with the fix (proof-check overlay).
+- Security tier RUN (opus), not skipped: `scripts/spec-cloud.sh` is product-adjacent tooling that handles a credential.

@@ -1381,3 +1381,18 @@ const CompatVersion = 1 // the client-API compatibility number this client speak
   `KindServer`. Meaning and bump rule: `DECISIONS.md`, 2026-12-04 PLUGIN-108.
 - An embedder built before this change decodes `/v1/info` strictly and gets a `KindServer` error from `Info`
   against a rebuilt bus; rebuild against this `client/` package.
+
+## `scripts/spec-cloud.sh` — bearer token kept out of argv (`PLUGIN-132`, 2026-12-04)
+
+The caller-facing contract is unchanged: same arguments, body on stdout, exit 0 on 2xx, 5 on any other
+status, one re-mint and retry on 401. What changed is how the token reaches curl:
+
+- The `Authorization: Bearer` header is written to a mode-0600 `mktemp` file in `${TMPDIR:-/tmp}`
+  (`.spec-cloud-hdr.XXXXXX`) and passed as `-H @<file>`. The token is never a command-line argument,
+  so `ps` and `/proc/<pid>/cmdline` do not show it.
+- The file is removed on exit, including on INT/TERM/HUP. A SIGKILL can leave it behind (mode 0600,
+  same token as the 0600 token cache).
+- Stdin is untouched, so `-d @-` and piped bodies work as before.
+- New exit path: 4 with `spec-cloud: mktemp failed` if the header file cannot be created.
+- Test: `bash scripts/spec-cloud-token-argv_test.sh` (fake `curl`/`aws` on PATH; no network). Exit 0
+  PASS, 1 FAIL.

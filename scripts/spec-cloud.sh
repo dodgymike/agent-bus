@@ -88,9 +88,21 @@ for a in "$@"; do
 done
 [ -n "$path" ] || { echo "spec-cloud: no /path argument found in: $*" >&2; exit 2; }
 
+# The bearer goes to curl as `-H @<file>`, never as an argument: anything in argv is
+# readable by every local user through `ps` / /proc/<pid>/cmdline for the life of the
+# call (PLUGIN-132). A file rather than `--config -` because stdin is the CALLER's —
+# `-d @-` and piped bodies must keep working. mktemp creates the file mode 0600; it is
+# written with the printf builtin (no child process, so no argv) and removed on every
+# exit path, including INT/TERM/HUP. SIGKILL can leave it behind, mode 0600 in TMPDIR,
+# holding the same token the 0600 cache file already holds.
+hdr=$(mktemp "${TMPDIR:-/tmp}/.spec-cloud-hdr.XXXXXX") || { echo "spec-cloud: mktemp failed" >&2; exit 4; }
+trap 'rm -f "$hdr"' EXIT
+trap 'exit 130' INT TERM HUP
+chmod 600 "$hdr"
 _call() {
   local tok="$1"; shift
-  curl -sS -w $'\n%{http_code}' -H "Authorization: Bearer $tok" "${passthru[@]}" "$HOST$path"
+  printf 'Authorization: Bearer %s\n' "$tok" >"$hdr" || return 1
+  curl -sS -w $'\n%{http_code}' -H "@$hdr" "${passthru[@]}" "$HOST$path"
 }
 
 tok=$(_token); [ -n "$tok" ] || { echo "spec-cloud: auth failed (Cognito)" >&2; exit 4; }
