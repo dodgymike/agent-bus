@@ -11981,3 +11981,8 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Gates: reviewer (opus) PASS. Security (opus) PASS with one LOW in the tests (CAP_FOWNER), fixed, re-verified
   RESOLVED. Invariants read: 3, 7.
 - Follow-up filed: e73b6c0d-f263-429a-ac58-d3348790a131 (other client warnings and errors embed store paths).
+## 2026-12-04 - PLUGIN-109: update stale identity-conflict quotes (feature-runner)
+
+- Change: `AGENT_PROTOCOL.md` (PLUGIN-85 plugin-users section) and `CONTRACTS-CLI.md` (PLUGIN-85 entry-point section) now quote the PLUGIN-107 fixed message instead of the path-bearing wording. `DECISIONS.md` gets a dated correction of the PLUGIN-107 "every mode" wording.
+- Proof: `bash scripts/doc-check.sh section` on both sections plus pinned absence greps; RED before the edit, PASS after.
+- Security tier: SKIPPED (docs-only carve-out). Paths covered: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, `AGENT_LOG.md`. No guard file and no control-plane file among them.

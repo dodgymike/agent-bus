@@ -5124,8 +5124,8 @@ The refusal is unchanged: `--project-scope` with `AGENT_BUS_IDENTITY` set (non-b
 store is a usage error, exit `2`, and neither store is used. `--identity` with `--project-scope` is a
 separate refusal and is not reported this way.
 
-- **Plain commands.** Error text unchanged (`--project-scope selects <dir> but AGENT_BUS_IDENTITY names
-  a different store, <dir>`). Remedy: remove `AGENT_BUS_IDENTITY` from the `env` block of the
+- **Plain commands.** Error text: `AGENT_BUS_IDENTITY names a different store than --project-scope selects`
+  (path-free, PLUGIN-107). Remedy: remove `AGENT_BUS_IDENTITY` from the `env` block of the
   project's Claude Code settings (`.claude/settings.local.json` or `.claude/settings.json`) or unset
   it and restart the session; or the user runs `agent-busctl adopt --from <that-store>
   --project-scope <project-dir>` in a terminal where the variable is not set, then removes it; or

@@ -4517,8 +4517,7 @@ The full contract is in
 
 The plugin's hooks, its wake monitor and `/agent-bus:trust` select the project's store with
 `--project-scope`. If `AGENT_BUS_IDENTITY` names a different store, every command with
-`--project-scope` is refused with exit `2` ("`--project-scope selects … but AGENT_BUS_IDENTITY names a
-different store, …`"). This refusal is kept on purpose: the CLI does not choose one store over the
+`--project-scope` is refused with exit `2` ("`AGENT_BUS_IDENTITY names a different store than --project-scope selects`"). This refusal is kept on purpose: the CLI does not choose one store over the
 other. A common cause is an `env` block in the project's Claude Code settings
 (`.claude/settings.local.json` or `.claude/settings.json`), which applies to hooks, the monitor and
 Bash alike. **When you use the plugin, do not set `AGENT_BUS_IDENTITY` there.** The plugin exports the
