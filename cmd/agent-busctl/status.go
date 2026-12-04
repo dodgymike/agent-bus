@@ -25,6 +25,15 @@ WHAT IT DOES
   from the invite), or rely on the stored identity. The connection is still
   pinned TLS — a bus presenting a different certificate is not contacted.
 
+WHICH BUS
+  --bus / AGENT_BUS_URL if given; otherwise the bus URL recorded on the
+  selected identity (--as, AGENT_BUS_AGENT_ID, or the store's current one, in
+  the store chosen by --identity, --project-scope or AGENT_BUS_IDENTITY),
+  pinned to that identity's recorded fingerprints. If that bus cannot be
+  reached, the remedy names the identity the URL came from: an identity
+  enrolled on a bus that has since gone keeps pointing at it until you select
+  another identity or re-enrol.
+
 OUTPUT
   Human: one line each for bus, health, version, client (this binary's own
   version, "unversioned" unless set at build time), uptime and enrolment.

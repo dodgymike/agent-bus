@@ -270,11 +270,16 @@ func transportSecurity(u *url.URL, pins BusPinSet) error {
 // do executes req with retries and decodes the response.
 func (c *Client) do(ctx context.Context, req request) (*response, error) {
 	base, pins := req.busOverride, req.pinsOverride
+	// fromIdentity: the address was read off the selected identity, not named
+	// by --bus / AGENT_BUS_URL or by an invite (busOverride). It changes only
+	// the remedy text of a network failure (annotateIdentityBusRemedy).
+	fromIdentity := false
 	if base == nil {
 		var err error
 		if base, pins, err = c.endpoint(); err != nil {
 			return nil, err
 		}
+		fromIdentity = c.cfg.BusURL == ""
 	}
 	doer, err := c.doer(base, pins)
 	if err != nil {
@@ -309,10 +314,77 @@ func (c *Client) do(ctx context.Context, req request) (*response, error) {
 		}
 		lastErr = err
 		if !req.retryable || !isRetryable(err) || ctx.Err() != nil {
-			return nil, err
+			return nil, c.annotateIdentityBusRemedy(err, base, fromIdentity)
 		}
 	}
-	return nil, lastErr
+	return nil, c.annotateIdentityBusRemedy(lastErr, base, fromIdentity)
+}
+
+// unreachableBusRemedy and timeoutBusRemedy are networkError's remedies for a
+// bus that could not be reached and for a call that hit its deadline.
+// annotateIdentityBusRemedy matches them by exact text, as
+// annotateInviteNetworkRemedy (enrol.go) matches the first.
+const (
+	unreachableBusRemedy = "check --bus / " + EnvBusURL + " and that the bus is running"
+	timeoutBusRemedy     = "raise --timeout, or check the bus is reachable"
+)
+
+// maxIdentityRemedyIDLen bounds the agent id quoted in the identity remedy.
+// Stored ids are validated at enrolment; this is a second, independent bound on
+// text that reaches a terminal.
+const maxIdentityRemedyIDLen = 256
+
+// annotateIdentityBusRemedy rewrites the remedy of a network failure whose bus
+// URL came from the selected identity (PLUGIN-90).
+//
+// unreachableBusRemedy names --bus / AGENT_BUS_URL, which the caller did not
+// use. Two agents read it as "this command ignores my identity" when the cause
+// was a stored identity enrolled on a bus that no longer exists. The remedy
+// now says where the URL came from and names the agent id, so the reader knows
+// to select another identity or re-enrol. The unreachable remedy is REPLACED;
+// the timeout remedy is kept and the identity clause appended, because raising
+// --timeout is still valid advice for a slow bus.
+//
+// It does not name the credential store's directory: the text reaches --json
+// output that agents read, and the path is not needed to act on it. The agent
+// id and the bus URL are already in `whoami` output and in this error's
+// message.
+//
+// Only those two exact remedies are touched. A pin mismatch, a certificate
+// failure and a cancellation keep their own text; the pin remedies in
+// particular must not be replaced (invariant 11).
+func (c *Client) annotateIdentityBusRemedy(err error, base *url.URL, fromIdentity bool) error {
+	if !fromIdentity || err == nil || base == nil {
+		return err
+	}
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != KindNetwork {
+		return err
+	}
+	if e.Remedy != unreachableBusRemedy && e.Remedy != timeoutBusRemedy {
+		return err
+	}
+	cred, cerr := c.credential()
+	if cerr != nil || cred.AgentID == "" {
+		return err
+	}
+	clause := identityBusRemedy(base.String(), safeText(cred.AgentID, maxIdentityRemedyIDLen))
+	if e.Remedy == timeoutBusRemedy {
+		e.Remedy = timeoutBusRemedy + "; " + clause
+	} else {
+		e.Remedy = clause
+	}
+	return err
+}
+
+// identityBusRemedy is the remedy clause for a bus URL read off identity
+// agentID.
+func identityBusRemedy(busURL, agentID string) string {
+	return "the bus URL " + busURL + " came from identity " + agentID +
+		" in the selected credential store, not from --bus / " + EnvBusURL +
+		"; that bus may be gone or may have moved. Check it is running, or select another identity " +
+		"(`agent-busctl use <agent-id>`, --as <agent-id>, or the plugin's project store via --project-scope <dir>), " +
+		"or re-enrol with a fresh invite"
 }
 
 // attempt performs exactly one HTTP round trip.
@@ -627,7 +699,7 @@ func networkError(op, busURL string, err error) *Error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return wrapError(KindNetwork, op,
 			"timed out talking to the bus at "+busURL,
-			"raise --timeout, or check the bus is reachable",
+			timeoutBusRemedy,
 			err)
 	}
 	if errors.Is(err, context.Canceled) {
@@ -648,7 +720,7 @@ func networkError(op, busURL string, err error) *Error {
 	}
 	return wrapError(KindNetwork, op,
 		"cannot reach the bus at "+busURL,
-		"check --bus / "+EnvBusURL+" and that the bus is running",
+		unreachableBusRemedy,
 		err)
 }
 

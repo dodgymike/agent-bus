@@ -11724,3 +11724,21 @@ guard file or a control-plane file. Reviewer gate: required, not skipped.
   diff: PASS with findings (2 LOW, informational); finding 1 answered with a comment in client/adopt.go.
 - Not caused by this change: TestStoreGuardShellQuotingForms/busybox "one long word of empty quotes" took
   2.26s vs a 2s bound at load ~50; unmodified HEAD took 1.3-2.8s on the same input.
+## 2026-12-04 - PLUGIN-90: network-failure remedy names the identity that supplied the bus URL
+
+- Diagnosis: `status` does not ignore the identity's bus URL. It resolves the bus as every subcommand
+  does (`env.client()` -> `resolveBusURL`). `status.go` is unchanged in that respect since `ed937f9`
+  (2026-11-08); there is no 18080 default. The 18080 came from a stale identity in the default
+  credential store (enrolled on a deleted bus), used because the session had no `AGENT_BUS_IDENTITY`
+  (env.sh bug, fixed in `42a6f90`). `whoami --verify` and `inbox` failed identically.
+- Re-scope (main, 2026-12-04): make the network-failure remedy name the identity that supplied the URL,
+  and add `status` regression pins.
+- Files changed: `client/transport.go` (`annotateIdentityBusRemedy`, `identityBusRemedy`),
+  `client/identitybusremedy_test.go` (new), `cmd/agent-busctl/status.go` (help: WHICH BUS),
+  `cmd/agent-busctl/status_test.go`, `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`,
+  `AGENT_LOG.md`.
+- Proof: `go test -race -count=1 -run "^(TestNetworkRemedyNamesTheIdentityThatSuppliedTheBusURL|TestStatusUsesTheSelectedIdentitysBus)$" ./client ./cmd/agent-busctl`.
+  proof-check in a clean overlay of `42a6f90`: RED with the tests only (verdict=FAIL, 5 failed of 11);
+  GREEN with the fix (verdict=PASS tests_run=11 failed=0).
+- Chain: run by feature-runner; no tiers skipped. Reviewer and security verdicts are recorded as Spec
+  Server notes on PLUGIN-90. Documentation by the documentation agent.

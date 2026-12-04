@@ -13782,3 +13782,37 @@ model cannot do because of the store guard.
   reviewer 2 (source read without locks: accepted and documented), reviewer 3-5 (docs and help),
   reviewer 6 (tests for a pending-enrolment target, a conflict copying nothing, a loose identical
   file, a `tmp-` peer). Not added: tests for the 16 MiB / 10000-entry / depth limits.
+## 2026-12-04 - PLUGIN-90: name the identity that supplied the bus URL in network-failure remedies
+
+**Context.** PLUGIN-90 was filed as "status ignores the selected identity's bus URL and probes
+https://127.0.0.1:18080" (seen 2026-11-16 and 2026-12-04). `status` already resolves its bus like every
+other subcommand (`env.client()` -> `resolveBusURL`: `--bus` / `AGENT_BUS_URL`, else the identity's
+recorded `bus_url`, pinned to its recorded fingerprints). `cmd/agent-busctl/status.go` is unchanged in
+that respect since `ed937f9` (2026-11-08) and has no hard-coded 18080 default (no identity and no
+`--bus` is exit 3). The 18080 came from a stale identity in the default credential store, enrolled on a
+bus that has since been deleted, and used because the session had no `AGENT_BUS_IDENTITY` (the env.sh
+bug fixed in `42a6f90`). `whoami --verify` and `inbox` failed the same way there. The old remedy named
+`--bus` / `AGENT_BUS_URL`, which the caller had not used, and two agents read it as "status ignores my
+identity".
+
+**Decision.** Keep resolution as it is. Annotate the network-failure remedy instead, when the URL came
+from the identity (no `--bus`, no `AGENT_BUS_URL`, no invite override). The change is in
+`Client.do` (`client/transport.go`), so it covers every subcommand that reaches the bus through the
+identity's URL.
+
+- **Replace vs compose.** The unreachable remedy ("check --bus / AGENT_BUS_URL and that the bus is
+  running") is replaced, because its advice does not apply to this case. The timeout remedy ("raise
+  --timeout, or check the bus is reachable") is still correct advice, so the identity clause is appended
+  after `; `.
+- **No store path.** The clause names the identity id and the URL, not the credential-store directory.
+  The path adds nothing the caller can act on that `use`, `--as` and `--project-scope` do not, and
+  remedies are copied into logs and agent transcripts.
+- **Pin, certificate and cancellation remedies are excluded** (invariant 11). A pin mismatch means the
+  bus presented a certificate outside the accept-set; telling the caller to switch identity or re-enrol
+  would suggest working around the pin. Those remedies are left unchanged.
+- **Matching is by exact remedy text**, as `annotateInviteNetworkRemedy` does. A remedy that does not
+  equal one of the two known strings is left alone, so a reworded remedy elsewhere is not rewritten.
+
+Exit codes and `kind` are unchanged (network, exit 5). `inbox --hook-context` output is unaffected
+because `*Error.Error()` does not include the remedy. Proof: `TestNetworkRemedyNamesTheIdentityThatSuppliedTheBusURL`,
+`TestStatusUsesTheSelectedIdentitysBus`. Invariants read: 3, 7, 11.

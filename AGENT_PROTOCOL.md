@@ -1083,6 +1083,20 @@ the three calls — it is older than this client. `8` is not used: `status` alwa
 report. `4` is not expected from an agent-bus server, because `status` sends no credential and the
 three routes are unauthenticated; a `401` from a server that is not agent-bus would still map to `4`.
 
+**Which bus `status` asks (PLUGIN-90, 2026-12-04).** The same bus every other subcommand uses:
+`--bus` / `AGENT_BUS_URL` if given; otherwise the bus URL recorded on the selected identity (`--as`,
+`AGENT_BUS_AGENT_ID`, or the store's current one, in the store chosen by `--identity`,
+`--project-scope` or `AGENT_BUS_IDENTITY`), pinned to that identity's recorded fingerprints. With
+neither, `status` exits `3`; it has no built-in default URL. If the identity's bus cannot be reached
+(exit `5`), the `remedy` field (`--json`) or the `try:` line (human) says where the URL came from, for
+example: "the bus URL https://127.0.0.1:18080 came from identity bus-x.agent-y in the selected
+credential store, not from --bus / AGENT_BUS_URL; that bus may be gone or may have moved". An identity
+enrolled on a bus that has since been deleted keeps pointing at it. Check the bus is running, or select
+another identity (`agent-busctl use <agent-id>`, `--as <agent-id>`, or `--project-scope <dir>` for the
+plugin's project store), or re-enrol with a fresh invite. This text appears on every subcommand that
+reaches the bus through the identity's URL (`whoami --verify`, `inbox`, `send`, `watch`, ...), not only
+`status`. The exit code and `kind` (`network`, exit `5`) are unchanged.
+
 ## Identity: enrol, whoami, use, logout, leave
 
 ### `agent-busctl enrol --invite-file <path> --name <name>` — the normal way in

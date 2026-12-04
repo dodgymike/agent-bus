@@ -3832,6 +3832,13 @@ certificate outside the accept-set is refused before any request is sent. See
 `AGENT_PROTOCOL.md`'s "Checking a bus before you enrol" section for the worked example. Help text
 is the authoritative source (`cmd/agent-busctl/status.go`'s `statusCommand`).
 
+**Which bus (`PLUGIN-90`, 2026-12-04).** `status` resolves its bus like every other subcommand
+(`env.client()` -> `resolveBusURL`): `--bus` / `AGENT_BUS_URL` if given, else the bus URL recorded on the
+selected identity (`--as`, `AGENT_BUS_AGENT_ID`, or the store's current one; store chosen by `--identity`,
+`--project-scope` or `AGENT_BUS_IDENTITY`), pinned to that identity's recorded fingerprints. No identity
+and no `--bus` is exit `3`, kind `config`. There is no built-in default URL. See "Failure" in the
+`--json` section for the remedy text when the identity's bus is unreachable.
+
 **Output.** Human: one line each for `bus`, `health`, `version`, `uptime`, `enrolment`. `--json`:
 `{"health":{"status":"ok"},"info":{"bus_id":"…","version":"…","uptime_seconds":123.4,
 "discovery":"/v1/discovery"},"enrolment":{"invite_required":true,"invite_accepted":true},"ok":true}`.
@@ -4111,6 +4118,23 @@ two human lines on **stderr** otherwise:
 {"ok":false,"error":"enrol: cannot reach the bus at http://127.0.0.1:8080","kind":"network",
  "remedy":"check --bus / AGENT_BUS_URL and that the bus is running","exit_code":5}
 ```
+
+**Identity-sourced bus URL (`PLUGIN-90`, 2026-12-04).** The example above is the remedy when the caller
+passed `--bus` / `AGENT_BUS_URL`. When the bus URL came from the selected identity (neither was given)
+and the failure is an unreachable bus or a timeout, `client.Client.do` (`annotateIdentityBusRemedy`,
+`client/transport.go`) changes the remedy: the unreachable remedy is replaced, the timeout remedy keeps
+its text with `; ` and the clause appended. The clause:
+
+```json
+{"ok":false,"error":"health: cannot reach the bus at https://127.0.0.1:18080/healthz","kind":"network",
+ "remedy":"the bus URL https://127.0.0.1:18080 came from identity bus-x.agent-y in the selected credential store, not from --bus / AGENT_BUS_URL; that bus may be gone or may have moved. Check it is running, or select another identity (`agent-busctl use <agent-id>`, --as <agent-id>, or the plugin's project store via --project-scope <dir>), or re-enrol with a fresh invite","exit_code":5}
+```
+
+This is a remedy-text change only: `kind` and `exit_code` are unchanged. The clause names no filesystem
+path. Pin-mismatch, certificate and cancellation remedies are not rewritten. `*Error.Error()` does not
+include the remedy, so `inbox --hook-context` output is unaffected. The example is what `status` prints
+(its first call is `health`); `<agent-id>` and `<dir>` are literal placeholders in the remedy. Proof: `TestNetworkRemedyNamesTheIdentityThatSuppliedTheBusURL`
+(`client/identitybusremedy_test.go`) and `TestStatusUsesTheSelectedIdentitysBus`.
 
 `status` is added when the failure carried an HTTP status. `idempotency_key` (`omitempty`) is added
 when the failed operation was a mutating one that had already minted a key — `send`/`broadcast` — and

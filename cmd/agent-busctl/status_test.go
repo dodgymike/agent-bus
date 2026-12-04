@@ -191,3 +191,158 @@ func TestStatusReportsClientVersion(t *testing.T) {
 		t.Fatalf("human output lacks overridden version:\n%s", human)
 	}
 }
+
+// seedStatusIdentity stores one current identity whose recorded bus is busURL,
+// pinned to fingerprints, and returns the store directory.
+func seedStatusIdentity(t *testing.T, agentID, busURL string, fingerprints ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	s, err := client.OpenStore(dir)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	busID := agentID[:strings.IndexByte(agentID, '.')]
+	cred := client.Credential{
+		Identity: client.Identity{
+			AgentID: agentID, BusID: busID, Name: "status", BusURL: busURL,
+			BusFingerprints: fingerprints,
+			PublicKey:       "cHVi", EnrolledAt: "2026-12-04T00:00:00Z",
+		},
+		PrivateKeySeed: "c2VlZA==",
+	}
+	if err := s.PromotePending("", cred, true); err != nil {
+		t.Fatalf("PromotePending: %v", err)
+	}
+	return dir
+}
+
+// statusJSONDoc decodes a `status --json` document, success or failure.
+type statusJSONDoc struct {
+	OK     bool   `json:"ok"`
+	Kind   string `json:"kind"`
+	Error  string `json:"error"`
+	Remedy string `json:"remedy"`
+	Info   struct {
+		BusID string `json:"bus_id"`
+	} `json:"info"`
+}
+
+func decodeStatusJSON(t *testing.T, out string) statusJSONDoc {
+	t.Helper()
+	var d statusJSONDoc
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatalf("status --json output is not JSON: %v\n%s", err, out)
+	}
+	return d
+}
+
+// TestStatusUsesTheSelectedIdentitysBus pins PLUGIN-90's regression cases.
+// `status` with an identity selected and no --bus / AGENT_BUS_URL talks to the
+// identity's recorded bus, pinned to its recorded fingerprints; an explicit
+// --bus or AGENT_BUS_URL wins; with no identity it is exit 3; a bus whose
+// certificate is outside the identity's pin set is refused; and a bus the
+// identity names that is gone says the URL came from that identity.
+func TestStatusUsesTheSelectedIdentitysBus(t *testing.T) {
+	const agent = "bus-status.agent-1"
+	urlA, pinA := newStatusBus(t, httpapi.New(httpapi.Options{Identity: httpapi.StaticIdentity("bus-status"), Version: "v1"}))
+	urlB, pinB := newStatusBus(t, httpapi.New(httpapi.Options{Identity: httpapi.StaticIdentity("bus-other"), Version: "v1"}))
+
+	t.Run("identity selected, no --bus: reaches the identity's bus over its pin", func(t *testing.T) {
+		dir := seedStatusIdentity(t, agent, urlA, pinA)
+		code, out, errOut := runStatusCLI(t, "--identity", dir, "status", "--json")
+		if code != client.ExitOK {
+			t.Fatalf("exit %d, want 0\nstdout: %s\nstderr: %s", code, out, errOut)
+		}
+		if d := decodeStatusJSON(t, out); d.Info.BusID != "bus-status" {
+			t.Errorf("bus_id = %q, want bus-status", d.Info.BusID)
+		}
+	})
+
+	t.Run("explicit --bus overrides the identity's bus", func(t *testing.T) {
+		dir := seedStatusIdentity(t, agent, urlA, pinA)
+		code, out, errOut := runStatusCLI(t, "--identity", dir, "--bus", urlB, "--bus-fingerprint", pinB, "status", "--json")
+		if code != client.ExitOK {
+			t.Fatalf("exit %d, want 0\nstdout: %s\nstderr: %s", code, out, errOut)
+		}
+		if d := decodeStatusJSON(t, out); d.Info.BusID != "bus-other" {
+			t.Errorf("bus_id = %q, want bus-other (the --bus target)", d.Info.BusID)
+		}
+	})
+
+	t.Run("AGENT_BUS_URL overrides the identity's bus", func(t *testing.T) {
+		dir := seedStatusIdentity(t, agent, urlA, pinA)
+		env := func(k string) (string, bool) {
+			switch k {
+			case client.EnvBusURL:
+				return urlB, true
+			case client.EnvBusFingerprint:
+				return pinB, true
+			}
+			return "", false
+		}
+		var stdout, stderr bytes.Buffer
+		code := run(context.Background(), []string{"--identity", dir, "status", "--json"}, &stdout, &stderr, env)
+		if code != client.ExitOK {
+			t.Fatalf("exit %d, want 0\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+		}
+		if d := decodeStatusJSON(t, stdout.String()); d.Info.BusID != "bus-other" {
+			t.Errorf("bus_id = %q, want bus-other (the AGENT_BUS_URL target)", d.Info.BusID)
+		}
+	})
+
+	t.Run("no identity and no --bus is exit 3, unchanged", func(t *testing.T) {
+		code, out, errOut := runStatusCLI(t, "--identity", t.TempDir(), "status", "--json")
+		if code != client.ExitConfig {
+			t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, client.ExitConfig, out, errOut)
+		}
+		if d := decodeStatusJSON(t, out); d.OK || d.Kind != "config" {
+			t.Errorf("ok=%v kind=%q, want ok=false kind=config\n%s", d.OK, d.Kind, out)
+		}
+	})
+
+	t.Run("the identity's pin is enforced: a different certificate is refused", func(t *testing.T) {
+		dir := seedStatusIdentity(t, agent, urlB, pinA) // bus B presents cert B; the identity pins A
+		code, out, errOut := runStatusCLI(t, "--identity", dir, "status", "--json")
+		if code != client.ExitNetwork {
+			t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, client.ExitNetwork, out, errOut)
+		}
+		// WHY it failed, not just that it did: the pin-mismatch refusal names
+		// the presented and the pinned certificate.
+		d := decodeStatusJSON(t, out)
+		if !strings.Contains(d.Error, "REFUSING to talk to") || !strings.Contains(d.Error, pinB) || !strings.Contains(d.Error, pinA) {
+			t.Errorf("error is not the pin-mismatch refusal naming presented %s and pinned %s:\n%s", pinB, pinA, d.Error)
+		}
+	})
+
+	t.Run("the identity's bus is gone: the remedy says the URL came from that identity", func(t *testing.T) {
+		gone, gonePin := newStatusBusClosed(t)
+		dir := seedStatusIdentity(t, agent, gone, gonePin)
+		code, out, errOut := runStatusCLI(t, "--identity", dir, "status", "--json")
+		if code != client.ExitNetwork {
+			t.Fatalf("exit %d, want %d\nstdout: %s\nstderr: %s", code, client.ExitNetwork, out, errOut)
+		}
+		d := decodeStatusJSON(t, out)
+		if !strings.Contains(d.Remedy, "came from identity "+agent) || !strings.Contains(d.Remedy, gone) {
+			t.Errorf("remedy does not say the URL %s came from identity %s:\n%s", gone, agent, d.Remedy)
+		}
+		if strings.Contains(d.Remedy, dir) {
+			t.Errorf("remedy names the credential store path:\n%s", d.Remedy)
+		}
+	})
+}
+
+// newStatusBusClosed returns the URL and pin of a TLS bus that has already
+// shut down, so a connection to it is refused.
+func newStatusBusClosed(t *testing.T) (string, string) {
+	t.Helper()
+	m, err := buscert.LoadOrCreate(t.TempDir(), buscert.Options{})
+	if err != nil {
+		t.Fatalf("minting a bus certificate: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{m.TLSCertificate()}, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	u := srv.URL
+	srv.Close()
+	return u, m.Fingerprint().String()
+}
