@@ -11694,3 +11694,15 @@ Task: replace bare `enrol --bus <url> --name` remedies with the invite wording P
 - Docs: `AGENT_PROTOCOL.md` (UserPromptSubmit paragraph), `CONTRACTS-CLI.md` (wake-read intro, UserPromptSubmit row), `DECISIONS.md` (new section). Invariant 7 read.
 - Gates: reviewer and security pending at time of writing; the orchestrator will append results.
 - Gate results (2026-12-04): reviewer (opus) PASS; security (opus) PASS, no findings. Reviewer LOWs, informational, not changed: (1) "not on the wake allowlist or are not verified" covers unkeyed entries and pin problems only loosely; (2) the unreadable-allowlist subtest would pass without the `perr == nil` guard because `LoadSenderPolicy` already returns a zero policy on error; the stderr assertion is what ties it to the new path. Full suite `go test -race -count=1 -timeout 40m ./...` on working-tree @ 42a6f90: all ok except tests/e2e TestThreeBusEndToEndAckNack (bus /healthz timeout under load), which passed when re-run alone (ok 72.527s). Proof: `proof-check: verdict=PASS class=test exit=0 tests_run=9 top_level=2 skipped=0 failed=0`.
+
+## 2026-12-04 — PLUGIN-56-FU-CONTRACTS-INDEX (feature-runner)
+
+Corrected two stale index lines in `CONTRACTS.md` (the "Where the detail lives" row for invariant 7 and the
+"Honest limits" paragraph of the 2026-08-07 AUTH-7/SIGN-6 section). They said `agent-busctl trust` and
+`keygen` do not exist, that no key-bundle endpoint exists, and that `client.Read` does not verify. They now
+point at the `trust` and `key-bundle` sections of `CONTRACTS-CLI.md`, `CONTRACTS-HTTP.md` and
+`AGENT_PROTOCOL.md`. `keygen` still does not exist. Other index lines were checked and left unchanged.
+Proof: `doc-check.sh section CONTRACTS.md` on that section, RED before the edit.
+
+SKIPPED: security tier, docs-only carve-out. Paths covered: `CONTRACTS.md`, `AGENT_LOG.md`. Neither is a
+guard file or a control-plane file. Reviewer gate: required, not skipped.
