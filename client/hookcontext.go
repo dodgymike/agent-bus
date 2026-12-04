@@ -19,7 +19,8 @@ const (
 	// DefaultHookMaxMessages is the most messages one block carries.
 	DefaultHookMaxMessages = 10
 	// DefaultHookMaxBodyChars is the longest body LINE value shown, counted in
-	// runes of the JSON-encoded body. A longer body is spilled or not shown.
+	// runes of the JSON-encoded body. A longer body is not shown; its size and,
+	// with HookContextOptions.ReadCommand, the command that prints it are.
 	DefaultHookMaxBodyChars = 2000
 	// DefaultHookMaxTotalChars is the longest whole block, in runes.
 	DefaultHookMaxTotalChars = 8000
@@ -32,10 +33,19 @@ const (
 	// always makes progress.
 	hookMetaReserve = 2048
 
-	// hookMaxSpillPath bounds the encoded spill path, so the size of a spill
-	// line is known before the spill writer runs.
-	hookMaxSpillPath = 512
+	// hookMaxReadCommand bounds HookContextOptions.ReadCommand, in runes.
+	hookMaxReadCommand = 128
+
+	// HookMaxPartChars is the most runes of JSON-encoded body, quotes
+	// included, that one part of RenderHookMessagePart carries. One part stays
+	// well under the 30,000 characters Claude Code keeps of a Bash tool's
+	// output.
+	HookMaxPartChars = 12000
 )
+
+// hookReadCommandPattern is what HookContextOptions.ReadCommand may contain:
+// a fixed command line chosen by the caller, never text from a message.
+var hookReadCommandPattern = regexp.MustCompile(`^[a-z][a-z0-9 -]*[a-z0-9]$`)
 
 // HookContextOptions configures RenderHookContext. A zero value uses the
 // defaults above.
@@ -48,17 +58,19 @@ type HookContextOptions struct {
 	// It must be at least MaxBodyChars + 2048.
 	MaxTotalChars int
 
-	// Spill, when set, is called for an admitted message whose body is over
-	// MaxBodyChars. It writes the raw body somewhere the user can read it (the
-	// CLI writes a 0600 file in its store) and returns the path. The block
-	// then names the path and size. A nil Spill, an error, or a path whose
-	// encoding is over 512 runes leaves the body out and states its size.
+	// ReadCommand, when set, is the command line that prints one message by
+	// id, without the id (the CLI passes "agent-busctl inbox --message" or
+	// "agent-busctl inbox --wake-read --message"). The body line of a message
+	// whose encoded body is over MaxBodyChars then ends with
+	// "; read it with `<ReadCommand> <message_id>`" when the message id is in
+	// the server id alphabet. It must match ^[a-z][a-z0-9 -]*[a-z0-9]$ and be
+	// at most 128 runes, or RenderHookContext returns an error. Empty: the
+	// line gives the size only.
 	//
-	// Spill is the only side effect the renderer can cause, and it is the
-	// caller's. It is called only for messages that are admitted. It receives
-	// the Message as given, not re-validated: do not build a file name from
-	// its fields.
-	Spill func(m Message) (path string, err error)
+	// The block never names a file or a path (PLUGIN-71, PLUGIN-84). An
+	// over-limit body is read through the CLI, which applies the same checks
+	// as the read that announced it.
+	ReadCommand string
 }
 
 // HookContext is one rendered block.
@@ -76,12 +88,10 @@ type HookContext struct {
 	// Waiting is how many input messages were not admitted; the block ends with
 	// "<Waiting> more waiting" when it is non-zero.
 	Waiting int
-	// Spilled lists the message ids whose bodies were handed to Spill and
-	// written. An id outside the server alphabet is left out.
-	Spilled []string
-	// SpillErrors holds the error from each failed Spill call. Those bodies
-	// are left out of the block.
-	SpillErrors []error
+	// OverLimit lists the ids of admitted messages whose body was over
+	// MaxBodyChars and not shown. An id outside the server alphabet is left
+	// out; its body line names no read command either.
+	OverLimit []string
 }
 
 // hookSentAtPattern is serverTimestampPattern without the space: sent_at is
@@ -138,6 +148,9 @@ func RenderHookContext(msgs []Message, opts HookContextOptions) (HookContext, er
 	if opts.MaxTotalChars < hookMetaReserve || opts.MaxBodyChars > opts.MaxTotalChars-hookMetaReserve {
 		return HookContext{}, fmt.Errorf("hook context: MaxTotalChars %d is under MaxBodyChars + %d", opts.MaxTotalChars, hookMetaReserve)
 	}
+	if opts.ReadCommand != "" && (utf8.RuneCountInString(opts.ReadCommand) > hookMaxReadCommand || !hookReadCommandPattern.MatchString(opts.ReadCommand)) {
+		return HookContext{}, errors.New("hook context: ReadCommand is not a plain command line")
+	}
 	if len(msgs) == 0 {
 		return HookContext{}, nil
 	}
@@ -149,8 +162,8 @@ func RenderHookContext(msgs []Message, opts HookContextOptions) (HookContext, er
 	id := hex.EncodeToString(raw[:])
 
 	// Pass 1: decide how many fit. Sizes are upper bounds — the count in the
-	// header and in each "message i/N" uses the widest N possible, and a spill
-	// line uses the longest path allowed — so pass 2 never exceeds them.
+	// header and in each "message i/N" uses the widest N possible — so pass 2
+	// never exceeds them.
 	maxN := len(msgs)
 	if maxN > opts.MaxMessages {
 		maxN = opts.MaxMessages
@@ -163,33 +176,27 @@ func RenderHookContext(msgs []Message, opts HookContextOptions) (HookContext, er
 		utf8.RuneCountInString("\nend agent-bus delivery "+id)
 
 	type entry struct {
-		meta  string
-		body  string // the line after "body: ", when decided
-		spill bool   // body over the cap; Spill decides the line in pass 2
-		size  int
+		meta      string
+		body      string // the line after "body: "
+		overLimit bool
 	}
 	var entries []entry
 	for i := 0; i < maxN; i++ {
 		m := msgs[i]
-		e := entry{meta: hookMeta(m), size: len(m.Body)}
-		var bodyRunes int
+		e := entry{meta: hookMeta(m)}
 		switch {
 		case !utf8.Valid(m.Body):
 			e.body = "not shown, not valid UTF-8, " + strconv.Itoa(len(m.Body)) + " bytes"
-			bodyRunes = utf8.RuneCountInString(e.body)
 		default:
 			enc := hookJSONString(TerminalSafe(string(m.Body), true))
-			if n := utf8.RuneCountInString(enc); n <= opts.MaxBodyChars {
+			if utf8.RuneCountInString(enc) <= opts.MaxBodyChars {
 				e.body = enc
-				bodyRunes = n
 			} else {
-				e.spill = true
-				bodyRunes = utf8.RuneCountInString(hookSpillLine(strings.Repeat("x", hookMaxSpillPath), len(m.Body), opts.MaxBodyChars))
-				if n := utf8.RuneCountInString(hookNotShownLine(len(m.Body), opts.MaxBodyChars)); n > bodyRunes {
-					bodyRunes = n
-				}
+				e.overLimit = true
+				e.body = hookOverLimitLine(m, len(m.Body), opts.MaxBodyChars, opts.ReadCommand)
 			}
 		}
+		bodyRunes := utf8.RuneCountInString(e.body)
 		// "\nmessage NN/NN " + meta + "\nbody: " + body
 		cost := 1 + utf8.RuneCountInString(hookMetaPrefix(i+1, maxN)) + utf8.RuneCountInString(e.meta) +
 			utf8.RuneCountInString("\nbody: ") + bodyRunes
@@ -200,32 +207,13 @@ func RenderHookContext(msgs []Message, opts HookContextOptions) (HookContext, er
 		entries = append(entries, e)
 	}
 
-	// Pass 2: render, calling Spill only for admitted messages.
+	// Pass 2: render. The renderer has no side effects.
 	hc := HookContext{DeliveryID: id, Admitted: len(entries), Waiting: len(msgs) - len(entries)}
 	var b strings.Builder
 	b.WriteString(header(hc.Admitted))
 	for i, e := range entries {
-		if e.spill {
-			e.body = hookNotShownLine(e.size, opts.MaxBodyChars)
-			if opts.Spill != nil {
-				path, err := opts.Spill(msgs[i])
-				switch {
-				case err != nil:
-					hc.SpillErrors = append(hc.SpillErrors, err)
-				default:
-					enc := hookJSONString(TerminalSafe(path, false))
-					if path == "" || utf8.RuneCountInString(enc) > hookMaxSpillPath {
-						hc.SpillErrors = append(hc.SpillErrors, errors.New("hook context: spill path empty or too long"))
-					} else {
-						e.body = hookSpillLine(enc, e.size, opts.MaxBodyChars)
-						// Only an id in the server alphabet is reported back;
-						// the caller may print it.
-						if serverIDPattern.MatchString(msgs[i].MessageID) {
-							hc.Spilled = append(hc.Spilled, msgs[i].MessageID)
-						}
-					}
-				}
-			}
+		if e.overLimit && serverIDPattern.MatchString(msgs[i].MessageID) {
+			hc.OverLimit = append(hc.OverLimit, msgs[i].MessageID)
 		}
 		b.WriteString("\n")
 		b.WriteString(hookMetaPrefix(i+1, hc.Admitted))
@@ -302,8 +290,88 @@ func HookAgentID(id string) string {
 	return id
 }
 
-func hookSpillLine(encPath string, size, limit int) string {
-	return "in file " + encPath + ", " + strconv.Itoa(size) + " bytes, over the " + strconv.Itoa(limit) + "-character limit"
+// hookOverLimitLine is the body line of a message whose encoded body is over
+// limit: its size and, when readCommand is set and the id validates, the
+// command that prints it. It never names a file or a path. At most about 470
+// runes (128 of command, 256 of id), inside hookMetaReserve.
+func hookOverLimitLine(m Message, size, limit int, readCommand string) string {
+	line := hookNotShownLine(size, limit)
+	if readCommand != "" && serverIDPattern.MatchString(m.MessageID) {
+		line += "; read it with `" + readCommand + " " + m.MessageID + "`"
+	}
+	return line
+}
+
+// HookMessagePart is one rendered part of one message (RenderHookMessagePart).
+type HookMessagePart struct {
+	// Text is the framed block: the same header, "message 1/1" line, "body: "
+	// line and end line as RenderHookContext, with " part=<p>/<n>" at the end
+	// of the metadata line.
+	Text string
+	// DeliveryID is the random delimiter in the first and last lines.
+	DeliveryID string
+	// Part is the 1-based part rendered; Parts is how many there are.
+	Part, Parts int
+}
+
+// hookMessageParts splits the TerminalSafe form of body into runs whose
+// JSON-encoded form, quotes included, is at most HookMaxPartChars runes. JSON
+// string escaping maps each rune on its own, so concatenating the decoded
+// parts gives back the whole TerminalSafe body. A body that is not valid UTF-8
+// has one part, which shows only its size. An empty body has one empty part.
+func hookMessageParts(body []byte) []string {
+	if !utf8.Valid(body) {
+		return []string{""}
+	}
+	safe := TerminalSafe(string(body), true)
+	var parts []string
+	var cur strings.Builder
+	used := 2 // the quotes
+	for _, r := range safe {
+		n := utf8.RuneCountInString(hookJSONString(string(r))) - 2
+		if used+n > HookMaxPartChars && cur.Len() > 0 {
+			parts = append(parts, cur.String())
+			cur.Reset()
+			used = 2
+		}
+		cur.WriteRune(r)
+		used += n
+	}
+	return append(parts, cur.String())
+}
+
+// HookMessagePartCount is how many parts RenderHookMessagePart splits m's body
+// into. It is at least 1.
+func HookMessagePartCount(m Message) int {
+	return len(hookMessageParts(m.Body))
+}
+
+// RenderHookMessagePart renders part (1-based) of one message's body in the
+// frame RenderHookContext uses, for a read by message id (`agent-busctl inbox
+// --message`, PLUGIN-84). Each part's encoded body is at most HookMaxPartChars
+// runes, so the block is at most HookMaxPartChars + 2048 runes plus the fixed
+// header. m must be a message whose signature verified against its sender's
+// pinned key: the header says so. A part outside [1, Parts] is an error.
+func RenderHookMessagePart(m Message, part int) (HookMessagePart, error) {
+	parts := hookMessageParts(m.Body)
+	if part < 1 || part > len(parts) {
+		return HookMessagePart{}, fmt.Errorf("hook context: part %d is not between 1 and %d", part, len(parts))
+	}
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return HookMessagePart{}, fmt.Errorf("hook context: delivery id: %w", err)
+	}
+	id := hex.EncodeToString(raw[:])
+	body := "not shown, not valid UTF-8, " + strconv.Itoa(len(m.Body)) + " bytes"
+	if utf8.Valid(m.Body) {
+		body = hookJSONString(parts[part-1])
+	}
+	var b strings.Builder
+	b.WriteString("agent-bus delivery " + id + hookHeaderText + hookCount(1) + ".")
+	b.WriteString("\n" + hookMetaPrefix(1, 1) + hookMeta(m) + " part=" + strconv.Itoa(part) + "/" + strconv.Itoa(len(parts)))
+	b.WriteString("\nbody: " + body)
+	b.WriteString("\nend agent-bus delivery " + id)
+	return HookMessagePart{Text: b.String(), DeliveryID: id, Part: part, Parts: len(parts)}, nil
 }
 
 func hookNotShownLine(size, limit int) string {

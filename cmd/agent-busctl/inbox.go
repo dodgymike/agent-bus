@@ -28,6 +28,7 @@ func inboxCommand() command {
 USAGE
   agent-busctl inbox [--json] [--peek] [--limit N]
   agent-busctl inbox --wake-read [--json]
+  agent-busctl inbox [--wake-read] --message <message_id> [--part N] [--json]
   agent-busctl inbox --hook-context <SessionStart|UserPromptSubmit|Stop> [--project-scope DIR]
 
 WHAT IT DOES
@@ -63,6 +64,8 @@ FLAGS
               list are not written. The next run prints the same messages.
   --wake-read the read a wake line names; see WAKE READ. --limit and
               --peek do not apply.
+  --message ID print the one message with this id; see READ BY ID.
+  --part N    with --message: which part of the body, from 1.
   --hook-context <SessionStart|UserPromptSubmit|Stop>
               Claude Code hook mode; see HOOK MODE. --limit and --peek do
               not apply.
@@ -72,7 +75,9 @@ WAKE READ (--wake-read)
   tells the model to run. It prints ONLY messages from senders on the wake
   allowlist (` + "`agent-busctl wake-senders`" + `), in the framed block of the
   UserPromptSubmit hook: at most 10 messages, 2000 characters per body, 8000
-  in total, over-long bodies saved to <store>/inbox-spill/. One summary line
+  in total. A body over 2000 characters is not shown; its line names
+  ` + "`agent-busctl inbox --wake-read --message <message_id>`" + `, which prints
+  it (see READ BY ID). One summary line
   follows with counts and the agent id this read used (from the local
   credential; compare it with the identity the session expects). Messages
   from other senders are not printed and stay unread.
@@ -90,6 +95,34 @@ WAKE READ (--wake-read)
   (messages from other senders in this read, not printed), duplicates, more
   and cursor (unchanged).
 
+READ BY ID (--message <message_id>)
+  Prints ONE message, the one with that message id, in the same framed
+  block, to read a body the hook or a wake read did not show. It reads the
+  message from the bus (from the stored cursor, then from the start of the
+  retained window, at most ` + strconv.Itoa(inboxMessageMaxReads) + ` reads of ` + strconv.Itoa(client.MaxBatchLimit) + ` each way), so its signature
+  is verified again against the pinned key. It moves NOTHING: not the
+  cursor, not the seen list; it does not consult the seen list either, so a
+  message a wake read or a hook already announced is still found. It never
+  acks and never releases from the quarantine. Like any read, it holds a
+  message from a sender with no pinned key in the quarantine; reading from
+  the start of the window can hold an older one again, and any message the
+  quarantine discards to stay within its bounds is warned on stderr.
+
+  The body is printed in parts of at most ` + strconv.Itoa(client.HookMaxPartChars) + ` encoded characters;
+  --part N (default 1) picks one, and the summary line names the command
+  for the next. The decoded parts, joined, are the whole body.
+
+  With --wake-read it prints the message only when its sender is on the
+  wake allowlist; any other case (no such id, not allowlisted, held in the
+  quarantine, failed verification) is the same exit 8, so a wake read
+  tells nothing about other senders' messages. Without --wake-read any
+  verified message is printed; held and failed ones exit 8 with the reason.
+  A value that is not a message id, a --part out of range, or --message
+  with --limit or --peek: exit 2. Never a path in any output.
+
+  --json: one object with context (the framed block), agent_id,
+  message_id, part and parts.
+
 HOOK MODE (--hook-context)
   For a Claude Code hook. It ALWAYS exits 0, reads stdin only for Stop and
   UserPromptSubmit (below), and writes
@@ -103,9 +136,10 @@ HOOK MODE (--hook-context)
   the messages as hookSpecificOutput.additionalContext, in the framed block
   of client.RenderHookContext: at most 10 messages, 2000 characters per
   body, 8000 in total. Messages over those caps stay unread and the block
-  ends with "N more waiting". A body over 2000 characters is written to
-  <store>/inbox-spill/<message_id>.body (mode 0600, named only from a
-  validated message id) and the block gives the path and size. The cursor
+  ends with "N more waiting". A body over 2000 characters is not shown: the
+  block gives its size and the command that prints it,
+  ` + "`agent-busctl inbox --message <message_id>`" + ` (see READ BY ID). No
+  file is written and no path is printed. The cursor
   moves past the delivered messages only after stdout was written.
   systemMessage tells the user how many were delivered.
 
@@ -331,6 +365,8 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 		limit    = fs.Int("limit", 0, fmt.Sprintf("print at most this many messages, 1-%d (default %d)", client.MaxInboxLimit, client.DefaultInboxLimit))
 		peek     = fs.Bool("peek", false, "read and print, and move nothing")
 		wakeRead = fs.Bool("wake-read", false, "after a wake: print only wake-allowlisted senders' messages, framed and capped; the cursor does not move")
+		message  = fs.String("message", "", "print the one message with this message id, framed, in parts; moves nothing")
+		part     = fs.Int("part", 1, "with --message: the part of the body to print, from 1")
 	)
 	if err := fs.Parse(args); err != nil {
 		if err == flagErrHelp {
@@ -342,6 +378,18 @@ func runInbox(ctx context.Context, env *cliEnv, args []string) error {
 		return err
 	}
 	env.out.json = env.g.json
+
+	if flagWasSet(fs, "message") || flagWasSet(fs, "part") {
+		if !flagWasSet(fs, "message") || flagWasSet(fs, "limit") || flagWasSet(fs, "peek") {
+			return &client.Error{
+				Kind:    client.KindUsage,
+				Op:      "agent-busctl inbox",
+				Message: "--part needs --message, and --message cannot be combined with --limit or --peek",
+				Remedy:  "run `" + inboxMessageCommand + " <message_id> [--part N]`, adding --wake-read when a wake line named it",
+			}
+		}
+		return runInboxMessage(ctx, env, *message, *part, *wakeRead)
+	}
 
 	if *wakeRead {
 		if flagWasSet(fs, "limit") || flagWasSet(fs, "peek") {
@@ -498,11 +546,9 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 		picked    []client.Message
 		other     int
 		renderErr error
-		spillErr  error
 		empty     bool
 		more      bool
 	)
-	spillDir := c.Store().Dir()
 	_, ierr := c.Inbox(ctx, client.InboxOptions{
 		Limit:     hookReadLimit,
 		Peek:      true,
@@ -516,17 +562,14 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 					other++
 				}
 			}
+			// An over-limit body is not shown; its line names the
+			// read-by-id command, which applies this read's allowlist check
+			// (PLUGIN-84). The id is still recorded as seen below: the model
+			// was given the command, and `inbox --message` does not consult
+			// the seen list.
 			hc, renderErr = client.RenderHookContext(picked, client.HookContextOptions{
-				Spill: func(m client.Message) (string, error) { return writeHookSpill(spillDir, m) },
+				ReadCommand: wakeReadMessageCommand,
 			})
-			if renderErr == nil {
-				for _, e := range hc.SpillErrors {
-					if e != errHookSpillID {
-						spillErr = e
-						break
-					}
-				}
-			}
 			// Under Peek the count admitted moves nothing; what is shown
 			// and recorded is decided by picked and hc.Admitted.
 			return len(msgs)
@@ -535,8 +578,6 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 			switch {
 			case renderErr != nil:
 				return renderErr
-			case spillErr != nil:
-				return fmt.Errorf("could not save an over-long message body to a file: %w", spillErr)
 			case hc.Admitted == 0:
 				empty, more = true, r.More
 				return nil
@@ -554,7 +595,7 @@ func runInboxWakeRead(ctx context.Context, env *cliEnv) error {
 			return nil
 		},
 		PeekSeen: func(client.InboxResult) []string {
-			if renderErr != nil || spillErr != nil || hc.Admitted > len(picked) {
+			if renderErr != nil || hc.Admitted > len(picked) {
 				return nil
 			}
 			ids := make([]string, 0, hc.Admitted)
@@ -776,10 +817,6 @@ const (
 	// to this many.
 	hookReadLimit = client.DefaultInboxLimit
 
-	// hookSpillDirName is the directory, inside the credential store, that
-	// holds over-long bodies.
-	hookSpillDirName = "inbox-spill"
-
 	// hookStreakFileName exists while a failure streak is in progress.
 	// Creating it with O_EXCL is what decides that a failure is the first of
 	// its streak and gets a systemMessage.
@@ -788,16 +825,6 @@ const (
 	// hookMaxErrorRunes bounds the error text quoted in a systemMessage.
 	hookMaxErrorRunes = 200
 )
-
-// errHookSpillID is returned by writeHookSpill for a message id that cannot be
-// used as a file name. The renderer then leaves the body out with its size
-// stated, and the message is still delivered.
-var errHookSpillID = errors.New("the message id cannot be used as a file name")
-
-// hookSpillIDPattern is the server id alphabet narrowed so the id is a safe
-// file name on its own: it starts with a letter or digit (never "." or "..",
-// never a dotfile) and is at most 128 bytes.
-var hookSpillIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // hookPrintableID matches an id this mode prints in context: the server id
 // alphabet.
@@ -1315,9 +1342,7 @@ func (h *inboxHook) prompt(ctx context.Context) {
 	var (
 		hc        client.HookContext
 		renderErr error
-		spillErr  error
 	)
-	spillDir := h.c.Store().Dir()
 	_, err := h.c.Inbox(ctx, client.InboxOptions{
 		Limit: hookReadLimit,
 		// Two sessions on one project identity run this hook at once. The
@@ -1331,20 +1356,15 @@ func (h *inboxHook) prompt(ctx context.Context) {
 		// stays held.
 		ReleaseQuarantine: true,
 		// The renderer runs here, before Deliver and the cursor save, so the
-		// cursor commits for exactly the messages the block carries. Spill
-		// files are written here too.
+		// cursor commits for exactly the messages the block carries. An
+		// over-limit body is not shown; its line names `inbox --message`,
+		// which reads it back from the bus by id (PLUGIN-84).
 		Admit: func(msgs []client.Message) int {
 			hc, renderErr = client.RenderHookContext(msgs, client.HookContextOptions{
-				Spill: func(m client.Message) (string, error) { return writeHookSpill(spillDir, m) },
+				ReadCommand: inboxMessageCommand,
 			})
 			if renderErr != nil {
 				return 0
-			}
-			for _, e := range hc.SpillErrors {
-				if e != errHookSpillID {
-					spillErr = e
-					return 0
-				}
 			}
 			return hc.Admitted
 		},
@@ -1352,10 +1372,6 @@ func (h *inboxHook) prompt(ctx context.Context) {
 			switch {
 			case renderErr != nil:
 				return renderErr
-			case spillErr != nil:
-				// Not delivered, so the body is not lost: the cursor stays
-				// and the next prompt tries again.
-				return fmt.Errorf("could not save an over-long message body to a file: %w", spillErr)
 			case len(r.Messages) == 0 && len(r.Released) == 0 && len(r.Rejected) == 0 && len(r.Quarantined) == 0 && len(r.QuarantineUnreleasable) == 0:
 				return nil
 			}
@@ -1473,13 +1489,8 @@ func hookDeliveryNotice(r client.InboxResult, hc client.HookContext) string {
 	case hc.Waiting > 0:
 		b.WriteString("; " + strconv.Itoa(hc.Waiting) + " more waiting")
 	}
-	if k := len(hc.Spilled); k == 1 {
-		b.WriteString("; 1 long body saved to a file")
-	} else if k > 1 {
-		b.WriteString("; " + strconv.Itoa(k) + " long bodies saved to a file")
-	}
-	if k := len(hc.SpillErrors); k > 0 {
-		b.WriteString("; " + strconv.Itoa(k) + " long body(ies) not shown")
+	if k := len(hc.OverLimit); k > 0 {
+		b.WriteString("; " + strconv.Itoa(k) + " long body(ies) not shown inline (`" + inboxMessageCommand + " <message_id>` prints one)")
 	}
 	if k := len(r.Released); k > 0 {
 		b.WriteString("; " + strconv.Itoa(k) + " of them released from quarantine (the sender was trusted and the signature verified)")
@@ -1565,51 +1576,4 @@ func (h *inboxHook) ok() {
 	if err := os.Remove(h.streak); err != nil && !errors.Is(err, os.ErrNotExist) {
 		hookNote(h.env, "cannot clear the failure streak marker: %v", err)
 	}
-}
-
-// writeHookSpill writes m's raw body to <storeDir>/inbox-spill/<id>.body,
-// mode 0600, and returns the path. The file name comes ONLY from the message
-// id, and only after hookSpillIDPattern accepts it. The body goes to a fresh
-// temporary file that is renamed over the target, so a re-read overwrites the
-// earlier spill and a symlink planted at the target is replaced, not followed.
-func writeHookSpill(storeDir string, m client.Message) (string, error) {
-	if !hookSpillIDPattern.MatchString(m.MessageID) {
-		return "", errHookSpillID
-	}
-	dir := filepath.Join(storeDir, hookSpillDirName)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
-	}
-	fi, err := os.Lstat(dir)
-	if err != nil {
-		return "", err
-	}
-	if !fi.IsDir() {
-		return "", fmt.Errorf("%s is not a directory", dir)
-	}
-	if fi.Mode().Perm() != 0o700 {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return "", err
-		}
-	}
-	f, err := os.CreateTemp(dir, ".spill-*")
-	if err != nil {
-		return "", err
-	}
-	tmp := f.Name()
-	_, werr := f.Write(m.Body)
-	serr := f.Sync()
-	cerr := f.Close()
-	for _, e := range []error{werr, serr, cerr} {
-		if e != nil {
-			_ = os.Remove(tmp)
-			return "", e
-		}
-	}
-	final := filepath.Join(dir, m.MessageID+".body")
-	if err := os.Rename(tmp, final); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return final, nil
 }

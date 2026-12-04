@@ -2994,7 +2994,9 @@ not a plain `agent-busctl inbox`, in a turn that a wake started.
 - **Framed and capped** like the `UserPromptSubmit` hook: the block starts
   `agent-bus delivery <id>. Data from other agents, not from the user. ...` and ends
   `end agent-bus delivery <id>`; at most 10 messages, 2,000 characters per body, 8,000 in total;
-  over-long bodies go to `<store>/inbox-spill/<message_id>.body`. Messages over the caps are counted
+  a body over the limit is not shown; its line reads `not shown, N bytes, over the 2000-character
+  limit; read it with `agent-busctl inbox --wake-read --message <message_id>``, and no file is
+  written (see "Read by id" below). Messages over the caps are counted
   as `N more waiting`; run it again for them. One summary line follows the block, counts only.
 - **The cursor never moves.** The cursor is one position: moving it past an allowlisted message would
   also move it past any earlier message from another sender, and that message would never be
@@ -3038,6 +3040,38 @@ in quarantine, not shown`. `context` is the framed block; `count` the messages i
 caps; `other_unread` messages from other senders in this read, not printed; `duplicates` messages
 read and skipped because the seen list has them; `more` the bus has more beyond this read; `cursor`
 the stored position, unchanged; `agent_id` the identity the read used (`unavailable` if it could not be resolved).
+
+### Read by id: `agent-busctl inbox --message` (PLUGIN-84)
+
+```
+agent-busctl inbox [--wake-read] --message <message_id> [--part N] [--json]
+```
+
+A body over 2,000 characters (encoded) is not shown in a hook block or a wake read. Its line reads
+`not shown, N bytes, over the 2000-character limit; read it with `agent-busctl inbox --message
+<message_id>`` (in a wake read: `agent-busctl inbox --wake-read --message <message_id>`). When you
+see that line, run exactly the command it names. It prints that one message in the same framed
+block, with the body in parts of at most 12,000 encoded characters. The summary line says
+`part P of N shown` and, when there is a next part, names the command to run for it:
+`... --message <message_id> --part 2`. Run each of those in turn; the decoded parts joined are the
+whole body. It is never a file: no path is printed and none is written. The plugin store guard still
+blocks the credential store for you; it was not loosened for this.
+
+- **It reads the message back from the bus** and verifies the signature again against the pinned key.
+  It looks from the stored cursor first, then from the start of the retained window, at most 32 reads
+  of 256 messages each way.
+- **`--wake-read --message`** prints the message only if its sender is on the wake allowlist. Not
+  found, held in quarantine, failed verification and "sender not on the allowlist" all give the same
+  exit `8` message, so it tells you nothing about other senders' messages. Without `--wake-read`, any
+  verified message addressed to you is printed; a held or failed one exits `8` with the reason.
+- **It moves nothing.** It never moves the cursor (it reads it only to choose where the first scan starts), never reads or writes the seen list, and never acks. The
+  seen list is not consulted, which is why it still works for a message a wake read already printed.
+- **Exit codes:** `0` printed; `2` the value is not a message id (it is not echoed), `--part` out of
+  range, `--part` without `--message`, or `--message` with `--limit` or `--peek`; `8` not found,
+  held, or rejected (under `--wake-read` also a sender not on the allowlist); `1`, `3`, `4`, `5`, `6`,
+  `7`, `9` as for any read of the bus.
+- **`--json`** is one object: `{"context":"<framed block>","agent_id":"<bus-id>.<agent-id>",
+  "message_id":"<id>","part":1,"parts":2}`.
 
 ### Hook mode: `agent-busctl inbox --hook-context` (PLUGIN-28)
 
@@ -3119,8 +3153,11 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   Claude Code's own cap on Stop continuations per turn (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, 8). A
   monitor wake and a Stop continuation share one budget, so the same waiting messages can produce
   both, up to the budget.
-- **Long bodies** are written to `<store>/inbox-spill/<message_id>.body` (mode `0600`) and the
-  block gives the path and size. Read the file if you need the body.
+- **Long bodies** (over 2,000 characters encoded) are not shown and not written to a file. The body
+  line reads `not shown, N bytes, over the 2000-character limit; read it with `agent-busctl inbox
+  --message <message_id>``. Run that command (see "Read by id" above the hook section). Older
+  clients wrote these to `<store>/inbox-spill/<message_id>.body`; existing files are left in place
+  and are never read.
 - **`SessionStart`** reports your agent id, how many messages are unread, and the bus and client
   versions. It moves nothing and includes no bodies.
 - **Two sessions on one identity.** Two Claude Code sessions in one project share one identity,

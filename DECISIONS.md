@@ -13816,3 +13816,75 @@ identity's URL.
 Exit codes and `kind` are unchanged (network, exit 5). `inbox --hook-context` output is unaffected
 because `*Error.Error()` does not include the remedy. Proof: `TestNetworkRemedyNamesTheIdentityThatSuppliedTheBusURL`,
 `TestStatusUsesTheSelectedIdentitysBus`. Invariants read: 3, 7, 11.
+
+## 2026-12-04 - PLUGIN-84: an over-limit body is read with `inbox --message <id>`, never from a file (task 20219c74-c1e9-4ecf-bd83-49c1a356d247, feature-runner)
+
+**Problem (observed live 2026-12-04).** A wake read printed a 2005-byte body from an allowlisted
+sender as `body: in file "<absolute path under the identity store>/inbox-spill/<id>.body", ...`. The
+plugin's PreToolUse store guard refuses every tool call that names the store, so the model could not
+read it. The path is also model-visible text inside the credential store, which PLUGIN-71 forbids.
+A later `inbox --peek` printed nothing (exit 8).
+
+**Defect 3 finding.** The cursor did not move; the wake read's "the cursor did not move" is true. The
+wake read is a peek whose `PeekSeen` records every admitted id in the seen list, the over-limit one
+included (PLUGIN-75 design: what a wake read showed is not shown again). Every later read, `--peek`
+included, then counts that id as a duplicate and hides it. In permission mode `auto` the
+UserPromptSubmit hook is metadata-only and writes nothing, so it was not the cause. The seen-list
+behaviour is kept: if the over-limit id were left unseen, the Stop hook would wake again for it on
+every turn and spend the wake budget. The defect was that no command could reach a message once it was
+in the seen list. `inbox --message` does not consult the seen list, and that fixes it.
+`TestWakeReadOverLimitNamesReadByIDNoPath` pins the sequence (wake read, then `--peek` exits 8, then
+`--message` prints the whole body, with the cursor and seen list unchanged).
+
+**Decision: a `--message <id>` flag on `inbox`, not a new subcommand.** It is a read of the same inbox
+with the same trust rules, and it composes with `--wake-read`, which is also an `inbox` flag. A body
+line therefore names either `agent-busctl inbox --message <id>` (UserPromptSubmit, where any verified
+message is shown) or `agent-busctl inbox --wake-read --message <id>` (wake read, allowlist re-checked).
+A separate subcommand would have repeated the identity, store-warning and allowlist plumbing that
+`inbox` already has.
+
+**Read from the bus, not from the spill file.** The command re-reads the message through `Client.Read`,
+so the signature is verified again against the pinned key, and the wake allowlist decision
+(`SenderPolicy.Decide`) is made again on the verified message. A local file has no signature and no
+sender, so it could support neither check. The scan reads from the stored cursor first (a message a
+wake read announced is after it), then from the start of the retained window (one the
+UserPromptSubmit hook delivered is before it), at most 32 reads of 256 messages each way. Cost: a
+message past the bus's retention window (1 day) is no longer readable, and the spill file would have
+kept it. That cost is accepted because the spill file was unreadable by the model in any case.
+Like every read, `Read` may write a new sender's message to the quarantine (idempotent,
+`already_held`).
+
+**Spill files are removed, not hidden.** Nothing still needs them: the user can run the same
+`inbox --message` command. The client renderer no longer has a side effect, and nothing is written
+into the store for this. `HookContextOptions.Spill`, `HookContext.Spilled` and `HookContext.SpillErrors`
+are removed from the exported `client` API and replaced by `ReadCommand` (validated to a plain
+command-line shape, at most 128 runes) and `OverLimit`. This is a breaking change for an embedder that
+set `Spill`; the CLI was the only known caller. Spill files written by older clients are left in place
+and never read. Plain `inbox` human output never mentioned a spill (it prints bodies in full), so
+nothing there changes.
+
+**Bounded output.** The body is printed in parts of at most `client.HookMaxPartChars` = 12000 encoded
+runes (under the 30,000 characters Claude Code keeps of a Bash tool's output). `--part N` selects one,
+and the summary line names the next. Each rune is JSON-escaped independently, so the decoded parts
+concatenate to the whole TerminalSafe body (`TestRenderHookMessagePartRoundTrip`). A 64 KiB body is
+at most about 33 parts in the worst escaping case.
+
+**Refusals.** Under `--wake-read`, "no such id", "held in quarantine", "failed verification" and
+"sender not on the wake allowlist" are the same exit 8 with the same message, so a woken model cannot
+use the command to learn about other senders' messages. Without `--wake-read`, held and rejected
+messages exit 8 with their reason (plain `inbox` already shows that metadata). An invalid id exits 2
+and is not echoed. No new exit code was reserved.
+
+**Invariants read:** 7 (the capability ships as a CLI flag with `--json`, documented exit codes, no
+prompt, and an `AGENT_PROTOCOL.md` entry) and 10 (no cursor or seen-list write, so delivery and
+deduplication are unchanged). The plugin store guard was not changed.
+
+**Gate results (2026-12-04).** Security PASS; reviewer CHANGES-REQUIRED with one doc fix. Both ruled
+that keeping `Spill`/`Spilled`/`SpillErrors` as deprecated no-op fields is NOT required: invariant 7
+requires an importable package, not a frozen API, and a compile error is safer for an embedder than a
+`Spill` that silently stops being called. Fixed: the AGENT_PROTOCOL.md and CONTRACTS-CLI.md lines
+that said the command never READS the cursor (it reads it to pick where the first scan starts; it
+never writes it). Added `TestInboxMessageHeldAndRejected` (held and rejected ids get the single
+wake-read refusal) and a `--help` sentence on the quarantine side effect of the window-start scan
+(security LOW 2). Follow-up, not fixed (security LOW 1): the scan makes up to 64 `Client.Read`
+calls, each with its own sender-key-check budget; sharing one budget needs the scan in `client`.
