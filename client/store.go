@@ -592,7 +592,8 @@ func OpenStore(dir string) (*Store, error) {
 }
 
 // storeDirWhere names the credential store directory without its path, for
-// OpenStore's chmod remedies (task a484af39).
+// OpenStore's chmod remedies (task a484af39) and the load and saveJSON
+// messages (PLUGIN-126).
 const storeDirWhere = "the credential store directory (the --identity directory, else the one " + EnvIdentityDir + " names, else the default store)"
 
 func (s *Store) warnf(format string, args ...interface{}) {
@@ -627,7 +628,7 @@ func (s *Store) load() (storeData, error) {
 	}
 	if err != nil {
 		return storeData{}, wrapError(KindConfig, "store",
-			"cannot read the credential store "+s.Path(),
+			"cannot read the credential store "+storeFileName+" in "+storeDirWhere,
 			"check the file is readable by this user",
 			err)
 	}
@@ -641,7 +642,7 @@ func (s *Store) parse(b []byte) (storeData, error) {
 	var d storeData
 	if err := json.Unmarshal(b, &d); err != nil {
 		return storeData{}, wrapError(KindConfig, "store",
-			"the credential store "+s.Path()+" is not valid JSON",
+			"the credential store "+storeFileName+" is not valid JSON",
 			"move it aside and re-enrol; a damaged store is not repaired automatically because the private keys in it are unrecoverable either way",
 			err)
 	}
@@ -650,7 +651,7 @@ func (s *Store) parse(b []byte) (storeData, error) {
 	}
 	if d.Version != storeFormatVersion {
 		return storeData{}, newError(KindConfig, "store",
-			fmt.Sprintf("the credential store %s is format version %d, but this build understands version %d", s.Path(), d.Version, storeFormatVersion),
+			fmt.Sprintf("the credential store %s is format version %d, but this build understands version %d", storeFileName, d.Version, storeFormatVersion),
 			"upgrade agent-busctl, or move the store aside and re-enrol")
 	}
 	migrateLegacyBusFingerprints(b, &d)
@@ -983,6 +984,10 @@ func (s *Store) save(d storeData) error {
 //
 // The temp file is created 0600 with O_EXCL rather than written and chmodded,
 // so there is no instant at which the private keys exist under a looser mode.
+//
+// No message names s.dir or a path under it (PLUGIN-126): they reach --json
+// errors, and s.dir can be the identity-directory variable's value. Every
+// caller's s.dir is the store directory, so storeDirWhere is accurate here.
 func (s *Store) saveJSON(f storeFile, v interface{}) error {
 	body, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -999,7 +1004,7 @@ func (s *Store) saveJSON(f storeFile, v interface{}) error {
 
 	fh, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, storeFileMode)
 	if err != nil {
-		return wrapError(KindConfig, f.op, "cannot create a temporary file in "+s.dir, "check the directory is writable", err)
+		return wrapError(KindConfig, f.op, "cannot create a temporary file for "+f.what+" in "+storeDirWhere, "check the directory is writable", err)
 	}
 	// From here on the temp file must not be left behind on any error path.
 	cleanup := func() { _ = fh.Close(); _ = os.Remove(tmp) }
@@ -1018,7 +1023,7 @@ func (s *Store) saveJSON(f storeFile, v interface{}) error {
 	}
 	if err := os.Rename(tmp, target); err != nil {
 		_ = os.Remove(tmp)
-		return wrapError(KindConfig, f.op, "cannot replace "+f.what+" "+target, "check the directory is writable", err)
+		return wrapError(KindConfig, f.op, "cannot replace "+f.what+" ("+f.name+" in "+storeDirWhere+")", "check the directory is writable", err)
 	}
 	// Fsync the DIRECTORY so the rename itself is durable. Without it the
 	// file's contents are on disk but the name may not be, and a crash can
@@ -1055,6 +1060,12 @@ func (s *Store) lock() (func(), error) { return s.lockFile(identitiesFile) }
 // This reasoning is the reason the function is shared rather than copied. It
 // lived in one copy and was REFERENCED by the other, which is a comment
 // promising a property the code beside it no longer had to keep.
+//
+// No message names s.dir or the lock path (PLUGIN-126); they name the lock by
+// its fixed file name only. They do not add storeDirWhere because the trust
+// store lock is taken with s.dir set to the trust store subdirectory. The
+// timeout has no filesystem cause, so causeText cannot strip a path from it
+// and it reaches inbox and quarantine warnings as Error() renders it.
 func (s *Store) lockFile(f storeFile) (func(), error) {
 	path := filepath.Join(s.dir, f.lockName)
 	deadline := time.Now().Add(lockAcquireTimeout)
@@ -1077,7 +1088,7 @@ func (s *Store) lockFile(f storeFile) (func(), error) {
 					cause = cerr
 				}
 				return nil, wrapError(KindConfig, f.op,
-					"cannot write "+f.lockWhat+" "+path,
+					"cannot write "+f.lockWhat+" ("+f.lockName+")",
 					"check for a full or read-only filesystem",
 					cause)
 			}
@@ -1085,7 +1096,7 @@ func (s *Store) lockFile(f storeFile) (func(), error) {
 		}
 		if !errors.Is(err, fs.ErrExist) {
 			return nil, wrapError(KindConfig, f.op,
-				"cannot create "+f.lockWhat+" "+path,
+				"cannot create "+f.lockWhat+" ("+f.lockName+")",
 				"check the directory is writable",
 				err)
 		}
@@ -1104,8 +1115,8 @@ func (s *Store) lockFile(f storeFile) (func(), error) {
 
 		if time.Now().After(deadline) {
 			return nil, newError(KindConfig, f.op,
-				"timed out waiting for "+f.lockWhat+" "+path,
-				"another agent-busctl process is updating "+f.busyWhat+"; retry, or remove the lock file if no other process is running")
+				"timed out waiting for "+f.lockWhat+" ("+f.lockName+")",
+				"another agent-busctl process is updating "+f.busyWhat+"; retry, or remove "+f.lockName+" if no other process is running")
 		}
 		time.Sleep(lockPollInterval)
 	}

@@ -4629,3 +4629,26 @@ is run by the user and still names the directories it was given.
 Not yet covered: an error from writing or locking a file in the store (for example "timed out waiting for the
 cursor lock ...") can still include a store path, in `--json` errors and inside the warnings above. That is a
 recorded follow-up.
+
+## Store write, read and lock errors no longer name a path (`PLUGIN-126`, 2026-12-04)
+
+This closes the "Not yet covered" item at the end of the section above. Errors from reading, parsing, writing or
+locking the credential store no longer include the store directory or a path under it. They name the file by its
+fixed name (shown here as <store file>) and the directory in words:
+
+- Read: "cannot read the credential store <store file> in the credential store directory (the --identity
+  directory, else the one the identity-directory variable names, else the default store)".
+- Parse: "the credential store <store file> is not valid JSON", and "the credential store <store file> is format
+  version N, but this build understands version M".
+- Write: "cannot create a temporary file for <what> in the credential store directory (...)" and "cannot replace
+  <what> (<file name> in the credential store directory (...))".
+- Lock: "cannot write", "cannot create" and "timed out waiting for <lock> (<lock file name>)". The timeout remedy
+  reads "retry, or remove <lock file name> if no other process is running". To find the directory, check
+  `--identity`, then the identity-directory variable, then the default store.
+
+The same texts appear in `--json` errors and in the inbox and quarantine warnings; the lock timeout is now
+path-free there as well. Exit codes, `kind`, `op` and the wrapped causes are unchanged.
+
+Not yet covered: the "the pinned key cannot be used" quarantine warning can still include a keyring error with a
+path (`PLUGIN-127`). The comment above `causeText` in `client/pathfree.go` still describes the earlier behaviour
+and needs a follow-up edit.

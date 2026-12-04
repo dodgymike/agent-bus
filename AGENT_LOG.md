@@ -12038,3 +12038,14 @@ Edited `.claude/agents/integrator.md` and `.claude/agents/feature-runner.md` (CH
 CHANGES-REQUESTED) and added an explicit "any word other than PASS -> REFUSE" line to the integrator.
 Recorded in DECISIONS.md. Control-plane change: security required. Reviewer and security gate results
 are in the task notes. No tier skipped.
+## 2026-12-04 - PLUGIN-126: store load, parse, save and lock texts are path-free (task 07b163ff-2253-4bed-867e-ccee70cb6a5a, documentation)
+
+- Chain: spec-keeper set `proof_cmd`; implementation and test (`client/store.go`,
+  `client/store_loadsavelock_pathfree_test.go`) by feature-runner; reviewer and security gates run with opus
+  (security not skipped); documentation by the documentation agent.
+- Proof `go test -race -count=1 -run "^TestStoreLoadSaveLockPathFree$" ./client`: RED on HEAD ccfbf2c plus the
+  test (`verdict=FAIL class=test exit=1 tests_run=8 failed=8`), PASS with the fix (`verdict=PASS class=test exit=0
+  tests_run=8 top_level=1 skipped=0 failed=0`). `go test -race -count=1 ./client` ok 127.824s.
+- Docs appended: `AGENT_PROTOCOL.md`, `CONTRACTS-CLI.md`, `DECISIONS.md`, this entry. `SESSION_REPORT.md` does not
+  exist in the repo and was not created.
+- Open: stale comment above `causeText` in `client/pathfree.go`; keyring path is PLUGIN-127. Invariants read: 3, 7.

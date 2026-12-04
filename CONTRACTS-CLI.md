@@ -5265,3 +5265,27 @@ is shown through the cause rendering, which removes the path when it wraps a fil
 errors in the "the pinned key cannot be used" quarantine warning were not audited.
 
 - Tests: `client/store_paths_pathfree_test.go` (`TestStorePaths*`), `client/pathfree_test.go`.
+
+### 2026-12-04 Store load, parse, save and lock texts are path-free (PLUGIN-126)
+
+Closes the "Exception (still names paths, follow-up)" paragraph above for `client/store.go`. No `load`, `parse`,
+`saveJSON` or `lockFile` message names the store directory or a path under it. `storeDirWhere` is "the credential
+store directory (the --identity directory, else the one the identity-directory variable names, else the default
+store)". `<store file>` below is the fixed store file name (`storeFileName` in `client/store.go`).
+
+| Source | Text |
+|---|---|
+| `load` | "cannot read the credential store <store file> in <storeDirWhere>" |
+| `parse` | "the credential store <store file> is not valid JSON"; "... is format version N, but this build understands version M" |
+| `saveJSON` | "cannot create a temporary file for <what> in <storeDirWhere>"; "cannot replace <what> (<file name> in <storeDirWhere>)" |
+| `lockFile` | "cannot write <lock what> (<lock file name>)"; "cannot create <lock what> (<lock file name>)"; "timed out waiting for <lock what> (<lock file name>)" |
+
+The lock timeout remedy is "... retry, or remove <lock file name> if no other process is running". `parse` and
+`lockFile` carry no directory phrase (see `DECISIONS.md`, PLUGIN-126). The lock timeout has no filesystem cause, so
+`causeText` now shows it without a path in the inbox and quarantine warnings. Exit codes, kinds, ops, sentinels
+(`ErrInboxBusy` and others) and wrapped causes are unchanged.
+
+Remaining gaps: the comment above `causeText` in `client/pathfree.go` still describes the old behaviour
+(follow-up). The "the pinned key cannot be used" keyring path is handled by PLUGIN-127.
+
+- Test: `client/store_loadsavelock_pathfree_test.go` (`TestStoreLoadSaveLockPathFree`, 7 subtests).

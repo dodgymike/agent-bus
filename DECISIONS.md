@@ -14291,3 +14291,15 @@ Gates checklist item. `.claude/ORCHESTRATION.md`, `CLAUDE.md`, `AGENTS.md` and `
 contain either word in this sense (CLAUDE.md says "CHANGES" as a prefix), so they are unchanged and
 AGENTS.md needs no re-sync. Older DECISIONS.md and AGENT_LOG.md entries keep the old word; they are
 history. Invariants read: none touched (process wording only).
+## 2026-12-04 - Store load, parse, save and lock texts are path-free (PLUGIN-126, task 07b163ff-2253-4bed-867e-ccee70cb6a5a, feature-runner)
+
+Decision: the `client/store.go` messages for read, parse, save and lock name no path. `load` and `saveJSON` name
+the file and then `storeDirWhere` (the directory described in words). `lockFile` names only the fixed lock file
+name and adds no directory phrase, because `trustStoreLock` runs `lockFile` with `s.dir` set to the trusted-keys
+subdirectory, so `storeDirWhere` would be wrong for it. `parse` names only the store file, because `Adopt`
+calls `parse` on a source store that is not the store directory.
+
+Consequence: the lock timeout no longer contains a path, so `causeText` renders it path-free in the inbox and
+quarantine warnings. This closes LOW-1 from the e73b6c0d security gate. LOW-2 (keyring read error uses `%v`) is
+PLUGIN-127. The comment above `causeText` in `client/pathfree.go` is stale; it is outside this task's file
+boundary and left as a follow-up. Invariants read: 3, 7.
