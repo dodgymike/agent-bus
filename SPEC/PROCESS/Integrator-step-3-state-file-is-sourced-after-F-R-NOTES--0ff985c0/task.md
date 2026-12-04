@@ -5,20 +5,24 @@
 | Public id | `0ff985c0-c9f5-4828-a51d-e9ec1c396c40` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T18:00:56.799538+00:00 |
-| Updated | 2026-12-04T18:00:56.799538+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T18:24:46.496165+00:00 |
+| Completed | 2026-12-04T18:24:46.496165+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/doc-check.sh section .claude/agents/integrator.md 'The checklist — run ALL of it, in order, every time' 'integrator-state.XXXXXX' 'sha256sum < ' 'checked and loaded FIRST' 'NOT COMMITTED (commit failed)' 'git update-ref -m' 'rm -rf -- '
 ```
+
+## Status note
+
+in progress: implemented in worktree agent-adadd720fae1e4611, gates pending
 
 ## Description
 

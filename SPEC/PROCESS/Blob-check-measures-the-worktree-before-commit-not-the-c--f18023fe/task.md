@@ -44,7 +44,8 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [587826e4-2301-4e11-b2ff-3225119ed96d](../Gates-running-in-worktree-isolation-cannot-post-notes-wh--587826e4/task.md) — Gates running in worktree isolation cannot post notes whose body contains the word git (todo)
+- [587826e4-2301-4e11-b2ff-3225119ed96d](../Gates-running-in-worktree-isolation-cannot-post-notes-wh--587826e4/task.md) — Gates running in worktree isolation cannot post notes whose body contains the word git (done)
+- [812a64eb-acc4-4978-887b-4697dc4a474b](../Integrator-step-3-does-not-refuse-when-security-ran-but--812a64eb/task.md) — Integrator step 3 does not refuse when security ran but NOTES omits the security notes fi… (todo)
 
 ---
 

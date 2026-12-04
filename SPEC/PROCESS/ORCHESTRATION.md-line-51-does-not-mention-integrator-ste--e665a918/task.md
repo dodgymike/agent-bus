@@ -5,20 +5,24 @@
 | Public id | `e665a918-430e-43c6-a88f-afafd779c08b` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T18:00:57.700108+00:00 |
-| Updated | 2026-12-04T18:00:57.700108+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T18:24:44.916137+00:00 |
+| Completed | 2026-12-04T18:24:44.916137+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/doc-check.sh section .claude/ORCHESTRATION.md "Agent roster (\`.claude/agents/\`)" "Its checklist step 3 (task \`f18023fe\`) commits" "recomputes the \`reviewed-blobs:\` lines from the committed tree" "a \`NOTES\` without the security file"
 ```
+
+## Status note
+
+code complete in worktree, awaiting gates and integrator commit
 
 ## Description
 
@@ -31,7 +35,16 @@ ORCHESTRATION.md line 51 does not mention integrator step 3 (post-commit tree ch
 > task's own field.
 
 
-_None recorded._
+- **follow-up** [812a64eb-acc4-4978-887b-4697dc4a474b](../Integrator-step-3-does-not-refuse-when-security-ran-but--812a64eb/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [812a64eb-acc4-4978-887b-4697dc4a474b](../Integrator-step-3-does-not-refuse-when-security-ran-but--812a64eb/task.md) — Integrator step 3 does not refuse when security ran but NOTES omits the security notes fi… (todo)
 
 ---
 

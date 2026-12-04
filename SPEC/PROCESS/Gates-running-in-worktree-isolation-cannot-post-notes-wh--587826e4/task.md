@@ -5,20 +5,24 @@
 | Public id | `587826e4-2301-4e11-b2ff-3225119ed96d` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T18:00:57.332196+00:00 |
-| Updated | 2026-12-04T18:00:57.332196+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T18:24:45.776974+00:00 |
+| Completed | 2026-12-04T18:24:45.776974+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+grep -qx "tools: Read, Write, Bash, Grep, Glob, Agent" .claude/agents/reviewer.md && grep -qx "tools: Read, Write, Bash, Grep, Glob, Agent" .claude/agents/security.md && bash scripts/doc-check.sh section .claude/agents/reviewer.md "Record your work as Spec Server task notes (REQUIRED)" "Post from files, never from a shell string" "jq -n --rawfile v" "data-binary @\"\$J\"" "-reviewer-verdict.txt" && bash scripts/doc-check.sh section .claude/agents/security.md "Record your work as Spec Server task notes (REQUIRED)" "Post from files, never from a shell string" "jq -n --rawfile v" "data-binary @\"\$J\"" "-security-verdict.txt"
 ```
+
+## Status note
+
+code complete in worktree, awaiting gates and integrator commit
 
 ## Description
 
