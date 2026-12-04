@@ -53,7 +53,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-103](../PLUGIN-103--a967e3f0/task.md) — PLUGIN-103: inbox --message scan makes up to 64 Client.Read calls, each with its own send… (todo)
+- [PLUGIN-103](../PLUGIN-103--a967e3f0/task.md) — PLUGIN-103: inbox --message scan makes up to 64 Client.Read calls, each with its own send… (done)
 
 ---
 

@@ -5,20 +5,24 @@
 | Public id | `a484af39-c267-43e1-b481-9587fd7c28d6` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T15:12:47.607307+00:00 |
-| Updated | 2026-12-04T15:12:47.607307+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:44:43.703443+00:00 |
+| Completed | 2026-12-04T15:44:43.703443+00:00 |
 
 ## Proof command
 
 ```sh
-echo placeholder: set a real proof_cmd before claiming
+go test -race -count=1 -run "^TestStoreOpen" ./client
 ```
+
+## Status note
+
+code in worktree agent-a8c96208ec63cfea3, under review; not committed
 
 ## Description
 
@@ -31,6 +35,7 @@ Found by PLUGIN-110 (8a7f8ce5-a041-421d-82e7-f2c542e9469d). client.OpenStore (cl
 > task's own field.
 
 
+- **follow-up** [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md)
 - **follow-up of** [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md)
 
 ## Referenced in description (derived, not authoritative)
@@ -42,6 +47,15 @@ Found by PLUGIN-110 (8a7f8ce5-a041-421d-82e7-f2c542e9469d). client.OpenStore (cl
 
 - [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (done)
 - [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) — Other client warnings and errors embed paths under the credential store directory (todo)
 
 ---
 

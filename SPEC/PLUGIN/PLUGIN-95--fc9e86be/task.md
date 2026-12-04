@@ -41,7 +41,7 @@ _None recorded._
 
 
 - [PLUGIN-111](../PLUGIN-111--a319d17d/task.md) — PLUGIN-111: readTombstoneFile: a non-ENOENT Lstat error (e.g. EACCES) returns removed=fal… (done)
-- [PLUGIN-112](../PLUGIN-112--aaa87c4c/task.md) — PLUGIN-112: Run the full ./client -race suite on a quiet machine after PLUGIN-95 (todo)
+- [PLUGIN-112](../PLUGIN-112--aaa87c4c/task.md) — PLUGIN-112: Run the full ./client -race suite on a quiet machine after PLUGIN-95 (done)
 
 ---
 

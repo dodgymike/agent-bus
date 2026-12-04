@@ -49,7 +49,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [1d45301f-2826-4cb4-82b9-9ee3c9f20907](../scripts-bus-serve.sh-start-prints-a-bare-agent-busctl-en--1d45301f/task.md) — scripts/bus-serve.sh start prints a bare agent-busctl enrol line that cannot work on an i… (todo)
+- [1d45301f-2826-4cb4-82b9-9ee3c9f20907](../scripts-bus-serve.sh-start-prints-a-bare-agent-busctl-en--1d45301f/task.md) — scripts/bus-serve.sh start prints a bare agent-busctl enrol line that cannot work on an i… (done)
 
 ---
 

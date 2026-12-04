@@ -5,19 +5,19 @@
 | Public id | `3c056347-1d42-43c4-8284-42f8b3ccd5d7` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | follow-up |
 | Created | 2026-12-04T15:23:56.436337+00:00 |
-| Updated | 2026-12-04T15:23:56.436337+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:44:42.722788+00:00 |
+| Completed | 2026-12-04T15:44:42.722788+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER: replace with a named test when the audit is scoped
+go test -race -count=1 -run "TestReadPinFileNonENOENT|TestHeldPinUnsearchable|TestUndoLockedUninspectable" ./client
 ```
 
 ## Description
@@ -31,7 +31,7 @@ Audit the other trust-store callers that treat an Lstat error as absence. Only E
 > task's own field.
 
 
-_None recorded._
+- **follow-up of** [d10887de-c0f4-4022-8c97-802c09eb899b](../Trust-store-follow-ups-from-PLUGIN-114-L1-L2-L4--d10887de/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +41,16 @@ _None recorded._
 
 
 - [PLUGIN-111](../PLUGIN-111--a319d17d/task.md) — PLUGIN-111: readTombstoneFile: a non-ENOENT Lstat error (e.g. EACCES) returns removed=fal… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [d10887de-c0f4-4022-8c97-802c09eb899b](../Trust-store-follow-ups-from-PLUGIN-114-L1-L2-L4--d10887de/task.md) — Trust store follow-ups from PLUGIN-114 (L1, L2, L4) (todo)
+- [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../../PROCESS/Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (todo)
 
 ---
 

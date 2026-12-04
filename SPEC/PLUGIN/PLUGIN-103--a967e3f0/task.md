@@ -5,19 +5,19 @@
 | Public id | `a967e3f0-9c19-4650-bc09-b303123789a8` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T13:13:43.203498+00:00 |
-| Updated | 2026-12-04T13:13:43.203498+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:44:41.462746+00:00 |
+| Completed | 2026-12-04T15:44:41.462746+00:00 |
 
 ## Proof command
 
 ```sh
-PLACEHOLDER: implementer must replace with a proof that is RED before the fix (no test exists yet)
+go test -race -count=1 -run "^TestFindMessage(KeyCheckBudgetShared|FindsHeldPastBudget)$" ./client
 ```
 
 ## Description

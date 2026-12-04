@@ -49,9 +49,10 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-109](../PLUGIN-109--e076fee7/task.md) — PLUGIN-109: Old identity-conflict wording still quoted in AGENT_PROTOCOL.md and CONTRACTS… (todo)
+- [PLUGIN-109](../PLUGIN-109--e076fee7/task.md) — PLUGIN-109: Old identity-conflict wording still quoted in AGENT_PROTOCOL.md and CONTRACTS… (done)
 - [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (done)
-- [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (todo)
+- [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (done)
+- [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) — Other client warnings and errors embed paths under the credential store directory (todo)
 
 ---
 

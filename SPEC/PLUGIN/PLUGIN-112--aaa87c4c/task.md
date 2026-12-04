@@ -5,19 +5,19 @@
 | Public id | `aaa87c4c-268f-4590-9438-45ad66c858cb` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T14:11:43.723888+00:00 |
-| Updated | 2026-12-04T14:11:43.723888+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:29:50.483165+00:00 |
+| Completed | 2026-12-04T15:29:50.483165+00:00 |
 
 ## Proof command
 
 ```sh
-echo placeholder: set a real proof_cmd before claiming
+go test -race -count=1 -timeout 24m ./client
 ```
 
 ## Description

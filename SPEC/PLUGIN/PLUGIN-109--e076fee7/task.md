@@ -5,19 +5,19 @@
 | Public id | `e076fee7-7976-47e4-ba8c-d049e4aaeab6` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T14:11:42.159284+00:00 |
-| Updated | 2026-12-04T14:11:42.159284+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:44:44.379253+00:00 |
+| Completed | 2026-12-04T15:44:44.379253+00:00 |
 
 ## Proof command
 
 ```sh
-echo placeholder: set a real proof_cmd before claiming
+bash scripts/doc-check.sh section AGENT_PROTOCOL.md '## Plugin users: do not set `AGENT_BUS_IDENTITY` in project settings (`PLUGIN-85`, 2026-12-04)' 'refused with exit `2` ("`AGENT_BUS_IDENTITY names a different store than --project-scope selects`")' && bash scripts/doc-check.sh section CONTRACTS-CLI.md '## `--project-scope` against a different `AGENT_BUS_IDENTITY`: how each entry point reports it (`PLUGIN-85`, 2026-12-04)' '- **Plain commands.** Error text: `AGENT_BUS_IDENTITY names a different store than --project-scope selects`'
 ```
 
 ## Description
@@ -41,6 +41,15 @@ _None recorded._
 
 
 - [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [eb675d7e-eb80-49d2-8f8c-3587cec75c1a](../../PROCESS/Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) — Feature-runners report reviewer/security PASS that was never posted to the Spec Server (todo)
 
 ---
 

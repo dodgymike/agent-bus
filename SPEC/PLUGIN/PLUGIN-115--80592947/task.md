@@ -31,7 +31,7 @@ TestDirKeyRingTrustConcurrentReportsWhatIsPinned timed out on the trust store lo
 > task's own field.
 
 
-_None recorded._
+- **relates to** [PLUGIN-117](../PLUGIN-117--5f404b62/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -41,6 +41,15 @@ _None recorded._
 
 
 - [PLUGIN-113](../PLUGIN-113--78c14838/task.md) — PLUGIN-113: Bus sends no machine-readable code with the client-certificate-already-bound… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-117](../PLUGIN-117--5f404b62/task.md) — PLUGIN-117: TestInboxKeyCheckBudgetSharedAcrossPages fails on deadline under heavy load (todo)
 
 ---
 

@@ -49,7 +49,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-114](../PLUGIN-114--3c056347/task.md) — PLUGIN-114: Audit other trust-store Lstat-as-absence callers for the PLUGIN-111 rule (todo)
+- [PLUGIN-114](../PLUGIN-114--3c056347/task.md) — PLUGIN-114: Audit other trust-store Lstat-as-absence callers for the PLUGIN-111 rule (done)
 
 ---
 

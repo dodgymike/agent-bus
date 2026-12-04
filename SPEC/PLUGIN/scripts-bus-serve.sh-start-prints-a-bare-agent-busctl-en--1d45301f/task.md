@@ -5,19 +5,19 @@
 | Public id | `1d45301f-2826-4cb4-82b9-9ee3c9f20907` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | cli |
 | Section | backlog |
 | Tags | follow-up |
 | Created | 2026-12-04T15:12:20.944336+00:00 |
-| Updated | 2026-12-04T15:12:20.944336+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T15:44:42.079161+00:00 |
+| Completed | 2026-12-04T15:44:42.079161+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n "bus-fingerprint" scripts/bus-serve.sh CONTRACTS-AGENT.md
+bash scripts/bus-serve-start-output_test.sh
 ```
 
 ## Description
