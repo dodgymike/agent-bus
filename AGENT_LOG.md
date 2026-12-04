@@ -12233,3 +12233,31 @@ are in the task notes. No tier skipped.
   signal window after mktemp, exit-code order, case 10 seeds only hdr files) are filed as a follow-up task.
 - Documentation tier: done by feature-runner in this pass (CONTRACTS-AGENT.md append); no separate
   documentation agent was dispatched. Paths: CONTRACTS-AGENT.md, AGENT_LOG.md.
+## 2026-12-04 — PROCESS f18023fe: the integrator commits with hooks disabled and checks the committed tree
+
+- Change: `.claude/agents/integrator.md` step 3. Step 1 runs first and is judged; its shell saves `P`, `N`, `C`
+  and `B` to a state file. The step 3 block, in a new shell, refuses before committing on: a redirecting
+  `GIT_*` variable, a state file that did not load, an empty `NOTES`, a changed name with a newline, a `B`
+  line that is `REFUSE` or `symlink`, or a worktree that differs from a gate note (it runs `B` again). Only
+  then does it commit with `git -c core.hooksPath=/dev/null commit`. After the commit it recomputes the
+  lines from `git --literal-pathspecs ls-tree -z` (mode and blob id; any entry other than a 100644/100755
+  blob refuses) and diffs them against each gate note for the paths in `C`, and refuses when the commit
+  changed a path step 1 did not list in `N` (`git diff-tree`). On a REFUSE after the commit it runs
+  `git reset --soft HEAD~1` only when HEAD is still the new commit and its parent is the pre-commit HEAD,
+  else prints NOT UNDONE. Step 1 and step 2 point to it; step 3 has a by-hand fallback.
+- Why: step 1 measured only the worktree before the commit. A pre-commit hook that runs `git add`, a
+  stateful clean filter, an edit between the check and the commit, and `core.fileMode=false` each made the
+  committed blob or mode differ from the reviewed note with no REFUSE.
+- Gate rounds: reviewer and security both returned CHANGES-REQUESTED on the first version (the commit ran
+  even when step 1 had refused; `NOTES=()` compared nothing; a committed symlink matched a `symlink` note
+  line). Fixed by the pre-commit gate above and by refusing 120000 entries after the commit.
+- Test (throwaway repos; blocks extracted verbatim; the harness does not judge step 1 itself in the new
+  runs): HEAD's procedure printed PASS in the hook, clean filter, late edit and `core.fileMode=false` cases
+  while the committed tree differed from the note. New: normal PASS; hook PASS with the hook not run;
+  late edit, symlink, newline name, `GIT_DIR` set and `NOTES=()` REFUSE before the commit (nothing
+  committed); stateful clean filter and `core.fileMode=false` REFUSE after the commit and the commit is
+  undone with files left in place; with the hook disable removed, the hook case REFUSES after the commit.
+  Not exercised: the NOT UNDONE branch.
+- Residual: the undo checks HEAD and then resets (two steps); `git update-ref HEAD <H0> <H1>` would do it
+  atomically. Kept `git reset --soft HEAD~1` as the task specifies; only the integrator commits.
+- Security RAN (control-plane file), so there is no skip line.

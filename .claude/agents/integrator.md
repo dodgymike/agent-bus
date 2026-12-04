@@ -69,7 +69,8 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   (`PITFALLS.md` §4.7). So every gate note ends with a `reviewed-blobs:` block: one line per path the
   gate reviewed, `<git blob id> <mode> <path>`, computed by the gate itself with `B` below. Recompute
   it HERE, in the tree you commit from, because a pathspec commit ships that tree's worktree content.
-  A blob id hashes the file's content only, so it does not depend on the merge base, on mtimes, or on
+  This measures the worktree BEFORE the commit; step 3 measures the COMMITTED tree again after it and
+  undoes the commit on a mismatch, so run both. A blob id hashes the file's content only, so it does not depend on the merge base, on mtimes, or on
   which worktree the gate read.
   ```
   set -o pipefail
@@ -281,7 +282,8 @@ agent may `git add` it before you commit, and then it ships, so classify it now.
 - Anything staged that the report does NOT claim belongs to another agent → **REFUSE** and name it.
 - **Always commit with an explicit pathspec: `git commit -m '…' -- <paths>`.** Never `git add` then a
   bare `git commit`; the bare form takes the WHOLE index. This is the single most repeated mistake
-  here.
+  here. Run it with hooks disabled, as step 3's block does:
+  `git -c core.hooksPath=/dev/null commit -m '…' -- <paths>`.
 - **But a pathspec commit takes the WORKTREE, not the index.** `git commit -- <path>` commits that
   path's working-tree content and silently ignores what was staged for it. So a file showing `MM` —
   index clean, worktree dirty — will ship a concurrent agent's UNSTAGED edits under your title, even
@@ -294,9 +296,104 @@ agent may `git add` it before you commit, and then it ships, so classify it now.
   clear it. Expect this on the shared append-only files (`DECISIONS.md`, `AGENT_LOG.md`,
   `CONTRACTS*.md`), which several agents append to concurrently by design.
 
-**3. HEAD compiles AFTER the commit.** Not the working tree — HEAD.
+**3. Commit with hooks disabled, then check the COMMITTED tree against the gate notes.** Step 1's
+blob check reads the worktree before the commit. These can make the commit store a different blob
+or mode than the gates reviewed (task `f18023fe`):
+- a pre-commit hook, in `.git/hooks` or a repo-local `core.hooksPath`, that edits a file and runs
+  `git add` (a hook can also `git add` a file outside the pathspec, and the commit includes it);
+- a clean filter that returns different bytes on a later call than it did during step 1;
+- an edit to a file between step 1's check and the commit;
+- `core.fileMode=false`, under which the commit keeps the index mode and ignores the worktree's
+  executable bit that `B` read.
+
+Hooks are disabled for the commit (`-c core.hooksPath=/dev/null`; no hook is found under
+`/dev/null`). The other three cannot be prevented from here, so the block below measures the
+worktree again with `B` just before the commit, and after the commit recomputes the lines from the
+committed tree with `git ls-tree` (mode and blob id) and compares both with the gate notes.
+
+Run step 1's carve-out and blob blocks first and judge their output and step 2's checks; any REFUSE
+there stops here, with no commit. Then, as the last command in the shell that ran step 1's blocks,
+save its state to a file under your scratchpad, because this block runs in a new shell and reads
+`P`, `N`, `C` and `B` from it:
 ```
-git commit … -- <paths>
+declare -p P N C > '<state file>' && declare -f B >> '<state file>'
+```
+Copy each gate's `reviewed-blobs:` lines verbatim from the note you named in step 1 into one file
+per gate, and list those files in `NOTES` (reviewer always; security unless the carve-out applies).
+Use `-F <file>` instead of `-m` for a long message. The block commits only when nothing before the
+commit printed REFUSE.
+```
+set -o pipefail
+S='<state file>'; NOTES=('<reviewer lines file>' '<security lines file>')
+F=; R() { echo "REFUSE $*"; F=1; }
+for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR; do [ -z "${!v+x}" ] || R "$v is set"; done
+G=$(git rev-parse --show-toplevel) && [ -n "$G" ] && cd -- "$G" || R "cannot cd to the repo root"
+[ -s "$S" ] && . "$S" || R "state file from step 1 is missing or unreadable: $S"
+declare -p P N C >/dev/null 2>&1 && [ "${#P[@]}" -ge 1 ] && declare -F B >/dev/null || R "P, N, C or B was not loaded from $S"
+[ "${#NOTES[@]}" -ge 1 ] || R "NOTES is empty"
+W=$(mktemp -d) || R "mktemp failed"
+NB() { local l p c; while IFS= read -r l; do p=${l#* }; p=${p#* }; for c in "${C[@]}"; do [ "$p" = "$c" ] && printf '%s\n' "$l"; done; done < "$1" | LC_ALL=C sort -k3; }
+for f in "${N[@]}"; do case "$f" in *$'\n'*) R "a changed name contains a newline" ;; esac; done
+B "${C[@]}" > "$W/before" || R "the worktree could not be measured"; cat "$W/before"
+! grep -q -e '^REFUSE' -e '^symlink ' "$W/before" || R "the worktree measurement has a REFUSE or symlink line"
+for n in "${NOTES[@]}"; do [ -s "$n" ] || R "notes file missing or empty: $n"; diff -- <(NB "$n") "$W/before" || R "the worktree differs from the reviewed-blobs lines in $n"; done
+H0=$(git rev-parse --verify HEAD) || R "cannot read HEAD"
+if [ -n "$F" ]; then echo "NOT COMMITTED"; H1=; else
+git -c core.hooksPath=/dev/null commit -m '<message>' -- "${P[@]}" || R "git commit failed"
+H1=$(git rev-parse --verify HEAD) || R "cannot read HEAD"
+[ -n "$H0" ] && [ "$H1" != "$H0" ] && [ "$(git rev-parse --verify "$H1^")" = "$H0" ] || R "HEAD is not one new commit on $H0"
+A() { local p m t id L o=(); for p in "$@"; do
+    mapfile -d '' -t L < <(git --literal-pathspecs ls-tree -z "$H1" -- "$p" && printf '\0')
+    if [ "${#L[@]}" -eq 0 ] || [ -n "${L[-1]}" ]; then echo "REFUSE ls-tree failed: $p"; return 1; fi
+    unset 'L[-1]'
+    if [ "${#L[@]}" -eq 0 ]; then o+=("deleted - $p"); continue; fi
+    [ "${#L[@]}" -eq 1 ] && [ "${L[0]#*$'\t'}" = "$p" ] || { echo "REFUSE ls-tree did not return exactly $p"; return 1; }
+    read -r m t id <<< "${L[0]%%$'\t'*}"
+    case "$id" in ''|*[!0-9a-f]*) echo "REFUSE empty or malformed blob id: $p"; return 1 ;; esac
+    case "$m $t" in
+      '100644 blob') o+=("$id 644 $p") ;; '100755 blob') o+=("$id 755 $p") ;;
+      *) echo "REFUSE committed entry is not a regular file blob ($m $t): $p"; return 1 ;;
+    esac
+  done; [ "${#o[@]}" -eq 0 ] || printf '%s\n' "${o[@]}" | LC_ALL=C sort -k3; }
+A "${C[@]}" > "$W/after" || R "the committed tree could not be measured"; cat "$W/after"
+for n in "${NOTES[@]}"; do [ -s "$n" ] || R "notes file missing or empty: $n"; diff -- <(NB "$n") "$W/after" || R "the committed tree differs from the reviewed-blobs lines in $n"; done
+mapfile -d '' -t M < <(git -c core.quotePath=false diff-tree -z -r --no-commit-id --name-only --no-renames "$H0" "$H1" && printf '\0')
+if [ "${#M[@]}" -gt 0 ] && [ -z "${M[-1]}" ]; then unset 'M[-1]'; else R "diff-tree failed"; M=(); fi
+for f in "${M[@]}"; do k=; for g in "${N[@]}"; do [ "$f" = "$g" ] && k=1; done; [ -n "$k" ] || R "committed a path step 1 did not list: $f"; done
+fi
+if [ -n "$F" ] && [ -n "$H1" ]; then
+  if [ -n "$H1" ] && [ "$H1" != "$H0" ] && [ "$(git rev-parse --verify HEAD)" = "$H1" ] && [ "$(git rev-parse --verify HEAD~1)" = "$H0" ]; then
+    git reset --soft HEAD~1 && echo "UNDONE $H1 (files left in place)" || echo "NOT UNDONE: git reset failed; $H1 is still on the branch"
+  else echo "NOT UNDONE: HEAD is $(git rev-parse HEAD), not a new commit $H1 on $H0"; fi
+fi
+```
+**Any line starting `REFUSE` → REFUSE.** A REFUSE before the commit prints `NOT COMMITTED` and
+nothing is committed: that covers a worktree that no longer matches the notes, a `symlink` or
+`REFUSE` line from `B`, a changed name containing a newline, a redirecting variable, an empty
+`NOTES`, and a state file that did not load. A REFUSE after the commit (a committed symlink,
+directory or submodule entry is one) undoes the commit with
+`git reset --soft HEAD~1`, but only if HEAD is still the commit it just made (HEAD is `H1` and
+`H1`'s parent is `H0`); a soft reset moves the branch back and leaves the worktree and index as they
+are. Leave the files in place: do not edit, check out, restore or re-commit them. Report REFUSE with
+`H1`, the `diff` output, and the `UNDONE` or `NOT UNDONE` line. **`NOT UNDONE` means the commit may
+still be on the branch** (HEAD moved, or the reset failed): say so loudly, do not reset or rebase
+anything further, and let the orchestrator decide. The `NOTES` lines are compared only for the paths
+in `C`, as in step 1, with the same rules: a path in `C` the note does not list, a different blob id
+or mode, or `deleted` on one side only is a `diff` line and a REFUSE. Every path the commit changed
+must be one step 1 listed in `N`; a path a hook or anything else added is a REFUSE.
+If your sandbox refuses a script file too (step 1's plain fallback), do the same by hand: redo
+step 1's plain fallback lines and compare them with the notes; on any REFUSE do not commit. Then record
+`git rev-parse --verify HEAD` as `H0`; run `git -c core.hooksPath=/dev/null commit … -- <paths>`; record
+the new `git rev-parse --verify HEAD` as `H1` and confirm `git rev-parse --verify H1^` prints `H0`;
+run `git --literal-pathspecs ls-tree -z <H1> -- <each path in C>` and write the note-format line from
+it (`100644 blob` → `<id> 644 <path>`, `100755 blob` → `<id> 755 <path>`, no output → `deleted - <path>`,
+anything else → REFUSE); run `git -c core.quotePath=false diff-tree -r --no-commit-id --name-only
+--no-renames <H0> <H1>`. Any failed command, any line that differs from a gate note, or a committed
+name outside step 1's listing → REFUSE, and run `git reset --soft HEAD~1` only after
+`git rev-parse --verify HEAD` prints `H1` and `git rev-parse --verify HEAD~1` prints `H0`.
+
+**Then HEAD compiles AFTER the commit.** Not the working tree — HEAD.
+```
 T=$(mktemp -d); git archive HEAD | tar -x -C "$T"; (cd "$T" && go build ./... ; echo rc=$?); rm -rf "$T"
 ```
 If it fails, the commit landed a consumer without its definition. **Say so immediately and loudly** —

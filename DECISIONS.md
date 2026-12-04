@@ -14388,3 +14388,27 @@ The plain fallback must reproduce the lines `B` prints, byte for byte. It theref
 Changing the mode rule (for example to the owner bit of `stat -c %a`, or `git ls-files -s`, to match git
 under root, non-owner or `core.fileMode=false`) is a separate follow-up and must change `B` and the fallback
 together. Invariants read: none of 1-11 touched (process rules).
+
+## 2026-12-04 — The integrator checks the committed tree after the commit (PROCESS f18023fe)
+
+Amends "Gate notes bind to blob ids". The step 1 blob check reads the worktree before the commit; the
+commit can store a different blob or mode (pre-commit hook running `git add`, stateful clean filter,
+concurrent edit, `core.fileMode=false`).
+
+Decisions:
+- The integrator commits with `git -c core.hooksPath=/dev/null`, which disables every hook for that
+  commit. A hook can also `git add` a path outside the pathspec and the commit includes it.
+- Step 1 is judged before step 3 runs, and step 3 runs `B` again just before the commit. The commit runs
+  only when nothing before it printed REFUSE, so a step-1 refusal can never be followed by a commit.
+- After the commit it recomputes the lines from `git ls-tree -z` of the new commit and compares them with
+  each gate note for the paths in `C`. Any difference, any entry that is not a regular file blob, any
+  committed path step 1 did not list, or any failed git command is a REFUSE.
+- On REFUSE the commit is undone with `git reset --soft HEAD~1` only when HEAD is still that commit and its
+  parent is the pre-commit HEAD. The worktree and index are left as they are. If HEAD moved, nothing is
+  reset; the integrator reports NOT UNDONE and the orchestrator decides.
+- Clean filters, late edits and `core.fileMode=false` are detected after the fact rather than prevented,
+  because none can be switched off from the commit command alone.
+
+Effect on the `[ -x ]` residual (bdfa0cf2): a mode `B` reads differently from what git stores now refuses
+after the commit, instead of passing. The B/fallback mode rule itself is unchanged. Invariants read: none of
+1-11 touched (process rules); PITFALLS.md §4.7 and §8 read.

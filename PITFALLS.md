@@ -286,6 +286,14 @@ redirecting `GIT_*` variable, a directory or submodule path, an empty id, or con
 (`git hash-object --no-filters` against the filtered id). It still measures the worktree before the commit,
 not the stored tree. Rationale: `DECISIONS.md` 2026-12-04, "Blob check fails closed".
 
+Note (2026-12-04, task f18023fe): the sentence "It still measures the worktree before the commit, not the
+stored tree" above no longer holds. The integrator now also re-measures the worktree in a new shell after
+step 1, commits with `git -c core.hooksPath=/dev/null commit` only when nothing printed REFUSE, then recomputes
+the `reviewed-blobs:` lines from `git ls-tree -z` of the new commit. It compares them with the gate notes,
+refuses on any committed path step 1 did not list, and undoes a refused commit with a guarded
+`git reset --soft HEAD~1`. Steps: `.claude/agents/integrator.md` step 3. Rationale: `DECISIONS.md` and
+`AGENT_LOG.md`, the "PROCESS f18023fe" sections.
+
 ---
 
 ## 5. Documents that read as freshly checked
