@@ -103,7 +103,9 @@ Two asks that pay for themselves. **When the boundary cannot express the task, S
 not widen it**: seven agents did exactly that in one session and every refusal was correct, each
 having found the task record asserting what the code contradicted. And **post gate verdicts as notes
 on the task record**, not only in the report back to you — the integrator refuses commits whose gates
-exist solely in an agent's own account.
+exist solely in an agent's own account. The runner's report quotes each gate's note as read back from
+the server (`author_label`, `kind`, `created_at`, first words); the integrator names the note it relied
+on (`PITFALLS.md` §4.6).
 
 A brief's whole skeleton:
 

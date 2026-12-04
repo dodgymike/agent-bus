@@ -118,6 +118,15 @@ lets several agents document in parallel.
    relay SSRF and an unbounded input, both caught by gates still running at the moment of the commit.
    If a gate returned CHANGES-REQUIRED and you fixed the findings, say so and say whether it
    re-verified.
+   **Quote each gate's own note, read back from the server.** Before reporting, run
+   `GET /api/v1/projects/agent-bus/tasks/<task-id>/notes` and, for each COMPLETED gate, quote its
+   latest `kind=response` note: `author_label`, `kind`, `created_at`, and the body's first words
+   (e.g. `reviewer · kind=response · 2026-12-04T15:30:30Z · "PASS. (1) Quote equals…"`). Notes carry
+   no id and every note has the same server-side `author`, so `author_label` and the body are the
+   only role signal. A verdict that is only in a sub-agent's return message, or in a note you or
+   `main` posted, is NOT a gate result: report that gate NOT COMPLETED (note missing) and have the
+   gate post its note. Never post a note under another agent's label. On 2026-12-04 three runner
+   reports claimed a PASS no gate had posted; the integrator refused each (`PITFALLS.md` §4.6).
 1. Files changed.
 2. The contract/API surface you added (routes, params, env, helper signatures).
 3. Test result — verbatim output if anything is red.

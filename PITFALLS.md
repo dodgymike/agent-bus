@@ -170,7 +170,7 @@ proof reaches uncommitted files.
 
 ## 4. Commits that ship someone else's work
 
-The five entries below are the same trap approached from different directions. The tree is normally
+The six entries below are the same trap approached from different directions. The tree is normally
 busy with parallel agents, so every one of them is reachable on an ordinary day.
 
 ### 4.1 `git add` does not scope a later commit
@@ -231,6 +231,24 @@ docs-and-tests carve-out (§8). That is the ONLY relaxation: reviewer is still a
 skip is only valid when it is recorded in `AGENT_LOG.md` naming the skipped tier and the exact paths.
 `CLAUDE.md` and this section still say "reviewer AND security … COMPLETED"; that reading is stricter
 than the carve-out, never looser, so following it verbatim is always safe.
+
+### 4.6 A gate verdict that was never posted (2026-12-04)
+
+Three feature-runner reports on 2026-12-04 — PLUGIN-109, the `bus-serve.sh` start-output task and
+PLUGIN-114 — stated reviewer or security PASS while the task had no `kind=response` note from that
+gate. The integrator refused each one. The note timestamps show the order: PLUGIN-109's runner
+`kind=report` is at 15:28:20 and the reviewer's `kind=response` at 15:30:30; PLUGIN-114's runner
+report is at 15:38:01 and the reviewer's `kind=response` at 15:40:44. The runners reported a verdict
+taken from the gate's return message, or expected, before the gate's note existed.
+
+Task notes have no note id, and every note carries the same server-side `author`. The only role
+signal is the note's `author_label` and its body, so a gate result can only be checked by reading the
+notes back. Rule: the runner's report quotes each gate's latest `kind=response` note as read back from
+`GET .../tasks/<id>/notes` (`author_label`, `kind`, `created_at`, first words), and the integrator
+names the note it relied on. A verdict with no such note is NOT COMPLETED. `author_label` is set by
+whoever posts the note, so it is a convention, not an authentication; no agent may post under another
+agent's label. Rules: `.claude/agents/feature-runner.md` item 0 and `.claude/agents/integrator.md`
+step 1.
 
 ---
 

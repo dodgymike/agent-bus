@@ -331,10 +331,10 @@ agent that touched it has posted at minimum `kind=report` + `kind=model`.
     - **Do NOT commit work no agent has reported.** A package that is present and green may be
       mid-review or mid-edit. Wait for the owning agent's report with gates COMPLETED.
     - **A green tree is not a GATED tree.** Do not commit an agent's work until it reports its
-      reviewer AND security gates as COMPLETED, not merely dispatched.
-    - Every one of those five has already happened here — four mis-titled commits, one
-      un-compilable `main`, ungated code shipped three times, two security holes committed
-      mid-review. `PITFALLS.md` §4 carries each incident with its date, sha and file.
+      reviewer AND security gates as COMPLETED, not merely dispatched, each quoting the gate's
+      own `kind=response` note read back from the Spec Server.
+    - Each of these has happened here (mis-titled commits, a broken `main`, ungated code,
+      unposted gate verdicts); `PITFALLS.md` §4 has each incident with date, sha and file.
 10. **Tidy-up & git hygiene — a task is NOT complete until ALL of these hold:**
     - `git status --porcelain` is EMPTY. Every file you created or changed, including outside the
       Edit tool (gofmt, chmod, generators, renames), is committed or gitignored. New files MUST be

@@ -39,6 +39,16 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
 - CHANGES-REQUIRED unresolved, or a gate still running → **REFUSE**.
 - No report at all for these paths → **REFUSE**. Work appearing in the tree and passing tests is not
   a signal it is finished; it may be mid-edit.
+- **Name the note each gate verdict rests on.** Read the task's notes yourself
+  (`GET /api/v1/projects/agent-bus/tasks/<task-id>/notes`) and, for reviewer and for security unless
+  the carve-out applies, quote in your output the specific note you rely on: `author_label`, `kind`,
+  `created_at`, first words. It must be that gate's LATEST `kind=response` note, its `author_label`
+  must be the gate's slug (`reviewer`, `security`), and its verdict must match the report (a
+  re-verification after CHANGES-REQUIRED is a later note from the same gate). Every
+  note has the same server-side `author`, so the label and body are the only role signal. A verdict
+  found only in the runner's report, or in a note labelled `feature-runner`/`main`, is not a gate
+  verdict → **REFUSE**, naming the gate whose note is missing. This happened three times on
+  2026-12-04 (`PITFALLS.md` §4.6).
 
 **Security must be COMPLETED too, unless the carve-out applies.** Since 2026-08-22 (`CLAUDE.md`
 "Agent roster"; rationale in `DECISIONS.md`) security is SKIPPED by default for a change touching
