@@ -12261,3 +12261,36 @@ are in the task notes. No tier skipped.
 - Residual: the undo checks HEAD and then resets (two steps); `git update-ref HEAD <H0> <H1>` would do it
   atomically. Kept `git reset --soft HEAD~1` as the task specifies; only the integrator commits.
 - Security RAN (control-plane file), so there is no skip line.
+
+## 2026-12-04 — PROCESS 587826e4: reviewer and security gates get Write, and post their notes from files
+
+- Change: `.claude/agents/reviewer.md` and `.claude/agents/security.md` add `Write` to `tools:`, limited in
+  the text to three files under the gate's own scratchpad (`-blobs.sh`, `-blobs.txt`, `-verdict.txt`).
+  The reviewed-blobs helper deletes and then writes the blobs file instead of posting; the note is
+  posted with `jq -n --rawfile` and `--data-binary @file`, and a successful POST deletes the files.
+- Cause, measured in a worktree-isolated session: the guard refuses inline Bash that runs git inside
+  `$(...)` or in a compound command, a quoted heredoc whose body contains git commands (both
+  gates in round 1), and a single-quoted jq note body naming git inside `$(...)`; the gates had no Write; the old
+  `BODY="..."` route executes backticks (a probe ran a soft reset on the runner's worktree branch;
+  restored to 8ad24b3, main untouched).
+- Proof (HEAD overlay, overlay's proof-check.sh): HEAD verdict=FAIL exit=1; HEAD + the two gate files
+  verdict=PASS exit=0. Dry run: helper via bash, post chain with a stub: posts once and deletes the
+  files; a failed post keeps them and prints NOT POSTED; a missing file prints NOT POSTED.
+- Gate round 1: reviewer and security both reached PASS in substance but could NOT post (their loaded
+  definitions predate this change, so no Write; the heredoc route was refused). Their shared LOW
+  (stale scratchpad files; rm on a bare variable) is fixed in the current text. Both gates must be run
+  again with the new definitions; no gate note exists on this task yet.
+- Security is required (control-plane files); no skip line.
+
+## 2026-12-04 — PROCESS e665a918: ORCHESTRATION.md integrator entry describes step 3 and NOTES
+
+- Change: `.claude/ORCHESTRATION.md` integrator roster entry: step 3 commits with hooks disabled,
+  recomputes the reviewed-blobs lines from the committed tree, compares each file in `NOTES`; states
+  that a `NOTES` without the security file leaves the security note unchecked after the commit.
+- Enforcement of that (refuse when security ran but NOTES lacks its file) needs
+  `.claude/agents/integrator.md`, owned by another runner: filed as follow-up 812a64eb (P3).
+- Proof (HEAD overlay): HEAD verdict=FAIL exit=1 (3 of 3 needles absent); HEAD + file verdict=PASS.
+- Gates: reviewer PASS and security PASS, both posted (blob acf8d6aa). Non-blocking nits: "a
+  difference undoes the commit" omits the NOT UNDONE case; "Added 2026-08-07" now follows the step 3
+  sentences. Not changed, to keep the reviewed blob.
+- Security is required (control-plane file); no skip line.

@@ -14412,3 +14412,42 @@ Decisions:
 Effect on the `[ -x ]` residual (bdfa0cf2): a mode `B` reads differently from what git stores now refuses
 after the commit, instead of passing. The B/fallback mode rule itself is unchanged. Invariants read: none of
 1-11 touched (process rules); PITFALLS.md §4.7 and §8 read.
+
+## 2026-12-04 — The reviewer and security gates get the Write tool, for scratchpad note files only (PROCESS 587826e4)
+
+Problem: on task f18023fe the security gate, spawned from a worktree-isolated feature-runner, could not
+post its note. Measured in a worktree-isolated session on 2026-12-04:
+- The worktree guard refuses an inline Bash command that runs `git` inside `$(...)` or in a compound
+  command ("names git in a form too complex to verify"). The documented reviewed-blobs helper does both.
+- Quoted text is refused or allowed depending on its content: a single-quoted `echo` of plain git text
+  ran, but a single-quoted `jq --arg` note body that mentioned git inside `$(...)` was refused. A note
+  body passed through the shell cannot be relied on to get through.
+- The documented fallback was "put it in a script file under your scratchpad", but both gates had only
+  `Read, Bash, Grep, Glob, Agent` and no Write tool.
+- The documented POST built the body as `BODY="..."` in the shell. Inside double quotes a backtick or
+  `$(` in the key points runs as a command: a test body quoting `git reset --soft HEAD~1` in backticks
+  ran it and moved the test worktree's HEAD (restored to 8ad24b3).
+
+Decision: add `Write` to `.claude/agents/reviewer.md` and `.claude/agents/security.md`. The agent text
+limits it to three files under the gate's own scratchpad: the blob helper script (`-blobs.sh`), the
+blobs lines (`-blobs.txt`, plain fallback only) and the verdict text (`-verdict.txt`). The helper now
+writes the lines to the blobs file; the POST reads both files with `jq --rawfile` and sends the JSON
+with `--data-binary @file`, so no shell parses the verdict text and the POST command contains no git
+command. Nothing posts when either file is missing or empty. The helper deletes the blobs file first
+and a successful POST deletes all three files, so a later POST cannot resend an old verdict or old
+lines (both gates raised this LOW in round 1). The deletes use `"${BL:?}"`-style expansions because
+the harness refuses `rm` on a bare variable.
+
+Round 1 evidence (2026-12-04): reviewer and security on this task, loaded from the old definitions
+without Write, tried to create the helper script with a quoted heredoc; the worktree guard refused it
+("too complex to verify"), because the heredoc body contains git commands. So a quoted heredoc is not a
+substitute for Write.
+
+Why Write and not "spawn gates outside worktree isolation": an isolated feature-runner does not decide
+whether its sub-agents are isolated, so that rule cannot be followed reliably from the place gates are
+spawned; and outside isolation the shell-string body still executes backticks. Write adds no reach the
+gates lack today (Bash can already write files); it gives the file-based route a tool that does not go
+through shell parsing. The gates still do not edit repository files; the text says so next to the
+tool. Not done here: ORCHESTRATION.md is unchanged by this task, because task e665a918 edits the same
+file and the two need separate commits; the rule lives in the two gate definitions, which are what the
+gates read. Invariants read: none of 1-11 touched (process rules); PITFALLS.md §4.6, §4.7, §8 read.

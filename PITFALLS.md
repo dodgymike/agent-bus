@@ -294,6 +294,16 @@ refuses on any committed path step 1 did not list, and undoes a refused commit w
 `git reset --soft HEAD~1`. Steps: `.claude/agents/integrator.md` step 3. Rationale: `DECISIONS.md` and
 `AGENT_LOG.md`, the "PROCESS f18023fe" sections.
 
+Note (2026-12-04, task 587826e4): the reviewer and security gates used to build the note body in a
+double-quoted shell string (`BODY="kind=response; ... $L"`), and inside double quotes a backtick or
+`$(` in the key points runs as a command. A test body that quoted `git reset --soft HEAD~1` in
+backticks moved a worktree's HEAD. The gates now have a Write tool, limited in text to three
+scratchpad files per gate: the verdict text, the `reviewed-blobs:` lines and, for the helper block,
+a script file. They post with `jq -n --rawfile` and `--data-binary @file`, so no shell expands the
+body, and nothing posts when a file is missing or empty. A successful POST deletes the files. Rules:
+`.claude/agents/reviewer.md` and `.claude/agents/security.md`. Rationale: `DECISIONS.md`, the
+587826e4 entry.
+
 ---
 
 ## 5. Documents that read as freshly checked

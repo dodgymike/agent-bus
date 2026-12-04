@@ -1,7 +1,7 @@
 ---
 name: security
 description: Audits changes for vulnerabilities, leaked secrets and authn/authz gaps. Use after implementation, before commit.
-tools: Read, Bash, Grep, Glob, Agent
+tools: Read, Write, Bash, Grep, Glob, Agent
 model: opus
 ---
 
@@ -43,7 +43,8 @@ Check for:
 
 Rules:
 - Report findings by severity (critical / high / medium / low) with file and line.
-- Recommend the minimal fix; do not edit files.
+- Recommend the minimal fix; do not edit files. Your Write tool is only for the note files under
+  your scratchpad named below.
 - If you find a leaked secret, flag it as critical and recommend rotation.
 
 ### Record your work as Spec Server task notes (REQUIRED)
@@ -75,8 +76,11 @@ the block does not post. Fix the cause (unset the variable, run inside the repos
 directory or submodule from `P`) and run it again; never post a block that has a `REFUSE` line or is
 missing a path. If you list names from git, check that the listing succeeded, as the comment shows:
 a failed listing prints nothing, and an empty block is not a review of nothing.
-If your sandbox refuses the helper, put it in a script file under your scratchpad and run that. If
-you have no Write tool or that is refused too, use the plain fallback. Any `git` command in it that
+In a worktree-isolated session the sandbox refuses this block pasted into Bash, because it runs `git`
+inside `$(...)` (task `587826e4`). Then write it with your Write tool to
+`<scratchpad>/<task-id>-security-blobs.sh` and run `bash` on that file. If that is refused too, use
+the plain fallback and write its lines with your Write tool to
+`<scratchpad>/<task-id>-security-blobs.txt`. Any `git` command in the plain fallback that
 exits non-zero → stop, do not post. `env` must show none of `GIT_DIR`, `GIT_WORK_TREE`,
 `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`; `git rev-parse --show-toplevel` must
 print a directory and `cd` into it must succeed. From there run
@@ -92,6 +96,7 @@ lines, `symlink` and `deleted` included, in byte order of the path (`LC_ALL=C so
 does). Those are the lines `B` prints; the integrator states the same fallback.
 ```
 set -o pipefail
+BL='<scratchpad>/<task-id>-security-blobs.txt'; rm -f -- "${BL:?}"   # a failed run leaves no blobs file
 X=; for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR; do [ -z "${!v+x}" ] || X="$X REFUSE $v is set;"; done
 R=$(git rev-parse --show-toplevel) && [ -n "$R" ] && cd -- "$R" || X="$X REFUSE cannot cd to the repo root;"
 P=('<path 1>' '<path 2>')   # every path in the change you reviewed, raw names
@@ -110,14 +115,24 @@ B() { local p s id fid m o=(); for p in "$@"; do
       m=644; [ -x "$p" ] && m=755; o+=("$id $m $p")
     else o+=("deleted - $p"); fi
   done; [ "${#o[@]}" -eq 0 ] || printf '%s\n' "${o[@]}" | LC_ALL=C sort -k3; }
-L=; if [ -z "$X" ] && L=$(B "${P[@]}"); then
-BODY="kind=response; security: PASS. <key points>
-reviewed-blobs:
-$L"
-bash scripts/spec-cloud.sh -s -X POST /api/v1/projects/agent-bus/tasks/<task-id>/notes \
-  -H 'Content-Type: application/json' \
-  -d "$(jq -n --arg body "$BODY" '{body:$body,author:"security"}')"   # jq escapes the newlines
+L=; if [ -z "$X" ] && L=$(B "${P[@]}"); then printf '%s\n' "$L" > "$BL" && echo "BLOBS WRITTEN: $BL"
 else echo "NOT POSTED:$X $L"; fi
+```
+**Post from files, never from a shell string.** Inside double quotes a backtick or `$(` in your key
+points runs as a command: on 2026-12-04 a test body quoting `git reset --soft HEAD~1` in backticks
+moved a worktree's HEAD (task `587826e4`). Write your verdict text, starting
+`kind=response; security: <VERDICT>.`, with your Write tool to `<scratchpad>/<task-id>-security-verdict.txt`,
+then post with the command below. `jq --rawfile` reads both files, so no shell expands the body, and
+nothing posts when either file is missing or empty. Run the helper and write the verdict file in the
+same turn as the POST; a successful POST deletes all three files, so a later POST cannot resend an
+old verdict or old lines. Your Write tool is for exactly these scratchpad
+files: `-blobs.sh`, `-blobs.txt` (plain fallback only) and `-verdict.txt`. Never write a path in the
+repository or outside your scratchpad.
+```
+V='<scratchpad>/<task-id>-security-verdict.txt'; BL='<scratchpad>/<task-id>-security-blobs.txt'; J='<scratchpad>/<task-id>-security-note.json'
+[ -s "$V" ] && [ -s "$BL" ] && jq -n --rawfile v "$V" --rawfile b "$BL" '{body:(($v|rtrimstr("\n"))+"\nreviewed-blobs:\n"+$b),author:"security"}' > "$J" \
+  && bash scripts/spec-cloud.sh -s -X POST /api/v1/projects/agent-bus/tasks/<task-id>/notes \
+       -H 'Content-Type: application/json' --data-binary @"$J" && rm -f -- "${V:?}" "${BL:?}" "${J:?}" || echo "NOT POSTED"
 ```
 
 `<task-id>` = the task's `public_id`/`display_id`/`key`. `model` = exact model id (`claude-opus-4-8`
