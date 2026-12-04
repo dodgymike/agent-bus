@@ -5,19 +5,19 @@
 | Public id | `f0ae7f27-fe29-4789-b7d7-2fd8b3cb1740` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T13:35:54.291311+00:00 |
-| Updated | 2026-12-04T13:35:54.291311+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T14:11:23.801427+00:00 |
+| Completed | 2026-12-04T14:11:23.801427+00:00 |
 
 ## Proof command
 
 ```sh
-PLACEHOLDER: implementer must replace with a proof that is RED before the fix (no test exists yet)
+go test -race -count=1 -run "TestPlugin107" ./cmd/agent-busctl
 ```
 
 ## Description
@@ -41,6 +41,16 @@ _None recorded._
 
 
 - [PLUGIN-85](../PLUGIN-85--85d3b351/task.md) — PLUGIN-85: Plugin entry points exit 2 when the identity env var names another store than… (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-109](../PLUGIN-109--e076fee7/task.md) — PLUGIN-109: Old identity-conflict wording still quoted in AGENT_PROTOCOL.md and CONTRACTS… (todo)
+- [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (todo)
 
 ---
 

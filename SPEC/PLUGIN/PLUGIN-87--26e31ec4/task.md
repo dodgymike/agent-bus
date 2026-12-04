@@ -11,7 +11,7 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:56.225290+00:00 |
-| Updated | 2026-12-04T13:48:49.128826+00:00 |
+| Updated | 2026-12-04T14:58:54.146457+00:00 |
 | Completed | 2026-12-04T13:48:49.128826+00:00 |
 
 ## Proof command
@@ -22,7 +22,7 @@ go test -race -count=1 -run "TestSessionStartWakeWatcherClause" ./cmd/agent-busc
 
 ## Status note
 
-code complete in worktree, awaiting commit
+committed as 36885f4
 
 ## Description
 

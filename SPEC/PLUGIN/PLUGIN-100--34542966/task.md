@@ -5,20 +5,24 @@
 | Public id | `34542966-9405-44ce-ad4e-34c82e0dedb5` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | follow-up |
 | Created | 2026-12-04T12:45:38.601492+00:00 |
-| Updated | 2026-12-04T12:45:38.601492+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T14:58:48.966549+00:00 |
+| Completed | 2026-12-04T14:58:48.966549+00:00 |
 
 ## Proof command
 
 ```sh
-memcap -m 4G -t 20m -- go test -race -count=1 -run "TestEnrolRefusedLeavesNoKeyMaterial|TestPluginJoinSkill" ./cmd/agent-busctl ./tests/plugin
+go test -race -count=1 -run "TestEnrolRefusesSecondIdentityOnSameBusLocally|TestEnrolCertBoundRefusal|TestJoinSkillSaysOneIdentityPerBus" ./client ./tests/plugin
 ```
+
+## Status note
+
+PLUGIN-100 in progress in worktree agent-af58b3b36fa2a48fd; code-only, not committed
 
 ## Description
 
@@ -32,6 +36,15 @@ A refused enrolment (exit 7, "this client certificate is already bound to an age
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-113](../PLUGIN-113--78c14838/task.md) — PLUGIN-113: Bus sends no machine-readable code with the client-certificate-already-bound… (todo)
 
 ---
 

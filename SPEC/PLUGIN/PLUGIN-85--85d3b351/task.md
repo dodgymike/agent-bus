@@ -46,7 +46,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (todo)
+- [PLUGIN-107](../PLUGIN-107--f0ae7f27/task.md) — PLUGIN-107: Identity conflict refusal message still embeds the raw variable value and sto… (done)
 
 ---
 

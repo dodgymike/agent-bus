@@ -5,19 +5,19 @@
 | Public id | `9d6a5232-20a0-4f1d-93a8-0b0aba9dab4d` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T13:13:43.609919+00:00 |
-| Updated | 2026-12-04T13:13:43.609919+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T14:11:23.259925+00:00 |
+| Completed | 2026-12-04T14:11:23.259925+00:00 |
 
 ## Proof command
 
 ```sh
-PLACEHOLDER: implementer must replace with a proof that is RED before the fix (no test exists yet)
+go test -race -count=1 -run "TestWatchSignalUnpinnedSenderNeverWakes" ./cmd/agent-busctl
 ```
 
 ## Description

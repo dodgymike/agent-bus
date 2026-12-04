@@ -5,19 +5,19 @@
 | Public id | `fc9e86be-4171-4971-a41d-b773463b645b` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | client |
 | Section | backlog |
 | Tags | follow-up |
 | Created | 2026-12-04T12:45:35.501367+00:00 |
-| Updated | 2026-12-04T12:45:35.501367+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T14:11:24.279597+00:00 |
+| Completed | 2026-12-04T14:11:24.279597+00:00 |
 
 ## Proof command
 
 ```sh
-memcap -m 4G -t 15m -- go test -race -count=1 -run "TestTombstone|TestMessagingKeyRefusesNonRegular" ./client
+go test -race -count=1 -run "TestReadTombstoneFileUsesBoundedReader|TestReadTombstoneFileNonRegularAndRegular" ./client
 ```
 
 ## Description
@@ -32,6 +32,16 @@ client/keyring.go readTombstoneFile still does a path stat and then os.ReadFile.
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-111](../PLUGIN-111--a319d17d/task.md) — PLUGIN-111: readTombstoneFile: a non-ENOENT Lstat error (e.g. EACCES) returns removed=fal… (todo)
+- [PLUGIN-112](../PLUGIN-112--aaa87c4c/task.md) — PLUGIN-112: Run the full ./client -race suite on a quiet machine after PLUGIN-95 (todo)
 
 ---
 
