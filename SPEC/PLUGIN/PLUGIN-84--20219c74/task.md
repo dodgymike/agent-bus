@@ -5,19 +5,19 @@
 | Public id | `20219c74-c1e9-4ecf-bd83-49c1a356d247` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:18:28.041610+00:00 |
-| Updated | 2026-12-04T12:18:32.238084+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:13:14.712285+00:00 |
+| Completed | 2026-12-04T13:13:14.712285+00:00 |
 
 ## Proof command
 
 ```sh
-memcap -m 6G -t 30m -- go test -race -count=1 -run "TestInboxMessage|TestWakeReadOverLimit|TestHookOverLimit|TestRenderHookContextOverLimit|TestRenderHookMessagePart" ./cmd/agent-busctl ./client
+memcap -m 6G -t 30m -- go test -race -count=1 -run "TestInboxMessage|TestWakeReadOverLimit|TestHookOverLimit|TestRenderHookContextOverLimit|TestRenderHookMessagePart" ./cmd/agent-busctl ./client .
 ```
 
 ## Status note
@@ -45,6 +45,15 @@ _None recorded._
 
 
 - [PLUGIN-71](../PLUGIN-71--89db2a42/task.md) — PLUGIN-71: plugin monitor command is shell text; quote-breaking project paths (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-103](../PLUGIN-103--a967e3f0/task.md) — PLUGIN-103: inbox --message scan makes up to 64 Client.Read calls, each with its own send… (todo)
 
 ---
 

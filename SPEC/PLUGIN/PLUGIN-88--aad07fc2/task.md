@@ -37,7 +37,16 @@ proof_cmd is a placeholder: the implementer must replace it with a proof that is
 > task's own field.
 
 
-_None recorded._
+- **relates to** [PLUGIN-105](../PLUGIN-105--13ba248b/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-105](../PLUGIN-105--13ba248b/task.md) — PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… (todo)
 
 ---
 

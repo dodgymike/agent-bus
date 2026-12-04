@@ -36,6 +36,7 @@ Fix: refuse a non-regular file (report it as a damaged pin). Consider opening wi
 
 
 - **follow-up** [PLUGIN-56](../PLUGIN-56--5b33242b/task.md)
+- **relates to** [PLUGIN-102](../PLUGIN-102--90c73504/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -53,6 +54,7 @@ Fix: refuse a non-regular file (report it as a damaged pin). Consider opening wi
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [PLUGIN-102](../PLUGIN-102--90c73504/task.md) — PLUGIN-102: no-prompt guard red on main: client/keyring.go names fs.ModeCharDevice (done)
 - [ea6f3a3a-5306-46b5-94c4-efe5b195ec7c](../PLUGIN-76-MEDIUM-DirKeyRing.Trust-overwrites-any-pinned--ea6f3a3a/task.md) — PLUGIN-76 \[MEDIUM\]: DirKeyRing.Trust overwrites any pinned key and races on a fixed temp… (done)
 
 ---

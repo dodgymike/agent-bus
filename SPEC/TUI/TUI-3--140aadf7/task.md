@@ -107,6 +107,7 @@ proof-check.sh classifies them as an unfilled template and REFUSES TO RUN IT (ca
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [PLUGIN-102](../../PLUGIN/PLUGIN-102--90c73504/task.md) — PLUGIN-102: no-prompt guard red on main: client/keyring.go names fs.ModeCharDevice (done)
 - [TUI-1](../TUI-1--3ea68265/task.md) — TUI-1: DECIDE whether the terminal interface REPLACES ADMIN's browser console (D1) or com… (done)
 - [TUI-10](../TUI-10--a568fab2/task.md) — TUI-10: doc follow-up — no-prompt guard comment must state the concatenated-path blind sp… (done)
 - [TUI-2](../TUI-2--4b669f76/task.md) — TUI-2: DECIDE the TUI rendering dependency — this would be the project's FIRST third-part… (done)

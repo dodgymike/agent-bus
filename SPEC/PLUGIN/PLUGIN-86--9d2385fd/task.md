@@ -5,20 +5,24 @@
 | Public id | `9d2385fd-db43-4f6a-8c07-c038e6012505` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:55.465130+00:00 |
-| Updated | 2026-12-04T12:17:55.465130+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:13:20.363566+00:00 |
+| Completed | 2026-12-04T13:13:20.363566+00:00 |
 
 ## Proof command
 
 ```sh
-echo PLACEHOLDER-replace-with-proof-RED-before-fix && false
+memcap -m 6G -t 25m -- go test -race -count=1 -run "TestAdopt|TestEnrolRemediesNameInviteNotBareBus" ./cmd/agent-busctl ./client .
 ```
+
+## Status note
+
+code complete in worktree agent-a531b032823876ccf over 42a6f90, uncommitted; gates: reviewer PASS with findings (fixed), security CHANGES-REQUIRED (fixed, re-verify pending); awaiting integrator commit
 
 ## Description
 
@@ -34,6 +38,15 @@ proof_cmd is a placeholder: the implementer must replace it with a proof that is
 
 
 _None recorded._
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-105](../PLUGIN-105--13ba248b/task.md) — PLUGIN-105: the PLUGIN-86 adopt guard rule denies a git commit whose message only quotes… (todo)
 
 ---
 

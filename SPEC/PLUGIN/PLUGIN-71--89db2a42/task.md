@@ -53,7 +53,7 @@ What: plugins/agent-bus/monitors/monitors.json runs `"${CLAUDE_PLUGIN_ROOT}/bin/
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-84](../PLUGIN-84--20219c74/task.md) — PLUGIN-84: an over-limit body from a trusted sender is unreadable (spill file in the guar… (in_progress)
+- [PLUGIN-84](../PLUGIN-84--20219c74/task.md) — PLUGIN-84: an over-limit body from a trusted sender is unreadable (spill file in the guar… (done)
 
 ---
 

@@ -5,19 +5,19 @@
 | Public id | `779015b3-2203-432d-8c2c-6940f0bb533d` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | in_progress |
+| Status | done |
 | Priority | P1 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T12:17:58.521698+00:00 |
-| Updated | 2026-12-04T12:43:15.775055+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T13:13:20.832333+00:00 |
+| Completed | 2026-12-04T13:13:20.832333+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -count=1 -run "^(TestNetworkRemedyNamesTheIdentityThatSuppliedTheBusURL|TestStatusUsesTheSelectedIdentitysBus)$" ./client ./cmd/agent-busctl
+go test -race -count=1 -run "^(TestNetworkRemedyNamesTheIdentityThatSuppliedTheBusURL|TestStatusUsesTheSelectedIdentitysBus)$" ./client ./cmd/agent-busctl .
 ```
 
 ## Description
