@@ -5,20 +5,24 @@
 | Public id | `2a570e9b-6edf-45f5-92ef-5208d2dd7eec` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T17:08:49.497810+00:00 |
-| Updated | 2026-12-04T17:08:49.497810+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:34:02.924422+00:00 |
+| Completed | 2026-12-04T17:34:02.924422+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/spec-cloud-token-argv_test.sh
 ```
+
+## Status note
+
+code complete in worktree agent-a49e44d6f38b62bab, awaiting gates + integrator commit
 
 ## Description
 

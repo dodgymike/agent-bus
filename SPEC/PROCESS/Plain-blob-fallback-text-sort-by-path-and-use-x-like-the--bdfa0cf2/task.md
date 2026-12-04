@@ -5,20 +5,24 @@
 | Public id | `bdfa0cf2-a22c-47c6-8b64-8297fec674e3` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T17:08:48.529801+00:00 |
-| Updated | 2026-12-04T17:08:48.529801+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:34:04.688221+00:00 |
+| Completed | 2026-12-04T17:34:04.688221+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/doc-check.sh section .claude/agents/integrator.md "## The checklist — run ALL of it, in order, every time" "which differs from it" "byte order of the path" && bash scripts/doc-check.sh section .claude/agents/reviewer.md "### Record your work as Spec Server task notes (REQUIRED)" "which differs from it" "byte order of the path" && bash scripts/doc-check.sh section .claude/agents/security.md "### Record your work as Spec Server task notes (REQUIRED)" "which differs from it" "byte order of the path"
 ```
+
+## Status note
+
+code complete in scratch repo (base bc75d76 + task 4395f625); must commit AFTER 4395f625 because it edits the same lines; gates running
 
 ## Description
 
@@ -31,7 +35,25 @@ From the bc75d76 gates. The plain blob fallback text should sort by path and use
 > task's own field.
 
 
-_None recorded._
+- **relates to** [4395f625-a38a-4311-a4a7-70f0f971b224](../Integrator-blob-check-passes-with-nothing-compared-when--4395f625/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [4395f625-a38a-4311-a4a7-70f0f971b224](../Integrator-blob-check-passes-with-nothing-compared-when--4395f625/task.md) — Integrator blob check passes with nothing compared when a git listing command fails (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [e785c00f-8f20-49b6-879b-b89ba20fd7f5](../Integrator-183df42-misreported-author_label-as-null-and--e785c00f/task.md) — Integrator 183df42 misreported author_label as null and claimed an orchestrator rule that… (todo)
 
 ---
 

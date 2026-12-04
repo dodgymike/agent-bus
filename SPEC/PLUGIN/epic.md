@@ -2,7 +2,7 @@
 
 [← all epics](../../SPEC.md)
 
-**13 open / 130 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
+**13 open / 131 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
@@ -11,12 +11,12 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | PLUGIN-20 | PLUGIN-20: Plan W3-B: Wave 3: real Claude Code session test | in_progress | P1 | [task.md](PLUGIN-20--46fc371b/task.md) | blocked by [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md)<br>blocked by [PLUGIN-19](PLUGIN-19--67495f60/task.md) | — |
-| PLUGIN-132 | PLUGIN-132: scripts/spec-cloud.sh passes the bearer token on curl's command line (visible… | todo | P2 | [task.md](PLUGIN-132--2a570e9b/task.md) | — | — |
 | PLUGIN-101 | PLUGIN-101: PLUGIN-89 notes and proof_cmd were overwritten by another agent; proof v2 was… | todo | P3 | [task.md](PLUGIN-101--374cf246/task.md) | — | [PLUGIN-89](PLUGIN-89--67d4aa1c/task.md) [3620e131-fb19-4482-af70-b3875d1cf572](../SIGN/Embedder-trust-APIs-skip-the-own-bus-case-check-that-run--3620e131/task.md) |
 | PLUGIN-106 | PLUGIN-106: Spec Server rewrites a note's author field to a user UUID and labelled docume… | todo | P3 | [task.md](PLUGIN-106--1b99f8da/task.md) | — | — |
 | PLUGIN-115 | PLUGIN-115: TestDirKeyRingTrustConcurrentReportsWhatIsPinned times out on the trust store… | todo | P3 | [task.md](PLUGIN-115--80592947/task.md) | relates to [PLUGIN-117](PLUGIN-117--5f404b62/task.md) | [PLUGIN-113](PLUGIN-113--78c14838/task.md) |
 | PLUGIN-117 | PLUGIN-117: TestInboxKeyCheckBudgetSharedAcrossPages fails on deadline under heavy load | todo | P3 | [task.md](PLUGIN-117--5f404b62/task.md) | relates to [PLUGIN-115](PLUGIN-115--80592947/task.md) | [PLUGIN-115](PLUGIN-115--80592947/task.md) |
 | PLUGIN-128 | PLUGIN-128: Decide whether the credential store path must be hidden from the model | todo | P3 | [task.md](PLUGIN-128--d3c3b3ac/task.md) | follow-up [e73b6c0d-f263-429a-ac58-d3348790a131](Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) | [PLUGIN-40](PLUGIN-40--9e189cd5/task.md) [e73b6c0d-f263-429a-ac58-d3348790a131](Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) [a484af39-c267-43e1-b481-9587fd7c28d6](Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) |
+| PLUGIN-133 | PLUGIN-133: spec-cloud.sh LOWs after PLUGIN-132 | todo | P3 | [task.md](PLUGIN-133--cd61bfa3/task.md) | — | — |
 | PLUGIN-31 | PLUGIN-31: test: cmd/agent-busctl -race suite runs 500-590s, near the 10m default go test… | todo | P3 | [task.md](PLUGIN-31--809a48ee/task.md) | follow-up of [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) | [PLUGIN-2](PLUGIN-2--d2e70c97/task.md) |
 | PLUGIN-47 | PLUGIN-47: restricted agent-busctl send form that a permission rule can pin | todo | P3 | [task.md](PLUGIN-47--960260ab/task.md) | follow-up [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) | [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md) |
 | PLUGIN-48 | PLUGIN-48: client: intermittent \`go test -race ./client\` failure under high load (flaky t… | todo | P3 | [task.md](PLUGIN-48--fa4741b8/task.md) | relates to [bd53aa11-2d53-415e-8b4f-4d4c69ae082f](../UNASSIGNED/TestLogRepairPredicateCatchesEveryLossyTruncation-leaves--bd53aa11/task.md) | [PLUGIN-24](PLUGIN-24--af729461/task.md) [PLUGIN-29](PLUGIN-29--aa49b83b/task.md) |
@@ -24,7 +24,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-96 | PLUGIN-96: tests/e2e TestThreeBusEndToEndAckNack fails under full-suite load (bus-serve.s… | todo | P3 | [task.md](PLUGIN-96--b2266506/task.md) | — | — |
 | d10887de-c0f4-4022-8c97-802c09eb899b | Trust store follow-ups from PLUGIN-114 (L1, L2, L4) | todo | P3 | [task.md](Trust-store-follow-ups-from-PLUGIN-114-L1-L2-L4--d10887de/task.md) | follow-up [PLUGIN-114](PLUGIN-114--3c056347/task.md) | [PLUGIN-114](PLUGIN-114--3c056347/task.md) |
 
-## Closed tasks (117) — done, cancelled, superseded
+## Closed tasks (118) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -61,6 +61,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-100 | PLUGIN-100: Refused enrolment (exit 7, certificate already bound) leaves key material in… | done | P2 | [task.md](PLUGIN-100--34542966/task.md) | — | — |
 | PLUGIN-104 | PLUGIN-104: watch --signal wakes a session for a sender that is neither pinned nor on the… | done | P2 | [task.md](PLUGIN-104--9d6a5232/task.md) | — | — |
 | PLUGIN-12 | PLUGIN-12: Plan W1-D: Wave 1: session claim in the identity store | done | P2 | [task.md](PLUGIN-12--ff4b2692/task.md) | blocks [PLUGIN-21](PLUGIN-21--4a778d99/task.md)<br>relates to [PLUGIN-12-FU-CLAIM-MAX-AGE](PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md) | — |
+| PLUGIN-132 | PLUGIN-132: scripts/spec-cloud.sh passes the bearer token on curl's command line (visible… | done | P2 | [task.md](PLUGIN-132--2a570e9b/task.md) | — | — |
 | PLUGIN-17 | PLUGIN-17: Plan W2-D: Wave 2: release build and platform shim | done | P2 | [task.md](PLUGIN-17--549d26fb/task.md) | blocked by [PLUGIN-13](PLUGIN-13--738902a3/task.md)<br>blocks [PLUGIN-21](PLUGIN-21--4a778d99/task.md)<br>blocks [PLUGIN-22](PLUGIN-22--ac98c69b/task.md) | — |
 | PLUGIN-23 | PLUGIN-23: Plan W4-A: Phase 2: wake mechanism (metadata only) | done | P2 | [task.md](PLUGIN-23--144d50a0/task.md) | blocked by [PLUGIN-9](PLUGIN-9--46837360/task.md)<br>follow-up [PLUGIN-71](PLUGIN-71--89db2a42/task.md) | — |
 | PLUGIN-24 | PLUGIN-24: Plan W4-B: Phase 2: wake and reply budgets | done | P2 | [task.md](PLUGIN-24--af729461/task.md) | blocked by [PLUGIN-9](PLUGIN-9--46837360/task.md) | — |

@@ -5,20 +5,24 @@
 | Public id | `4395f625-a38a-4311-a4a7-70f0f971b224` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P2 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T17:08:48.107789+00:00 |
-| Updated | 2026-12-04T17:08:48.107789+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T17:34:03.811836+00:00 |
+| Completed | 2026-12-04T17:34:03.811836+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+bash scripts/doc-check.sh section .claude/agents/integrator.md "## The checklist — run ALL of it, in order, every time" "git hash-object --no-filters" "GIT_WORK_TREE" "REFUSE a git listing failed" "REFUSE directory or submodule" "REFUSE git status failed" "status --porcelain -z --no-renames" "grep -z -lE" && bash scripts/doc-check.sh section .claude/agents/reviewer.md "### Record your work as Spec Server task notes (REQUIRED)" "git hash-object --no-filters" "REFUSE cannot cd to the repo root" "NOT POSTED" && bash scripts/doc-check.sh section .claude/agents/security.md "### Record your work as Spec Server task notes (REQUIRED)" "git hash-object --no-filters" "REFUSE cannot cd to the repo root" "NOT POSTED"
 ```
+
+## Status note
+
+code complete in worktree agent-a176330f6e64111db at base bc75d76; gates running
 
 ## Description
 
@@ -31,7 +35,16 @@ If git rev-parse, diff or ls-files errors, or GIT_DIR/GIT_WORK_TREE redirect it,
 > task's own field.
 
 
-_None recorded._
+- **relates to** [bdfa0cf2-a22c-47c6-8b64-8297fec674e3](../Plain-blob-fallback-text-sort-by-path-and-use-x-like-the--bdfa0cf2/task.md)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [bdfa0cf2-a22c-47c6-8b64-8297fec674e3](../Plain-blob-fallback-text-sort-by-path-and-use-x-like-the--bdfa0cf2/task.md) — Plain blob fallback text: sort by path and use \[ -x \] like the B helper (done)
 
 ---
 
