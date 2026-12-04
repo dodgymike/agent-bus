@@ -11823,3 +11823,8 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Existing tests re-run green: TestWatchNoIdentity* (includes PLUGIN-78's watch_noidentity_test.go), TestInboxHookContextNoIdentityWritesNothing.
 - Invariants read: 3 (store selection / identity), 7 (CLI surface).
 - No DECISIONS.md entry (no design choice beyond the parameter). Security gate runs (identity/store path, product code).
+## 2026-12-04 PLUGIN-91: SessionStart version-difference wording
+- `GET /v1/info` returns bus_id, version, uptime_seconds and discovery only; no protocol or compatibility number. So the comparison stays a build-string comparison and the wording changed: the status now says "(different builds; informational unless something fails)" instead of "The bus and client versions differ." The systemMessage uses the same text (`versionSkewNote`, cmd/agent-busctl/inbox.go).
+- Test: `TestPlugin91VersionSkewNoteIsInformational` (cmd/agent-busctl/versionskew_plugin91_test.go). The stub bus answers unauthenticated routes with 401, so the hook's /v1/info path is not reachable in a unit test; the test pins the note text.
+- Invariants read: 7 (CLI surface), 3 (/v1/info is on the unauthenticated allow-list; no field added).
+- Gates: reviewer and security run on the diff; verdicts are in the Spec Server notes.

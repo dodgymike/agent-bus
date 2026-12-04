@@ -1478,20 +1478,25 @@ func (h *inboxHook) sessionStart(ctx context.Context, ident client.Identity) {
 	text.WriteString("Bus version " + bv + ", client version " + cv + ".")
 	skew := busVersion != "" && version != "unversioned" && busVersion != version
 	if skew {
-		text.WriteString(" The bus and client versions differ.")
+		text.WriteString(" " + versionSkewNote)
 	}
 
 	var sys string
 	if unread > 0 || res.More || skew {
 		sys = "agent-bus: " + agentID + ", " + count
 		if skew {
-			sys += "; bus version " + bv + " differs from client version " + cv
+			sys += "; bus version " + bv + ", client version " + cv + " " + versionSkewNote
 		}
 	}
 	if err := h.emit(text.String(), sys); err != nil {
 		hookNote(h.env, "%v", err)
 	}
 }
+
+// versionSkewNote follows the version line when the builds differ. /v1/info
+// carries no protocol or compatibility number, so a build difference (often
+// docs-only) cannot be classified; it is informational unless something fails.
+const versionSkewNote = "(different builds; informational unless something fails)"
 
 func hookUnreadCount(n int, more bool) string {
 	switch {

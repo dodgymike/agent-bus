@@ -13962,3 +13962,6 @@ fixed: `TestPlugin85WatchSignalOneLineNoPath` now runs both orders.
 
 `README.md` was not changed: it is at its `docs/doc-budgets.tsv` ceiling. The guidance is in
 `AGENT_PROTOCOL.md` and the two skills.
+
+## 2026-12-04 PLUGIN-91: build difference is informational, not a version warning
+Decision: the SessionStart status does not call a bus/client build difference a version mismatch. `/v1/info` has no protocol or compatibility field, so there is nothing to compare that would indicate incompatibility. The text is "(different builds; informational unless something fails)". Follow-up if wanted: add a protocol/compat number to `/v1/info` (server change, not done here), then warn only when that differs.
