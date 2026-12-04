@@ -5183,3 +5183,35 @@ Message, so the cause is not printed. A whitespace-only identity-directory varia
 store directory; tracked as a follow-up.
 - Tests: `client/projectscope_plugin110_test.go`, `cmd/agent-busctl/projectscope_plugin110_test.go`
   (`TestPlugin110*`).
+
+### `inbox --message` scan budget and `Client.FindMessage` (PLUGIN-103, 2026-12-04)
+
+Supplements the "`inbox --message`" section above (PLUGIN-84); that section is unchanged. The scan
+moved from `cmd/agent-busctl/inbox_message.go` into the exported client method
+`client/findmessage.go`:
+
+```go
+func (c *Client) FindMessage(ctx context.Context, id string) (FoundMessage, error)
+
+type FoundMessage struct {
+    Message                          *Message
+    Quarantined, Rejected, Truncated bool
+}
+
+const FindMessageMaxReads = 32
+```
+
+- **Budget.** Before this change the CLI made up to 64 `Client.Read` calls (two scans of at most 32
+  reads of 256 messages each: from the stored cursor, then from the start of the retained window).
+  Each `Read` had its own sender-key-check budget (at most 8 key-bundle fetches, 5s), so one run could
+  make up to 512 bundle fetches (security LOW-1 on 4897a3b). Now all `Read` calls of both scans share
+  ONE budget (`withSharedSenderKeyChecks`, the same mechanism as `Client.Inbox`, PLUGIN-60-FU-INBOX-BUDGET):
+  at most 8 bundle fetches, 5s in total and half the caller's remaining deadline, and one per-sender
+  cache, for the whole call.
+- **Side effects.** `FindMessage` moves no cursor, does not read or write the seen list, never acks and
+  never releases a message from the quarantine. As with any `Read`, a message from a new sender may be
+  held in the quarantine.
+- **Cursor fallback.** If the stored cursor cannot be read (including a credential whose bus id
+  contradicts its agent id), `FindMessage` scans from the start of the retained window only.
+- **CLI surface unchanged.** Output, exit codes, the `--wake-read` gate, `--part` paging and hints are
+  the same as before. `AGENT_PROTOCOL.md` is not affected.

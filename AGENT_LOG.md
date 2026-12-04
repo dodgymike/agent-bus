@@ -11950,3 +11950,11 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Tests: `client/keyring_tombstone_lstat_test.go` (new): EACCES via chmod 0 on `.removed` (skips cleanly when run as root) and ENOTDIR via a regular file at `.removed`.
 - Reviewer tier: RAN (PASS). Security tier: RAN (PASS, sonnet).
 - Documentation tier: SKIPPED. No CONTRACTS-*.md or AGENT_PROTOCOL.md surface changed. Paths covered: `client/keyring.go`, `client/keyring_tombstone_lstat_test.go`.
+
+## 2026-12-04 - PLUGIN-103 inbox --message scan shares one sender-key-check budget (documentation)
+- Task: PLUGIN-103. `agent-busctl inbox [--wake-read] --message <id>` (PLUGIN-84) scanned in the CLI with up to 64 `Client.Read` calls, each with its own sender-key-check budget (at most 8 bundle fetches, 5s), so one run could make up to 512 bundle fetches (security LOW-1 on 4897a3b). The scan is now `Client.FindMessage` (`client/findmessage.go`); all reads of both scans share one budget (`withSharedSenderKeyChecks`): at most 8 bundle fetches, 5s and half the caller's remaining deadline, one per-sender cache.
+- Files: `client/findmessage.go` (new), `client/findmessage_test.go` (new), `cmd/agent-busctl/inbox_message.go`, `CONTRACTS-CLI.md`, `AGENT_LOG.md`.
+- Proof: `go test -race -count=1 -run "^TestFindMessage(KeyCheckBudgetShared|FindsHeldPastBudget)$" ./client`. HEAD + test only: verdict=FAIL (build failed, `FindMessage` undefined). HEAD + all files: verdict=PASS tests_run=2. A mutant without the shared budget fails with 24 and 16 bundle requests against a limit of 8.
+- Invariants read: 7, 10.
+- `AGENT_PROTOCOL.md` not changed: CLI output, exit codes, `--wake-read` gate, `--part` paging and hints are unchanged, so no agent-visible behaviour changed.
+- Gates: reviewer (opus) and security (opus) run; gate results: see task notes.

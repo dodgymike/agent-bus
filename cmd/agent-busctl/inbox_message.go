@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/dodgymike/agent-bus/client"
 )
@@ -16,8 +15,9 @@ import (
 // body line names this command instead, never a file: the credential store is
 // closed to the model by the plugin's store guard, and model-visible text
 // names no path (PLUGIN-71). This command reads the message back FROM THE
-// BUS, so its signature is verified again against the pinned key (client.Read)
-// and, under --wake-read, the wake allowlist is checked again.
+// BUS (client.FindMessage, which reads with client.Read under one
+// sender-key-check budget), so its signature is verified again against the
+// pinned key and, under --wake-read, the wake allowlist is checked again.
 //
 // It writes nothing: it does not move the cursor, does not read or write the
 // seen list, never acks and never releases from the quarantine. Read may hold
@@ -36,8 +36,8 @@ const (
 
 	// inboxMessageMaxReads bounds the reads of each of the two scans
 	// (from the stored cursor, then from the start of the retained window).
-	// 32 reads of up to 256 messages each.
-	inboxMessageMaxReads = 32
+	// The scan is client.FindMessage (PLUGIN-103).
+	inboxMessageMaxReads = client.FindMessageMaxReads
 )
 
 // inboxMessageDoc is the --json shape of `inbox --message`.
@@ -47,14 +47,6 @@ type inboxMessageDoc struct {
 	MessageID string `json:"message_id"`
 	Part      int    `json:"part"`
 	Parts     int    `json:"parts"`
-}
-
-// inboxMessageLookup is what a scan found for one id.
-type inboxMessageLookup struct {
-	msg         *client.Message
-	quarantined bool
-	rejected    bool
-	truncated   bool // a scan stopped at inboxMessageMaxReads with more to read
 }
 
 func runInboxMessage(ctx context.Context, env *cliEnv, id string, part int, wake bool) error {
@@ -89,10 +81,8 @@ func runInboxMessage(ctx context.Context, env *cliEnv, id string, part int, wake
 	}()
 
 	self := client.HookAgentIDUnavailable
-	agentID := ""
 	if ident, ierr := c.Identity(); ierr == nil {
 		self = client.HookAgentID(ident.AgentID)
-		agentID = ident.AgentID
 	}
 
 	var policy client.SenderPolicy
@@ -106,7 +96,9 @@ func runInboxMessage(ctx context.Context, env *cliEnv, id string, part int, wake
 		}
 	}
 
-	l, err := findInboxMessage(ctx, c, agentID, id)
+	// One sender-key-check budget covers every Read of the scan
+	// (PLUGIN-103).
+	l, err := c.FindMessage(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -115,28 +107,28 @@ func runInboxMessage(ctx context.Context, env *cliEnv, id string, part int, wake
 		// One answer for "absent", "held", "rejected" and "not allowlisted",
 		// so a wake read cannot be used to learn about other senders'
 		// messages.
-		if l.msg == nil || !policy.Decide(*l.msg).Wake {
+		if l.Message == nil || !policy.Decide(*l.Message).Wake {
 			return wakeMessageNotFound(id, self)
 		}
 	} else {
 		switch {
-		case l.quarantined:
+		case l.Quarantined:
 			return &client.Error{
 				Kind:    client.KindEmpty,
 				Op:      "inbox",
 				Message: "message " + id + " is from a sender with no pinned key; its body is held in the quarantine and not shown",
 				Remedy:  "run `agent-busctl inbox` to see the sender and fingerprint; after comparing the fingerprint with the sender out of band, `agent-busctl trust add` releases it",
 			}
-		case l.rejected:
+		case l.Rejected:
 			return &client.Error{
 				Kind:    client.KindEmpty,
 				Op:      "inbox",
 				Message: "message " + id + " failed signature verification against its sender's pinned key; its body was discarded",
 				Remedy:  "run `agent-busctl inbox` to see the reason; confirm the sender's key out of band",
 			}
-		case l.msg == nil:
+		case l.Message == nil:
 			msg := "no message " + id + " addressed to you is in the bus's retained window"
-			if l.truncated {
+			if l.Truncated {
 				msg += " within the first " + strconv.Itoa(inboxMessageMaxReads*client.MaxBatchLimit) + " messages searched"
 			}
 			return &client.Error{
@@ -148,9 +140,9 @@ func runInboxMessage(ctx context.Context, env *cliEnv, id string, part int, wake
 		}
 	}
 
-	p, err := client.RenderHookMessagePart(*l.msg, part)
+	p, err := client.RenderHookMessagePart(*l.Message, part)
 	if err != nil {
-		n := client.HookMessagePartCount(*l.msg)
+		n := client.HookMessagePartCount(*l.Message)
 		return &client.Error{
 			Kind:    client.KindUsage,
 			Op:      op,
@@ -186,60 +178,4 @@ func wakeMessageNotFound(id, self string) error {
 		Message: "no readable message " + id + " from a wake-allowlisted sender (read as " + self + ")",
 		Remedy:  wakeReadEmptyRemedy,
 	}
-}
-
-// findInboxMessage looks for id among the messages addressed to this agent:
-// first from the stored cursor (a message a wake read announced is after it),
-// then from the start of the retained window (one the UserPromptSubmit hook
-// delivered is before it). Each scan stops at inboxMessageMaxReads reads. It
-// moves no cursor and touches no seen list.
-func findInboxMessage(ctx context.Context, c *client.Client, agentID, id string) (inboxMessageLookup, error) {
-	var l inboxMessageLookup
-	start := ""
-	if busID, _, ok := strings.Cut(agentID, "."); ok {
-		if cur, err := c.Store().Cursor(agentID, busID); err == nil {
-			start = cur
-		}
-	}
-	starts := []string{start}
-	if start != "" {
-		starts = append(starts, "")
-	}
-	for _, s := range starts {
-		cursor := s
-		for reads := 0; ; reads++ {
-			if reads == inboxMessageMaxReads {
-				l.truncated = true
-				break
-			}
-			b, err := c.Read(ctx, client.ReadOptions{Cursor: cursor, Limit: client.MaxBatchLimit})
-			if err != nil {
-				return l, err
-			}
-			for i := range b.Messages {
-				if b.Messages[i].MessageID == id {
-					m := b.Messages[i]
-					l.msg = &m
-					return l, nil
-				}
-			}
-			for _, q := range b.Quarantined {
-				if q.MessageID == id {
-					l.quarantined = true
-					return l, nil
-				}
-			}
-			for _, rj := range b.Rejected {
-				if rj.MessageID == id {
-					l.rejected = true
-					return l, nil
-				}
-			}
-			if !b.More || b.Cursor == "" || b.Cursor == cursor {
-				break
-			}
-			cursor = b.Cursor
-		}
-	}
-	return l, nil
 }
