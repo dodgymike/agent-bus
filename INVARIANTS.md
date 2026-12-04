@@ -149,8 +149,8 @@ one needs an explicit decision recorded in `DECISIONS.md`.
      not strict; the real authentication on that route is the Ed25519 signature over the
      server-chosen token);
    - `/healthz` — liveness, called by probes before any agent exists, returns no state at all;
-   - `/v1/info` — pre-enrolment discovery, deliberately limited to bus id, version, uptime and the
-     discovery path;
+   - `/v1/info` — pre-enrolment discovery, deliberately limited to bus id, version, uptime, the
+     discovery path and `compat_version` (a compile-time constant client-API compatibility number);
    - `/v1/discovery` — the protocol document. **This one was missing from this list until
      2026-08-21**, and its omission is the more instructive half of the error: it is anonymous for a
      circular reason that makes it necessary — it is HOW A CALLER HOLDING ONLY A URL LEARNS TO
