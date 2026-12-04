@@ -11815,3 +11815,11 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
   - PASS after: `proof-check: verdict=PASS class=test exit=0 tests_run=8 top_level=4 skipped=0 failed=0 empty_pkgs=0`
 - Invariants read: 7 (CLI surface), 3 (store selection).
 - SESSION_REPORT.md does not exist in the repo, so it was not written.
+
+## 2026-12-04 — PLUGIN-80: one shared store-directory-absent helper (feature-runner)
+- Added `storeDirAbsent(dir string, nonDirIsAbsent bool) bool` in `cmd/agent-busctl/watch_identitywait.go`. `signalStoreAbsent` calls it with `false` (only "does not exist" is absent; a non-directory or EACCES reports present so client.New reports it). The inbox hook in `cmd/agent-busctl/inbox.go` calls it with `true` (any stat error or non-directory is absent, hook returns silently). The split is the explicit parameter; no behaviour change.
+- Directory selection (resolveIdentityDir, AGENT_BUS_IDENTITY, default) was not merged: the two callers handle a whitespace-only AGENT_BUS_IDENTITY differently on purpose, so only the stat check is shared.
+- New test `TestStoreDirAbsentTable` in `cmd/agent-busctl/storeabsent_test.go` (absent, directory, file, symlink to dir/file, dangling symlink, permission denied). RED before the helper: build failed with `undefined: storeDirAbsent`. GREEN after.
+- Existing tests re-run green: TestWatchNoIdentity* (includes PLUGIN-78's watch_noidentity_test.go), TestInboxHookContextNoIdentityWritesNothing.
+- Invariants read: 3 (store selection / identity), 7 (CLI surface).
+- No DECISIONS.md entry (no design choice beyond the parameter). Security gate runs (identity/store path, product code).

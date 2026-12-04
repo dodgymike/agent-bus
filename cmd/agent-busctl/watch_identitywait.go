@@ -169,6 +169,25 @@ func signalStoreAbsent(env *cliEnv) (bool, error) {
 	if dir == "" {
 		return false, nil
 	}
-	_, serr := os.Stat(dir)
-	return os.IsNotExist(serr), nil
+	return storeDirAbsent(dir, false), nil
+}
+
+// storeDirAbsent is the shared "is there a store directory here" check used by
+// signalStoreAbsent (watch) and the inbox hook. The two callers differ on
+// purpose in what else counts as absent:
+//
+//   - nonDirIsAbsent=false (watch): only "does not exist" is absent. Any other
+//     stat result, including a non-directory or EACCES, reports present so
+//     client.New sees the path and reports what is wrong with it.
+//   - nonDirIsAbsent=true (inbox hook): any stat error, or a path that is not
+//     a directory, is absent, so the hook returns without output and without
+//     letting client.New create or complain about the path.
+//
+// os.Stat follows symlinks; a dangling symlink is absent for both.
+func storeDirAbsent(dir string, nonDirIsAbsent bool) bool {
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return nonDirIsAbsent || os.IsNotExist(err)
+	}
+	return nonDirIsAbsent && !fi.IsDir()
 }

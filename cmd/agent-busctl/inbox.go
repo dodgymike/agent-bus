@@ -963,7 +963,7 @@ func runInboxHook(ctx context.Context, env *cliEnv, args []string) {
 		}
 	}
 	if dir != "" {
-		if fi, serr := os.Stat(dir); serr != nil || !fi.IsDir() {
+		if storeDirAbsent(dir, true) {
 			return
 		}
 	}
