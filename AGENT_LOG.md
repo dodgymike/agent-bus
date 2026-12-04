@@ -11615,3 +11615,25 @@ Orchestrator (main session). Process record only; per-task work is in each task'
 
 ## 2026-12-04 — PLUGIN-79 remaining enrol --bus remedies (feature-runner)
 Task: replace bare `enrol --bus <url> --name` remedies with the invite wording PLUGIN-78 used (invariant 3, invite-only). Changed client/store.go, client/session.go, client/pin.go, cmd/agent-busctl/whoami.go, leave.go, logout.go; added client/enrolremedy_test.go. Usage text in cmd/agent-busctl/enrol.go and the whoami pending-resume line are not remedies and were left. Documentation tier: no contract change (strings only), no doc edits. Security: not skipped (product strings in client/).
+
+## 2026-12-04 — PLUGIN-56-FU-MESSAGINGKEY-REGULAR (feature-runner)
+
+- Task: `DirKeyRing.MessagingKey` must refuse a pin file that is not a regular file (symlink to a
+  FIFO/device/directory, a FIFO, a directory). Invariants read: 9, 11.
+- Change: `client/keyring.go` (new `readTrustedKeyFile`, used by `MessagingKey` and `readPinFile`;
+  doc comment on `Remove` updated). Test: `client/keyring_regular_test.go` (new).
+- RED before the fix: all 5 subtests of `TestMessagingKeyRefusesNonRegular` failed (symlink to
+  `/dev/zero`, FIFO and symlink to FIFO timed out at 3s; directory cases had the wrong error text).
+- Proof in a clean overlay of HEAD 42a6f90 + the two files:
+  `bash scripts/proof-check.sh 'go test -race -run "TestMessagingKeyRefusesNonRegular|TestMessagingKeyRegularPinStillWorks" ./client'`
+  -> `proof-check: verdict=PASS class=test exit=0 tests_run=11 top_level=2 skipped=0 failed=0 empty_pkgs=0`.
+  Narrow suites also green: client `-run "TestMessagingKey|TestDirKeyRing|TestKeyRing|Trust|Pin|Tombstone|Remove"`,
+  cmd/agent-busctl `-run "TestTrust"`. The full `./...` race suite was NOT run (fan-out rule on a
+  shared box).
+- Chain: spec-keeper not dispatched (task already existed; state changes left to the orchestrator);
+  implementer and test-engineer done inline by feature-runner (paths: client/keyring.go,
+  client/keyring_regular_test.go). Reviewer PASS (2 non-blocking notes); security PASS (2 LOW).
+  Security LOW 1 fixed (pre-open stat + `O_NOCTTY`) and sent back to security for re-verification.
+  LOW 2 / reviewer note 2 (`readTombstoneFile` stat-then-ReadFile race) is a follow-up, not fixed.
+  Documentation done inline (paths: CONTRACTS-CLI.md, DECISIONS.md, AGENT_LOG.md).
+- Security re-verification of the LOW 1 fix: PASS (no new findings).

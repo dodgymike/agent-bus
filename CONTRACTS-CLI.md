@@ -5024,3 +5024,15 @@ whether the origin holds a row for that recipient. A small operator-recoverable 
 mid-re-peering; a build with no back-propagation seam) is swept into the same final answer as an
 accepted cost — recorded in `DECISIONS.md`, 2026-09-22. The client-visible contract is unaffected:
 exit `8` means stop, and escalation to the bus operators is the remedy when the outcome mattered.
+
+## Trust store: a pin must be a regular file (2026-12-04, `PLUGIN-56-FU-MESSAGINGKEY-REGULAR`)
+
+`client.DirKeyRing.MessagingKey` (used by `trust show`, `trust list`, message verification) and the
+pin reads behind `PinIfAbsent` and `Remove` now read a `trusted-keys/<agent-id>.pub` only when it
+is a regular file of at most 4 KiB. A symlink is still followed, so a pin symlinked to a regular file
+still works. A pin that is, or links to, a FIFO, device, socket or directory is refused without being
+read: `MessagingKey` returns an error naming the agent id and the file kind (it does not wrap
+`client.ErrNoTrustedKey`; a missing pin still does), `trust list` shows the entry with an empty key,
+and verification treats it as a damaged pin. The file is checked with a path stat, then opened
+`O_RDONLY|O_NONBLOCK|O_NOCTTY` and checked again on the open descriptor, and read through a
+4 KiB + 1 limit. No exit code, flag or on-disk format changed.

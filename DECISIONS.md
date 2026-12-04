@@ -13669,3 +13669,19 @@ Correction (orchestrator, 2026-11-16, at commit time): 88acff94 landed first as 
   `OpenStore` checks the new credential file's mode (security 1). `AGENT_BUS_IDENTITY` is read as
   `ApplyEnv` reads it, so a whitespace-only value exits 2 instead of waiting (security 2). New
   `TestWatchNoIdentitySignalOtherErrorsExit` covers the errors that must not wait (reviewer 1).
+
+## 2026-12-04 — PLUGIN-56-FU-MESSAGINGKEY-REGULAR: refuse non-regular pins, keep following symlinks
+
+- `DirKeyRing.MessagingKey` and `readPinFile` share one reader, `readTrustedKeyFile`
+  (`client/keyring.go`): path stat must say regular, then open `O_RDONLY|O_NONBLOCK|O_NOCTTY`, fstat
+  on the descriptor must say regular and at most `maxTrustedKeyFileBytes`, read through
+  `io.LimitReader(max+1)`. This closes the unbounded read of a pin symlinked to `/dev/zero` and the
+  blocking open of a pin that is or links to a FIFO.
+- A symlink to a REGULAR file is still followed. Refusing all symlinks was considered and rejected:
+  anyone who can plant a symlink in the 0700 trust store can already write a pin, so refusing them
+  adds no protection, and `TestTrustCLILocalRemoveEdgeCases` requires `trust show` and `trust remove`
+  to agree on a symlinked pin. Reviewer and security both agreed.
+- The pre-open stat and `O_NOCTTY` were added after security LOW 1 (a device node, e.g. a tty, was
+  opened before being refused). The fstat on the descriptor stays the deciding check.
+- `O_NONBLOCK`/`O_NOCTTY` come from `syscall`, the same portability trade `LoadInviteFile` already
+  makes (no plan9).

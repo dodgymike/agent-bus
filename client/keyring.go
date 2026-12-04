@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // The trust store: where a recipient gets the key it verifies WITH.
@@ -175,21 +177,108 @@ func (r *DirKeyRing) MessagingKey(agentID string) (ed25519.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(path)
+	raw, err := readTrustedKeyFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %s", ErrNoTrustedKey, safeText(agentID, 60))
 	}
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the trusted messaging key for %s: %v", safeText(agentID, 60), err)
+	var nr *notRegularPinError
+	if errors.As(err, &nr) {
+		id := safeText(agentID, 60)
+		return nil, fmt.Errorf("the trusted messaging key file for %s is not a regular file (it is a %s); it was not read. Remove it with `agent-busctl trust remove %s` and pin the key again", id, nr.kind, id)
 	}
-	if info.Size() > maxTrustedKeyFileBytes {
-		return nil, fmt.Errorf("the trusted messaging key file for %s is %d bytes; a key file holds one base64 line", safeText(agentID, 60), info.Size())
+	var big *oversizedPinError
+	if errors.As(err, &big) {
+		return nil, fmt.Errorf("the trusted messaging key file for %s is %d bytes; a key file holds one base64 line", safeText(agentID, 60), big.size)
 	}
-	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the trusted messaging key for %s: %v", safeText(agentID, 60), err)
 	}
 	return decodeMessagingPublicKey(strings.TrimSpace(string(raw)))
+}
+
+// notRegularPinError reports a pin path whose opened file is not a regular
+// file. kind names what it is instead, for the operator.
+type notRegularPinError struct{ kind string }
+
+func (e *notRegularPinError) Error() string { return "not a regular file: " + e.kind }
+
+// oversizedPinError reports a pin file larger than maxTrustedKeyFileBytes.
+type oversizedPinError struct{ size int64 }
+
+func (e *oversizedPinError) Error() string {
+	return fmt.Sprintf("pin file is %d bytes, more than %d", e.size, maxTrustedKeyFileBytes)
+}
+
+// readTrustedKeyFile returns the contents of the pin file at path
+// (PLUGIN-56-FU-MESSAGINGKEY-REGULAR). A symlink is followed, as before, so a
+// pin symlinked to a regular file still reads; but the contents are returned
+// only if the file actually OPENED is a regular file of at most
+// maxTrustedKeyFileBytes. A symlink to a FIFO, device or directory is refused
+// without reading from it.
+//
+// The deciding check is on the open descriptor (f.Stat), not only on a path
+// stat taken before the open, so a path swapped for a FIFO or device between a check and
+// the read is still refused. The open is O_NONBLOCK, as in LoadInviteFile, so
+// opening a FIFO with no writer returns at once instead of blocking. The read
+// is also bounded by an io.LimitReader, so a file that grows after the fstat
+// cannot be read without limit. A missing file returns an error wrapping
+// fs.ErrNotExist.
+//
+// A path stat runs first so that a path that is already a device, FIFO or
+// directory is refused without being opened (some devices act on open). The
+// open also passes O_NOCTTY so that a tty swapped in after that stat cannot
+// become the controlling terminal. The fstat after the open remains the check
+// that decides.
+func readTrustedKeyFile(path string) ([]byte, error) {
+	pre, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, &notRegularPinError{kind: describeFileKind(pre.Mode())}
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, &notRegularPinError{kind: describeFileKind(info.Mode())}
+	}
+	if info.Size() > maxTrustedKeyFileBytes {
+		return nil, &oversizedPinError{size: info.Size()}
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxTrustedKeyFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxTrustedKeyFileBytes {
+		return nil, &oversizedPinError{size: int64(len(raw))}
+	}
+	return raw, nil
+}
+
+// describeFileKind names a non-regular file mode in words for an error
+// message.
+func describeFileKind(m fs.FileMode) string {
+	switch {
+	case m.IsDir():
+		return "directory"
+	case m&fs.ModeNamedPipe != 0:
+		return "named pipe (FIFO)"
+	case m&fs.ModeSocket != 0:
+		return "socket"
+	case m&fs.ModeCharDevice != 0:
+		return "character device"
+	case m&fs.ModeDevice != 0:
+		return "block device"
+	default:
+		return "non-regular file (mode " + m.String() + ")"
+	}
 }
 
 // Trust records pub as the key agentID's messages are verified with, REPLACING
@@ -534,8 +623,8 @@ func (r *DirKeyRing) List() ([]TrustedKey, error) {
 // after the delete so a crash cannot bring a revoked pin back.
 //
 // The staged file is read by following a symlink, as MessagingKey does, so
-// `trust remove` reports the same fingerprint `trust show` printed. It is
-// stricter than MessagingKey: only a regular file of at most
+// `trust remove` reports the same fingerprint `trust show` printed. Both read
+// through readTrustedKeyFile: only a regular file of at most
 // maxTrustedKeyFileBytes is read; anything else is reported as damaged.
 // os.Remove deletes only the link.
 //
@@ -619,19 +708,12 @@ func (r *DirKeyRing) Remove(agentID string) (removed TrustedKey, existed bool, e
 // base64 of the key, or "" when the file holds no valid key. exists is false
 // only when nothing is at path.
 func readPinFile(path string) (pub string, exists bool) {
-	info, err := os.Stat(path)
+	raw, err := readTrustedKeyFile(path)
 	if err != nil {
 		if _, lerr := os.Lstat(path); lerr != nil {
 			return "", false
 		}
-		return "", true // a dangling symlink: a damaged pin
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxTrustedKeyFileBytes {
-		return "", true
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", true
+		return "", true // dangling symlink, not a regular file, oversized or unreadable: a damaged pin
 	}
 	key, err := decodeMessagingPublicKey(strings.TrimSpace(string(raw)))
 	if err != nil {
