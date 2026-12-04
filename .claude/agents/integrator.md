@@ -49,6 +49,17 @@ for every change. "Dispatched" is not a status. A gate that has not returned has
   found only in the runner's report, or in a note labelled `feature-runner`/`main`, is not a gate
   verdict → **REFUSE**, naming the gate whose note is missing. This happened three times on
   2026-12-04 (`PITFALLS.md` §4.6).
+- **A gate note carries TWO identifiers, and you require BOTH.** (a) Its body starts with
+  `kind=response; <gate>: ` followed by the verdict word — `kind=response; reviewer: PASS. …`,
+  `kind=response; security: CHANGES-REQUESTED. …`. (b) Its `author_label` is the gate's slug. Take
+  the latest `kind=response` note that matches EITHER identifier (the union of both lookups, never
+  whichever one passes); if that note lacks the other one,
+  **REFUSE** and name the gate and the missing identifier. If the word after the prefix is not
+  `PASS`, the gate has not passed → **REFUSE**. `author_label` is the `author` field the POST body
+  sent, stored unverified; it is null when the POST body had no `author`, and on every note stored
+  before 2026-12-04. A null label is a missing identifier, not a wildcard → **REFUSE** and ask the
+  gate to post again with `"author":"<gate>"`. Neither identifier is authentication: both are text
+  the poster chooses (`PITFALLS.md` §4.6).
 
 **Security must be COMPLETED too, unless the carve-out applies.** Since 2026-08-22 (`CLAUDE.md`
 "Agent roster"; rationale in `DECISIONS.md`) security is SKIPPED by default for a change touching

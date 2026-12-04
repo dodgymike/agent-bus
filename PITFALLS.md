@@ -250,6 +250,19 @@ whoever posts the note, so it is a convention, not an authentication; no agent m
 agent's label. Rules: `.claude/agents/feature-runner.md` item 0 and `.claude/agents/integrator.md`
 step 1.
 
+**When `author_label` is null (task 3d333e07, 2026-12-04).** The Spec Server's OpenAPI
+(`GET /openapi.json`, schemas `NoteIn`/`NoteOut`, "L8") defines it: under Cognito the stored `author`
+is the verified caller's sub, and `author_label` is the `author` field the POST body sent, stored
+unverified, null when the body had none. Notes stored before the change have the slug in `author` and
+`author_label` null. A read of 1947 notes on 148 tasks found 1581 notes up to 2026-11-21, all with a
+slug `author` and a null label, and 366 notes from 2026-12-04, all with author
+`a2e53404-a0e1-70b1-852a-5e0b601bb235` and a non-null label. The integrator reported null labels on
+eb675d7e at b8dafb1. That could not be reproduced: the same notes read back labelled `security` and
+`reviewer`. A label is therefore missing whenever a POST omits `"author"`, and a careless agent can
+omit it. So a gate note now also carries its gate in the body, `kind=response; <gate>: <VERDICT>`,
+and the integrator requires both. A missing identifier is a REFUSE, never a wildcard. Neither is
+authentication.
+
 ---
 
 ## 5. Documents that read as freshly checked

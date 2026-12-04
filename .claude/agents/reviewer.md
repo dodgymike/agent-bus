@@ -42,8 +42,14 @@ On completion, POST to the task you worked (notes are append-only; use your agen
 ```
 bash scripts/spec-cloud.sh -s -X POST /api/v1/projects/agent-bus/tasks/<task-id>/notes \
   -H 'Content-Type: application/json' \
-  -d '{"body":"kind=response; PASS; <key points>","author":"reviewer"}'
+  -d '{"body":"kind=response; reviewer: PASS. <key points>","author":"reviewer"}'
 ```
+
+Your `kind=response` body MUST start `kind=response; reviewer: ` followed by the verdict word
+(`PASS`, `FAIL` or `CHANGES-REQUESTED`), and the POST MUST send `"author":"reviewer"`. The integrator
+finds your verdict by both and REFUSES the commit if either is missing; the server's `author` is the
+same for every agent, so these are the only way it can tell your note from another agent's
+(`PITFALLS.md` §4.6). Post the note yourself; never ask another agent to post it for you.
 
 `<task-id>` = the task's `public_id`/`display_id`/`key`. `model` = exact model id (`claude-opus-4-8`
 or `claude-sonnet-4-6`) — the git footer is a fixed string; these notes are the auditable cost signal.

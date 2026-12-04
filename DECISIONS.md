@@ -14223,3 +14223,12 @@ version as `unknown`; an older `agent-bus-tui` shows an info error. Rebuilding t
 bus built from the same client API, and carries no bus state, identity, configuration or timing. It reveals no
 more than the `version` field already served. The field-set pins in `internal/httpapi/healthz_info_test.go`
 and `durable_test.go` were raised by exactly this one key.
+## 2026-12-04 - Gate notes are identified by a body prefix AND author_label (task 3d333e07-4845-40cf-b8c5-0923b57fdf6a)
+
+Context: b8dafb1 made the integrator identify a gate's `kind=response` note by `author_label`. The Spec Server OpenAPI (`NoteIn`/`NoteOut`, "L8") says `author_label` is the `author` field the POST body sent, stored unverified, and null when the body had none; under Cognito `author` is the caller's sub, the same UUID for every agent here. Notes stored before 2026-12-04 have the slug in `author` and a null label (1581 of 1947 notes read on 148 tasks); all 366 notes from 2026-12-04 carry a label. A gate that omits `"author"` therefore produces an unlabelled note.
+
+Decision: a gate's verdict note carries two identifiers, and the integrator requires both: the body starts `kind=response; <gate>: <VERDICT>` (`reviewer`, `security`), and `author_label` equals the gate's slug. The integrator finds the gate's latest `kind=response` note by either identifier and REFUSES if the other is missing, if the label is null, or if the verdict word is not `PASS`. No existing REFUSE condition is removed. The reviewer and security definitions show the prefix in their POST template and state both requirements; the feature-runner tells gates this in their briefs and reports a gate note missing either identifier as NOT COMPLETED.
+
+Rejected: accepting a null label when the body prefix matches. That would loosen the b8dafb1 rule. Rejected: a server-side label. The Spec Server is outside this repo, and a server label would still be chosen by the poster, because every agent uses one credential.
+
+Neither identifier is authentication. Both are text the poster chooses; the rule detects a careless or mis-addressed note, not an agent that impersonates a gate (`PITFALLS.md` §4.6).

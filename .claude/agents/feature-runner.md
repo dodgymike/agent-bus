@@ -121,12 +121,18 @@ lets several agents document in parallel.
    **Quote each gate's own note, read back from the server.** Before reporting, run
    `GET /api/v1/projects/agent-bus/tasks/<task-id>/notes` and, for each COMPLETED gate, quote its
    latest `kind=response` note: `author_label`, `kind`, `created_at`, and the body's first words
-   (e.g. `reviewer · kind=response · 2026-12-04T15:30:30Z · "PASS. (1) Quote equals…"`). Notes carry
+   (e.g. `reviewer · kind=response · 2026-12-04T15:49:43Z · "kind=response; reviewer: PASS. Scope is…"`). Notes carry
    no id and every note has the same server-side `author`, so `author_label` and the body are the
    only role signal. A verdict that is only in a sub-agent's return message, or in a note you or
    `main` posted, is NOT a gate result: report that gate NOT COMPLETED (note missing) and have the
    gate post its note. Never post a note under another agent's label. On 2026-12-04 three runner
    reports claimed a PASS no gate had posted; the integrator refused each (`PITFALLS.md` §4.6).
+   **A gate note needs BOTH identifiers** — `author_label` equal to the gate's slug AND a body that
+   starts `kind=response; <gate>: <VERDICT>`, e.g.
+   `reviewer · kind=response · 2026-12-04T15:49:43Z · "kind=response; reviewer: PASS. Scope is…"`.
+   The integrator REFUSES a gate note missing either one, and `author_label` is null whenever the
+   POST omitted `"author"`. Tell each gate this in its brief. If its note lacks either identifier,
+   report that gate NOT COMPLETED and have it post again; do not post the corrected note yourself.
 1. Files changed.
 2. The contract/API surface you added (routes, params, env, helper signatures).
 3. Test result — verbatim output if anything is red.
