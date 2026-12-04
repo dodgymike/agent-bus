@@ -13976,3 +13976,16 @@ the status makes no claim about a watcher. The clause is in `additionalContext` 
 which stays limited to unread messages and version skew. Limit: the hook cannot see whether the monitor
 actually started; the clause states what the plugin configures. Option rejected: probing for a running
 watcher (extra bus call or lock check at session start, for a P3 hint).
+
+## 2026-12-04 - PLUGIN-107: the plain-command identity-conflict refusal is path-free everywhere
+
+**Problem.** PLUGIN-85 left the plain-command refusal (`resolveIdentityDir`, `cmd/agent-busctl/root.go`) with
+the project store path, the variable's raw value and the other store path in its `Message`. The trust
+skill shows the `--json` error to the model.
+
+**Decision.** The `Message` is now "AGENT_BUS_IDENTITY names a different store than --project-scope selects" in
+every output mode (text and `--json`); the refusal only fires under `--project-scope`. A human loses
+the two paths, which they can read from their own settings and from `agent-busctl whoami` in a terminal
+without the variable. The remedy already says what to change. Exit 2, kind usage and the
+`errIdentityConflict` sentinel are unchanged. Invariants read: 3 (store selection), 7 (CLI surface, `--json`
+errors).

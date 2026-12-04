@@ -5140,3 +5140,9 @@ separate refusal and is not reported this way.
   watching: AGENT_BUS_IDENTITY names a different store … .`, with no path. No wait, no retry. With
   `--json` the standard JSON error object is written to stdout instead (unchanged).
 - Tests: `cmd/agent-busctl/identityconflict_plugin85_test.go` (`TestPlugin85*`).
+
+### 2026-12-04 PLUGIN-107: plain identity-conflict refusal text
+
+Supersedes the PLUGIN-85 line "Error text unchanged" above for this refusal. The message is now
+`AGENT_BUS_IDENTITY names a different store than --project-scope selects` with no path and no variable value, in
+text and `--json` output. Exit 2, kind `usage`, and the remedy are unchanged.

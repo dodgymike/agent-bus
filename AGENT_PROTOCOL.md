@@ -4536,3 +4536,9 @@ Fixes, both for the user:
    variable is not set (adopt is refused the same way while it is), then remove the variable.
 
 An agent must not edit the settings or run `adopt`; the store guard refuses a model-run `adopt`.
+
+### 2026-12-04 PLUGIN-107: identity-conflict message has no paths
+
+The `--project-scope` refusal when `AGENT_BUS_IDENTITY` names a different store now reads
+"`AGENT_BUS_IDENTITY names a different store than --project-scope selects`" and contains no store path or variable
+value. The earlier "`--project-scope selects … but …`" wording no longer appears. Exit code 2 and the remedy are unchanged.

@@ -11836,3 +11836,9 @@ Task 85d3b351-814b-4c8c-bb18-9dadb73e52d4.
 - Docs: `AGENT_PROTOCOL.md` (SessionStart bullet), `CONTRACTS-CLI.md` (SessionStart row), `DECISIONS.md`.
 - Invariants read: 7 (CLI surface), 3 (store selection / hook text on the trust boundary).
 - Gates: see the final report; reviewer and security rows are posted as spec notes.
+
+## 2026-12-04 - PLUGIN-107: path-free identity-conflict refusal (feature-runner)
+- `cmd/agent-busctl/root.go`: `resolveIdentityDir` conflict `Message` no longer includes the store paths or
+  the variable's value. Test: `cmd/agent-busctl/identityconflict_plugin107_test.go`.
+- Docs: `DECISIONS.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md` (dated notes).
+- Gates: see the final report.

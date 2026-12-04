@@ -197,7 +197,8 @@ func (e *cliEnv) client() (*client.Client, error) {
 //     scope's own path (the plugin's SessionStart hook does this) and also
 //     passes --project-scope is consistent, not conflicting. This refusal
 //     wraps errIdentityConflict, which hook mode and `watch --signal` report
-//     without a path (PLUGIN-85).
+//     without a path (PLUGIN-85). Its own Message carries no path or variable
+//     value either (PLUGIN-107): the trust skill shows it to the model.
 func (e *cliEnv) resolveIdentityDir() (string, error) {
 	if !e.g.projectScope.set {
 		return e.g.identity.val, nil
@@ -218,7 +219,7 @@ func (e *cliEnv) resolveIdentityDir() (string, error) {
 		return "", &client.Error{
 			Kind:    client.KindUsage,
 			Op:      "agent-busctl",
-			Message: fmt.Sprintf("--project-scope selects %s but %s names a different store, %s", dir, client.EnvIdentityDir, v),
+			Message: client.EnvIdentityDir + " names a different store than --project-scope selects",
 			Remedy:  identityConflictRemedy + "; or drop --project-scope",
 			Err:     errIdentityConflict,
 		}
