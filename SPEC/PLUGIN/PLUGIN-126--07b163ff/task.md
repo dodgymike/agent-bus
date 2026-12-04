@@ -5,19 +5,19 @@
 | Public id | `07b163ff-2253-4bed-867e-ccee70cb6a5a` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T16:18:53.587654+00:00 |
-| Updated | 2026-12-04T16:24:16.316120+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T16:39:36.586782+00:00 |
+| Completed | 2026-12-04T16:39:36.586782+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+go test -race -count=1 -run "^TestStoreLoadSaveLockPathFree$" ./client
 ```
 
 ## Description
@@ -44,6 +44,16 @@ Found by task e73b6c0d-f263-429a-ac58-d3348790a131. Outside OpenStore, client/st
 - [PLUGIN-110](../PLUGIN-110--8a7f8ce5/task.md) — PLUGIN-110: Other store-selection refusals may embed paths (done)
 - [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (done)
 - [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) — Other client warnings and errors embed paths under the credential store directory (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-129](../PLUGIN-129--538ee8c0/task.md) — PLUGIN-129: client/pathfree.go causeText doc comment is stale after PLUGIN-126 (todo)
+- [PLUGIN-131](../PLUGIN-131--eacfa08d/task.md) — PLUGIN-131: Quarantine per-message temp-create error says 'in the credential store direct… (todo)
 
 ---
 

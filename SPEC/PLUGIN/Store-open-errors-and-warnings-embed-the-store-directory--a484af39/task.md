@@ -55,7 +55,7 @@ Found by PLUGIN-110 (8a7f8ce5-a041-421d-82e7-f2c542e9469d). client.OpenStore (cl
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (todo)
+- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (done)
 - [PLUGIN-128](../PLUGIN-128--d3c3b3ac/task.md) — PLUGIN-128: Decide whether the credential store path must be hidden from the model (todo)
 - [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) — Other client warnings and errors embed paths under the credential store directory (done)
 

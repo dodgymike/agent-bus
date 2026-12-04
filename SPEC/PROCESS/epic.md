@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**47 open / 59 total.** Full records live in `SPEC/PROCESS/<task>/task.md`.
+**46 open / 59 total.** Full records live in `SPEC/PROCESS/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (47)
+## Open tasks (46)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -55,10 +55,9 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | 445b17af-98c6-4013-8a4c-9faff3774dd1 | Detect and record estimate-vs-measure tier drift | todo | P3 | [task.md](Detect-and-record-estimate-vs-measure-tier-drift--445b17af/task.md) | blocked by [016508f4-b57b-4bf1-8a7d-186e1fe82a7f](claude-agents-implementer.md-require-a-measured-tier-rep--016508f4/task.md)<br>blocked by [24d3e2b5-0d12-484b-8430-6f421a10c275](spec-keeper-and-planner-record-the-ESTIMATED-tier-when-a--24d3e2b5/task.md)<br>blocked by [4d990ef4-23ee-4971-ab00-84eb5ec137ae](Write-docs-CHANGE-TIERS.md-the-normative-tier-and-signal--4d990ef4/task.md) | [ed6853d4-b5de-437a-a3dc-430e1d38243f](Establish-a-periodic-repo-wide-security-sweep-additive-t--ed6853d4/task.md) |
 | a1b59f8e-57f6-42f1-8b2d-187efdbf3575 | Spec Server: fresh-namespace reservation auto-seed missed existing AUTH-9/AUTH-10 keys | todo | P3 | [task.md](Spec-Server-fresh-namespace-reservation-auto-seed-missed--a1b59f8e/task.md) | — | [LIVE-1](../LIVE/LIVE-1--354e378c/task.md) [AUTH-9](../AUTH/AUTH-9--483ee09b/task.md) [AUTH-10](../AUTH/AUTH-10--37993b49/task.md) |
 | ac674a01-a471-4231-892b-caaff5d4146e | 97a315af-FU-COSMETIC-NITS: clean up three post-landing doc nits in the docs-and-tests sec… | todo | P3 | [task.md](97a315af-FU-COSMETIC-NITS-clean-up-three-post-landing-do--ac674a01/task.md) | — | [97a315af-70b3-4a64-8456-92335d8c9631](Make-security-skip-the-default-for-docs-and-tests-only-c--97a315af/task.md) |
-| dd1beb77-09df-444a-b415-20b4f2efd93b | Gate verdict words differ (CHANGES-REQUESTED vs CHANGES-REQUIRED) across agent definitions | todo | P3 | [task.md](Gate-verdict-words-differ-CHANGES-REQUESTED-vs-CHANGES-R--dd1beb77/task.md) | — | — |
 | ed3537a8-9c5f-489e-8aa8-8d3f61514d5f | Correct 0f8c5332: the relation-delete endpoint EXISTS | todo | P3 | [task.md](Correct-0f8c5332-the-relation-delete-endpoint-EXISTS--ed3537a8/task.md) | relates to [0f8c5332-1236-4e22-a249-72119401003f](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) | [0f8c5332-1236-4e22-a249-72119401003f](Spec-Server-API-gap-no-relation-delete-endpoint-wrong-bl--0f8c5332/task.md) [c65a5051-678c-487c-bdae-37183e01f049](scripts-spec-cloud.sh-a-caller-supplied-w-breaks-status--c65a5051/task.md) |
 
-## Closed tasks (12) — done, cancelled, superseded
+## Closed tasks (13) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -73,6 +72,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | COMMIT-HYGIENE-MIXED-22E8EB6 | COMMIT-HYGIENE-PRACTICE-NOTE: standing practice -- git commit should carry an explicit pa… | cancelled | P2 | [task.md](COMMIT-HYGIENE-MIXED-22E8EB6--dc4f8869/task.md) | — | [DUR-12](../DUR/DUR-12--cbc9ab0c/task.md) |
 | SWEEP-TWO-PASS-DISCIPLINE | SWEEP-TWO-PASS-DISCIPLINE: a contract change needs a MECHANISM sweep and a PROSE sweep, n… | done | P2 | [task.md](SWEEP-TWO-PASS-DISCIPLINE--268a0c73/task.md) | — | [SIGN-1-FU-REORDER-WATERMARK](../SIGN/SIGN-1-FU-REORDER-WATERMARK--c829af9a/task.md) [SIGN-1-FU-REORDER-WATERMARK](../SIGN/SIGN-1-FU-REORDER-WATERMARK--86c7d368/task.md) [SIGN-4](../SIGN/SIGN-4--33fa35d8/task.md) [IDEM-14](../IDEM/IDEM-14--b0facce9/task.md) [RATCHET-2](../RATCHET/RATCHET-2--ade31a62/task.md) [CRYPTO-10](../CRYPTO/CRYPTO-10--68ff679d/task.md) +2 more |
 | f4bd3c9f-3af8-4438-bcb0-18203b857255 | Deep-dive: audit and refactor the repo's tracked .md files, CLAUDE.md primary, fix AGENTS… | done | P2 | [task.md](Deep-dive-audit-and-refactor-the-repo-s-tracked-.md-file--f4bd3c9f/task.md) | follow-up [3d1b47d9-1395-4f61-a848-e1c06ced2ff8](../CONTEXT/PITFALLS.md-has-no-row-in-doc-budgets.tsv-so-the-prose-r--3d1b47d9/task.md)<br>relates to [6a5ece85-5006-4f86-9c61-a33f15a069dc](Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) | [CONTEXT-BUDGET-WIRE](../CONTEXT/CONTEXT-BUDGET-WIRE--be76c7e2/task.md) [DOCS-4-FU-BUDGET](../CONTEXT/DOCS-4-FU-BUDGET--721b51ef/task.md) [DOCS-30](../DOCS/DOCS-30--a311a067/task.md) [6a5ece85-5006-4f86-9c61-a33f15a069dc](Audit-AGENTS.md-vs-CLAUDE.md-drift-and-fix-the-sync-mech--6a5ece85/task.md) [dd2cdc20-8920-4e5b-bf0a-668f439cc3a6](../UNASSIGNED/Reservation-counters-silently-drift-stale-and-hand-out-C--dd2cdc20/task.md) |
+| dd1beb77-09df-444a-b415-20b4f2efd93b | Gate verdict words differ (CHANGES-REQUESTED vs CHANGES-REQUIRED) across agent definitions | done | P3 | [task.md](Gate-verdict-words-differ-CHANGES-REQUESTED-vs-CHANGES-R--dd1beb77/task.md) | — | — |
 | eb675d7e-eb80-49d2-8f8c-3587cec75c1a | Feature-runners report reviewer/security PASS that was never posted to the Spec Server | done | P3 | [task.md](Feature-runners-report-reviewer-security-PASS-that-was-n--eb675d7e/task.md) | — | [PLUGIN-109](../PLUGIN/PLUGIN-109--e076fee7/task.md) [PLUGIN-114](../PLUGIN/PLUGIN-114--3c056347/task.md) |
 
 ## Epic description

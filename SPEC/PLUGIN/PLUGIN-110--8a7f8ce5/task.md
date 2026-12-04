@@ -53,7 +53,7 @@ Audit the ProjectScopeDir failure and the whitespace-only identity variable refu
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (todo)
+- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (done)
 - [a484af39-c267-43e1-b481-9587fd7c28d6](../Store-open-errors-and-warnings-embed-the-store-directory--a484af39/task.md) — Store-open errors and warnings embed the store directory (done)
 - [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) — Other client warnings and errors embed paths under the credential store directory (done)
 

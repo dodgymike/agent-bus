@@ -5,19 +5,19 @@
 | Public id | `dd1beb77-09df-444a-b415-20b4f2efd93b` |
 | Key | _(null in the export)_ |
 | Epic | [PROCESS](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | process |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T16:24:17.130943+00:00 |
-| Updated | 2026-12-04T16:24:17.130943+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T16:39:36.146582+00:00 |
+| Completed | 2026-12-04T16:39:36.146582+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+! git grep -q CHANGES-REQUIRED -- .claude && grep -qF 'other than `PASS`' .claude/agents/integrator.md && bash scripts/doc-check.sh budget
 ```
 
 ## Description

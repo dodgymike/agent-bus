@@ -5,19 +5,19 @@
 | Public id | `4f9791e3-5da3-47b7-afa9-f916349b4572` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-04T16:18:59.387855+00:00 |
-| Updated | 2026-12-04T16:24:16.894272+00:00 |
-| Completed | — |
+| Updated | 2026-12-04T16:39:36.967342+00:00 |
+| Completed | 2026-12-04T16:39:36.967342+00:00 |
 
 ## Proof command
 
 ```sh
-n/a - proof to be written when the task is started
+memcap -m 4G -t 5m go test -race -count=1 -run "^TestMessagingKeyReadErrorWrapsCausePathFree$" ./client
 ```
 
 ## Description
@@ -41,6 +41,16 @@ Found by task e73b6c0d-f263-429a-ac58-d3348790a131. client/keyring.go (~line 194
 
 
 - [e73b6c0d-f263-429a-ac58-d3348790a131](../Other-client-warnings-and-errors-embed-paths-under-the-c--e73b6c0d/task.md) — Other client warnings and errors embed paths under the credential store directory (done)
+
+## Referenced by other tasks (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-130](../PLUGIN-130--4472ae94/task.md) — PLUGIN-130: MessagingKey error Error() string still contains the pin path and reaches CLI… (todo)
+- [dd4527ab-addf-4468-9f09-545221667958](../MessagingKey-error-Error-string-still-contains-the-pin-p--dd4527ab/task.md) — MessagingKey error Error() string still contains the pin path and reaches CLI --json (todo)
 
 ---
 

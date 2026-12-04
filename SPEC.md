@@ -9,7 +9,7 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**1156 tasks in 33 epics — 525 open, 631 closed.**
+**1160 tasks in 33 epics — 526 open, 634 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
@@ -36,9 +36,9 @@
 | MSG | 0 | 6 | Agent list, broadcast, DM, message history, cursor semantics. | [SPEC/MSG/epic.md](SPEC/MSG/epic.md) |
 | MTLS | 19 | 38 | Self-signed certificates, mutual TLS, no certificate authority anywhere; TLS is the required transport and th… | [SPEC/MTLS/epic.md](SPEC/MTLS/epic.md) |
 | ORCH | 6 | 6 | A container usable as a SIDECAR in docker-compose / Kubernetes, or STANDALONE. Operator request, verbatim, | [SPEC/ORCH/epic.md](SPEC/ORCH/epic.md) |
-| PLUGIN | 14 | 126 | Goal: a Claude Code plugin that lets a Claude session join a bus and send, receive and act on messages, as a… | [SPEC/PLUGIN/epic.md](SPEC/PLUGIN/epic.md) |
+| PLUGIN | 16 | 130 | Goal: a Claude Code plugin that lets a Claude session join a bus and send, receive and act on messages, as a… | [SPEC/PLUGIN/epic.md](SPEC/PLUGIN/epic.md) |
 | POLL | 0 | 5 | Park a waiter, wake on new message, timeout, cursor advance, no goroutine leak on client disconnect, thunderi… | [SPEC/POLL/epic.md](SPEC/POLL/epic.md) |
-| PROCESS | 47 | 59 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 1). Work about HOW THIS PROJECT IS BUILT… | [SPEC/PROCESS/epic.md](SPEC/PROCESS/epic.md) |
+| PROCESS | 46 | 59 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 1). Work about HOW THIS PROJECT IS BUILT… | [SPEC/PROCESS/epic.md](SPEC/PROCESS/epic.md) |
 | RATCHET | 2 | 8 | Research and de-risk the Signal-style double-ratchet requirement, with one governing constraint: WE DO NOT WR… | [SPEC/RATCHET/epic.md](SPEC/RATCHET/epic.md) |
 | RELAY | 70 | 160 | Peer enrolment between buses, message relay, agent-list exchange, loop prevention via a traversed-bus path, p… | [SPEC/RELAY/epic.md](SPEC/RELAY/epic.md) |
 | SIGN | 6 | 22 | RESCOPE, user instruction verbatim (2026-08-02): "ok, let's keep it simple and just use standard message auth… | [SPEC/SIGN/epic.md](SPEC/SIGN/epic.md) |

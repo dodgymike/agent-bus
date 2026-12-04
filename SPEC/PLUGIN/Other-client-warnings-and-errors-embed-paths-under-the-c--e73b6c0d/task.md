@@ -65,8 +65,8 @@ Follow PLUGIN-107, PLUGIN-110 and the a484af39 DECISIONS entry. Keep exit codes,
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (todo)
-- [PLUGIN-127](../PLUGIN-127--4f9791e3/task.md) — PLUGIN-127: client/keyring.go pin read error uses %v so its path cannot be stripped (todo)
+- [PLUGIN-126](../PLUGIN-126--07b163ff/task.md) — PLUGIN-126: client/store.go load, saveJSON and lockFile errors name store paths (done)
+- [PLUGIN-127](../PLUGIN-127--4f9791e3/task.md) — PLUGIN-127: client/keyring.go pin read error uses %v so its path cannot be stripped (done)
 - [PLUGIN-128](../PLUGIN-128--d3c3b3ac/task.md) — PLUGIN-128: Decide whether the credential store path must be hidden from the model (todo)
 
 ---
