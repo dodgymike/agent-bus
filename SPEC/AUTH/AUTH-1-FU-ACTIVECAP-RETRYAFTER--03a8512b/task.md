@@ -5,19 +5,19 @@
 | Public id | `03a8512b-450c-4bce-a7b9-b024b98efbf0` |
 | Key | _(null in the export)_ |
 | Epic | [AUTH](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | httpapi |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T21:03:57.567736+00:00 |
-| Updated | 2026-08-02T21:03:57.567736+00:00 |
-| Completed | — |
+| Updated | 2026-12-12T11:40:16.026674+00:00 |
+| Completed | 2026-12-12T11:40:16.026674+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestSessionCapRetryAfter ./internal/httpapi
+go test -race -count=1 -run "^TestSessionCapRetryAfter" ./internal/httpapi ./client
 ```
 
 ## Description

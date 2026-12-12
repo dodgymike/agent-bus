@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**38 open / 56 total.** Full records live in `SPEC/DUR/<task>/task.md`.
+**39 open / 57 total.** Full records live in `SPEC/DUR/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (38)
+## Open tasks (39)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -38,6 +38,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | b7ac3580-d4ff-44f0-9d10-a734ef4a6043 | internal/hub/hub.go:590's no-floor-file quarantine ERROR promises the file will be writte… | todo | P2 | [task.md](internal-hub-hub.go-590-s-no-floor-file-quarantine-ERROR--b7ac3580/task.md) | — | [MSG-FU-SEQHIGHWATER](MSG-FU-SEQHIGHWATER--6ebe51be/task.md) [9fd58deb-6fb8-4d4e-8bf1-6df01329c3b2](Expose-on-wal.Recovered-the-highest-index-a-record-actua--9fd58deb/task.md) |
 | bd3cc650-da3f-483d-a48d-321ab2a8d1dd | CONTRACTS.md:55 is stale -- says no WAL record types/wire version exist yet, false as of… | todo | P2 | [task.md](CONTRACTS.md-55-is-stale-says-no-WAL-record-types-wire-v--bd3cc650/task.md) | — | [DUR-1](DUR-1--c51e1959/task.md) [DUR-2](DUR-2--4132b879/task.md) [DUR-3](DUR-3--d8a991ea/task.md) |
 | c55bccbb-0c80-4c82-84fb-bcb3437d8f73 | CONTRACTS-ONDISK.md: document the bus.audit on-disk file (DUR-5 landed, wave 217a3c0, doc… | todo | P2 | [task.md](CONTRACTS-ONDISK.md-document-the-bus.audit-on-disk-file--c55bccbb/task.md) | — | [DUR-5](DUR-5--a7123e88/task.md) [SIGN-3](../SIGN/SIGN-3--f2daa6bc/task.md) |
+| ceb592a9-acab-4b6f-be46-a37ef0d38fad | replay reports index-floor resume gaps as damaged records | todo | P2 | [task.md](replay-reports-index-floor-resume-gaps-as-damaged-record--ceb592a9/task.md) | — | — |
 | d23e9864-fad5-4d49-94b8-8c10f71663f6 | Shutdown-timeout path can release the data-dir lock while handlers are still running | todo | P2 | [task.md](Shutdown-timeout-path-can-release-the-data-dir-lock-whil--d23e9864/task.md) | — | [DUR-9](DUR-9--8234db61/task.md) [DUR-8](DUR-8--6f099429/task.md) |
 | d9cfaa61-d643-44eb-b38f-22dbd29e6692 | Close the two coverage gaps the security gates declared UNVERIFIED on the seq-floor/data-… | todo | P2 | [task.md](Close-the-two-coverage-gaps-the-security-gates-declared--d9cfaa61/task.md) | follow-up of [be447589-6583-4d5c-a9d4-ec9d9fef0f1c](../CORE/Enforce-data-directory-permissions-at-startup-and-bound--be447589/task.md) | [be447589-6583-4d5c-a9d4-ec9d9fef0f1c](../CORE/Enforce-data-directory-permissions-at-startup-and-bound--be447589/task.md) [9fd58deb-6fb8-4d4e-8bf1-6df01329c3b2](Expose-on-wal.Recovered-the-highest-index-a-record-actua--9fd58deb/task.md) |
 | e875182a-aa12-48ba-8b58-71a1821e0c4d | Codec forward-compat comment contradicts the code (pre-existing) -- reconcile or fix | todo | P2 | [task.md](Codec-forward-compat-comment-contradicts-the-code-pre-ex--e875182a/task.md) | — | — |

@@ -2,16 +2,15 @@
 
 [← all epics](../../SPEC.md)
 
-**25 open / 53 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
+**28 open / 57 total.** Full records live in `SPEC/AUTH/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (25)
+## Open tasks (28)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-1-FU-ACTIVECAP-DOCS | AUTH-1-FU-ACTIVECAP-DOCS: document the per-agent ACTIVE-session cap in CONTRACTS-HTTP.md… | todo | P1 | [task.md](AUTH-1-FU-ACTIVECAP-DOCS--27a811c9/task.md) | — | [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) [AUTH-1-FU-RATELIMIT](AUTH-1-FU-RATELIMIT--42670f8b/task.md) [AUTH-1-FU-PENDINGCAP](AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) [0b43393e-556b-409a-938a-846be2fb4a75](../INVITE/EPIC-invite-only-enrolment-the-root-fix-for-the-pre-auth--0b43393e/task.md) |
-| AUTH-1-FU-ACTIVECAP-RETRYAFTER | AUTH-1-FU-ACTIVECAP-RETRYAFTER: a per-agent cap 503 tells the client the wrong thing and… | todo | P1 | [task.md](AUTH-1-FU-ACTIVECAP-RETRYAFTER--03a8512b/task.md) | — | [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) |
 | AUTH-1-FU-POPKEY | AUTH-1-FU-POPKEY: enrolment does not prove possession of the enrolling private key | todo | P1 | [task.md](AUTH-1-FU-POPKEY--6e3083b0/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) |
 | AUTH-3-FU-ROSTERDOS-DOCS | AUTH-3-FU-ROSTERDOS-DOCS: extend session.go availability analysis (untargeted/unamplified… | todo | P1 | [task.md](AUTH-3-FU-ROSTERDOS-DOCS--d5197abb/task.md) | — | [INVITE-GATE](../INVITE/INVITE-GATE--05a5216d/task.md) [1c4d3dea-b4f6-4f68-b823-78bb76a6b5aa](SEC-unauthenticated-enrol-permanently-bricks-the-roster--1c4d3dea/task.md) |
 | AUTH-8-FU-RATELIMIT-SHAREDSRC | AUTH-8-FU-RATELIMIT-SHAREDSRC: co-located honest agents share one rate-limit bucket behin… | todo | P1 | [task.md](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) |
@@ -24,6 +23,9 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-23 | AUTH-23: Authenticate answers 403 for a live session and 401 for a revoked one when an AC… | todo | P2 | [task.md](AUTH-23--fbf03212/task.md) | follow-up of [INVMINT-13](../INVMINT/INVMINT-13--1101f093/task.md) | [INVMINT-13](../INVMINT/INVMINT-13--1101f093/task.md) |
 | AUTH-5-FU-REVOCATION | AUTH-5-FU-REVOCATION: agent-level revocation-recovery crash-injection test, blocked on AU… | todo | P2 | [task.md](AUTH-5-FU-REVOCATION--fa579717/task.md) | blocked by [AUTH-4](AUTH-4--a853261d/task.md) | [AUTH-5](AUTH-5--2b0791d4/task.md) [AUTH-4](AUTH-4--a853261d/task.md) |
 | AUTH-8-FU-MSGKEY-POP | AUTH-8-FU-MSGKEY-POP: enrolment does not prove possession of the MESSAGING private key (A… | todo | P2 | [task.md](AUTH-8-FU-MSGKEY-POP--576a794d/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-1-FU-POPKEY](AUTH-1-FU-POPKEY--6e3083b0/task.md) [ENROL-SHAPE](../INVITE/ENROL-SHAPE--8942c8c8/task.md) |
+| 1190697f-bda2-4f6c-873b-d3c07667fcc7 | agent_session_limit remedy placeholder -id &lt;agent-id&gt; should be &lt;bus-id&gt;.&lt;agent-id&gt; | todo | P3 | [task.md](agent_session_limit-remedy-placeholder-id-agent-id-shoul--1190697f/task.md) | — | — |
+| 326be702-4ffd-480a-a71b-d022b3105a66 | security LOW: the per-agent cap check runs before enforceCertBinding in session complete | todo | P3 | [task.md](security-LOW-the-per-agent-cap-check-runs-before-enforce--326be702/task.md) | — | — |
+| 345a796e-ac46-45be-91b4-e4c81ddc18c0 | dedicated CLI exit code for agent_session_limit (needs cli_test.go validExitCodes and the… | todo | P3 | [task.md](dedicated-CLI-exit-code-for-agent_session_limit-needs-cl--345a796e/task.md) | — | — |
 | 855dd855-2017-43eb-8d22-d1127387a8f3 | Rate limiter GC sweep (maybeGCLocked) is O(n) under the mutex once per 60s -- revisit onl… | todo | P3 | [task.md](Rate-limiter-GC-sweep-maybeGCLocked-is-O-n-under-the-mut--855dd855/task.md) | — | [AUTH-1-FU-RATELIMIT](AUTH-1-FU-RATELIMIT--42670f8b/task.md) |
 | AUTH-10-FU-LABELAGREE | AUTH-10-FU-LABELAGREE: no test asserts the label-differs-still-silent path that two docum… | todo | P3 | [task.md](AUTH-10-FU-LABELAGREE--7336077e/task.md) | follow-up [AUTH-10](AUTH-10--37993b49/task.md) | [AUTH-10](AUTH-10--37993b49/task.md) |
 | AUTH-13 | AUTH-13: crosscheck.go:38-46 doc comment still names AUTH-2-FU-POLLEXPIRY as outstanding | todo | P3 | [task.md](AUTH-13--e988d433/task.md) | follow-up of [AUTH-2-FU-POLLEXPIRY](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) | [AUTH-2-FU-POLLEXPIRY](AUTH-2-FU-POLLEXPIRY--03d7ca66/task.md) |
@@ -35,8 +37,9 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-22 | AUTH-22: tombstone liveness when a Leave's durable write fails after commit | todo | P3 | [task.md](AUTH-22--109a4c79/task.md) | follow-up of [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) | [LIVE-6-FU-REMOVED-SCOPE](../LIVE/LIVE-6-FU-REMOVED-SCOPE--5301fc1d/task.md) [LIVE-23](../LIVE/LIVE-23--943c294b/task.md) [LIVE-24](../LIVE/LIVE-24--440a1a80/task.md) |
 | AUTH-8-FU-POSTURE-DOCS | AUTH-8-FU-POSTURE-DOCS: document the composed anonymous-surface abuse posture (what each… | todo | P3 | [task.md](AUTH-8-FU-POSTURE-DOCS--46ede035/task.md) | — | [AUTH-8](AUTH-8--b65948b7/task.md) [AUTH-8-FU-RATELIMIT-SHAREDSRC](AUTH-8-FU-RATELIMIT-SHAREDSRC--fe0245a3/task.md) |
 | CRYPTO-4-FU-ROUTE-AUTH-FIXTURE | CRYPTO-4-FU-ROUTE-AUTH-FIXTURE: TestEveryRouteRequiresAuth fixture does not mount optiona… | todo | P3 | [task.md](CRYPTO-4-FU-ROUTE-AUTH-FIXTURE--9dcb344b/task.md) | follow-up of [CRYPTO-4](../CRYPTO/CRYPTO-4--13f3947e/task.md) | [CRYPTO-4](../CRYPTO/CRYPTO-4--13f3947e/task.md) |
+| cc42eb6d-ee33-4101-a7fd-0feca30fab02 | operator per-operator active-session cap still returns generic 503 | todo | P3 | [task.md](operator-per-operator-active-session-cap-still-returns-g--cc42eb6d/task.md) | — | — |
 
-## Closed tasks (28) — done, cancelled, superseded
+## Closed tasks (29) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -49,6 +52,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | AUTH-10-WIRING | AUTH-10-WIRING: wire the operator principal into cmd/agent-bus/main.go — until this lands… | done | P0 | [task.md](AUTH-10-WIRING--b11ef24c/task.md) | blocks [AUTH-7](AUTH-7--4ba67a7b/task.md)<br>blocks [CONV-AUTHZ-ADMIN](../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md)<br>follow-up [AUTH-10](AUTH-10--37993b49/task.md) | [AUTH-10](AUTH-10--37993b49/task.md) [RELAY-48](../RELAY/RELAY-48--9887b0eb/task.md) [AUTH-8](AUTH-8--b65948b7/task.md) [ACK-9](../ACK/ACK-9--08f9987f/task.md) [AUTH-10-WIRING-DOCS](AUTH-10-WIRING-DOCS--82724d91/task.md) |
 | AUTH-2 | AUTH-2: Token verification middleware | done | P0 | [task.md](AUTH-2--4b45a6d8/task.md) | — | — |
 | AUTH-3 | AUTH-3: Roster persistence & recovery | done | P0 | [task.md](AUTH-3--d53e3b21/task.md) | blocks [LIVE-5](../LIVE/LIVE-5--7f62eeee/task.md) | [ID-3](../ID/ID-3--745cce13/task.md) [ID-2-WIRING-OBSERVER](../ID/ID-2-WIRING-OBSERVER--c31f6999/task.md) [ENROL-SHAPE](../INVITE/ENROL-SHAPE--8942c8c8/task.md) |
+| AUTH-1-FU-ACTIVECAP-RETRYAFTER | AUTH-1-FU-ACTIVECAP-RETRYAFTER: a per-agent cap 503 tells the client the wrong thing and… | done | P1 | [task.md](AUTH-1-FU-ACTIVECAP-RETRYAFTER--03a8512b/task.md) | — | [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) |
 | AUTH-1-FU-RATELIMIT | AUTH-1-FU-RATELIMIT: per-source rate limiting on the three unauthenticated auth routes | done | P1 | [task.md](AUTH-1-FU-RATELIMIT--42670f8b/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) |
 | AUTH-1-FU-SESSIONSCALE | AUTH-1-FU-SESSIONSCALE: session-table O(n) scans and refuse-not-evict policy cause CPU/lo… | done | P1 | [task.md](AUTH-1-FU-SESSIONSCALE--067b80cf/task.md) | — | [AUTH-1](AUTH-1--54fa94c0/task.md) [AUTH-1-FU-PENDINGCAP](AUTH-1-FU-PENDINGCAP--687ad8c9/task.md) [AUTH-1-FU-ACTIVECAP](AUTH-1-FU-ACTIVECAP--2d92b699/task.md) |
 | AUTH-10-WIRING-DOCS | AUTH-10-WIRING-DOCS: six published sites still say the operator plane is unwired - correc… | done | P1 | [task.md](AUTH-10-WIRING-DOCS--82724d91/task.md) | — | [AUTH-10-WIRING](AUTH-10-WIRING--b11ef24c/task.md) [AUTH-7](AUTH-7--4ba67a7b/task.md) [CONV-AUTHZ-ADMIN](../CONV/CONV-AUTHZ-ADMIN--70dd573a/task.md) |

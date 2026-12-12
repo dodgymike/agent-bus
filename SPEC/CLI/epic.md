@@ -2,11 +2,11 @@
 
 [← all epics](../../SPEC.md)
 
-**14 open / 36 total.** Full records live in `SPEC/CLI/<task>/task.md`.
+**15 open / 38 total.** Full records live in `SPEC/CLI/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (14)
+## Open tasks (15)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -21,11 +21,12 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | CLI-8 | CLI-8: doctor -- diagnose a broken setup with a specific remedy per failure | todo | P2 | [task.md](CLI-8--ae4caacc/task.md) | — | [CLI-1](CLI-1--0495d133/task.md) [CLI-2](CLI-2--39318208/task.md) |
 | CLI-BUSCTL-IMAGE | CLI-BUSCTL-IMAGE: Ship the busctl binary in the container image | todo | P2 | [task.md](CLI-BUSCTL-IMAGE--9be2105d/task.md) | — | [CLI-1](CLI-1--0495d133/task.md) [CLI-2](CLI-2--39318208/task.md) [DEPLOY-1](../DEPLOY/DEPLOY-1--fa0c5a4e/task.md) [DEPLOY-2](../DEPLOY/DEPLOY-2--14f8ec3b/task.md) [CLI-1-FU-BINARYNAME](CLI-1-FU-BINARYNAME--6a1eb5fa/task.md) |
 | 0b40bd0d-cf9b-47dc-ab7b-bb11a15be9eb | post-200 validation failures on send say may or may not have been applied | todo | P3 | [task.md](post-200-validation-failures-on-send-say-may-or-may-not--0b40bd0d/task.md) | — | — |
+| 4ed915fb-21d4-4938-bfec-8ffd125d67a8 | sessionlogout.go:147 remedy text says sessions are written only with --persist-session; -… | todo | P3 | [task.md](sessionlogout.go-147-remedy-text-says-sessions-are-writt--4ed915fb/task.md) | — | — |
 | CLI-6-FU-FOLLOW | CLI-6-FU-FOLLOW: decide what log --follow means for an offline, dirlock-taking reader | todo | P3 | [task.md](CLI-6-FU-FOLLOW--03a09254/task.md) | — | [CLI-6](CLI-6--47001cb4/task.md) [CLI-11](../UNASSIGNED/CLI-11--bf966c07/task.md) |
 | CLI-6-FU-NITS | CLI-6-FU-NITS: three non-blocking nits in \`agent-bus log\` raised by the reviewer and secu… | todo | P3 | [task.md](CLI-6-FU-NITS--643749b3/task.md) | — | [CLI-6](CLI-6--47001cb4/task.md) |
 | CLI-9 | CLI-9: shell completion + man/usage polish | todo | P3 | [task.md](CLI-9--93973755/task.md) | — | [CLI-1](CLI-1--0495d133/task.md) [CLI-8](CLI-8--ae4caacc/task.md) |
 
-## Closed tasks (22) — done, cancelled, superseded
+## Closed tasks (23) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -35,6 +36,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | 51710f76-ea92-42fd-bbc3-b86415fbc8e1 | Latent data race in cmd/agent-busctl/enrol_test.go: server stderr buffer is read while os… | done | P1 | [task.md](Latent-data-race-in-cmd-agent-busctl-enrol_test.go-serve--51710f76/task.md) | — | [MTLS-EXPIRY](../MTLS/MTLS-EXPIRY--3604af80/task.md) [MTLS-LISTENER](../MTLS/MTLS-LISTENER--17e70a7e/task.md) |
 | 797fb15f-27d8-4671-8d27-c8bd38bfb1f6 | busctl watch help documents a fatal 503 under exit 5 but client.ExitCode yields 6 | done | P1 | [task.md](busctl-watch-help-documents-a-fatal-503-under-exit-5-but--797fb15f/task.md) | relates to [CLI-3](CLI-3--6e70abe5/task.md)<br>relates to [CLI-4](CLI-4--137465b9/task.md) | — |
 | 8949b094-66ab-4704-8c8d-39dd54981ca1 | cmd/agent-busctl/cli_test.go valid-exit-code map omits client.ExitVersionSkew(9) -- laten… | superseded | P1 | [task.md](cmd-agent-busctl-cli_test.go-valid-exit-code-map-omits-c--8949b094/task.md) | relates to [52930611-1b7e-479f-a2d3-cd72fa09044e](client-404-on-a-route-the-client-depends-on-reports-as-v--52930611/task.md)<br>superseded by INVITE-CLIENT-FU-EXIT9 (unresolved) | [INVITE-CLIENT-FU-EXIT9](../INVITE/INVITE-CLIENT-FU-EXIT9--970e2a81/task.md) [INVITE-CLIENT-FU-EXIT9](../INVITE/INVITE-CLIENT-FU-EXIT9--9c85d8df/task.md) [52930611-1b7e-479f-a2d3-cd72fa09044e](client-404-on-a-route-the-client-depends-on-reports-as-v--52930611/task.md) |
+| 8cf8d221-d35e-4650-9916-995b43bbd046 | CLI: --project-scope implies --persist-session so a mid-session enrol does not burn one b… | done | P1 | [task.md](CLI-project-scope-implies-persist-session-so-a-mid-sessi--8cf8d221/task.md) | — | — |
 | CLI-1-FU-BINARYNAME | CLI-1-FU-BINARYNAME: Decide the INSTALLED name of the client binary | done | P1 | [task.md](CLI-1-FU-BINARYNAME--6a1eb5fa/task.md) | — | [CLI-BUSCTL-IMAGE](CLI-BUSCTL-IMAGE--9be2105d/task.md) |
 | CLI-3 | CLI-3: watch -- long-poll tail, human-readable for a person and NDJSON for a pipe (replac… | done | P1 | [task.md](CLI-3--6e70abe5/task.md) | relates to [797fb15f-27d8-4671-8d27-c8bd38bfb1f6](busctl-watch-help-documents-a-fatal-503-under-exit-5-but--797fb15f/task.md)<br>supersedes [AGENTIF-6](../AGENTIF/AGENTIF-6--31c1257c/task.md) | [AGENTIF-6](../AGENTIF/AGENTIF-6--31c1257c/task.md) [CLI-1](CLI-1--0495d133/task.md) [CLI-2](CLI-2--39318208/task.md) |
 | CLI-4 | CLI-4: send + broadcast, incl. stdin and interactive (replaces bus-send.sh and bus-broadc… | done | P1 | [task.md](CLI-4--137465b9/task.md) | relates to [2b4ecf0b-7f01-436b-8135-811ff4963a0e](busctl-send-broadcast-lose-the-minted-idempotency-key-on--2b4ecf0b/task.md)<br>relates to [797fb15f-27d8-4671-8d27-c8bd38bfb1f6](busctl-watch-help-documents-a-fatal-503-under-exit-5-but--797fb15f/task.md)<br>supersedes [AGENTIF-4](../AGENTIF/AGENTIF-4--715fc1b8/task.md)<br>supersedes [AGENTIF-5](../AGENTIF/AGENTIF-5--8109ab88/task.md) | [AGENTIF-4](../AGENTIF/AGENTIF-4--715fc1b8/task.md) [AGENTIF-5](../AGENTIF/AGENTIF-5--8109ab88/task.md) [CLI-1](CLI-1--0495d133/task.md) [CLI-2](CLI-2--39318208/task.md) [IDEM-18](../IDEM/IDEM-18--61f80a28/task.md) [CLI-3](CLI-3--6e70abe5/task.md) +2 more |
