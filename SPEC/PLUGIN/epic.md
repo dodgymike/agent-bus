@@ -2,15 +2,16 @@
 
 [← all epics](../../SPEC.md)
 
-**13 open / 132 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
+**14 open / 134 total.** Full records live in `SPEC/PLUGIN/<task>/task.md`.
 
 _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (derived)_ are guesses parsed out of description free text — useful, but not a dependency list.
 
-## Open tasks (13)
+## Open tasks (14)
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
 | PLUGIN-20 | PLUGIN-20: Plan W3-B: Wave 3: real Claude Code session test | in_progress | P1 | [task.md](PLUGIN-20--46fc371b/task.md) | blocked by [PLUGIN-16](PLUGIN-16--f8d25cb7/task.md)<br>blocked by [PLUGIN-19](PLUGIN-19--67495f60/task.md) | — |
+| 9293301e-43a6-4667-97c1-10037596cf39 | Decide whether the wake budget should be tunable (flag or env) or stay a compiled constant | todo | P3 | [task.md](Decide-whether-the-wake-budget-should-be-tunable-flag-or--9293301e/task.md) | — | — |
 | PLUGIN-101 | PLUGIN-101: PLUGIN-89 notes and proof_cmd were overwritten by another agent; proof v2 was… | todo | P3 | [task.md](PLUGIN-101--374cf246/task.md) | — | [PLUGIN-89](PLUGIN-89--67d4aa1c/task.md) [3620e131-fb19-4482-af70-b3875d1cf572](../SIGN/Embedder-trust-APIs-skip-the-own-bus-case-check-that-run--3620e131/task.md) |
 | PLUGIN-106 | PLUGIN-106: Spec Server rewrites a note's author field to a user UUID and labelled docume… | todo | P3 | [task.md](PLUGIN-106--1b99f8da/task.md) | — | — |
 | PLUGIN-115 | PLUGIN-115: TestDirKeyRingTrustConcurrentReportsWhatIsPinned times out on the trust store… | todo | P3 | [task.md](PLUGIN-115--80592947/task.md) | relates to [PLUGIN-117](PLUGIN-117--5f404b62/task.md) | [PLUGIN-113](PLUGIN-113--78c14838/task.md) |
@@ -24,7 +25,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | b97e25e9-7c7c-41ee-924f-8a5f7a2d8942 | spec-cloud.sh: residual LOWs from PLUGIN-133 gates | todo | P3 | [task.md](spec-cloud.sh-residual-LOWs-from-PLUGIN-133-gates--b97e25e9/task.md) | follow-up [PLUGIN-133](PLUGIN-133--cd61bfa3/task.md) | [PLUGIN-133](PLUGIN-133--cd61bfa3/task.md) |
 | d10887de-c0f4-4022-8c97-802c09eb899b | Trust store follow-ups from PLUGIN-114 (L1, L2, L4) | todo | P3 | [task.md](Trust-store-follow-ups-from-PLUGIN-114-L1-L2-L4--d10887de/task.md) | follow-up [PLUGIN-114](PLUGIN-114--3c056347/task.md) | [PLUGIN-114](PLUGIN-114--3c056347/task.md) |
 
-## Closed tasks (119) — done, cancelled, superseded
+## Closed tasks (120) — done, cancelled, superseded
 
 | Key | Title | Status | Prio | Task | Relations (real) | Referenced (derived) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -58,6 +59,7 @@ _Relations (real)_ are authoritative edges from the Spec Server. _Referenced (de
 | PLUGIN-9 | PLUGIN-9: Plan W0-A: Wave 0 spike: measure idle-wake mechanisms in a real session | done | P1 | [task.md](PLUGIN-9--46837360/task.md) | blocks [PLUGIN-23](PLUGIN-23--144d50a0/task.md)<br>blocks [PLUGIN-24](PLUGIN-24--af729461/task.md)<br>blocks [PLUGIN-25](PLUGIN-25--0a0b057b/task.md)<br>blocks [PLUGIN-26](PLUGIN-26--f67ad54a/task.md)<br>blocks [PLUGIN-27](PLUGIN-27--c25c181c/task.md) | — |
 | PLUGIN-90 | PLUGIN-90: Network-failure remedy does not name the identity/store that supplied the bus… | done | P1 | [task.md](PLUGIN-90--779015b3/task.md) | — | — |
 | ea6f3a3a-5306-46b5-94c4-efe5b195ec7c | PLUGIN-76 \[MEDIUM\]: DirKeyRing.Trust overwrites any pinned key and races on a fixed temp… | done | P1 | [task.md](PLUGIN-76-MEDIUM-DirKeyRing.Trust-overwrites-any-pinned--ea6f3a3a/task.md) | blocks [PLUGIN-62](PLUGIN-62--feb6590b/task.md)<br>follow-up of [PLUGIN-22](PLUGIN-22--ac98c69b/task.md) | [PLUGIN-22](PLUGIN-22--ac98c69b/task.md) [PLUGIN-62](PLUGIN-62--feb6590b/task.md) [PLUGIN-56-FU-MESSAGINGKEY-REGULAR](PLUGIN-56-FU-MESSAGINGKEY-REGULAR--72c94f05/task.md) |
+| 5876d3da-e290-44d1-823c-1df230a7a59d | PLUGIN: raise the default per-session wake budget from 6 to 60 per hour | done | P2 | [task.md](PLUGIN-raise-the-default-per-session-wake-budget-from-6--5876d3da/task.md) | — | — |
 | PLUGIN-100 | PLUGIN-100: Refused enrolment (exit 7, certificate already bound) leaves key material in… | done | P2 | [task.md](PLUGIN-100--34542966/task.md) | — | — |
 | PLUGIN-104 | PLUGIN-104: watch --signal wakes a session for a sender that is neither pinned nor on the… | done | P2 | [task.md](PLUGIN-104--9d6a5232/task.md) | — | — |
 | PLUGIN-12 | PLUGIN-12: Plan W1-D: Wave 1: session claim in the identity store | done | P2 | [task.md](PLUGIN-12--ff4b2692/task.md) | blocks [PLUGIN-21](PLUGIN-21--4a778d99/task.md)<br>relates to [PLUGIN-12-FU-CLAIM-MAX-AGE](PLUGIN-12-FU-CLAIM-MAX-AGE--0dd3079e/task.md) | — |
