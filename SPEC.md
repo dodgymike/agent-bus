@@ -9,7 +9,7 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**1187 tasks in 33 epics — 536 open, 651 closed.**
+**1191 tasks in 33 epics — 539 open, 652 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
@@ -36,7 +36,7 @@
 | MSG | 0 | 6 | Agent list, broadcast, DM, message history, cursor semantics. | [SPEC/MSG/epic.md](SPEC/MSG/epic.md) |
 | MTLS | 19 | 38 | Self-signed certificates, mutual TLS, no certificate authority anywhere; TLS is the required transport and th… | [SPEC/MTLS/epic.md](SPEC/MTLS/epic.md) |
 | ORCH | 6 | 6 | A container usable as a SIDECAR in docker-compose / Kubernetes, or STANDALONE. Operator request, verbatim, | [SPEC/ORCH/epic.md](SPEC/ORCH/epic.md) |
-| PLUGIN | 14 | 134 | Goal: a Claude Code plugin that lets a Claude session join a bus and send, receive and act on messages, as a… | [SPEC/PLUGIN/epic.md](SPEC/PLUGIN/epic.md) |
+| PLUGIN | 17 | 138 | Goal: a Claude Code plugin that lets a Claude session join a bus and send, receive and act on messages, as a… | [SPEC/PLUGIN/epic.md](SPEC/PLUGIN/epic.md) |
 | POLL | 0 | 5 | Park a waiter, wake on new message, timeout, cursor advance, no goroutine leak on client disconnect, thunderi… | [SPEC/POLL/epic.md](SPEC/POLL/epic.md) |
 | PROCESS | 53 | 75 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 1). Work about HOW THIS PROJECT IS BUILT… | [SPEC/PROCESS/epic.md](SPEC/PROCESS/epic.md) |
 | RATCHET | 2 | 8 | Research and de-risk the Signal-style double-ratchet requirement, with one governing constraint: WE DO NOT WR… | [SPEC/RATCHET/epic.md](SPEC/RATCHET/epic.md) |
