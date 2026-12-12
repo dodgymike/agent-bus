@@ -14472,3 +14472,32 @@ Known limits (follow-ups): a file whose sha256 matches is still run as code (`re
 block the later `R`); loading `P`/`N`/`C` as NUL-separated data with `mapfile` would remove that. A
 same-user change between the sha256 check and the `source` is accepted. Invariants read: none of 1-11
 touched (process rules).
+
+## 2026-12-12: `--project-scope` implies session persistence (task 8cf8d221)
+
+Context: incident 2026-12-12 on bus bus-obk3nxu6lutrv3i6. A session enrolled `spec-keeper-1` mid-session (10:59:44,
+`enrol --project-scope`). The plugin's SessionStart `env.sh` had run with no identity in the project store, so it exported
+neither `AGENT_BUS_IDENTITY` nor `AGENT_BUS_PERSIST_SESSION`. Each later call used `--project-scope '<dir>'`, as the
+plugin skills prescribe, and ran its own handshake. A 27-call `inbox --wake-read --message` loop at 11:05:09 reached the
+per-agent cap of 32 active sessions; authenticated calls returned 503.
+
+Ruled out: (a) a subcommand ignoring the persisted session. With `AGENT_BUS_PERSIST_SESSION=1`, 20 calls of
+`inbox --wake-read --message` opened 1 session (20 without it); `inbox --wake-read`, `inbox --message`, `whoami` and
+`agents` also reuse. (c) The saved session not being reused: same measurement.
+
+Decision: `--project-scope` sets `PersistSession` (`cmd/agent-busctl/root.go`, `cliEnv.client()`). This narrows the AUTH-9
+opt-in default (DECISIONS.md 2026-08-16) for `--project-scope` only. `--identity`, `AGENT_BUS_IDENTITY` and the default
+store stay opt-in. `AGENT_BUS_PERSIST_SESSION=0` does not disable it under `--project-scope`.
+
+Trade-off: a bearer token (0600, bound to agent id and resolved bus URL, refused past the refresh point, at most 1 hour)
+is written to the project store. The plugin hooks already write one to the same store every turn, so this adds no new
+class of token at rest.
+
+Rejected: `env.sh` exporting `AGENT_BUS_PERSIST_SESSION=1` even without an identity. It does not help when
+`CLAUDE_ENV_FILE` is absent, and it applies persistence to every store the session uses.
+
+Invariant 3 read: sessions stay at most 1 hour, opaque server-side handles, mTLS cross-check; no server change, no
+on-disk format or wire change. Operator: rebuild `agent-busctl` / reinstall the plugin binary; no bus restart.
+Proof: overlay RED `verdict=FAIL ... failed=3` (8 calls opened 8 sessions); GREEN `verdict=PASS class=test exit=0
+tests_run=7 top_level=2 skipped=0 failed=0 empty_pkgs=0` for `go test -race -count=1 -run
+"^(TestProjectScopeImpliesPersistSession|TestProjectScopeCLICallsShareOneSession)$" ./cmd/agent-busctl`.

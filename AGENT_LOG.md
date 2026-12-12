@@ -12323,3 +12323,13 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   - Security L3: `SUM` must be the 64 hex characters only; anything else fails closed.
   - Reviewer: `B` now exists in three places (integrator step 1, step 3, `reviewer.md`) with no equality
     guard. The plain fallback does not say what to report when the commit fails and HEAD moved.
+
+## 2026-12-12 — 8cf8d221: `--project-scope` implies `--persist-session`
+- Implementation and tests (`cmd/agent-busctl/root.go`, `cmd/agent-busctl/projectscope_session_test.go`) were written by
+  feature-runner (the session-reuse runner) directly. No tier skipped.
+- Gates: reviewer, security dispatched — see task notes.
+- Docs: `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `DECISIONS.md`, this entry. `SESSION_REPORT.md` is not in the repo and
+  was not created.
+- Proof: overlay RED `verdict=FAIL ... failed=3`; PASS `verdict=PASS class=test exit=0 tests_run=7 top_level=2 skipped=0
+  failed=0 empty_pkgs=0`.
+- Invariants read: 3 (sessions). None weakened; AUTH-9 opt-in default narrowed for `--project-scope` (DECISIONS.md).

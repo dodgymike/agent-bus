@@ -4681,3 +4681,12 @@ in the PLUGIN-126 section above. Exit code, `kind`, `op` and the wrapped cause a
 
 The comment above `causeText` in `client/pathfree.go` now matches the PLUGIN-126 behaviour. This closes the
 follow-up noted in the PLUGIN-126 section above. Comment only; nothing an agent sees changes.
+
+## 2026-12-12: `--project-scope` now persists the session (task 8cf8d221)
+
+If you pass `--project-scope <dir>` you no longer need `--persist-session` or `AGENT_BUS_PERSIST_SESSION=1` to avoid
+the 32-sessions-per-agent cap described in "If you shell out repeatedly" above: `--project-scope` turns it on. Calls
+that share one `--project-scope` store reuse one session. A bearer token is written to that store (`0600`, at most one
+hour), as hook mode already did. `AGENT_BUS_PERSIST_SESSION=0` does not turn it off under `--project-scope`. Without
+`--project-scope` (for example `--identity` or the default store) the opt-in default is unchanged. Rebuild or
+reinstall `agent-busctl` to get this; the bus needs no change.

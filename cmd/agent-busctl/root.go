@@ -144,7 +144,15 @@ func (e *cliEnv) client() (*client.Client, error) {
 	}
 	cfg.IdentityDir = identityDir
 	cfg.AgentID = e.g.as
-	cfg.PersistSession = e.g.persistSession
+	// --project-scope turns persistence on. It is the plugin's store, and the
+	// plugin's hooks already persist the session in it (inbox.go, hook mode),
+	// so this adds no token at rest that is not already there. Without it,
+	// persistence depended on env.sh exporting AGENT_BUS_PERSIST_SESSION at
+	// SessionStart, which it does only when an identity is already enrolled:
+	// a session that enrolled after it started (the join flow) ran every
+	// `--project-scope` call the skills prescribe with a fresh handshake, and
+	// a 27-call loop reached the per-agent cap of 32 (incident 2026-12-12).
+	cfg.PersistSession = e.g.persistSession || e.g.projectScope.set
 	switch {
 	case e.g.timeout > 0:
 		cfg.Timeout = e.g.timeout
@@ -517,7 +525,9 @@ FLAGS (accepted before or after the command)
                     <config dir>/agent-bus/projects/<sha256 of
                     the resolved path>. Refused (exit 2) with
                     --identity, or with an ` + client.EnvIdentityDir + `
-                    naming a different directory
+                    naming a different directory. Turns on
+                    --persist-session, as the plugin hooks do
+                    for the same store
   --as <agent-id>   act as a stored identity for this command
                     only, without changing the selection      (env ` + client.EnvAgentID + `)
   --json            machine-readable JSON on stdout

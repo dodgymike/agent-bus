@@ -5329,3 +5329,18 @@ The comment above `causeText` in `client/pathfree.go` now describes the PLUGIN-1
 messages name no path, `causeText` still drops an `*Error` Message when the cause is a filesystem error, and the lock
 timeout names the lock by file name only. This closes the follow-up in the PLUGIN-126 section above ("the comment
 above `causeText` ... still describes the old behaviour"). Comment only; no behaviour change.
+
+## 2026-12-12: `--project-scope` implies `--persist-session` (task 8cf8d221)
+
+`cliEnv.client()` in `cmd/agent-busctl/root.go` now sets `cfg.PersistSession = e.g.persistSession || e.g.projectScope.set`.
+With `--project-scope <dir>` the session token is cached in the project store
+(`session-<fully-qualified-agent-id>.json`, `0600`, see "Persisted sessions" above) and reused by the next process.
+This is the same store `inbox --hook-context` already persists to. Unchanged: `--identity`, `AGENT_BUS_IDENTITY` and the
+default store keep the opt-in default (`--persist-session` / `AGENT_BUS_PERSIST_SESSION`). Under `--project-scope`,
+`AGENT_BUS_PERSIST_SESSION=0` does not turn persistence off. The `--project-scope` help text says so.
+
+Reason: on 2026-12-12 a session enrolled mid-session; the plugin's SessionStart `env.sh` had run with no identity and
+exported neither `AGENT_BUS_IDENTITY` nor `AGENT_BUS_PERSIST_SESSION`. Every later `--project-scope` call handshook
+afresh, and a 27-call `inbox --wake-read --message` loop reached the 32-session per-agent cap (503). Measured with
+persistence on: 20 calls of `inbox --wake-read --message` opened 1 session; `inbox --wake-read`, `inbox --message`,
+`whoami` and `agents` also reuse it. Test: `cmd/agent-busctl/projectscope_session_test.go`.
