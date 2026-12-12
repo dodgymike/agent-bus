@@ -2775,7 +2775,7 @@ did not wake.
   `agent-bus: <N> new message(s) from <id>, <id>. Run agent-busctl inbox --wake-read to read them.`
   `<N>` counts only allowlisted messages. At most 8 ids are named, then `and K more`. Ids pass through
   `TerminalSafe`. The line has no body, conversation id, message id or non-allowlisted sender.
-- **Wake budget.** Default `client.DefaultWakeBudgetPerHour` (6) wakes per fixed one-hour window. When
+- **Wake budget.** Default `client.DefaultWakeBudgetPerHour` (60) wakes per fixed one-hour window. When
   it is spent, one line is printed:
   `agent-bus: wake budget spent (U of L this hour); new messages will not wake this session until <RFC3339 UTC>. Run agent-busctl inbox --wake-read to read them.`
   After that the watch is silent until the window resets. A restarted process can print that line once
@@ -3151,7 +3151,7 @@ This is the form the Claude Code plugin's hooks call. You do not normally run it
   is `true`, missing or not a boolean, or stdin cannot be parsed, it prints nothing. Otherwise it
   loads the wake allowlist (`agent-busctl wake-senders`); an empty list prints nothing and makes no
   bus call. It then peeks at the inbox from the stored cursor. If a sender whose allowlist entry
-  is bound to its pinned key (`PLUGIN-70`) has messages waiting that verify under it, it spends one wake from the same budget `watch --signal` uses (6 per hour by
+  is bound to its pinned key (`PLUGIN-70`) has messages waiting that verify under it, it spends one wake from the same budget `watch --signal` uses (60 per hour by
   default, per store) and prints the line `watch --signal` prints: `agent-bus: N new message(s)
   from <ids>. Run agent-busctl inbox --wake-read to read them.` That is a count and at most 8 sender
   ids, never a body, and never `decision`, `reason` or `continue`. It writes neither the cursor nor

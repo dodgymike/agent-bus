@@ -22,7 +22,7 @@ import (
 const (
 	// DefaultWakeBudgetPerHour is the default number of wakes one session may
 	// receive per WakeBudgetWindow.
-	DefaultWakeBudgetPerHour = 6
+	DefaultWakeBudgetPerHour = 60
 	// DefaultReplyBudgetPerSender is the default number of replies a session may
 	// send to one sender per WakeBudgetWindow.
 	DefaultReplyBudgetPerSender = 3

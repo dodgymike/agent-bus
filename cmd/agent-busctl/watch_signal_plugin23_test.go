@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,9 @@ func signalBus(t *testing.T, batches ...[]client.Message) *stubBus {
 	})
 }
 
-func itoa(i int) string { return string(rune('0' + i)) }
+// itoa is decimal: a batch index can exceed 9 once the wake budget is 60
+// (2026-12-12), and the old rune('0'+i) form produced punctuation cursors.
+func itoa(i int) string { return strconv.Itoa(i) }
 
 func sigMessage(seq uint64, from string) client.Message {
 	m := stubMessage(seq, from, "bus-x.agent-1", sigSecret)

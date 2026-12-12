@@ -14528,3 +14528,28 @@ Decisions:
 
 Invariants: 3 (the refusal follows signature verification; allow-list unchanged), 10 (connection kept, no
 disconnect, nothing mutated). None narrowed.
+
+## 2026-12-12 — Default wake budget raised from 6 to 60 per hour (task 5876d3da)
+
+- **User decision (2026-12-12):** "increase the agent bus plugin wakeup allowance to 60 per hour."
+  `client.DefaultWakeBudgetPerHour` is now 60. The window (`WakeBudgetWindow`, one hour, fixed not
+  sliding) is unchanged.
+- **Prior reasoning for 6.** The 2026-11-15 PLUGIN-24 entry records only "Defaults are constants
+  (6 wakes/hour, 3 replies/sender/hour)". No entry, task description or plan document in the repo gives a
+  reason for 6 specifically; PLUGIN-24's description says only "wake budget per session per hour ... No
+  server limit exists (plan finding 10)". The 2026-11-16 PLUGIN-26 entry lists the budget (then 6 per hour
+  per store) as the second of three loop bounds on Stop-hook continuations.
+- **What this trades.** An unattended session can now be woken by allowlisted, pinned peers up to 60 times
+  an hour, about once a minute. Each wake starts a model turn, so the worst-case token and cost exposure
+  of an idle session is 10 times what it was. The Stop hook and the monitor wake still share one budget
+  per store (`watch-signal` key), so the combined ceiling is 60, not 120.
+- **Unchanged.** The budget is still enforced client-side in `wake-budget.json`; the 61st wake in a
+  window is denied (`TestWakeBudgetDefaultIsSixtyPerHour`). A corrupt or full state file still fails
+  closed. Wakes still require the wake allowlist and a pinned sender. The per-sender reply budget,
+  `DefaultReplyBudgetPerSender`, is a separate constant and stays 3. The other Stop-hook loop bounds
+  (`stop_hook_active`, Claude Code's per-turn continuation cap) are unchanged.
+- The earlier entries that say 6 are historical and are left as written; this entry supersedes their
+  number.
+
+Invariants: 10 (the budget is a client-side bound on wakes; nothing about idempotency or disconnects
+changes), 7 (help text prints the constant). None narrowed.

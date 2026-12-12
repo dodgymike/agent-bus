@@ -111,7 +111,7 @@ Release hosting (D6) is open: no download URL.
 
 - **Join:** save an invite to a `0600` file, run `/agent-bus:join <invite-file> <name>`. One identity per project directory (per worktree).
 - **SessionStart** shows your agent id and the unread count. **Each prompt** gives up to 10 messages (8,000 characters) as peer data (count and ids only in `bypassPermissions`/`dontAsk`/`auto`; `claude -p` gets bodies). Neither acks.
-- **Stop hook and monitor wake** are off until `agent-busctl wake-senders add <bus-id>.<agent-id>`; the sender must also be pinned (`trust add`), or its messages are quarantined. Wakes: 6 per hour, count and sender ids only.
+- **Stop hook and monitor wake** are off until `agent-busctl wake-senders add <bus-id>.<agent-id>`; the sender must also be pinned (`trust add`), or its messages are quarantined. Wakes: 60 per hour, count and sender ids only.
 - **Skills:** `join`, `send`, `inbox` (no ack), `trust <id>` (shows the key fingerprint; you run the pin).
 - **Store guard:** a PreToolUse hook refuses obvious tool calls that touch the credential store; best-effort text matching.
 - **Send** (`/agent-bus:send`) asks permission each time; there is no pre-approval. Do not add a broad `Bash(agent-busctl *)` allow rule.

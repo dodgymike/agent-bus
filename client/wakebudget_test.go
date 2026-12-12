@@ -32,6 +32,28 @@ func TestWakeBudgetStopsAtLimitAndResets(t *testing.T) {
 	}
 }
 
+// TestWakeBudgetDefaultIsSixtyPerHour pins the user's 2026-12-12 decision:
+// 60 wakes per one-hour window by default, and the 61st is still denied.
+// The per-sender reply budget is a separate constant and stays at 3.
+func TestWakeBudgetDefaultIsSixtyPerHour(t *testing.T) {
+	if DefaultWakeBudgetPerHour != 60 || WakeBudgetWindow != time.Hour {
+		t.Fatalf("default wake budget = %d per %v, want 60 per 1h", DefaultWakeBudgetPerHour, WakeBudgetWindow)
+	}
+	if DefaultReplyBudgetPerSender != 3 {
+		t.Fatalf("reply budget per sender = %d, want 3 (unchanged)", DefaultReplyBudgetPerSender)
+	}
+	s := claimStore(t)
+	for i := 0; i < 60; i++ {
+		if r, err := s.ConsumeWake("s", WakeLimits{}, wbT0.Add(time.Duration(i)*time.Second)); err != nil || !r.Allowed {
+			t.Fatalf("default wake %d denied: %+v, %v", i+1, r, err)
+		}
+	}
+	r, err := s.ConsumeWake("s", WakeLimits{}, wbT0.Add(59*time.Minute))
+	if err != nil || r.Allowed || r.Code != BudgetWakeExhausted || r.Limit != 60 || r.Used != 60 {
+		t.Fatalf("wake 61 in the window: %+v, %v; want denied, %s, 60 of 60", r, err, BudgetWakeExhausted)
+	}
+}
+
 func TestWakeBudgetDefaultsAndNegative(t *testing.T) {
 	s := claimStore(t)
 	for i := 0; i < DefaultWakeBudgetPerHour; i++ {

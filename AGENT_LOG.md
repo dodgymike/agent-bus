@@ -12351,3 +12351,20 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   reserved in `agentbusctl-exit-code` and is left unused (a gap). Security PASS on the first version, then
   re-run on the final blobs; final verdicts are in the task notes.
 - No tier skipped.
+
+## 2026-12-12 — Default wake budget 6 -> 60 per hour (task 5876d3da, feature-runner)
+
+- User request 2026-12-12: "increase the agent bus plugin wakeup allowance to 60 per hour."
+- Code: `client/wakebudget.go` `DefaultWakeBudgetPerHour = 60` (was 6). `DefaultReplyBudgetPerSender` is a
+  separate constant and stays 3. Help text in `cmd/agent-busctl/watch.go` prints the constant.
+- Tests: `client/wakebudget_test.go` adds `TestWakeBudgetDefaultIsSixtyPerHour` (60 allowed, 61st denied
+  with Limit 60, reply budget still 3). `cmd/agent-busctl/watch_signal_plugin23_test.go`: test helper
+  `itoa` was `string(rune('0'+i))`, which gave punctuation cursors past 9 batches and failed
+  `TestWatchSignalBudgetWakesThenStops` (4 lines, want 61) once the budget was 60; now `strconv.Itoa`.
+  The other budget-filling tests use the constant symbolically and pass unchanged.
+- Contract numbers edited in place (factual number in a contract/protocol line):
+  `AGENT_PROTOCOL.md` lines 2778 and 3154, `CONTRACTS-CLI.md` line 4440 (`Stop` row), `README.md` line 114,
+  each 6 -> 60. Earlier dated DECISIONS.md/AGENT_LOG.md entries that say 6 are historical and unchanged.
+  No plugin skill or hook, INVARIANTS.md or CONTRACTS-AGENT.md line stated the number.
+- The implementer and test-engineer steps were done by feature-runner inline (one-constant change);
+  spec-keeper, documentation, reviewer and security ran as separate agents. No tier skipped.
