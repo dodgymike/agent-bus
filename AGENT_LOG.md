@@ -12368,3 +12368,40 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   No plugin skill or hook, INVARIANTS.md or CONTRACTS-AGENT.md line stated the number.
 - The implementer and test-engineer steps were done by feature-runner inline (one-constant change);
   spec-keeper, documentation, reviewer and security ran as separate agents. No tier skipped.
+
+## 2026-12-12 — PLUGIN-134: publish the plugin marketplace into a separate public repo (closes D6)
+
+- Files: `scripts/publish-plugin-marketplace.sh` (new), `scripts/publish-plugin-marketplace_test.sh`
+  (new), `DECISIONS.md`, `CONTRACTS-AGENT.md`, `README.md` (one line), `AGENT_LOG.md`.
+- `scripts/build-plugin-release.sh` and the source `plugin.json` are NOT changed. The published
+  `plugin.json` is stamped `<version>+<12-char commit>` at publish time only.
+- Chain: spec-keeper created the task, feature-runner implemented, documentation wrote the docs.
+  Reviewer and security are required; both gates were pending when this entry was written, and no
+  verdict is claimed here.
+- Proof: `memcap -m 6G -t 20m -- bash scripts/publish-plugin-marketplace_test.sh`. It is RED in a
+  HEAD overlay (the script does not exist there).
+- Implementer and test-engineer steps were done by feature-runner inline (two new shell scripts);
+  spec-keeper, documentation, reviewer and security ran as separate agents. No tier skipped.
+- Round 1 gates: reviewer CHANGES-REQUESTED (the "tag already exists" refusal was untested; a
+  mutant deleting it still passed `--check`), security CHANGES-REQUESTED (a symlink committed in the
+  marketplace clone at `plugins`, `.claude-plugin` or `SHA256SUMS` let `rm -rf`/`>` act outside the
+  clone; LOW: build could differ from the tagged commit via ignored `.go` or skip-worktree files;
+  "no network" overstated for `go build`; `CDPATH` not unset). Fixed: symlink refusals plus
+  temp-file-then-`mv` writes, ignored-`.go`/skip-worktree/assume-unchanged refusals, a post-build
+  HEAD and clean-tree re-check, `unset CDPATH`, the network wording, and tests for each (22 cases).
+  Both gates re-run on the new content.
+- Round 2 gates: security PASS (two LOW notes: `go.work`/`GOFLAGS` from the environment, and
+  ignored `.s`/`.syso` files). Reviewer CHANGES-REQUESTED: the round-2 ignored-`.go` refusal
+  refused in the main checkout, because `git ls-files --others --ignored` lists every nested
+  `.claude/worktrees/*` directory. Fixed by building from a `git clone --shared` of the HEAD commit
+  with `GOWORK=off GOFLAGS=-mod=readonly` and removing the ignored/skip-worktree refusals and the
+  post-build re-check; this also covers both security LOW notes. `--check` now plants a nested
+  ignored worktree directory and two skip-worktree edits (one makes `cmd/agent-busctl/main.go`
+  fail to compile) and asserts the publish succeeds with committed content. A mutant that builds
+  from the working tree fails `--check` with a compile error. Both gates re-run on the new content.
+- Round 3 gates (read back from the task notes): reviewer PASS (2026-12-12T21:39:13Z), security
+  PASS (2026-12-12T21:38:55Z), both on script blob 74dbf3fb and test blob 1398977f. Proof via the
+  HEAD overlay's `scripts/proof-check.sh`: RED `verdict=FAIL class=wrapper exit=1` (script
+  missing), PASS `verdict=PASS class=wrapper exit=0`. Follow-ups: `git --no-optional-locks status`
+  (avoids an `index.lock` in a shared checkout); optional `-c core.hooksPath=/dev/null` on the
+  clone checkout; the marketplace repo grows by about 38 MB of binaries per release.

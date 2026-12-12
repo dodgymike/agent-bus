@@ -14553,3 +14553,42 @@ disconnect, nothing mutated). None narrowed.
 
 Invariants: 10 (the budget is a client-side bound on wakes; nothing about idempotency or disconnects
 changes), 7 (help text prints the constant). None narrowed.
+
+## 2026-12-12 — PLUGIN-134: plugin marketplace hosted in a separate public repo (closes D6)
+
+**Decision (from the user, 2026-12-12).** The plugin marketplace is hosted on GitHub in a SEPARATE
+public repo. Working name: `dodgymike/agent-bus-plugins`. The script takes the local clone as
+`--repo`; the name is not in the script logic. The four binaries
+`libexec/agent-busctl-{linux,darwin}-{amd64,arm64}` are committed in THAT repo only. In agent-bus
+they stay gitignored and untracked: the 2026-11-15 PLUGIN-17 decision and the `tests/plugin`
+allow-list are unchanged. This closes D6 in the 2026-11-16 PLUGIN-21 table. That table is not edited
+(append-only).
+
+**Version.** The published `plugin.json` carries `"<source version>+<12-char agent-bus commit>"`
+(example: `0.1.0+da1172710326`). The source `plugin.json` is not edited. The published
+`marketplace.json` sets no version.
+
+**Reason.** `code.claude.com/docs/en/plugins/loading.md`, "How Claude Code computes the version":
+"The `version` field in the plugin's manifest comes first", and "a manifest that pins
+"version": "1.0.0" keeps every user on the cached copy until its author changes the string, however
+many commits they push". This is why `claude plugin update agent-bus@agent-bus` printed "already at
+the latest version (0.1.0)" on 2026-12-12 after a rebuild. `host-marketplace.md`, "Release a new
+version": "Don't set `version` in both `plugin.json` and the marketplace entry. If you do, Claude
+Code uses the `plugin.json` value without warning". The manifest reference says the version is "A
+version string, not checked against semver", so the `+<commit>` suffix is accepted.
+
+**Alternative considered: omit the version.** The docs say a relative-path plugin in a git-hosted
+marketplace uses the commit SHA of the installed directory. Rejected: the explicit stamp ties the
+installed version to the agent-bus commit and to the release tag.
+
+**Out of scope.** Upload to a claude.ai workspace is not supported. claude.ai and Cowork do not
+install a plugin that has a top-level `bin/` (manifest reference, "Standard layout").
+
+**Consequences.**
+- Each release commits about 38 MB of binaries to the marketplace repo, so that repo grows with
+  every release.
+- Git LFS is not an option: the marketplace clone does not download LFS content (`host-marketplace.md`).
+- The source `.claude-plugin/marketplace.json` in agent-bus still has `"version": "0.1.0"`. That
+  serves local-path dev installs, which load in place and do not use the version.
+
+Invariants: none touched (no server, wire, auth or crypto change).

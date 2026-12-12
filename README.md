@@ -107,7 +107,7 @@ claude plugin update agent-bus@agent-bus # auto-update is off for third-party ma
 
 The shim exits 127 without a binary in `plugins/agent-bus/libexec/`, which the script never writes. For a checkout: `go build -o plugins/agent-bus/libexec/agent-busctl-<os>-<arch> ./cmd/agent-busctl`. Whether an install copies the untracked `libexec/` is unverified.
 
-Release hosting (D6) is open: no download URL.
+Marketplace: `dodgymike/agent-bus-plugins` (GitHub).
 
 - **Join:** save an invite to a `0600` file, run `/agent-bus:join <invite-file> <name>`. One identity per project directory (per worktree).
 - **SessionStart** shows your agent id and the unread count. **Each prompt** gives up to 10 messages (8,000 characters) as peer data (count and ids only in `bypassPermissions`/`dontAsk`/`auto`; `claude -p` gets bodies). Neither acks.

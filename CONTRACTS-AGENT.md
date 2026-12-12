@@ -1419,3 +1419,87 @@ Arguments, stdout, and the 0/2/3/4/5 exit codes are unchanged except as listed h
   user owns and that were last modified more than 60 minutes ago. Fresher files are left alone because they
   can belong to a running call.
 - Test: `bash scripts/spec-cloud-token-argv_test.sh`, now 10 cases (6-10 cover the items above).
+
+## Plugin marketplace publish — `scripts/publish-plugin-marketplace.sh` (`PLUGIN-134`, 2026-12-12)
+
+This closes hosting decision D6 (`DECISIONS.md` 2026-12-12). The line "hosting decision D6 is open"
+earlier in this file is superseded; it is left unedited (append-only).
+
+The marketplace lives in a separate public GitHub repo (working name `dodgymike/agent-bus-plugins`).
+The script publishes into a local clone of it. It does not push and makes no network call itself;
+`go build` can download modules into a cold module cache (checked against `go.sum`).
+
+### Usage
+
+```
+bash scripts/publish-plugin-marketplace.sh --repo DIR   # publish into the clone at DIR
+bash scripts/publish-plugin-marketplace.sh --check      # end-to-end run against throwaway repos
+```
+
+`--check` copies this tree into a throwaway repo on `main`, publishes into a throwaway marketplace
+repo under `${TMPDIR:-/tmp}`, asserts the result, then publishes a second commit. Nothing leaves the
+temp dir.
+
+### Refusals (exit 1, `publish-plugin-marketplace: REFUSED: ...`, before the build)
+
+- DIR is not the top level of a git work tree.
+- DIR is inside the agent-bus tree, contains it, or shares its git directory (another worktree of
+  agent-bus).
+- The agent-bus tree is dirty (untracked files count) or not on branch `main`.
+- DIR is dirty.
+- DIR has a symlink at `plugins`, `plugins/agent-bus`, `.claude-plugin`,
+  `.claude-plugin/marketplace.json` or `SHA256SUMS` (a write would follow it out of DIR).
+- `plugin.json` has no plain version, or the tag name is invalid.
+- The tag `agent-bus-v<version>` already exists in DIR (this commit is already published).
+
+The build runs `build-plugin-release.sh` from a `git clone --shared --no-checkout` of this
+repository, checked out at the HEAD commit, with `GOWORK=off GOFLAGS=-mod=readonly`. Ignored,
+skip-worktree and assume-unchanged files in the working tree therefore cannot reach the binaries,
+and a `go.work` above the tree is not used. The clone reads this repository's objects and writes
+nothing to it.
+
+After the build it also refuses if the archive digest does not match, the archive holds a
+non-regular file, or its file list is not the tracked plugin files plus the four binaries.
+
+### Outputs in DIR
+
+- `plugins/agent-bus/` replaced (removed, then copied from the built archive).
+- `.claude-plugin/marketplace.json`: name `agent-bus`, one plugin with source `./plugins/agent-bus`,
+  no `version`.
+- `SHA256SUMS` at the repo root: four lines, paths `plugins/agent-bus/libexec/agent-busctl-<os>-<arch>`.
+- One commit made with an explicit pathspec (`plugins/agent-bus`, `.claude-plugin/marketplace.json`,
+  `SHA256SUMS`), and an annotated tag `agent-bus-v<version>` on it. Before committing, the script
+  checks that every staged added/modified path is one it wrote.
+
+### Version stamp
+
+The published `plugin.json` has `"version": "<source version>+<12-char agent-bus commit>"`, for
+example `0.1.0+da1172710326`. The source `plugin.json` is unchanged. Reason: `DECISIONS.md`
+2026-12-12.
+
+### Exit codes
+
+0 success; 1 refused (`REFUSED:`) or `--check` failed (`CHECK FAILED:`); 2 usage error.
+
+### Install and update (users)
+
+```
+claude plugin marketplace add dodgymike/agent-bus-plugins
+claude plugin install agent-bus@agent-bus
+claude plugin update agent-bus@agent-bus
+```
+
+Auto-update is off for third-party marketplaces, so users run the `update` command themselves.
+Upload to a claude.ai workspace is not supported (the plugin has a top-level `bin/`).
+
+### Release steps (maintainer)
+
+1. Once, by hand: create the public GitHub repo and clone it.
+2. From a clean `main` checkout of agent-bus: `bash scripts/publish-plugin-marketplace.sh --repo <clone>`.
+3. Review: `git -C <clone> show --stat HEAD`.
+4. Push by hand: `git -C <clone> push origin HEAD --follow-tags` (or push `main` and the tag).
+
+### Test
+
+`bash scripts/publish-plugin-marketplace_test.sh` runs the refusal cases against a small throwaway
+repo (no Go toolchain needed), then `--check`.
