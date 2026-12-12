@@ -575,6 +575,16 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		e.Kind = KindRejected
 		e.Message = "the bus deliberately refuses this request: " + detail
 		e.Remedy = "this is not a bus fault and not transient; do not retry"
+	case resp.StatusCode == http.StatusTooManyRequests && e.Code == ErrorCodeAgentSessionLimit:
+		// The per-agent ACTIVE-session cap (AUTH-1-FU-ACTIVECAP-RETRYAFTER).
+		// This identity's own session count, not bus capacity, and it lasts
+		// until this identity's oldest session expires — up to an hour. So it
+		// is KindRejected, which isRetryable, watchShouldRetry and
+		// authorizedRequest all leave alone: every automatic retry would open
+		// another pending session and be refused the same way.
+		e.Kind = KindRejected
+		e.Message = "the bus refused a new session for this identity: " + detail
+		e.Remedy = agentSessionLimitRemedy(resp.Header.Get("Retry-After"), time.Now())
 	case resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("Retry-After") == "":
 		// NOT transient. See the 503 split in this function's doc comment.
 		e.Kind = KindServer
@@ -598,6 +608,31 @@ func statusError(op, path string, resp *http.Response, body []byte) *Error {
 		e.Message = fmt.Sprintf("the bus answered %d: %s", resp.StatusCode, detail)
 	}
 	return e
+}
+
+// maxSessionLimitWait bounds the wait agentSessionLimitRemedy will report. The
+// bus never sends more than its session lifetime (one hour); a larger value
+// from a hostile or broken bus is not repeated as advice.
+const maxSessionLimitWait = 2 * time.Hour
+
+// agentSessionLimitRemedy is the Remedy for ErrorCodeAgentSessionLimit. It
+// states whose count this is, when it clears (from the Retry-After
+// delta-seconds, when present and sane), not to retry in a loop, and how to
+// stop opening a new session per call.
+func agentSessionLimitRemedy(retryAfter string, now time.Time) string {
+	when := "when this identity's oldest session expires (at most one hour after it was opened)"
+	if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs > 0 && time.Duration(secs)*time.Second <= maxSessionLimitWait {
+		d := time.Duration(secs) * time.Second
+		in := fmt.Sprintf("%d seconds", secs)
+		if d >= 2*time.Minute {
+			in = fmt.Sprintf("about %d minutes", int(d.Round(time.Minute)/time.Minute))
+		}
+		when = fmt.Sprintf("when this identity's oldest session expires, in %s (at %s)", in, now.Add(d).UTC().Format("15:04:05 UTC"))
+	}
+	return "this is THIS identity's own count of active sessions, not a bus outage; it clears " + when +
+		". Do not retry in a loop: each attempt opens another pending session and is refused the same way." +
+		" Set AGENT_BUS_PERSIST_SESSION=1 (or --persist-session) so each agent-busctl call reuses one session instead of opening a new one." +
+		" An operator can clear this identity's sessions at once with `agent-bus operator agent clear-sessions -id <agent-id>`"
 }
 
 // parseRetryAfter reads the delta-seconds form of Retry-After.

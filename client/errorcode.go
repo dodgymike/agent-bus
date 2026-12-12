@@ -27,6 +27,16 @@ const (
 	// because this store's client TLS certificate is already bound to an agent
 	// on that bus. No agent was created. PLUGIN-113.
 	ErrorCodeClientCertificateBound = "client_certificate_bound"
+
+	// ErrorCodeAgentSessionLimit: the bus refused POST /v1/session/complete
+	// with 429 because this identity already holds the bus's per-agent maximum
+	// of ACTIVE sessions (AUTH-1-FU-ACTIVECAP-RETRYAFTER). It is this
+	// identity's own session count, not bus-wide capacity, and it clears only
+	// when this identity's oldest session expires — the Retry-After header
+	// says when, up to one hour. KindRejected, exit ExitRejected (7); never
+	// retried automatically. An agent tells it apart from other exit-7
+	// refusals by this code in the --json failure object.
+	ErrorCodeAgentSessionLimit = "agent_session_limit"
 )
 
 // errorCodePattern bounds what is accepted as a code: a hostile bus chooses

@@ -12333,3 +12333,21 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
 - Proof: overlay RED `verdict=FAIL ... failed=3`; PASS `verdict=PASS class=test exit=0 tests_run=7 top_level=2 skipped=0
   failed=0 empty_pkgs=0`.
 - Invariants read: 3 (sessions). None weakened; AUTH-9 opt-in default narrowed for `--project-scope` (DECISIONS.md).
+## 2026-12-12 — AUTH-1-FU-ACTIVECAP-RETRYAFTER (03a8512b): per-agent session cap answers 429 with a real Retry-After
+
+- Runner: feature-runner (capacity-error, batch 8). Documentation step.
+- Code files: `client/errorcode.go`, `client/transport.go`, `internal/auth/errors.go`,
+  `internal/auth/session.go`, `internal/httpapi/auth.go`; tests `client/sessioncap_retryafter_test.go`,
+  `internal/httpapi/sessioncap_retryafter_test.go`, `tests/e2e/sessioncap_e2e_test.go`.
+- Docs: `CONTRACTS-HTTP.md`, `CONTRACTS-CLI.md`, `AGENT_PROTOCOL.md`, `DECISIONS.md`, this entry.
+- Behaviour: `POST /v1/session/complete` at the per-agent cap answers 429 `agent_session_limit` with
+  `Retry-After` from the agent's oldest session (was 503, fixed 5). CLI exit 7, kind `rejected`, `--json` `code`
+  `agent_session_limit`, never retried. Global cap and other capacity refusals unchanged (503, `Retry-After: 5`).
+- Proofs: RED before the change, verdict=FAIL exit=2 (build failure); after the change verdict=PASS
+  tests_run=7. e2e: behavioural RED on HEAD (exit 6, 503), PASS with the change.
+- Gates: reviewer CHANGES-REQUESTED on the first version (new exit 18 broke the guard test
+  `TestExitCodeClosedSetCoversEveryClientExitConstant` in `cmd/agent-busctl/cli_test.go`, owned by another
+  runner). Fixed by dropping exit 18 and using exit 7; `client/errors.go` is now unchanged. Exit code 18 was
+  reserved in `agentbusctl-exit-code` and is left unused (a gap). Security PASS on the first version, then
+  re-run on the final blobs; final verdicts are in the task notes.
+- No tier skipped.

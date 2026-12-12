@@ -14501,3 +14501,30 @@ on-disk format or wire change. Operator: rebuild `agent-busctl` / reinstall the 
 Proof: overlay RED `verdict=FAIL ... failed=3` (8 calls opened 8 sessions); GREEN `verdict=PASS class=test exit=0
 tests_run=7 top_level=2 skipped=0 failed=0 empty_pkgs=0` for `go test -race -count=1 -run
 "^(TestProjectScopeImpliesPersistSession|TestProjectScopeCLICallsShareOneSession)$" ./cmd/agent-busctl`.
+## 2026-12-12 — Per-agent session cap answers 429 `agent_session_limit`, `Retry-After` from the oldest session, exit 7 (AUTH-1-FU-ACTIVECAP-RETRYAFTER)
+
+Decisions:
+
+- **429, not 503.** The refusal depends on the caller's own session count, not on server load. The
+  open-invite cap in `internal/httpapi/operatorinvites.go` already answers 429. The global session-table
+  cap and other auth capacity refusals stay 503 with `Retry-After: 5`.
+- **`Retry-After` is derived from the agent's oldest active session** (seconds to its expiry on the auth
+  clock, rounded up, minimum 1, at most `SessionLifetime`). A fixed 5 told the client to retry in a state
+  that cannot clear for up to an hour. This supersedes the `Retry-After: 5` wording proposed in task
+  27a811c9.
+- **Disclosure is acceptable.** The body states the count, the limit and the expiry. The refusal is reached
+  only after the Ed25519 signature verifies, so only the proven agent sees them.
+- **Client kind `rejected`, existing exit 7, distinguished by `code` `agent_session_limit`.** Exit 6
+  (`server`) would make the client retry and reads as a bus fault. A new exit code 18 was reserved in
+  `agentbusctl-exit-code` and first implemented, but the reviewer found it broke the guard test
+  `TestExitCodeClosedSetCoversEveryClientExitConstant` (`cmd/agent-busctl/cli_test.go`) and would need every
+  help EXIT CODES table updated, in files owned by a parallel runner. Exit 7 plus the code and the remedy
+  tells the agent what happened without that. Reserved value 18 is left unused; a gap in the namespace is
+  expected. A dedicated exit code can be added later as its own task.
+- **`CodeAgentSessionLimit` is defined in `internal/httpapi/auth.go`**, not `server.go`, to stay inside the
+  runner's file boundary. Moving it next to the other codes is a cosmetic follow-up.
+- **The per-operator active-session cap is unchanged** (still the old response). Applying the same
+  treatment is a follow-up.
+
+Invariants: 3 (the refusal follows signature verification; allow-list unchanged), 10 (connection kept, no
+disconnect, nothing mutated). None narrowed.

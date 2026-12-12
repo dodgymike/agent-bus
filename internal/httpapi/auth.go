@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,10 +62,34 @@ const MaxAuthRequestBytes = 8 << 10
 const IdempotencyReplayedHeader = "Idempotency-Replayed"
 
 // capacityRetryAfterSeconds is the Retry-After sent with a 503 from an auth
-// route. Every capacity limit in internal/auth is a live, in-memory bound that
-// a departing agent or an expiring session can relieve within seconds, so this
-// is short.
+// route. Every capacity limit in internal/auth that reaches this 503 is a
+// live, in-memory bound that a departing agent or an expiring session can
+// relieve within seconds, so this is short. The per-agent ACTIVE-session cap
+// is the exception and does NOT use it: it lasts until the agent's own oldest
+// session expires, so it answers 429 with a computed Retry-After (see
+// CodeAgentSessionLimit).
 const capacityRetryAfterSeconds = "5"
+
+// CodeAgentSessionLimit is the ErrorResponse.Code on the 429 that
+// POST /v1/session/complete returns when the completing agent already holds
+// auth.MaxActiveSessionsPerAgent ACTIVE sessions
+// (auth.ErrAgentSessionCapacity, AUTH-1-FU-ACTIVECAP-RETRYAFTER). A stable
+// contract value: never renamed, never reused. It is defined beside the auth
+// routes rather than with the other Code* constants in server.go only to keep
+// this change inside its file boundary; it belongs to the same set.
+const CodeAgentSessionLimit = "agent_session_limit"
+
+// agentSessionLimitRetryAfter renders the Retry-After for a per-agent
+// active-session cap refusal: whole seconds until the agent's soonest-expiring
+// active session expires, rounded UP so a client that waits exactly that long
+// does not arrive a fraction of a second early, and never less than 1.
+func agentSessionLimitRetryAfter(d time.Duration) int {
+	secs := int((d + time.Second - 1) / time.Second)
+	if secs < 1 {
+		secs = 1
+	}
+	return secs
+}
 
 // EnrolRequestBody is the body of POST /v1/enroll.
 type EnrolRequestBody struct {
@@ -887,6 +912,7 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, op strin
 		"err", err,
 	}, logKV...)
 
+	var agentCap *auth.AgentSessionCapacityError
 	switch {
 	case errors.Is(err, auth.ErrInvalidName),
 		errors.Is(err, auth.ErrInvalidPublicKey),
@@ -1008,6 +1034,35 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, op strin
 		// credential attack and an operator should see them by default.
 		s.log.Info("auth signature rejected", kv...)
 		s.writeJSON(w, r, http.StatusUnauthorized, ErrorResponse{Error: "signature does not verify"})
+
+	case errors.As(err, &agentCap):
+		// The PER-AGENT active-session cap (AUTH-1-FU-ACTIVECAP-RETRYAFTER).
+		// Checked BEFORE the generic ErrCapacity case, because the error also
+		// matches ErrCapacity.
+		//
+		// 429, not 503: the condition is the caller's own session count, not
+		// the server's capacity, and it does not clear in seconds. Retry-After
+		// is the time until the agent's soonest-expiring active session
+		// expires (up to auth.SessionLifetime), not capacityRetryAfterSeconds.
+		//
+		// The body names the count and the limit. That is safe only because
+		// this branch is reachable solely from CompleteSession AFTER the
+		// Ed25519 signature verified under the agent's own enrolment key: the
+		// caller has proven it IS this agent. BeginSession (unauthenticated)
+		// never produces this error. The agent id itself is not echoed.
+		//
+		// The connection is KEPT (invariant 10): a merely buggy client that
+		// leaks sessions reaches this line.
+		secs := agentSessionLimitRetryAfter(agentCap.RetryAfter)
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		s.log.Warn("session complete refused: the agent is at its per-agent active-session cap", kv...)
+		s.writeJSON(w, r, http.StatusTooManyRequests, ErrorResponse{
+			// Kept under the client's 200-byte detail limit
+			// (client/sanitize.go maxDetailBytes) so it is never truncated.
+			Error: fmt.Sprintf("this agent holds %d active sessions, its per-agent limit of %d; its oldest session expires in %d seconds (at %s)",
+				agentCap.Active, agentCap.Limit, secs, agentCap.OldestExpiresAt.UTC().Format(time.RFC3339)),
+			Code: CodeAgentSessionLimit,
+		})
 
 	case errors.Is(err, auth.ErrCapacity):
 		w.Header().Set("Retry-After", capacityRetryAfterSeconds)

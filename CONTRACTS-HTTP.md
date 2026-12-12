@@ -59,6 +59,7 @@ caller sees that one 400, identically, for every path including `/healthz`.
 | `POST` | `/v1/session/complete` | none | 401 | the signature does not verify against the agent's enrolled public key, or is not exactly the 64-byte Ed25519 signature size |
 | `POST` | `/v1/session/complete` | none | 404 | `token` names no session (never existed, already expired, or was dropped after a prior failed verification), or a pending/active session has passed its deadline — again deliberately indistinguishable to the caller |
 | `POST` | `/v1/session/complete` | none | 403 | **NEW (MTLS-CROSSCHECK, 2026-08-14, `2ea7dfb`).** The same body and the same four causes as the `/v1/session/begin` 403 above, checked against the **server-recorded `sess.AgentID`** — never a body field, and `SessionCompleteRequestBody` carries no agent id for one to be taken from. It necessarily runs **after** `CompleteSession`, because the agent id is not knowable until the token resolves, so **the session is left ACTIVATED and then refused**. That residue authorises nothing: every authenticated route applies the same check to the same token over any connection, so an activated-but-refused handle is useless until it expires on its own. No `WWW-Authenticate`, no disconnect. |
+| `POST` | `/v1/session/complete` | none | 429 | **NEW (AUTH-1-FU-ACTIVECAP-RETRYAFTER, 2026-12-12).** `{"error":"this agent holds N active sessions, its per-agent limit of L; its oldest session expires in S seconds (at <RFC3339 UTC>)","code":"agent_session_limit"}` with `Retry-After: <S>` — the agent proved by signature that it already holds `auth.MaxActiveSessionsPerAgent` (default 32) active sessions. Was `503` with a fixed `Retry-After: 5`. Nothing is evicted or mutated; the connection is kept. See `## Per-agent session limit answers 429` below. |
 | `POST` | `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete` | none | 400 | malformed JSON, an unrecognised field, or trailing content after the one JSON value the body must contain |
 | `POST` | `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete` | none | 405 | any method but `POST`; `Allow: POST` |
 | `POST` | `/v1/enroll`, `/v1/session/begin`, `/v1/session/complete` | none | 413 | request body exceeds `httpapi.MaxAuthRequestBytes` (8 KiB) |
@@ -347,6 +348,7 @@ never reused** — and today there are exactly seven:
 | `invite_busy` | 409 | **NEW (INVMINT-5).** `POST /v1/operator/invites/revoke` found a redemption or another revocation of the same invite already in flight. `Retry-After: 1`. Nothing written. |
 | `agent_unknown` | 404 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear` named an agent id that is well formed but not enrolled on this bus. Nothing written (sessions are memory-only; nothing would have been written anyway). **Reused by `POST /v1/operator/agents/remove` (`ADMIN-11`, 2026-10-10)**: the agent id is well formed but was never enrolled on this bus (never enrolled at all, including a foreign-bus id). An agent that WAS enrolled here but already left (removed earlier, or by its own leave) is NOT this code — it is a 200 `already_removed:true`. |
 | `idempotency_key_reused` | 409 | **NEW (AUTH-7, 2026-10-09).** `POST /v1/operator/agents/sessions/clear`'s idempotency key was already used by this operator for a DIFFERENT agent. Nothing cleared. **Reused by `POST /v1/operator/agents/remove` (`ADMIN-11`, 2026-10-10)**: this operator's key was already used for a removal naming a different `agent_id` OR a different `reason`. Nothing removed. |
+| `agent_session_limit` | 429 | **NEW (AUTH-1-FU-ACTIVECAP-RETRYAFTER, 2026-12-12).** `POST /v1/session/complete`: the signature verified and the agent already holds its per-agent maximum of active sessions. `httpapi.CodeAgentSessionLimit`. `Retry-After` is the seconds until that agent's oldest active session expires. Nothing written. (The table's "exactly seven" count above predates this row and the rows added after it; count the rows, not the sentence.) |
 
 `client.Error.Code` / `client.ErrorPayload.Code` mirror these values as
 `client.ErrorCodeConversationNoDeliverableMembers` / `client.ErrorCodeConversationMembershipChanged`
@@ -3611,3 +3613,35 @@ This supersedes the `/v1/info` body in the route table at the top of this file a
   affected); rebuild the client.
 - `GET /v1/discovery`'s `info` endpoint purpose and step 2 now mention the compatibility number.
 - A running bus sends the field only after it is rebuilt and restarted.
+
+## Per-agent session limit answers 429 `agent_session_limit` (AUTH-1-FU-ACTIVECAP-RETRYAFTER, 2026-12-12)
+
+`POST /v1/session/complete`, when the completing agent already holds `auth.MaxActiveSessionsPerAgent`
+(default 32) active sessions, now answers:
+
+- Status **429** (was 503).
+- `Retry-After: <S>`: the seconds until that agent's OLDEST active session expires, rounded up, at least 1,
+  at most `SessionLifetime` (3600). It was a fixed `5`. The value is computed on the auth clock that
+  stamps session deadlines.
+- Body `{"error":"this agent holds N active sessions, its per-agent limit of L; its oldest session expires in S seconds (at <RFC3339 UTC>)","code":"agent_session_limit"}`.
+- The connection is kept. Nothing is evicted and nothing is mutated. The pending session being
+  completed is not activated.
+- Go types: sentinel `auth.ErrAgentSessionCapacity`, error type `*auth.AgentSessionCapacityError`.
+  It also matches `auth.ErrCapacity` through `errors.Is`.
+
+Why 429 and not 503: the refusal depends on this identity's own count of sessions, not on server load.
+The open-invite cap in `internal/httpapi/operatorinvites.go` already answers 429 for the same kind of
+condition.
+
+Unchanged: the GLOBAL session-table cap and every other auth capacity refusal still answer 503
+`{"error":"server at capacity, retry later"}` with `Retry-After: 5` and no `code`.
+`POST /v1/session/begin` is unauthenticated, has no per-agent cap, and never returns this 429. A plain 429
+`{"error":"rate limit exceeded"}` (the per-source auth rate limit, row above) has no `code` and is a
+different condition.
+
+Disclosure: the count, the limit and the oldest-session expiry are in the body. The route is reached only
+after the Ed25519 signature verifies, so only the proven owner of the identity sees them. An unauthenticated
+caller cannot reach the refusal.
+
+This supersedes the `Retry-After: 5` wording proposed for the per-agent cap in task 27a811c9
+(AUTH-1-FU-ACTIVECAP-DOCS), which is still open. This section does not complete any other item of that task.

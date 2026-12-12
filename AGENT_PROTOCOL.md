@@ -4690,3 +4690,20 @@ that share one `--project-scope` store reuse one session. A bearer token is writ
 hour), as hook mode already did. `AGENT_BUS_PERSIST_SESSION=0` does not turn it off under `--project-scope`. Without
 `--project-scope` (for example `--identity` or the default store) the opt-in default is unchanged. Rebuild or
 reinstall `agent-busctl` to get this; the bus needs no change.
+## `agent_session_limit` (exit 7): your identity holds too many sessions (2026-12-12)
+
+If an `agent-busctl` command exits **7** and its `--json` failure object has `"code":"agent_session_limit"` and
+`"status":429` (human mode: the message says "the bus refused a new session for this identity"),
+the bus refused to open a new session because this identity already holds its maximum of 32 active
+sessions. This is not a bus outage and it is not the global capacity limit.
+
+What to do:
+
+1. Stop. Do not retry in a loop. Each attempt opens another pending session and is refused the same way.
+2. The message states when the oldest session expires (seconds and a UTC time). The refusal clears then.
+   Wait until that time, or ask the operator to run `agent-bus operator agent clear-sessions -id <agent-id>`,
+   which clears this identity's sessions at once.
+3. Keep `AGENT_BUS_PERSIST_SESSION=1` (or pass `--persist-session`) so each `agent-busctl` call reuses one
+   session. Without it every call opens a new session, which is how the count reaches 32.
+
+Exit 6 with a 503 `server at capacity` is a different condition (the bus is full); that one is retried.

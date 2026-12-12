@@ -1,6 +1,10 @@
 package auth
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"time"
+)
 
 // The sentinel errors of this package. Every failure a caller has to react to
 // differently wraps exactly one of them, so the HTTP layer maps a failure to a
@@ -58,6 +62,27 @@ var (
 	// record whose loss would let an already-applied operation be applied a
 	// second time. Server-side, retryable: 503 with Retry-After.
 	ErrCapacity = errors.New("auth: capacity limit reached")
+
+	// ErrAgentSessionCapacity reports that CompleteSession refused to activate
+	// a session because the agent already holds MaxActiveSessionsPerAgent
+	// ACTIVE sessions (AUTH-1-FU-ACTIVECAP-RETRYAFTER). It is always carried by
+	// an *AgentSessionCapacityError, which ALSO matches ErrCapacity, so a
+	// caller that only knows the general class still classifies it as a
+	// capacity refusal.
+	//
+	// It is a distinct sentinel because it is NOT the transient, server-wide
+	// condition ErrCapacity's "retry in a few seconds" describes. It is caused
+	// by the caller's own session count and lasts until that agent's own
+	// soonest-expiring session expires, up to SessionLifetime. The HTTP layer
+	// answers 429 with a Retry-After derived from that expiry and a stable
+	// code, not ErrCapacity's 503.
+	//
+	// Naming the count and limit to the caller discloses nothing: this branch
+	// is reached only after the Ed25519 signature over the server-chosen token
+	// verified under the agent's own enrolment key, so the caller has proven
+	// it IS that agent. BeginSession, which is unauthenticated, never returns
+	// it.
+	ErrAgentSessionCapacity = errors.New("auth: the agent holds its maximum number of active sessions")
 
 	// ErrInviteRequired reports an enrolment that presented NO invite to a
 	// service configured for invite-only enrolment (Options.RequireInvite,
@@ -325,3 +350,35 @@ var (
 	// OperatorNamePattern. Client error: 400.
 	ErrInvalidOperatorName = errors.New("auth: invalid operator name")
 )
+
+// AgentSessionCapacityError is the error CompleteSession returns when the
+// per-agent active-session cap refuses a completion. It matches BOTH
+// ErrAgentSessionCapacity and ErrCapacity under errors.Is.
+//
+// OldestExpiresAt is the expiry of the agent's soonest-expiring ACTIVE
+// session: the earliest instant at which a completion can succeed without an
+// operator clearing the agent's sessions. It is always in the future when the
+// error is built, because CompleteSession sweeps expired sessions first.
+type AgentSessionCapacityError struct {
+	AgentID         string
+	Active          int
+	Limit           int
+	OldestExpiresAt time.Time
+
+	// RetryAfter is OldestExpiresAt minus the service clock's now at the moment
+	// of the refusal. Computed here, on the same clock that sets and expires
+	// sessions, so the HTTP layer never mixes two clocks.
+	RetryAfter time.Duration
+}
+
+// Error is the operator-facing log text. It names the agent, so the HTTP layer
+// does not echo it verbatim; see httpapi's writeAuthError.
+func (e *AgentSessionCapacityError) Error() string {
+	return fmt.Sprintf("%v: agent %q holds %d active sessions, at the per-agent limit of %d; one of its OWN sessions must expire before another can be established (the soonest expires at %s), and none is evicted to make room", ErrAgentSessionCapacity, e.AgentID, e.Active, e.Limit, e.OldestExpiresAt.UTC().Format(time.RFC3339))
+}
+
+// Is makes the error match both its own sentinel and the general ErrCapacity
+// class.
+func (e *AgentSessionCapacityError) Is(target error) bool {
+	return target == ErrAgentSessionCapacity || target == ErrCapacity
+}

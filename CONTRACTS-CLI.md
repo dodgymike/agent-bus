@@ -5344,3 +5344,24 @@ exported neither `AGENT_BUS_IDENTITY` nor `AGENT_BUS_PERSIST_SESSION`. Every lat
 afresh, and a 27-call `inbox --wake-read --message` loop reached the 32-session per-agent cap (503). Measured with
 persistence on: 20 calls of `inbox --wake-read --message` opened 1 session; `inbox --wake-read`, `inbox --message`,
 `whoami` and `agents` also reuse it. Test: `cmd/agent-busctl/projectscope_session_test.go`.
+## Error code `agent_session_limit`, exit 7 (AUTH-1-FU-ACTIVECAP-RETRYAFTER, 2026-12-12)
+
+When `POST /v1/session/complete` answers 429 with `code` `agent_session_limit` (this identity already holds
+its per-agent maximum, 32, of active sessions), every `agent-busctl` subcommand that opens a session fails
+with kind `rejected`, exit **`7`** (`client.ExitRejected`), and the `--json` failure object carries
+`"code":"agent_session_limit"` and `"status":429`. No new exit code was added: an agent tells this refusal
+apart from other exit-7 refusals by `code`. (Exit code 18 was reserved in `agentbusctl-exit-code` for this
+and then not used; see `DECISIONS.md` 2026-12-12.) The transport retry loop, the `watch` loop and the
+`authorizedRequest` re-handshake all leave this error alone. It clears when the identity's oldest session
+expires.
+
+A 429 without `code` `agent_session_limit` (the per-source auth rate limit, `rate limit exceeded`) is still
+kind `server`, exit `6`, and is retried.
+
+`--json` failure object (from the e2e test `tests/e2e/sessioncap_e2e_test.go`):
+
+```json
+{"ok":false,"error":"session complete: the bus refused a new session for this identity: this agent holds 32 active sessions, its per-agent limit of 32; its oldest session expires in 3599 seconds (at 2026-12-12T12:23:30Z)","kind":"rejected","remedy":"this is THIS identity's own count of active sessions, not a bus outage; it clears when this identity's oldest session expires, in about 60 minutes (at 12:23:30 UTC). Do not retry in a loop: each attempt opens another pending session and is refused the same way. Set AGENT_BUS_PERSIST_SESSION=1 (or --persist-session) so each agent-busctl call reuses one session instead of opening a new one. An operator can clear this identity's sessions at once with `agent-bus operator agent clear-sessions -id <agent-id>`","status":429,"exit_code":7,"code":"agent_session_limit"}
+```
+
+`code` is `agent_session_limit`; `status` is 429. The global-cap 503 still reports kind `server`, exit 6.

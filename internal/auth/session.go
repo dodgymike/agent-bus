@@ -448,14 +448,22 @@ func (s *Service) CompleteSession(token string, signature []byte) (Session, erro
 	// The count is an O(n) scan under the already-held s.sessMu, deliberately:
 	// there is no per-agent index and none is wanted (see Service.sessions).
 	// sweepLocked ran at the top of this call, so nothing expired is counted.
+	//
+	// The same scan records the soonest expiry among the agent's active
+	// sessions, so the refusal can say when a completion will next succeed
+	// (AUTH-1-FU-ACTIVECAP-RETRYAFTER). It adds no lookup and no allocation.
 	active := 0
+	var oldest time.Time
 	for _, other := range s.sessions {
 		if other.State == SessionActive && other.AgentID == sess.AgentID {
 			active++
+			if oldest.IsZero() || other.ExpiresAt.Before(oldest) {
+				oldest = other.ExpiresAt
+			}
 		}
 	}
 	if active >= s.maxActiveSessionsPerAgent {
-		return Session{}, fmt.Errorf("%w: agent %q holds %d active sessions, at the per-agent limit of %d; one of its OWN sessions must expire before another can be established, and none is evicted to make room", ErrCapacity, sess.AgentID, active, s.maxActiveSessionsPerAgent)
+		return Session{}, &AgentSessionCapacityError{AgentID: sess.AgentID, Active: active, Limit: s.maxActiveSessionsPerAgent, OldestExpiresAt: oldest, RetryAfter: oldest.Sub(now)}
 	}
 
 	sess.State = SessionActive
