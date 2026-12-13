@@ -14894,3 +14894,90 @@ documented; only the hook's version requirement names the desktop app.
 Invariants read: 3 (auth: no route change), 7 (the CLI is the client: no new capability, the slash
 commands run existing subcommands), 9 (no crypto), 10 (no idempotency change). Invariant 8: no new
 dependency; the hook is POSIX sh and awk.
+
+## 2026-12-13 — PLUGIN-141: every plugin release gets a strictly greater plain semver version
+
+Task PLUGIN-141 (14934cdc-fa2a-409d-aea0-d831c871de4e), follow-up of PLUGIN-139 and
+PLUGIN-139-FU-HARDENING. User request (2026-12-13, verbatim): "I want it to increment the plugin
+version every time it creates a new one - the desktop doesn't pick up that it's a new version".
+
+**Decision.** A release of commit C has version `X.Y.(Z + N)`, where `X.Y.Z` is the plain version in
+the source `plugins/agent-bus/.claude-plugin/plugin.json` (today `0.1.0`) and
+`N = git rev-list --count C`. There is no build metadata. The zipped `plugin.json`, the rewritten
+marketplace entry's `version`, the tag `plugin-v<version>` and the asset
+`agent-bus-plugin-<version>.zip` all carry the same string. The commit sha moves to the release title
+(`agent-bus plugin <version> (<sha12>)`) and stays in the notes. This replaces PLUGIN-138's
+`<base>+<sha12>` version and `plugin-v<base>-<sha12>` tag. At `6e2bfde` the count is 648, so the
+first release under this scheme is `0.1.648` or later.
+
+**Why the full ancestor count, not `--first-parent`.** `rev-list --count C` counts every commit
+reachable from C. A descendant D of C reaches a strict superset of those commits, so its count is
+strictly greater, whichever parent a merge puts on the first-parent line. A first-parent count can
+go down when `main` moves to a merge commit whose first parent is a shorter side branch. The count
+depends only on the commit graph, not on tags, refs or the run, so the same commit always gets the
+same version and the zip stays reproducible (a workflow re-run still compares digests).
+`GITHUB_RUN_NUMBER` was not used: it is not reproducible (a re-run of an old commit gets a new
+number, so the rebuilt zip would not match the uploaded asset) and a local run has none.
+
+**History.** The count needs the full history. The workflow's checkout now uses `fetch-depth: 0`
+(was 1), and `release-plugin.sh` refuses a shallow repository before building
+(`git rev-parse --is-shallow-repository`), so a short count can never be released. `fetch-depth: 0`
+also fetches tags into the checkout; the build still runs in a `git clone --shared --no-tags` and the
+count reads no tags, so the zip does not depend on them (PLUGIN-139-FU-HARDENING property kept).
+
+**The marketplace entry now sets `version`.** PLUGIN-138 left it out because the docs advise
+against setting it in both places. The user asked for the same version in `plugin.json`, the entry
+and the tag. The two values are always identical, so the precedence rule changes nothing; the cost
+is a `claude plugin validate` warning (quoted below).
+
+**Source version must be plain `X.Y.Z`.** `release-plugin.sh` now refuses a source version that is
+not three dot-separated numbers without leading zeros (was: any `[0-9A-Za-z.-]`). A pre-release or
+build suffix would make the computed version ambiguous.
+
+**Unrelated commits with the same count.** Two commits that are not ancestor and descendant can have
+the same count and so the same tag. The workflow releases only commits on `main`, and the roll-back
+guard only moves the marketplace branch to a descendant. If a collision still happened, the
+workflow finds the existing release, rebuilds, and fails on the sha256 mismatch before the
+marketplace commit.
+
+**Roll-back guard.** The marketplace step reads the previous tag from the URL on the `marketplace`
+branch. It now accepts exactly `plugin-vX.Y.Z` and the older `plugin-v0.1.0-<sha12>` form
+(regex `^plugin-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9a-f]{12})?$`, was
+`^plugin-v[0-9A-Za-z.-]+$`). The descendant check (`gh api compare`) is unchanged, so the first
+new-form release after an old-form one is accepted when it is a descendant.
+
+**What the Claude Code docs say (fetched 2026-12-13).**
+- loading.md, "Versions and updates": "Claude Code computes a version for every plugin it installs,
+  and that version is how it detects an update." and "`claude plugin update` and background
+  auto-update compute the version again and don't replace the cached copy when it matches what
+  `installed_plugins.json` records."
+- loading.md, "How Claude Code computes the version": "The `version` field in the plugin's manifest
+  comes first" / "Then the `version` field in the plugin's marketplace entry" / "When neither is set,
+  the version comes from the source type".
+- marketplace-reference.md, "Plugin entries", `version`: "When `plugin.json` also sets `version`,
+  `plugin.json` takes precedence and `claude plugin validate` warns."
+- plugins-reference.md, `version`: "A version string, not checked against semver."
+- loading.md, "Find plugins on disk": `cache/<marketplace>/<plugin>/<version>/`, "One directory per
+  installed version of a marketplace plugin."
+- loading.md, "Which marketplaces and plugins auto-update": the default is "on for Anthropic's
+  official marketplaces ... and off for every other marketplace". discover-plugins.md: "Off by
+  default: every other marketplace, including the community marketplace, third-party marketplaces,
+  and local development marketplaces."
+- cli-reference.md: `claude plugin marketplace update [name]` and `claude plugin update <plugin>`;
+  "The new version loads in your next session, or after you run `/reload-plugins` in a running
+  one." discover-plugins.md: "If you run `claude plugin marketplace update` in your shell with no
+  name, it refreshes every marketplace's listing but leaves your installed plugins at their current
+  versions."
+
+**What the docs do not say.** They name no comparison operator and do not say how `+build`
+metadata is treated; the only behaviour described is equality with the recorded version. By that
+text the old `0.1.0+<sha12>` already differed between releases. So this change makes the version
+monotonic and free of build metadata, which is what the user asked for, but the docs do not show
+that build metadata was the reason the desktop app missed updates. Two documented reasons it can
+miss one: auto-update is off by default for this (third-party) marketplace, and a marketplace
+refresh alone does not update an installed plugin. The desktop app's update behaviour is not
+documented separately. Checking on the Mac that the desktop app picks up a new release is part of
+the deploy check.
+
+Invariants read: 7 (no CLI or HTTP surface changes; release tooling only), 8 (no new dependency),
+9 (no crypto: sha256 pins are computed by `sha256sum` as before).

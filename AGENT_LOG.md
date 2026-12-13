@@ -12527,3 +12527,21 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
 - Proof: `go test -count=1 -run "^(TestSkillGuard|TestPluginUISkills|TestStoreGuardDeniesUISkillCommands|TestNoUserTypedBangLines)$" ./tests/plugin`
   RED in a HEAD+tests overlay (`verdict=FAIL ... failed=439`), PASS in a HEAD+all overlay
   (`verdict=PASS ... tests_run=459 ... failed=0`).
+
+## 2026-12-13 — PLUGIN-141: plugin release version 0.1.<commit count>, tag plugin-v<version> (feature-runner r-version)
+
+- Task: 14934cdc-fa2a-409d-aea0-d831c871de4e (PLUGIN-141), follow-up of PLUGIN-139 and
+  PLUGIN-139-FU-HARDENING.
+- User request 2026-12-13: increment the plugin version with every release; the desktop app does not
+  see a new release.
+- Change: version `X.Y.(Z + git rev-list --count <commit>)` with no `+<sha>`; the same string in the
+  zipped plugin.json, the marketplace entry and the tag `plugin-v<version>`; sha in the release
+  title; checkout `fetch-depth: 0`; shallow repository and non-`X.Y.Z` source versions refused; the
+  marketplace roll-back guard accepts `plugin-vX.Y.Z` and the older `plugin-v0.1.0-<sha12>`.
+- Files: .github/workflows/plugin-release.yml, scripts/release-plugin.sh,
+  scripts/release-plugin_test.sh, tests/plugin/releaseworkflow_test.go, DECISIONS.md,
+  CONTRACTS-AGENT.md, AGENT_LOG.md. plugin.json, marketplace.json on main and
+  build-plugin-release.sh are unchanged.
+- Chain: spec-keeper (task), implement + tests (feature-runner), reviewer and security both run
+  (product release scripts and the workflow changed), documentation (DECISIONS.md,
+  CONTRACTS-AGENT.md). No tier skipped.

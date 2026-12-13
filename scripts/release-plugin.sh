@@ -21,13 +21,17 @@
 # one directory down; this zip has it at the top (.claude-plugin/plugin.json is a top-level entry).
 # code.claude.com/docs/en/plugins/marketplace-reference.md#archive-plugin-source
 #
-# Version: the zipped plugin.json carries "<source version>+<12-char commit>", and the rewritten
-# marketplace entry has no "version" (the docs say not to set it in both places). Claude Code
-# takes the version from plugin.json first; with no version it uses the first 12 characters of the
-# entry's sha256 pin. Both change with every release from a new commit
+# Version (PLUGIN-141 scheme, DECISIONS.md 2026-12-13): the source plugin.json holds a plain
+# X.Y.Z; a release of commit C is X.Y.(Z + `git rev-list --count C`), a plain semver with no build
+# metadata. The count is every commit reachable from C, so a descendant of C always gets a greater
+# version (its ancestor set is a strict superset), whichever parent a merge puts main on, and the
+# same commit always gets the same version. The zipped plugin.json, the rewritten marketplace
+# entry's "version", the tag (plugin-v<version>) and the asset name (agent-bus-plugin-<version>.zip)
+# carry the same string; the commit sha is in the release title and notes. The count needs the
+# full history, so a shallow repository is refused. Claude Code computes a plugin's version from
+# plugin.json first, then the marketplace entry, and caches by it
 # (code.claude.com/docs/en/plugins/loading.md, "How Claude Code computes the version"). The source
-# plugin.json in this repo is not edited. The release tag and asset name use '-' instead of '+'
-# so neither needs URL encoding.
+# plugin.json in this repo is not edited.
 #
 # This script makes no network call, and it never commits, tags, pushes or uploads. `go build`
 # (inside build-plugin-release.sh) can download modules into the module cache when it is cold;
@@ -37,7 +41,8 @@
 # Refuses (exit 1, before building) when: --github-repo is not OWNER/REPO in GitHub's character
 # set; --out is inside this tree; this tree is dirty or not on branch main; marketplace.json is a
 # symlink or does not list exactly one plugin named agent-bus; the asset already exists in --out;
-# `zip`, `unzip` or `python3` is missing; --marketplace-out is inside this tree, already exists or
+# `zip`, `unzip` or `python3` is missing; the repository is shallow; the source plugin.json version
+# is not a plain X.Y.Z; --marketplace-out is inside this tree, already exists or
 # its parent does not exist; --ci is given outside the GitHub Actions environment stated above,
 # without --marketplace-out, or with GITHUB_OUTPUT unset or not an existing regular file.
 #
@@ -140,10 +145,12 @@ if [ "$mode" = check ]; then
 	relout=$(bash "$ab/scripts/release-plugin.sh" --out "$o" 2>&1) || fail "release exited non-zero: $relout"
 
 	base=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$ab/plugins/agent-bus/.claude-plugin/plugin.json")
-	sha12=$(git -C "$ab" rev-parse --short=12 HEAD)
-	ver="$base+$sha12"
-	tag="plugin-v$base-$sha12"
-	asset="agent-bus-plugin-$base-$sha12.zip"
+	# X.Y.(Z + commit count); the check copy is one commit, so the count is 1.
+	relver() { echo "${base%.*}.$((${base##*.} + $(git -C "$ab" rev-list --count "$1")))"; }
+	ver=$(relver HEAD)
+	case $ver in *+*) fail "version $ver has build metadata" ;; esac
+	tag="plugin-v$ver"
+	asset="agent-bus-plugin-$ver.zip"
 	url="https://github.com/dodgymike/agent-bus/releases/download/$tag/$asset"
 	[ -f "$o/$asset" ] && [ -f "$o/$asset.sha256" ] || fail "no $asset and .sha256 in the out dir"
 	[ "$(find "$o" -mindepth 1 | wc -l | tr -d ' ')" = 2 ] || fail "out dir holds more than the zip and .sha256"
@@ -195,7 +202,7 @@ assert len(m["plugins"]) == 1, m["plugins"]
 e = m["plugins"][0]
 assert e["name"] == "agent-bus", e
 assert e["source"] == {"source": "archive", "url": url, "sha256": hex_}, e["source"]
-assert "version" not in e, e.get("version")
+assert e.get("version") == ver, e.get("version")
 PY
 	# The committed form must pass the plugin contents allow-list test.
 	(cd "$ab" && GOWORK=off go test -count=1 -v -run '^TestPluginSkillSafetyRules$/^plugin_contents_allow-list$' ./tests/plugin >"$work/gotest.log" 2>&1) ||
@@ -213,17 +220,19 @@ PY
 	# Commit marketplace.json (the human step), then release again: new version, digest and URL.
 	g -C "$ab" commit -q -m "check: point marketplace at release" -- .claude-plugin/marketplace.json
 	bash "$ab/scripts/release-plugin.sh" --out "$work/out3" >/dev/null 2>&1 || fail "second release failed"
-	ver2="$base+$(git -C "$ab" rev-parse --short=12 HEAD)"
-	[ "$ver2" != "$ver" ] || fail "version did not change between releases"
-	pj2=$(unzip -p "$work/out3/agent-bus-plugin-${ver2/+/-}.zip" .claude-plugin/plugin.json) || fail "second release zip"
+	ver2=$(relver HEAD)
+	# The second release is of a descendant commit: its version is strictly greater as semver.
+	python3 -I -c 'import sys; a, b = (tuple(map(int, v.split("."))) for v in sys.argv[1:3]); sys.exit(0 if b > a else 1)' "$ver" "$ver2" ||
+		fail "version $ver2 of the descendant commit is not greater than $ver"
+	pj2=$(unzip -p "$work/out3/agent-bus-plugin-$ver2.zip" .claude-plugin/plugin.json) || fail "second release zip"
 	case $pj2 in *"\"version\": \"$ver2\""*) ;; *) fail "second release plugin.json version is not $ver2" ;; esac
 	python3 -I - "$ab/.claude-plugin/marketplace.json" "$ver2" "$hex" <<'PY' || fail "second marketplace.json"
 import json, sys
 path, ver2, hex1 = sys.argv[1:4]
 e = json.load(open(path))["plugins"][0]
-assert "version" not in e, e["version"]
+assert e.get("version") == ver2, e.get("version")
 assert e["source"]["sha256"] != hex1, "digest unchanged"
-assert ver2.replace("+", "-") in e["source"]["url"], e["source"]["url"]
+assert e["source"]["url"].endswith("/plugin-v" + ver2 + "/agent-bus-plugin-" + ver2 + ".zip"), e["source"]["url"]
 PY
 
 	# CI mode (PLUGIN-139) on the same commit, detached as actions/checkout leaves it, with the
@@ -243,11 +252,11 @@ PY
 	GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head2" GITHUB_OUTPUT="$ghout" \
 		bash "$ab/scripts/release-plugin.sh" --ci --out "$work/out4" --marketplace-out "$cimj" >"$work/ci.log" 2>&1 ||
 		fail "--ci release failed: $(cat "$work/ci.log")"
-	asset2="agent-bus-plugin-${ver2/+/-}.zip"
+	asset2="agent-bus-plugin-$ver2.zip"
 	cmp -s "$work/out3/$asset2" "$work/out4/$asset2" || fail "the zip is not reproducible: two builds of $head2 differ"
 	[ -z "$(git -C "$ab" status --porcelain --untracked-files=all)" ] || fail "--ci changed the tree: $(git -C "$ab" status --porcelain)"
 	hex2=$(sum "$work/out4/$asset2" | cut -d' ' -f1)
-	tag2="plugin-v${ver2/+/-}"
+	tag2="plugin-v$ver2"
 	url2="https://github.com/dodgymike/agent-bus/releases/download/$tag2/$asset2"
 	wantout="tag=$tag2
 asset=$asset2
@@ -257,15 +266,17 @@ version=$ver2
 commit=$head2"
 	[ "$(cat "$ghout")" = "$wantout" ] || fail "GITHUB_OUTPUT is not the six expected lines:
 $(cat "$ghout")"
-	python3 -I - "$cimj" "$url2" "$hex2" <<'PY2' || fail "--marketplace-out content"
+	python3 -I - "$cimj" "$url2" "$hex2" "$ver2" <<'PY2' || fail "--marketplace-out content"
 import json, sys
-path, url, hex_ = sys.argv[1:4]
+path, url, hex_, ver = sys.argv[1:5]
 m = json.load(open(path))
 assert m["name"] == "agent-bus", m["name"]
 e = m["plugins"][0]
 assert e["source"] == {"source": "archive", "url": url, "sha256": hex_}, e["source"]
-assert "version" not in e, e.get("version")
+assert e.get("version") == ver, e.get("version")
 PY2
+	# The tag, the zipped plugin.json and the marketplace entry carry the same version.
+	case $(unzip -p "$work/out4/$asset2" .claude-plugin/plugin.json) in *"\"version\": \"$ver2\""*) ;; *) fail "--ci zip plugin.json version is not $ver2" ;; esac
 	case $(cat "$work/ci.log") in *"gh release create"* | *"Next steps"*) fail "--ci printed the manual release steps" ;; esac
 
 	echo "$me: CHECK OK ($ver, $ver2)"
@@ -354,12 +365,16 @@ ctime=$(git -C "$root" show -s --format=%ct "$commit")
 sha12=$(git -C "$root" rev-parse --short=12 "$commit")
 src_json="plugins/agent-bus/.claude-plugin/plugin.json"
 base=$(git -C "$root" show "$commit:$src_json" | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p')
-case $base in
-"" | *[!0-9A-Za-z.-]*) die "cannot read a plain version from $src_json (got '$base')" ;;
-esac
-version="$base+$sha12"
-tag="plugin-v$base-$sha12"
-asset="agent-bus-plugin-$base-$sha12.zip"
+[[ $base =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] ||
+	die "cannot read a plain version X.Y.Z from $src_json (got '$base')"
+# X.Y.(Z + commits reachable from $commit). A shallow repository would give a short count.
+[ "$(git -C "$root" rev-parse --is-shallow-repository)" = false ] ||
+	die "the repository is shallow; the version needs the full history (CI: actions/checkout fetch-depth: 0)"
+count=$(git -C "$root" rev-list --count "$commit") || die "git rev-list --count failed in $root"
+[[ $count =~ ^[1-9][0-9]{0,8}$ ]] || die "unexpected commit count '$count'"
+version="${base%.*}.$((${base##*.} + count))"
+tag="plugin-v$version"
+asset="agent-bus-plugin-$version.zip"
 url="https://github.com/$owner/$name/releases/download/$tag/$asset"
 git check-ref-format "refs/tags/$tag" || die "invalid tag name $tag"
 [ ! -e "$out/$asset" ] && [ ! -e "$out/$asset.sha256" ] && [ ! -L "$out/$asset" ] && [ ! -L "$out/$asset.sha256" ] ||
@@ -456,13 +471,13 @@ else
 	mjdst=$mj
 	tmpmj=$(mktemp "$root/.claude-plugin/.marketplace.json.XXXXXX")
 fi
-python3 -I - "$mj" "$tmpmj" "$url" "$hex" <<'PY' || { rm -f -- "$tmpmj"; die "marketplace.json rewrite failed"; }
+python3 -I - "$mj" "$tmpmj" "$url" "$hex" "$version" <<'PY' || { rm -f -- "$tmpmj"; die "marketplace.json rewrite failed"; }
 import json, sys
-src, dst, url, hex_ = sys.argv[1:5]
+src, dst, url, hex_, ver = sys.argv[1:6]
 m = json.load(open(src))
 e = m["plugins"][0]
 e["source"] = {"source": "archive", "url": url, "sha256": hex_}
-e.pop("version", None)
+e["version"] = ver
 with open(dst, "w") as f:
     json.dump(m, f, indent=2, ensure_ascii=False)
     f.write("\n")
@@ -476,16 +491,17 @@ mv -f -- "$tmpmj" "$mjdst"
 tmpmj=
 
 notes="agent-bus Claude Code plugin $version, built from agent-bus commit $commit. sha256 $hex."
+title="agent-bus plugin $version ($sha12)"
 echo "$me: wrote $out/$asset"
 echo "$me: wrote $out/$asset.sha256 ($hex)"
 if [ -n "$mpout" ]; then
-	echo "$me: wrote the rewritten marketplace.json to $mpout: url $url (the entry sets no version; the zipped plugin.json has $version); this tree's copy is unchanged"
+	echo "$me: wrote the rewritten marketplace.json to $mpout: url $url (version $version in the entry and the zipped plugin.json); this tree's copy is unchanged"
 else
-	echo "$me: rewrote .claude-plugin/marketplace.json: url $url (the entry sets no version; the zipped plugin.json has $version)"
+	echo "$me: rewrote .claude-plugin/marketplace.json: url $url (version $version in the entry and the zipped plugin.json)"
 fi
 echo "$me: nothing was committed, tagged, pushed or uploaded."
 if [ -n "$ci" ]; then
-	# Every value is from a fixed character set ([0-9A-Za-z.+/:_-]), so no line can be injected.
+	# Every value is from a fixed character set ([0-9A-Za-z./:_-]), so no line can be injected.
 	# GITHUB_OUTPUT was checked before the build.
 	printf '%s\n' "tag=$tag" "asset=$asset" "sha256=$hex" "url=$url" "version=$version" "commit=$commit" >>"$GITHUB_OUTPUT" ||
 		die "writing the outputs to GITHUB_OUTPUT failed"
@@ -496,7 +512,7 @@ echo "Next steps, in this order. Upload the asset BEFORE pushing marketplace.jso
 echo "exists, installs and updates from the marketplace fail."
 echo "  1. Publish the release (commit $commit must already be on GitHub):"
 printf '     gh release create %q %q --repo %q --target %q --title %q --notes %q\n' \
-	"$tag" "$out/$asset" "$owner/$name" "$commit" "agent-bus plugin $version" "$notes"
+	"$tag" "$out/$asset" "$owner/$name" "$commit" "$title" "$notes"
 echo "     or in the web UI: https://github.com/$owner/$name/releases/new, tag $tag on $commit, attach $asset."
 echo "  2. Check the uploaded asset: download $url and confirm its sha256 is $hex."
 echo "  3. Commit and push marketplace.json on main:"

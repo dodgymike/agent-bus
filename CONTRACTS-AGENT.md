@@ -1801,3 +1801,40 @@ or timeout.
 `TestNoUserTypedBangLines` (`trust` and `join` print slash commands, no `!` lines).
 
 The decision and the Claude Code behaviour it relies on are in `DECISIONS.md` ("2026-12-13 — PLUGIN-140").
+
+## Plugin release version scheme (PLUGIN-141, 2026-12-13)
+
+Replaces the **Names** paragraph of "Plugin release workflow" above, the zipped `plugin.json`
+version `<base>+<sha12>` under "Zip contents", and the PLUGIN-138 rule that the marketplace entry
+sets no `version`.
+
+**Version.** `X.Y.(Z + N)`: `X.Y.Z` is the plain version in the source
+`plugins/agent-bus/.claude-plugin/plugin.json` (`0.1.0` today) and `N` is
+`git rev-list --count <commit>`, every commit reachable from the released commit. A plain semver
+with no `+` build metadata; a descendant commit always gets a greater version, and the same commit
+always gets the same version.
+
+**Names.** Tag `plugin-v<version>`, asset `agent-bus-plugin-<version>.zip` and `<asset>.sha256`.
+Release title `agent-bus plugin <version> (<sha12>)`; the notes name the full commit sha.
+
+**Same string in three places.** The zipped `.claude-plugin/plugin.json` `version`, the
+`marketplace` branch's entry `version`, and the tag. (`claude plugin validate` warns when both
+`plugin.json` and the entry set a version; they are identical here.)
+
+**`release-plugin.sh` refusals added.** The repository is shallow (the count would be short); the
+source `plugin.json` version is not a plain `X.Y.Z` (no pre-release, build suffix or leading zero).
+The workflow's checkout uses `fetch-depth: 0` for this. `$GITHUB_OUTPUT` keys are unchanged; `version`
+is now the plain version.
+
+**Roll-back guard tag forms.** The marketplace step accepts a previous tag of `plugin-vX.Y.Z` or the
+older `plugin-v0.1.0-<sha12>`; any other form fails the step without pushing.
+
+**Update an installed plugin.** Auto-update is off by default for this marketplace (Claude Code
+turns it on by default only for Anthropic's official marketplaces). Either run:
+```sh
+claude plugin marketplace update agent-bus
+claude plugin update agent-bus@agent-bus
+```
+and start a new session or run `/reload-plugins`, or turn on auto-update for the `agent-bus`
+marketplace under `/plugin` > Marketplaces. `claude plugin marketplace update` on its own refreshes
+the listing but does not update the installed plugin.

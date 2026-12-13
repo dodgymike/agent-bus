@@ -127,6 +127,13 @@ mj_before=$(cat "$AB/.claude-plugin/marketplace.json")
 printf '{\n  "name": "agent-bus",\n  "version": "0.1.0/../x"\n}\n' >"$AB/plugins/agent-bus/.claude-plugin/plugin.json"
 g -C "$AB" commit -q -m "bad version" -- plugins/agent-bus/.claude-plugin/plugin.json
 expect_refusal "plugin.json version with '/'" "plain version" --out "$OUT"
+# PLUGIN-141: the release version is X.Y.(Z + commit count), so the source version must be a
+# plain X.Y.Z; a pre-release or build suffix, or fewer parts, is refused.
+for badver in "0.1.0+abc" "0.1.0-rc1" "0.1" "01.1.0" "0.1.0.1" "v0.1.0"; do
+	printf '{\n  "name": "agent-bus",\n  "version": "%s"\n}\n' "$badver" >"$AB/plugins/agent-bus/.claude-plugin/plugin.json"
+	g -C "$AB" commit -q -m "bad version $badver" -- plugins/agent-bus/.claude-plugin/plugin.json
+	expect_refusal "plugin.json version '$badver'" "plain version X.Y.Z" --out "$OUT"
+done
 printf '{\n  "name": "agent-bus",\n  "version": "0.1.0"\n}\n' >"$AB/plugins/agent-bus/.claude-plugin/plugin.json"
 g -C "$AB" commit -q -m "good version" -- plugins/agent-bus/.claude-plugin/plugin.json
 
@@ -141,18 +148,27 @@ expect_refusal "committed symlink under plugins/agent-bus" "not a regular file" 
 if [ -e "$SOUT" ] && grep -rq do-not-ship "$SOUT"; then fail "symlink target content reached --out"; fi
 g -C "$AB" rm -q plugins/agent-bus/linked.json && g -C "$AB" commit -q -m "drop symlink" || fail "symlink removal"
 
+# PLUGIN-141: a shallow clone is refused before the build (the commit count would be short).
+SHALLOW="$WORK/shallow"
+g clone -q --depth 1 --branch main "file://$AB" "$SHALLOW" || fail "shallow clone"
+[ "$(git -C "$SHALLOW" rev-parse --is-shallow-repository)" = true ] || fail "the clone is not shallow; the case would be vacuous"
+sh_out=$(bash "$SHALLOW/scripts/release-plugin.sh" --out "$WORK/out-shallow" 2>&1) && fail "release in a shallow clone succeeded: $sh_out"
+case $sh_out in *"REFUSED: the repository is shallow"*) pass "shallow clone refused" ;; *) fail "shallow clone not refused as shallow: $sh_out" ;; esac
+case $sh_out in *"building "*) fail "shallow clone refused only after starting the build" ;; esac
+
 # The asset (or its .sha256) already in --out is never overwritten. The out dir has spaces and a
 # leading dash, which proves the path reached the check intact.
-sha12=$(git -C "$AB" rev-parse --short=12 HEAD)
+# The version is 0.1.<commits reachable from HEAD>, with no build metadata.
+ver="0.1.$(git -C "$AB" rev-list --count HEAD)"
 ODASH="$WORK/-out dir"
 mkdir -p "$ODASH"
-echo keep >"$ODASH/agent-bus-plugin-0.1.0-$sha12.zip"
+echo keep >"$ODASH/agent-bus-plugin-$ver.zip"
 (cd "$WORK" && expect_refusal "asset exists in --out (spaces, leading dash)" "already exists" --out "-out dir") || exit 1
-[ "$(cat "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip")" = keep ] || fail "existing asset was overwritten"
-rm -f "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip"
-echo keep >"$ODASH/agent-bus-plugin-0.1.0-$sha12.zip.sha256"
+[ "$(cat "$ODASH/agent-bus-plugin-$ver.zip")" = keep ] || fail "existing asset was overwritten"
+rm -f "$ODASH/agent-bus-plugin-$ver.zip"
+echo keep >"$ODASH/agent-bus-plugin-$ver.zip.sha256"
 expect_refusal "asset .sha256 exists in --out" "already exists" --out "$ODASH"
-rm -f "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip.sha256"
+rm -f "$ODASH/agent-bus-plugin-$ver.zip.sha256"
 
 # --marketplace-out (PLUGIN-139): outside the tree, parent exists, not already there; with --check
 # it is a usage error.
@@ -207,7 +223,7 @@ g -C "$AB" checkout -q --detach
 # refusal (the asset already in --out), so no build starts.
 CIO="$WORK/ci-out"
 mkdir -p "$CIO"
-echo keep >"$CIO/agent-bus-plugin-0.1.0-$sha12.zip"
+echo keep >"$CIO/agent-bus-plugin-$ver.zip"
 (export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head" GITHUB_OUTPUT="$GHO"
 	expect_refusal "--ci detached passes the branch check" "already exists" --ci --out "$CIO" --marketplace-out "$MPO") || exit 1
 g -C "$AB" checkout -q main

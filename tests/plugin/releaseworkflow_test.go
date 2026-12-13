@@ -192,6 +192,8 @@ func TestPluginReleaseWorkflow(t *testing.T) {
 			"          persist-credentials: false",
 			"          go-version-file: go.mod",
 			"          ref: ${{ github.sha }}",
+			// PLUGIN-141: the version is a commit count, which needs the full history.
+			"          fetch-depth: 0",
 		} {
 			found := false
 			for _, l := range lines {
@@ -250,6 +252,13 @@ func TestPluginReleaseWorkflow(t *testing.T) {
 		}
 		if !found {
 			t.Error("no run: block calls 'bash scripts/release-plugin.sh --ci' with --out and --marketplace-out under $RUNNER_TEMP")
+		}
+	})
+
+	t.Run("release title carries the version and the commit", func(t *testing.T) {
+		// PLUGIN-141: the version no longer holds the sha, so the title does.
+		if !strings.Contains(text, `--title "agent-bus plugin $VERSION (${GITHUB_SHA:0:12})"`) {
+			t.Error(`gh release create has no --title "agent-bus plugin $VERSION (${GITHUB_SHA:0:12})"`)
 		}
 	})
 
@@ -338,9 +347,12 @@ func runMarketplaceStep(t *testing.T, step string) {
 	}
 	realGit, _ := exec.LookPath("git")
 	const (
-		repo    = "o/r"
-		prevTag = "plugin-v0.1.0-aaaaaaaaaaaa"
-		newTag  = "plugin-v0.1.0-bbbbbbbbbbbb"
+		repo = "o/r"
+		// PLUGIN-141: tags are plugin-v<X.Y.Z>; the branch may still name an older
+		// plugin-v0.1.0-<sha12> release from before the change.
+		oldTag  = "plugin-v0.1.0-aaaaaaaaaaaa"
+		prevTag = "plugin-v0.1.1234"
+		newTag  = "plugin-v0.1.1240"
 		prevSHA = "aaaaaaaaaaaa0000000000000000000000000000"
 		newSHA  = "bbbbbbbbbbbb0000000000000000000000000000"
 	)
@@ -363,6 +375,7 @@ func runMarketplaceStep(t *testing.T, step string) {
 	cases := []struct {
 		name       string
 		seedRepo   string // "" = no marketplace branch yet
+		seedTag    string // tag the seeded branch names; "" = prevTag
 		tagRef     string // gh stub answer for git/ref/tags/<prevTag>
 		compare    string // gh stub answer for compare
 		wantOK     bool
@@ -376,10 +389,20 @@ func runMarketplaceStep(t *testing.T, step string) {
 		{name: "diverged commit", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "diverged", wantOK: true, wantOut: "not a descendant"},
 		{name: "unknown compare status", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "", wantOut: "returned status"},
 		{name: "named tag is annotated", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " tag " + prevSHA, compare: "ahead", wantOut: "not a lightweight tag"},
+		{name: "branch names an old-form tag, descendant", seedRepo: repo, seedTag: oldTag, tagRef: "refs/tags/" + oldTag + " commit " + prevSHA, compare: "ahead", wantOK: true, wantPushed: true},
+		{name: "branch names an old-form tag, older commit", seedRepo: repo, seedTag: oldTag, tagRef: "refs/tags/" + oldTag + " commit " + prevSHA, compare: "behind", wantOK: true, wantOut: "not a descendant"},
+		{name: "branch names a tag with build metadata", seedRepo: repo, seedTag: "plugin-v0.1.0+aaaaaaaaaaaa", compare: "ahead", wantOut: "does not name a plugin release of o/r"},
+		{name: "branch names a tag of another form", seedRepo: repo, seedTag: "plugin-vlatest", compare: "ahead", wantOut: "does not name a plugin release of o/r"},
+		{name: "branch names a two-part version tag", seedRepo: repo, seedTag: "plugin-v0.1", compare: "ahead", wantOut: "does not name a plugin release of o/r"},
+		{name: "branch names an old-form tag with a short sha", seedRepo: repo, seedTag: "plugin-v0.1.0-aaaa", compare: "ahead", wantOut: "does not name a plugin release of o/r"},
 		{name: "branch names another repository's release", seedRepo: "evil/r", tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "ahead", wantOut: "does not name a plugin release of o/r"},
 	}
 	for _, tc := range cases {
 		tc := tc
+		seedTag := tc.seedTag
+		if seedTag == "" {
+			seedTag = prevTag
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			bare := filepath.Join(tmp, "origin.git")
@@ -391,7 +414,7 @@ func runMarketplaceStep(t *testing.T, step string) {
 				if err := os.MkdirAll(filepath.Join(seed, ".claude-plugin"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(seed, ".claude-plugin", "marketplace.json"), []byte(mpJSON(tc.seedRepo, prevTag)), 0o644); err != nil {
+				if err := os.WriteFile(filepath.Join(seed, ".claude-plugin", "marketplace.json"), []byte(mpJSON(tc.seedRepo, seedTag)), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				gitRun(t, seed, "add", "-A")
@@ -411,7 +434,7 @@ func runMarketplaceStep(t *testing.T, step string) {
 			ghStub := `#!/bin/sh
 printf '%s\n' "$*" >>"$GHSTUB_LOG"
 case "$2" in
-repos/o/r/git/ref/tags/` + prevTag + `) printf '%s\n' "$GHSTUB_TAGREF" ;;
+repos/o/r/git/ref/tags/` + seedTag + `) printf '%s\n' "$GHSTUB_TAGREF" ;;
 repos/o/r/compare/*) printf '%s\n' "$GHSTUB_COMPARE" ;;
 *) echo "gh stub: unexpected call: $*" >&2; exit 9 ;;
 esac
@@ -435,7 +458,7 @@ esac
 				"PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"HOME="+tmp, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 				"RUNNER_TEMP="+rt, "GH_TOKEN=stub-token", "GITHUB_REPOSITORY="+repo, "GITHUB_SHA="+newSHA,
-				"TAG="+newTag, "VERSION=0.1.0+bbbbbbbbbbbb",
+				"TAG="+newTag, "VERSION=0.1.1240",
 				"GHSTUB_LOG="+ghLog, "GHSTUB_TAGREF="+tc.tagRef, "GHSTUB_COMPARE="+tc.compare)
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
@@ -465,8 +488,12 @@ esac
 			}
 			logb, _ := os.ReadFile(ghLog)
 			ghCalls := string(logb)
-			if tc.seedRepo == repo {
-				for _, want := range []string{"api repos/o/r/git/ref/tags/" + prevTag + " ", "api repos/o/r/compare/" + prevSHA + "..." + newSHA + " "} {
+			if tc.seedRepo == repo && tc.tagRef == "" {
+				if ghCalls != "" {
+					t.Errorf("gh was called for a tag the step must refuse: %s", ghCalls)
+				}
+			} else if tc.seedRepo == repo {
+				for _, want := range []string{"api repos/o/r/git/ref/tags/" + seedTag + " ", "api repos/o/r/compare/" + prevSHA + "..." + newSHA + " "} {
 					if tc.name == "named tag is annotated" && strings.Contains(want, "compare") {
 						continue
 					}

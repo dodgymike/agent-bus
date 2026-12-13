@@ -3,6 +3,12 @@
 #
 # Install: claude plugin marketplace add dodgymike/agent-bus#marketplace
 #          claude plugin install agent-bus@agent-bus
+# Update:  claude plugin marketplace update agent-bus
+#          claude plugin update agent-bus@agent-bus
+#
+# Version (PLUGIN-141): X.Y.(Z + `git rev-list --count <commit>`) from the source plugin.json, a
+# plain semver that grows with every commit on main; tag plugin-v<version>. The count needs the
+# full history, so the checkout uses fetch-depth 0; the build itself runs in a --no-tags clone.
 #
 # main is pushed to GitHub by the maintainer's own loop, so this workflow never commits to main:
 # the only push is HEAD:refs/heads/marketplace in a separate repository directory, never forced.
@@ -48,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go from go.mod
@@ -79,7 +85,7 @@ jobs:
           if gh release view "$TAG" --repo "$repo" --json tagName >/dev/null 2>&1; then
             echo "release $TAG already exists; its asset must match this build"
           else
-            gh release create "$TAG" "$out/$ASSET" "$out/$ASSET.sha256" --repo "$repo" --target "$GITHUB_SHA" --title "agent-bus plugin $VERSION" --notes "agent-bus Claude Code plugin $VERSION, built from commit $GITHUB_SHA by the plugin-release workflow. sha256 $SHA256."
+            gh release create "$TAG" "$out/$ASSET" "$out/$ASSET.sha256" --repo "$repo" --target "$GITHUB_SHA" --title "agent-bus plugin $VERSION (${GITHUB_SHA:0:12})" --notes "agent-bus Claude Code plugin $VERSION, built from commit $GITHUB_SHA by the plugin-release workflow. sha256 $SHA256."
           fi
           # refs/tags/ only: a branch with the tag's name must not stand in for the tag.
           tagref=$(gh api "repos/$repo/git/ref/tags/$TAG" --jq '.ref + " " + .object.type + " " + .object.sha')
@@ -132,7 +138,8 @@ jobs:
             prefix="https://github.com/$repo/releases/download/"
             prevtag=${prevurl#"$prefix"}
             prevtag=${prevtag%%/*}
-            if [ "$prevurl" = "${prevurl#"$prefix"}" ] || ! [[ $prevtag =~ ^plugin-v[0-9A-Za-z.-]+$ ]]; then
+            # Tag forms: plugin-vX.Y.Z (PLUGIN-141) and the older plugin-v0.1.0-<sha12>.
+            if [ "$prevurl" = "${prevurl#"$prefix"}" ] || ! [[ $prevtag =~ ^plugin-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9a-f]{12})?$ ]]; then
               # The URL is not echoed: a newline in it could start a workflow command line.
               echo "::error::the marketplace branch's marketplace.json does not name a plugin release of $repo"
               exit 1
@@ -177,6 +184,11 @@ jobs:
             '' \
             '    claude plugin marketplace add dodgymike/agent-bus#marketplace' \
             '    claude plugin install agent-bus@agent-bus' \
+            '' \
+            'Update to the newest release:' \
+            '' \
+            '    claude plugin marketplace update agent-bus' \
+            '    claude plugin update agent-bus@agent-bus' \
             >README.md
           git add -- .claude-plugin/marketplace.json README.md
           if git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet; then
