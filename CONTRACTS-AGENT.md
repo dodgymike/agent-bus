@@ -1745,3 +1745,59 @@ gh api repos/dodgymike/agent-bus/rulesets --jq '.[] | [.id, .name, .enforcement]
 ```
 
 The second command lists the rulesets; the new one should appear with enforcement `active`.
+
+## Plugin UI skills and `skill-guard.sh` (`PLUGIN-140`, 2026-12-13)
+
+Four user-only skills run the plugin's own binary by absolute path through skill shell injection.
+Each has `disable-model-invocation: true`. Every injected command is
+`"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" --json --project-scope "${CLAUDE_PROJECT_DIR}" <tail> || true`
+(`|| true` so the CLI's JSON, which carries `exit_code`, reaches the model instead of aborting the skill).
+
+| Skill | `argument-hint` | `<tail>` | `allowed-tools` (Bash prefix after the common head) |
+|---|---|---|---|
+| `pin` | `<bus-id>.<agent-id> <fingerprint>` | `trust add '$id' --fingerprint '$fingerprint'` | `trust add *` |
+| `pin-key` | `<bus-id>.<agent-id> <fingerprint> <public-key>` | `trust add '$id' --fingerprint '$fingerprint' --public-key '$key'` | `trust add *` |
+| `wake-allow` | `<bus-id>.<agent-id>` | `wake-senders add '$id'` | `wake-senders add *` |
+| `adopt` | `<store-dir>` | `adopt --from '$dir'` | `adopt *` |
+
+The full grant is `Bash("${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" --json --project-scope "${CLAUDE_PROJECT_DIR}" <verb> *)`.
+`pin` and `pin-key` exist separately because the CLI refuses `--public-key ''` and a missing named
+argument expands to an empty string.
+
+**`hooks/hooks.json` entry.** Event `PreSkillShellCommand`, matcher `Bash|PowerShell`, command
+`/bin/sh` with args `${CLAUDE_PLUGIN_ROOT}/hooks/skill-guard.sh`, `${CLAUDE_PLUGIN_ROOT}`,
+`${CLAUDE_PROJECT_DIR}`, `timeout` 5, `onFailure` `block`. Needs Claude Code 2.1.332 or later.
+
+**Allow-shapes** (`plugins/agent-bus/hooks/skill-guard.sh`, header is the contract). For
+`command_name` `agent-bus:pin`, `agent-bus:pin-key`, `agent-bus:wake-allow` or `agent-bus:adopt` with
+`command_source` `plugin`, the hook allows only when `invoked_by` is `user`, `tool_name` is `Bash`, and
+`tool_input.command` is exactly the template above, where `<root>` and `<project>` equal the hook's two
+arguments and:
+- `<id>`: `[a-z0-9][a-z0-9._-]*`, at most 255 bytes, with a dot that is not the last character.
+- `<fp>`: exactly 64 characters `0-9a-f`.
+- `<key>`: exactly 43 characters `A-Za-z0-9+/` followed by one `=`.
+- `<dir>`: starts with `/`, at most 4096 bytes, only `A-Za-z0-9`, space and `. _ / @ + , : ~ -`.
+
+**Deny rules.** Everything else from those four skills is denied. For any other skill, the hook denies
+when the command names `agent-busctl` (any case) and allows otherwise, so another skill cannot pin,
+unpin, add a wake sender or adopt through an injected command. Input that names neither `agent-busctl`
+nor an `agent-bus:` skill and has no `\u` escape is allowed before parsing.
+
+**Exit codes.** 0 = allow, no output. 2 = deny, reason on stderr, ending
+`(skill-guard.sh, PLUGIN-140)`; the command does not run and the skill loads with
+`[not run: blocked by hook: <reason>]` in its place.
+
+**Fail closed.** Input that cannot be parsed, a missing field, a missing or unsafe `<root>` or
+`<project>`, or an awk failure is a deny. `onFailure: "block"` also blocks the command on a hook crash
+or timeout.
+
+**`store-guard.sh` is unchanged.** It still denies the model's own Bash call for `trust add`,
+`wake-senders add` and `adopt --from`, including the exact injected command while a skill's
+`allowed-tools` grant is active.
+
+**Tests.** `tests/plugin/skillguard_test.go` `TestSkillGuard` (the hook's allow and deny cases);
+`tests/plugin/uiskills_test.go` `TestPluginUISkills` (skill frontmatter, templates, grants),
+`TestStoreGuardDeniesUISkillCommands` (store-guard denies the injected commands from the model) and
+`TestNoUserTypedBangLines` (`trust` and `join` print slash commands, no `!` lines).
+
+The decision and the Claude Code behaviour it relies on are in `DECISIONS.md` ("2026-12-13 — PLUGIN-140").

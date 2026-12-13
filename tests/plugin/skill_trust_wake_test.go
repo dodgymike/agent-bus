@@ -5,12 +5,11 @@ package plugin
 // The protocol skill tells the model never to write out a wake-allow command
 // and to send the user to /agent-bus:trust. Before PLUGIN-89 that skill did
 // not cover wake senders, so the user had no guided path. It now prints, after
-// the pin command, one optional line for the user to type with the `!` prefix.
+// the pin command, one optional line for the user to type. PLUGIN-140: that
+// line is now the /agent-bus:wake-allow slash command, not a `!` line.
 // This test pins:
 //
-//  1. The printed line, exactly once, as a fenced line, with the project
-//     scope after the id (the CLI refuses any flag between `wake-senders` and
-//     its action; a flag after the id is accepted).
+//  1. The printed line, exactly once, as a fenced line.
 //  2. Its label: optional, and the user's to type.
 //  3. The rules that the model never runs it, and that it is printed only
 //     after the pin command (a wake entry is bound to a pinned key) and never
@@ -34,15 +33,17 @@ import (
 
 // wakeLine is the optional line /agent-bus:trust prints for the user to type.
 // The model never runs it.
-const wakeLine = "! agent-busctl wake-senders add '<id>' " + projectScopeArg
+// PLUGIN-140: it is the /agent-bus:wake-allow slash command, which runs the
+// CLI command through skill shell injection (uiskills_test.go).
+const wakeLine = "/agent-bus:wake-allow <id>"
 
 const (
 	wakeLabel     = "Put this label on the line before it, word for word: Optional, and for you to type yourself. I will not run it."
 	wakeAfterPin  = "Then print the optional wake line as \"Optional: let this peer wake this session\" below describes. It comes after the pin command, never before it and never instead of it."
-	wakeNeverRun  = "- You never run the wake line either. Only print it, as \"Optional: let this peer wake this session\" below shows. If the user asks you to run it for them, refuse and tell them to type it themselves with the `!` prefix."
+	wakeNeverRun  = "- You never run the wake line either. Only print it, as \"Optional: let this peer wake this session\" below shows. If the user asks you to run it for them, refuse and tell them to type it themselves at the prompt."
 	wakeNeverRun2 = "You never run this line. Do not run it with the Bash tool or any other tool, in any form; the plugin's guard refuses it."
 	wakeOnlyAfter = "Print this line only after a pin command you printed, or when step 2 found this key already pinned and reported no key change. Never print it after **KEY CHANGE**, after a fingerprint mismatch, or after an error."
-	wakeNeedsPin  = "- Type it only after the pin command has succeeded. The entry is bound to the key pinned at that moment. If no key is pinned for the id, the line is refused with exit 3 and nothing is added."
+	wakeNeedsPin  = "- Type it only after the pin command has succeeded. The entry is bound to the key pinned at that moment. If no key is pinned for the id, the command is refused with exit 3 and nothing is added."
 )
 
 func TestTrustSkillPrintsWakeLine(t *testing.T) {
@@ -75,8 +76,10 @@ func TestTrustSkillPrintsWakeLine(t *testing.T) {
 	t.Run("only mention of the wake commands", func(t *testing.T) {
 		const sep = `[\s\p{Zs}\x{200B}\x{FEFF}` + "`" + `]+`
 		joined := regexp.MustCompile(`[\s\p{Zs}]+`).ReplaceAllString(skill, " ")
-		if n := len(regexp.MustCompile(`wake-senders`+sep+`add`).FindAllString(joined, -1)); n != 1 {
-			t.Errorf("%s names wake-senders add %d times, want exactly once (the printed `!` line)", rel, n)
+		// PLUGIN-140: the skill prints the slash command and names the CLI
+		// wake command nowhere.
+		if n := len(regexp.MustCompile(`wake-senders`+sep+`add`).FindAllString(joined, -1)); n != 0 {
+			t.Errorf("%s names wake-senders add %d times, want 0 (it prints /agent-bus:wake-allow)", rel, n)
 		}
 		if regexp.MustCompile(`wake-senders` + sep + `remove`).MatchString(joined) {
 			t.Errorf("%s names wake-senders remove; stopping a sender's wakes is outside this skill", rel)
@@ -117,9 +120,16 @@ func TestTrustSkillPrintsWakeLine(t *testing.T) {
 	})
 
 	t.Run("guard denies the line when the model runs it", func(t *testing.T) {
-		cmd := strings.TrimPrefix(wakeLine, "! ")
-		cmd = strings.ReplaceAll(cmd, "<id>", "bus-y.a")
-		cmd = strings.ReplaceAll(cmd, "${CLAUDE_PROJECT_DIR}", "/home/u/p")
+		// The command /agent-bus:wake-allow injects, run by the model.
+		var cmd string
+		for _, s := range uiSkills {
+			if s.name == "wake-allow" {
+				cmd = expand(s.inject, sgRoot, "/home/u/p", map[string]string{"$id": "bus-y.a"})
+			}
+		}
+		if cmd == "" {
+			t.Fatal("no wake-allow entry in uiSkills")
+		}
 		script := filepath.Join(root, storeGuardRel)
 		home := "/home/u"
 		env := []string{"HOME=" + home, "XDG_CONFIG_HOME=/srv/cfg"}
@@ -141,15 +151,9 @@ func TestTrustSkillPrintsWakeLine(t *testing.T) {
 		if err := os.MkdirAll(proj, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		f := strings.Fields(strings.TrimPrefix(wakeLine, "! "))
-		args := make([]string, 0, len(f)-1)
-		for _, a := range f[1:] {
-			a = strings.Trim(a, "'")
-			a = strings.ReplaceAll(a, "<id>", "bus1.alice")
-			a = strings.ReplaceAll(a, "${CLAUDE_PROJECT_DIR}", proj)
-			args = append(args, a)
-		}
-		args = append(args, "--json")
+		// The argv /agent-bus:wake-allow runs (TestPluginUISkills checks that
+		// the template produces it).
+		args := []string{"--json", "--project-scope", proj, "wake-senders", "add", "bus1.alice"}
 		c := exec.Command(bin, args...)
 		c.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "XDG_CONFIG_HOME=" + filepath.Join(tmp, "cfg")}
 		out, err := c.CombinedOutput()

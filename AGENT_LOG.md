@@ -12503,3 +12503,27 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
 - Proof: RED in a HEAD+tests overlay `verdict=FAIL ... failed=11`; PASS in a HEAD+all overlay
   `verdict=PASS class=test,wrapper exit=0 tests_run=24 top_level=2 skipped=0 failed=0`.
 - Full `go test -race ./...` not run (batch rule: narrow tests only). No Go product code changed.
+
+## 2026-12-13 — PLUGIN-140: pin, wake-allow and adopt run from the Claude Code UI (feature-runner, batch 12)
+
+- Task: aa04f9b8-81d5-428b-9fdb-3e011c4ba3fa (PLUGIN-140); deploy check PLUGIN-140-DEPLOY
+  b43ecfd3-70e7-4959-ab56-d4e9465ff2ab.
+- User decision 2026-12-13: desktop-app users must not type in a terminal. `/agent-bus:trust` and
+  `/agent-bus:join` printed `! agent-busctl` lines, which fail in the desktop app.
+- Change: four user-only skills (`/agent-bus:pin`, `/agent-bus:pin-key`, `/agent-bus:wake-allow`,
+  `/agent-bus:adopt`) run the plugin binary through skill shell injection; new
+  `PreSkillShellCommand` hook `plugins/agent-bus/hooks/skill-guard.sh` (fail closed, exact
+  allow-shapes); trust and join print slash commands. `store-guard.sh` unchanged. No CLI change.
+- Probe on Claude Code 2.1.346 (scratch project, fake binary): skill arguments are substituted into
+  injected commands unescaped; recorded in DECISIONS.md.
+- Files: plugins/agent-bus/hooks/{hooks.json,skill-guard.sh},
+  plugins/agent-bus/skills/{pin,pin-key,wake-allow,adopt}/SKILL.md,
+  plugins/agent-bus/skills/{trust,join}/SKILL.md, tests/plugin/{skillguard_test.go,uiskills_test.go,
+  hooks_test.go,skill_test.go,skill_trust_test.go,skill_trust_wake_test.go,userskills_test.go},
+  DECISIONS.md, AGENT_PROTOCOL.md, CONTRACTS-AGENT.md, AGENT_LOG.md.
+- Chain: spec-keeper (task + DEPLOY follow-up), implement + tests (feature-runner), documentation
+  (AGENT_PROTOCOL.md, CONTRACTS-AGENT.md), reviewer and security both required (hooks and a guard
+  test changed). No tier skipped.
+- Proof: `go test -count=1 -run "^(TestSkillGuard|TestPluginUISkills|TestStoreGuardDeniesUISkillCommands|TestNoUserTypedBangLines)$" ./tests/plugin`
+  RED in a HEAD+tests overlay (`verdict=FAIL ... failed=439`), PASS in a HEAD+all overlay
+  (`verdict=PASS ... tests_run=459 ... failed=0`).

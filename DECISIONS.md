@@ -14762,3 +14762,135 @@ are built with it (item 7). The GitHub ruleset that blocks force-push and deleti
 
 Invariants: none of 1-11 touched (no server, wire, auth or crypto change). Invariant 8: no new
 dependency.
+
+## 2026-12-13 — PLUGIN-140: pin, wake-allow and adopt run from the Claude Code UI as user-typed slash commands
+
+**User decision (2026-12-13, verbatim):** "fix the plugin so that the pin and wake commands run in
+the UI. I dont want any user to be typing in the terminal when they use the desktop app"
+
+**Problem.** `/agent-bus:trust` and `/agent-bus:join` printed `! agent-busctl ...` lines for the user
+to type. A plugin's `bin/` is on PATH only for the Bash tool (plugins-reference, "Standard layout",
+Executables row: "Files here are on the Bash tool's `PATH` while the plugin is enabled, so Claude
+runs them as bare commands."), so a user-typed `!` line fails with command not found in the desktop
+app, and the user does not want desktop users typing shell lines.
+
+**Decision.** Four new user-only skills run the plugin's own binary by absolute path through skill
+shell injection (`` !`cmd` ``):
+
+| Slash command | Injected command (after `"${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" --json --project-scope "${CLAUDE_PROJECT_DIR}"`) |
+|---|---|
+| `/agent-bus:pin <id> <fingerprint>` | `trust add '$id' --fingerprint '$fingerprint' \|\| true` |
+| `/agent-bus:pin-key <id> <fingerprint> <public-key>` | `trust add '$id' --fingerprint '$fingerprint' --public-key '$key' \|\| true` |
+| `/agent-bus:wake-allow <id>` | `wake-senders add '$id' \|\| true` |
+| `/agent-bus:adopt <store-dir>` | `adopt --from '$dir' \|\| true` |
+
+`/agent-bus:trust` and `/agent-bus:join` now print these slash commands instead of `!` lines. The
+rules about never choosing a fingerprint, KEY CHANGE, the out-of-band comparison and "wake only after
+the pin succeeds" are unchanged.
+
+Why two pin commands: the CLI treats `--public-key ''` as set and refuses it, and a missing named
+argument expands to an empty string, so one template cannot make the key optional without a CLI
+change. Changing the CLI was out of scope for this task.
+
+Why `|| true`: a non-zero exit from an injected command aborts the whole skill and the model never
+sees the result (quote below). With `|| true` the CLI's JSON (which carries `exit_code`) reaches the
+model, which reports exit 16, 17, 3, 2 and `key_change` as `/agent-bus:trust` step 5 does.
+
+**Layers.**
+1. `disable-model-invocation: true` on each skill: the model cannot start it through the Skill tool.
+2. `plugins/agent-bus/hooks/skill-guard.sh` on `PreSkillShellCommand` (matcher `Bash|PowerShell`,
+   `onFailure: "block"`, timeout 5 s). For these four skills (`command_source` `plugin`) it allows
+   only `invoked_by` `user`, `tool_name` `Bash`, and the exact command shape above with `<id>`
+   `[a-z0-9][a-z0-9._-]*` containing a dot (max 255), fingerprint 64 lowercase hex, key 43 base64
+   characters and `=`, store dir an absolute path of `A-Za-z0-9 ._/@+,:~-`, and the binary path and
+   project scope equal to the hook's own `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}`
+   arguments. It denies everything else from them, fails closed on input it cannot parse, and
+   denies any injected command naming agent-busctl from any other skill. Arguments are single-quoted
+   in the template and the hook rejects any argument with a quote, so both layers have to fail for
+   an argument to escape.
+3. `store-guard.sh` on `PreToolUse`, unchanged: it still denies the MODEL's own Bash call for
+   `trust add`, `wake-senders add` and `adopt --from`, including the exact command the skill
+   injects, while the skill's `allowed-tools` grant is active (`TestStoreGuardDeniesUISkillCommands`).
+4. The CLI's own exit-17 check still compares the key with the user's fingerprint.
+
+`allowed-tools` on each skill is one Bash prefix:
+`Bash("${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl" --json --project-scope "${CLAUDE_PROJECT_DIR}" <verb> *)`.
+Without it, default permission mode aborts the injection.
+
+**Observed on Claude Code 2.1.346 (Linux, terminal, `claude -p`), 2026-12-13, with a throwaway
+project skill and a logging hook (not the plugin):**
+- Arguments are substituted into an injected command as typed, with NO shell escaping: an argument
+  `x';echo PWNED;'` produced the command `... 'x';echo PWNED;'' ...`. The permission check aborted
+  that one (`Shell command permission check failed ... Empty command name`), but nothing in the docs
+  promises it would. This is why the hook exists.
+- A missing named argument expands to an empty string.
+- `${CLAUDE_PROJECT_DIR}` is substituted inside the injected command.
+- A double-quoted absolute binary path in `allowed-tools` matched the injected command, and the
+  `|| true` suffix did not need its own grant (default mode, the command ran).
+- The `PreSkillShellCommand` input had `hook_event_name`, `tool_name`, `tool_input.command`,
+  `tool_use_id`, `command_name`, `command_source` and `invoked_by` (`"user"`), plus the common fields.
+
+**Documentation quotes relied on** (fetched 2026-12-13):
+- https://code.claude.com/docs/en/skills.md, "Control who invokes a skill": "`disable-model-invocation:
+  true`: Claude can't invoke the skill on its own." and "If Claude tries when your message doesn't
+  include `/deploy` as a separate word with no punctuation attached, Claude Code blocks the call."
+- skills.md, "Inject dynamic context": "The `` !`<command>` `` syntax runs shell commands before the
+  skill content is sent to Claude." and "Substitution runs once over the original file. Command output
+  is inserted as plain text and is not re-scanned for further `` !`<command>` `` placeholders".
+- skills.md, "Available string substitutions": "Indexed arguments use shell-style quoting, so wrap
+  multi-word values in quotes to pass them as a single argument." and "Claude Code substitutes
+  `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PROJECT_DIR}` in two places: the skill's markdown content, and
+  Bash rules in the `allowed-tools` frontmatter. In a plugin skill, Claude Code substitutes
+  `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PLUGIN_DATA}` in the same two places." The docs do NOT say
+  whether `$ARGUMENTS`/`$0`/`$name` are substituted inside an injected command or whether they are
+  escaped; the probe above shows they are substituted and not escaped.
+- skills.md, "Permission checks on injected commands": "Injected commands never prompt for permission
+  while the skill renders. Claude Code checks each one against your permission rules first." —
+  "Outside auto mode, when a command's permission check returns anything other than allow, Claude
+  Code aborts the invocation. To keep an unmatched command from aborting, pre-approve it with
+  `allowed-tools`" — "In auto mode, a command that would otherwise need your approval doesn't abort
+  the invocation. The skill loads with an instruction telling Claude to run the command first, and
+  Claude's own call then goes through auto mode's usual checks." (That call is a model Bash call, so
+  store-guard denies it.) — "`PreToolUse` hooks don't fire for injected commands that run as the
+  skill loads. To log or block the ones that pass the permission check, use a `PreSkillShellCommand`
+  hook."
+- skills.md, "When an injected command fails": "A failed command aborts the entire skill invocation,
+  not just its own placeholder. Claude never sees the skill content for that invocation." and "With
+  the default `bash` shell, any non-zero exit code counts as a failure."
+- skills.md, "Pre-approve tools for a skill": "Unlisted tools: Claude can still call tools that
+  aren't listed, under your permission settings." The grant also covers the model's own calls while
+  it is active, which is why store-guard must deny those.
+- https://code.claude.com/docs/en/hooks.md, "PreSkillShellCommand": "[PreToolUse] hooks don't fire for
+  injected commands." — "Requires Claude Code v2.1.332 or later, including in the desktop app and
+  VS Code extension. Update before you add the hook, because earlier versions run injected commands
+  without calling it." — "**Failures**: set `onFailure: "block"` so the command doesn't run when the
+  hook fails or times out." — "Your script runs after the permission check on injected commands, so
+  it gets the commands that passed. It also runs in `bypassPermissions` mode." — decision table:
+  "Exit 2, `permissionDecision: "deny"`, or top-level `decision: "block"` | The command doesn't run.
+  The skill still loads, and Claude reads `[not run: blocked by hook: <reason>]` in place of the
+  command's output." — input field `invoked_by`: "`"user"` when you typed the skill's name or an
+  Agent SDK app sent it, or `"claude"` when Claude or a session-scoped scheduled task invoked the
+  skill."
+- hooks.md, command hook fields: "`args` ... When present, `command` is resolved as an executable and
+  spawned directly with `args` as the argument vector, with no shell involved." and path placeholders
+  like `${CLAUDE_PLUGIN_ROOT}` "are substituted into `command` and into each `args` element as plain
+  strings."
+
+**What is not documented and must be checked on the Mac (PLUGIN-140-DEPLOY,
+b43ecfd3-70e7-4959-ab56-d4e9465ff2ab):** the desktop app's behaviour for skill shell injection,
+argument substitution into injected commands, and `allowed-tools` matching is not separately
+documented; only the hook's version requirement names the desktop app.
+
+**Residual risks.**
+- Claude Code older than 2.1.332 ignores the hook. Then only the permission check and the single
+  quotes stand between a crafted argument and the shell, and in `bypassPermissions` mode the
+  permission check does not stop it. The argument is still typed by the user; the risk is a user
+  copying a crafted line the model or a message gave them. `/agent-bus:trust` keeps its rule that
+  only the user's own arguments go into the printed line.
+- The deny for other skills matches the text `agent-busctl`; a skill that runs the binary under
+  another name or path is not caught (same best-effort class as store-guard).
+- A user's own skill that injects `agent-busctl` (for example `whoami`) is now denied.
+
+Invariants read: 3 (auth: no route change), 7 (the CLI is the client: no new capability, the slash
+commands run existing subcommands), 9 (no crypto), 10 (no idempotency change). Invariant 8: no new
+dependency; the hook is POSIX sh and awk.

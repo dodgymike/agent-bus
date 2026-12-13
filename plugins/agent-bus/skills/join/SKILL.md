@@ -65,7 +65,7 @@ or `;`.
 
 ## If the user already has an identity in another store
 
-If the user wants this project to use an identity that is already enrolled in another credential store directory, do not enrol a new one. Tell the user to run this command themselves with the `!` prefix, with the store directory in place of `<store-dir>`; the plugin refuses it when you run it: `! agent-busctl adopt --from '<store-dir>' --project-scope '${CLAUDE_PROJECT_DIR}'`. Then run step 3 to confirm.
+If the user wants this project to use an identity that is already enrolled in another credential store directory, do not enrol a new one. Tell the user to type this command themselves at the prompt, with the store directory in place of `<store-dir>`: `/agent-bus:adopt <store-dir>`. A path with spaces goes in double quotes. Only the user can run it; the plugin refuses it when you run the CLI command behind it. `/agent-bus:adopt` reports its own result and confirms the identity. In a terminal outside Claude Code, the help of agent-busctl adopt shows the same command.
 
 ## If a step fails
 

@@ -6,8 +6,9 @@ package plugin
 // every prompt, and hooks/env.sh writes the file that every Bash command in
 // the session sources. This test pins both:
 //
-//  1. hooks.json has only SessionStart, UserPromptSubmit, (PLUGIN-26) Stop
-//     and (PLUGIN-27) PreToolUse, every hook is the
+//  1. hooks.json has only SessionStart, UserPromptSubmit, (PLUGIN-26) Stop,
+//     (PLUGIN-27) PreToolUse and (PLUGIN-140) PreSkillShellCommand, which
+//     runs only skill-guard.sh with onFailure "block"; every hook is the
 //     exec form (command + args, no shell) with a 5-second timeout, no hook is
 //     async or asyncRewake, there is no SubagentStop hook, the Stop event runs
 //     only the inbox hook, and the file never mentions "decision" (a Stop
@@ -47,6 +48,9 @@ const (
 	envShRel  = "plugins/agent-bus/hooks/env.sh"
 	ctlInPlug = "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl"
 	envShPlug = "${CLAUDE_PLUGIN_ROOT}/hooks/env.sh"
+	// skillGuardPlug is the PreSkillShellCommand hook (PLUGIN-140).
+	skillGuardPlug    = "${CLAUDE_PLUGIN_ROOT}/hooks/skill-guard.sh"
+	skillGuardMatcher = "Bash|PowerShell"
 )
 
 type hookEntry struct {
@@ -102,12 +106,12 @@ func TestPluginHooksShape(t *testing.T) {
 	// (metadata only, stophook_test.go). PLUGIN-27 adds PreToolUse, which
 	// runs only the store guard (storeguard_test.go).
 	wantEvents := []string{"SessionStart", "UserPromptSubmit", "Stop"}
-	allEvents := append(append([]string(nil), wantEvents...), "PreToolUse")
+	allEvents := append(append([]string(nil), wantEvents...), "PreToolUse", "PreSkillShellCommand")
 	var gotEvents []string
 	for ev := range events {
 		gotEvents = append(gotEvents, ev)
 	}
-	if len(gotEvents) != len(allEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil || events["Stop"] == nil || events["PreToolUse"] == nil {
+	if len(gotEvents) != len(allEvents) || events["SessionStart"] == nil || events["UserPromptSubmit"] == nil || events["Stop"] == nil || events["PreToolUse"] == nil || events["PreSkillShellCommand"] == nil {
 		t.Errorf("hook events = %v, want exactly %v", gotEvents, allEvents)
 	}
 
@@ -115,10 +119,14 @@ func TestPluginHooksShape(t *testing.T) {
 		t.Errorf("%s mentions \"decision\"; no hook may block (PLUGIN-26)", hooksRel)
 	}
 
-	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true}
+	// onFailure is allowed on the skill guard only, where it must be "block"
+	// (checked below): a guard that fails open is no guard for injected
+	// commands built from user arguments.
+	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true, "onFailure": true}
 	var inboxSeen = map[string]int{}
 	envShSeen := 0
 	storeGuardSeen := 0
+	skillGuardSeen := 0
 	for ev, groups := range events {
 		if ev == "SubagentStop" {
 			t.Errorf("%s has a %s hook; only the main session's Stop is delivered to (PLUGIN-26)", hooksRel, ev)
@@ -130,6 +138,10 @@ func TestPluginHooksShape(t *testing.T) {
 			if ev == "PreToolUse" {
 				if g.Matcher == nil || *g.Matcher != storeGuardMatcher {
 					t.Errorf("PreToolUse: matcher %v, want %q", g.Matcher, storeGuardMatcher)
+				}
+			} else if ev == "PreSkillShellCommand" {
+				if g.Matcher == nil || *g.Matcher != skillGuardMatcher {
+					t.Errorf("PreSkillShellCommand: matcher %v, want %q", g.Matcher, skillGuardMatcher)
 				}
 			} else if g.Matcher != nil {
 				t.Errorf("%s: matcher %q; SessionStart must fire for every source and UserPromptSubmit ignores matchers", ev, *g.Matcher)
@@ -157,6 +169,9 @@ func TestPluginHooksShape(t *testing.T) {
 				if h.Args == nil {
 					t.Errorf("%s: hook %q has no args; the exec form (no shell) is required", ev, h.Command)
 				}
+				if _, ok := h.raw["onFailure"]; ok && !(h.Command == "/bin/sh" && len(h.Args) > 0 && h.Args[0] == skillGuardPlug) {
+					t.Errorf("%s: hook %q %q has onFailure; only the skill guard sets it", ev, h.Command, h.Args)
+				}
 				switch h.Command {
 				case ctlInPlug:
 					want := []string{"inbox", "--hook-context", ev, "--project-scope", "${CLAUDE_PROJECT_DIR}"}
@@ -165,6 +180,21 @@ func TestPluginHooksShape(t *testing.T) {
 					}
 					inboxSeen[ev]++
 				case "/bin/sh":
+					onFailure := h.raw["onFailure"]
+					if len(h.Args) > 0 && h.Args[0] == skillGuardPlug {
+						want := []string{skillGuardPlug, "${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PROJECT_DIR}"}
+						if !reflect.DeepEqual(h.Args, want) {
+							t.Errorf("%s: skill-guard args = %q, want %q", ev, h.Args, want)
+						}
+						if ev != "PreSkillShellCommand" {
+							t.Errorf("skill-guard.sh runs on %s, want PreSkillShellCommand only", ev)
+						}
+						if string(onFailure) != `"block"` {
+							t.Errorf("%s: skill-guard onFailure = %s, want \"block\" (fail closed)", ev, onFailure)
+						}
+						skillGuardSeen++
+						continue
+					}
 					if len(h.Args) > 0 && h.Args[0] == storeGuardPlug {
 						if !reflect.DeepEqual(h.Args, []string{storeGuardPlug}) {
 							t.Errorf("%s: store-guard args = %q, want %q", ev, h.Args, []string{storeGuardPlug})
@@ -199,6 +229,9 @@ func TestPluginHooksShape(t *testing.T) {
 	}
 	if storeGuardSeen != 1 {
 		t.Errorf("%d store-guard.sh hooks, want 1 (PreToolUse)", storeGuardSeen)
+	}
+	if skillGuardSeen != 1 || len(events["PreSkillShellCommand"]) != 1 || len(events["PreSkillShellCommand"][0].Hooks) != 1 {
+		t.Errorf("%d skill-guard.sh hooks, want exactly 1, the only PreSkillShellCommand hook", skillGuardSeen)
 	}
 
 	bin := buildCtl(t, root)

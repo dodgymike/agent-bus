@@ -140,7 +140,9 @@ func TestPluginSkillSenderTrust(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", trustRel, err)
 		}
-		if n := strings.Count(string(raw), "--public-key '<key-from-owner>'"); n != 1 {
+		// PLUGIN-140: the cross-bus pin line is the /agent-bus:pin-key slash
+		// command the user types.
+		if n := strings.Count(string(raw), "/agent-bus:pin-key <id> <fingerprint-from-owner> <key-from-owner>"); n != 1 {
 			t.Errorf("%s prints the cross-bus pin line %d times, want 1; the protocol skill's pointer to /agent-bus:trust relies on it", trustRel, n)
 		}
 	})

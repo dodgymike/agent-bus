@@ -371,6 +371,17 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			"skills/inbox/SKILL.md": true,
 			// PLUGIN-68: /agent-bus:trust, pinned by TestPluginTrustSkill.
 			"skills/trust/SKILL.md": true,
+			// PLUGIN-140: user-only skills that run one CLI command through
+			// skill shell injection, pinned by TestPluginUISkills. They are
+			// the only files allowed an allowed-tools grant, each exactly one
+			// Bash prefix.
+			"skills/pin/SKILL.md":        true,
+			"skills/pin-key/SKILL.md":    true,
+			"skills/wake-allow/SKILL.md": true,
+			"skills/adopt/SKILL.md":      true,
+			// PLUGIN-140: the PreSkillShellCommand guard, pinned by
+			// skillguard_test.go.
+			"hooks/skill-guard.sh": true,
 			// PLUGIN-15: hooks, pinned by hooks_test.go.
 			"hooks/hooks.json": true,
 			"hooks/env.sh":     true,
@@ -396,7 +407,8 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(string(b), "allowed-tools") {
+			uiGrant := rel == "skills/pin/SKILL.md" || rel == "skills/pin-key/SKILL.md" || rel == "skills/wake-allow/SKILL.md" || rel == "skills/adopt/SKILL.md"
+			if strings.Contains(string(b), "allowed-tools") && !uiGrant {
 				t.Errorf("plugins/agent-bus/%s contains allowed-tools", rel)
 			}
 		}

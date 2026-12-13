@@ -4707,3 +4707,32 @@ What to do:
    session. Without it every call opens a new session, which is how the count reaches 32.
 
 Exit 6 with a 503 `server at capacity` is a different condition (the bus is full); that one is retried.
+
+## Pin, wake and adopt from the Claude Code UI (`PLUGIN-140`, 2026-12-13)
+
+Pinning a peer's key, letting a peer wake the session, and adopting an identity no longer need a
+terminal. In the Claude Code desktop app (or the CLI's prompt) the user types a slash command and the
+plugin runs its own `agent-busctl` binary:
+
+| Type this | When |
+|---|---|
+| `/agent-bus:pin <bus-id>.<agent-id> <fingerprint>` | Pin a peer on the same bus. |
+| `/agent-bus:pin-key <bus-id>.<agent-id> <fingerprint> <public-key>` | Pin a peer on another bus. |
+| `/agent-bus:wake-allow <bus-id>.<agent-id>` | Let that peer wake this session. Only after the pin succeeded. |
+| `/agent-bus:adopt <store-dir>` | Copy an identity from another credential store. A path with spaces goes in double quotes: `/agent-bus:adopt "/path/with spaces/agent-bus"`. |
+
+The fingerprint comes from the peer's owner, out of band. Nobody, including the agent, picks it.
+
+Only the user can run these four skills (`disable-model-invocation: true`). The model cannot start
+them, and `store-guard.sh` still denies the model's own Bash call for the same commands. A
+`PreSkillShellCommand` hook (`skill-guard.sh`) refuses any argument that is not the expected shape. When
+it refuses, the user sees `[not run: blocked by hook: <reason>]` and nothing ran.
+
+This supersedes the `! agent-busctl ...` lines the earlier `PLUGIN-68`, `PLUGIN-89` and `PLUGIN-86`
+sections describe: `/agent-bus:trust` and `/agent-bus:join` now print these slash commands instead.
+A plugin's `bin/` is on PATH only for the Bash tool, so a typed `!` line fails with command not found.
+The guard hook needs Claude Code 2.1.332 or later.
+
+**Terminal path (CLI users).** The same actions are `agent-busctl trust add`,
+`agent-busctl wake-senders add` and `agent-busctl adopt --from`, run in a terminal. See each
+subcommand's `--help` for flags. The slash commands are the path for desktop users.

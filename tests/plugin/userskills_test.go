@@ -262,10 +262,12 @@ func TestPluginUserSkills(t *testing.T) {
 // no `trust remove`; and the rule text that keeps the model from running the
 // pin command or taking a fingerprint from anywhere but the user.
 // The two pin lines /agent-bus:trust prints for the user to type. The model
-// never runs either.
+// never runs either. PLUGIN-140: they are slash commands, not `!` lines: a
+// `!` line fails in the desktop app (the plugin's bin/ is on PATH only for
+// the Bash tool), and the user decided no desktop user types in a terminal.
 const (
-	pinLine         = "! agent-busctl trust add '<id>' --fingerprint '<fingerprint-from-owner>' " + projectScopeArg
-	crossBusPinLine = "! agent-busctl trust add '<id>' --public-key '<key-from-owner>' --fingerprint '<fingerprint-from-owner>' " + projectScopeArg
+	pinLine         = "/agent-bus:pin <id> <fingerprint-from-owner>"
+	crossBusPinLine = "/agent-bus:pin-key <id> <fingerprint-from-owner> <key-from-owner>"
 )
 
 func TestPluginTrustSkill(t *testing.T) {
@@ -310,42 +312,29 @@ func TestPluginTrustSkill(t *testing.T) {
 
 	// There are exactly two printed pin lines: the bus-attested one
 	// (pinLine) and the cross-bus one (crossBusPinLine). Each appears once.
-	t.Run("trust add is only printed", func(t *testing.T) {
+	t.Run("pin is only printed", func(t *testing.T) {
 		seen := map[string]int{}
 		for _, f := range fragments {
-			if !strings.Contains(f, "trust add") {
-				continue
-			}
-			seen[f]++
-			if f != pinLine && f != crossBusPinLine {
-				t.Errorf("%s: `%s` names trust add but is not one of the printed lines `%s` or `%s`; the skill must never run trust add", rel, f, pinLine, crossBusPinLine)
+			if strings.Contains(f, "/agent-bus:pin") {
+				seen[f]++
 			}
 		}
 		for _, want := range []string{pinLine, crossBusPinLine} {
 			if seen[want] != 1 {
-				t.Errorf("%s: the printed `!` line `%s` appears %d times as a code fragment, want 1", rel, want, seen[want])
+				t.Errorf("%s: the printed line `%s` appears %d times as a code fragment, want 1", rel, want, seen[want])
 			}
 		}
-		// Prose counts too: an instruction to run it outside code markup
-		// is still an instruction.
-		if n := len(regexp.MustCompile(`trust\s+add`).FindAllString(skill, -1)); n != 2 {
-			t.Errorf("%s names trust add %d times, want exactly twice (the two printed `!` lines)", rel, n)
+		// PLUGIN-140: the skill no longer names the CLI pin command at all,
+		// in code or in prose. The user types the slash command; the CLI
+		// command behind it is in the pin skills.
+		if n := len(regexp.MustCompile(`trust\s+add`).FindAllString(skill, -1)); n != 0 {
+			t.Errorf("%s names trust add %d times, want 0 (it prints /agent-bus:pin and /agent-bus:pin-key)", rel, n)
 		}
-		// Every `!` line is one of the two printed pin lines or the
-		// optional wake line (PLUGIN-89, TestTrustSkillPrintsWakeLine).
-		bangs := 0
+		// No `!` line at all.
 		for i, l := range strings.Split(skill, "\n") {
-			s := strings.TrimSpace(l)
-			if !strings.HasPrefix(s, "!") {
-				continue
+			if strings.HasPrefix(strings.TrimSpace(l), "!") {
+				t.Errorf("%s:%d: a `!` line; print the slash command instead:\n%s", rel, i+1, l)
 			}
-			bangs++
-			if s != pinLine && s != crossBusPinLine && s != wakeLine {
-				t.Errorf("%s:%d: `!` line is not one of the two printed pin lines or the wake line:\n%s", rel, i+1, l)
-			}
-		}
-		if bangs != 3 {
-			t.Errorf("%s has %d `!` lines, want exactly the two printed pin lines and the wake line", rel, bangs)
 		}
 		// A fenced or inline fragment starting with agent-busctl is a step
 		// the model runs. Only trust show may be one.
@@ -387,7 +376,10 @@ func TestPluginTrustSkill(t *testing.T) {
 
 	t.Run("commands and flags exist", func(t *testing.T) {
 		bin, rootHelp, known := cliCommands(t, root)
-		if n := checkSkillCommands(t, bin, rootHelp, known, name, skill); n < 4 {
+		// PLUGIN-140: trust show is the only CLI line left (--json and
+		// --project-scope); the pin and wake lines are slash commands, and
+		// TestPluginUISkills checks the CLI parses what they run.
+		if n := checkSkillCommands(t, bin, rootHelp, known, name, skill); n < 2 {
 			t.Fatalf("only %d flags checked in %s; the parse found too little", n, rel)
 		}
 	})
@@ -396,9 +388,10 @@ func TestPluginTrustSkill(t *testing.T) {
 // TestTrustSkillCoversCrossBusPin pins the cross-bus case of /agent-bus:trust
 // (SIGN-9-FU-XBUS-PIN-SKILL). No bus attests an agent on another bus, so the
 // user gets BOTH the messaging public key and its fingerprint from the owner's
-// `whoami --json` out of band, and the skill prints the `--public-key` pin
-// line with placeholders for the user to type. TestPluginTrustSkill checks
-// that this is one of only two `trust add` lines and that neither is a step.
+// `whoami --json` out of band, and the skill prints the cross-bus pin line
+// (PLUGIN-140: the /agent-bus:pin-key slash command) with placeholders for
+// the user to type. TestPluginTrustSkill checks that it is printed once and
+// that the skill runs no pin command.
 func TestTrustSkillCoversCrossBusPin(t *testing.T) {
 	root := repoRoot(t)
 	rel := "plugins/agent-bus/skills/trust/SKILL.md"
