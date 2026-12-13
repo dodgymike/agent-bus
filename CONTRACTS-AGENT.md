@@ -1503,3 +1503,113 @@ Upload to a claude.ai workspace is not supported (the plugin has a top-level `bi
 
 `bash scripts/publish-plugin-marketplace_test.sh` runs the refusal cases against a small throwaway
 repo (no Go toolchain needed), then `--check`.
+
+## Plugin release — `scripts/release-plugin.sh` (`PLUGIN-138`, 2026-12-13)
+
+This replaces the "Plugin marketplace publish" section above (`PLUGIN-134`).
+`scripts/publish-plugin-marketplace.sh` and its test are deleted. Reason: `DECISIONS.md` 2026-12-13.
+
+The plugin is released as a zip attached to a GitHub Release on `dodgymike/agent-bus`. The
+marketplace stays in that repo and its `agent-bus` entry points at the zip. No binary is committed.
+
+### Usage
+
+```
+bash scripts/release-plugin.sh --out DIR [--github-repo OWNER/REPO]   # default dodgymike/agent-bus
+bash scripts/release-plugin.sh --check                                # end-to-end run on a throwaway copy
+```
+
+`--check` copies this tree into a throwaway repo on `main` under `${TMPDIR:-/tmp}`, releases into a
+throwaway out dir, asserts the result, then releases a second commit.
+
+### Refusals (exit 1, `release-plugin: REFUSED: ...`, before the build)
+
+- `--github-repo` is not `OWNER/REPO` in GitHub's character set.
+- `--out` is inside the agent-bus tree (checked on the physical path, before anything is created),
+  its parent does not exist, or it exists and is not a directory.
+- The agent-bus tree is dirty (untracked files count), `git status` fails, or it is not on branch `main`.
+- `.claude-plugin/marketplace.json` or `.claude-plugin` is a symlink, or the file does not name the
+  marketplace `agent-bus` and list exactly one plugin named `agent-bus`.
+- `plugin.json` has no plain version (characters outside `0-9A-Za-z.-`), or the tag name is invalid.
+- The asset or its `.sha256` already exists in `--out`.
+- `zip`, `unzip` or `python3` is missing.
+
+After the clone and before the build it refuses if any committed path under `plugins/agent-bus` has
+a mode other than `100644` or `100755` (a symlink would make the build's `cp` copy the file it points
+at on the releasing machine). After the build it also refuses if the build archive digest does not
+match, the archive holds a non-regular file, or its file list is not the tracked plugin files plus
+the four binaries.
+
+### Exit codes
+
+0 success; 1 refused (`REFUSED:`) or `--check` failed (`CHECK FAILED:`); 2 usage error.
+
+### Outputs
+
+- `DIR/agent-bus-plugin-<base>-<sha12>.zip` and `DIR/agent-bus-plugin-<base>-<sha12>.zip.sha256`
+  (`sha256sum` format: `<hex>  <asset>`). `<base>` is the source `plugin.json` version, `<sha12>`
+  the 12-character HEAD commit.
+- `.claude-plugin/marketplace.json` rewritten in the working tree only. The plugin's `source`
+  becomes `{"source":"archive","url":"https://github.com/<repo>/releases/download/plugin-v<base>-<sha12>/<asset>","sha256":"<hex>"}`
+  and the `version` key is removed. Nothing else in the tree changes. The script does not commit it.
+
+### Zip contents
+
+Exactly the tracked `plugins/agent-bus` files plus `libexec/agent-busctl-{linux,darwin}-{amd64,arm64}`,
+with the plugin root at the top of the zip (`.claude-plugin/plugin.json` is a top-level entry), no
+directory entries, no symlinks. Modes: 0755 for `bin/agent-busctl` and `libexec/*`, 0644 for the
+rest. The zipped `plugin.json` has `"version": "<base>+<sha12>"`; the source `plugin.json` is not
+edited.
+
+### Build
+
+From a `git clone --shared` of this repository checked out at the HEAD commit, with git hooks
+disabled (`-c core.hooksPath=/dev/null`), using that commit's `build-plugin-release.sh` with
+`GOWORK=off GOFLAGS=-mod=readonly`. Ignored, skip-worktree and assume-unchanged files in the working
+tree cannot reach the zip. No binary is written into the agent-bus tree. The script makes no
+network call and does not commit, tag, push or upload; `go build` can download modules into a cold
+module cache (checked against `go.sum`).
+
+### Release steps (maintainer, in order)
+
+1. On a clean `main` whose HEAD is already pushed: `bash scripts/release-plugin.sh --out <dir>`.
+2. Upload the asset: `gh release create <tag> <zip> --repo dodgymike/agent-bus --target <commit> --title … --notes …`
+   (the script prints the exact command), or use the GitHub web UI.
+3. Download the uploaded asset and check its sha256 against `<zip>.sha256`.
+4. Commit `.claude-plugin/marketplace.json` on `main` with a pathspec and push. The asset must exist
+   BEFORE this push; until it does, installs and updates from the marketplace fail.
+
+### Install and update (users)
+
+```
+claude plugin marketplace add dodgymike/agent-bus
+claude plugin install agent-bus@agent-bus
+claude plugin update agent-bus@agent-bus
+```
+
+Auto-update is off for third-party marketplaces, so users run `update` themselves. Upload to a
+claude.ai workspace is not supported (the plugin has a top-level `bin/`).
+
+### Test
+
+`bash scripts/release-plugin_test.sh` runs the refusal cases against a small throwaway repo (no Go
+toolchain needed), then `--check` with `gh`, `curl` and `wget` replaced by stubs that record calls
+and `git` wrapped to log its arguments. It fails if a network tool ran or a git call pushed,
+fetched, pulled, tagged or used a remote.
+
+### This machine's dev install
+
+Read-only inspection on 2026-12-13: `known_marketplaces.json` has the marketplace `agent-bus` as a
+`directory` source at `/mnt/sdb4/mike/mike/source/agent-bus`. `installed_plugins.json` records
+`agent-bus@agent-bus` at `~/.claude/plugins/cache/agent-bus/agent-bus/0.1.0` (version 0.1.0). An
+out-of-repo release-update script copies a binary into that cache directory's `libexec`.
+
+Once `marketplace.json` on `main` has the archive source, Claude Code reads that entry from the
+directory marketplace. The next `claude plugin update` or install of `agent-bus@agent-bus` then
+downloads the zip from GitHub into `cache/agent-bus/agent-bus/<new version>/` instead of using
+`./plugins/agent-bus`. Before the asset is uploaded, that update fails. The 0.1.0 cache copy keeps
+loading until an update succeeds; after one succeeds, the release-update script's target directory
+(0.1.0) is no longer the loaded copy. To run uncommitted plugin changes, use
+`claude --plugin-dir <unpacked dir>` (see README).
+
+This is derived from the docs and the records, not observed. Nothing under `~/.claude` was changed.

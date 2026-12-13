@@ -18,11 +18,13 @@ package plugin
 //     CLI, and an allowed-tools grant (Claude-initiated sends keep the Bash
 //     permission prompt, plan decision D5).
 //  4. The plugin holds only the allow-listed files and plugin.json keys, and
-//     the marketplace lists only the relative ./plugins/agent-bus source.
+//     the marketplace lists only the relative ./plugins/agent-bus source or a
+//     sha256-pinned GitHub Release zip (PLUGIN-138).
 
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +34,73 @@ import (
 )
 
 const skillRel = "plugins/agent-bus/skills/agent-bus/SKILL.md"
+
+// releaseArchiveURL is the only archive URL shape the marketplace entry may
+// carry (PLUGIN-138): an https GitHub Release download from dodgymike/agent-bus
+// on github.com, with the tag and asset names scripts/release-plugin.sh writes.
+// A release from another repo (release-plugin.sh --github-repo) must change this
+// line on purpose.
+var releaseArchiveURL = regexp.MustCompile(`^https://github\.com/dodgymike/agent-bus/releases/download/plugin-v[0-9A-Za-z.-]+/agent-bus-plugin-[0-9A-Za-z.-]+\.zip$`)
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// checkMarketplaceSource accepts the two sources the agent-bus entry may use:
+// the in-repo relative path, or the archive source scripts/release-plugin.sh
+// writes, which must carry exactly source, url and a lowercase sha256 pin.
+// Claude Code refuses an archive whose digest does not match the pin
+// (code.claude.com/docs/en/plugins/marketplace-reference.md#archive-plugin-source).
+func checkMarketplaceSource(raw json.RawMessage) error {
+	if string(raw) == `"./plugins/agent-bus"` {
+		return nil
+	}
+	var src map[string]string
+	if err := json.Unmarshal(raw, &src); err != nil {
+		return fmt.Errorf("source %s is neither \"./plugins/agent-bus\" nor an archive object: %v", raw, err)
+	}
+	if len(src) != 3 || src["source"] != "archive" {
+		return fmt.Errorf("source %s must be {\"source\":\"archive\",\"url\":...,\"sha256\":...} and nothing else", raw)
+	}
+	if !releaseArchiveURL.MatchString(src["url"]) {
+		return fmt.Errorf("archive url %q is not a github.com release download of agent-bus-plugin-*.zip", src["url"])
+	}
+	if !sha256Hex.MatchString(src["sha256"]) {
+		return fmt.Errorf("archive sha256 %q is not 64 lowercase hex characters", src["sha256"])
+	}
+	return nil
+}
+
+func TestMarketplaceSourceShapes(t *testing.T) {
+	const url = "https://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip"
+	const hex = "6bfa50e3d2e00c052b46abe51fff89346ac803e45771f76dcf6df1ab74cca5e1"
+	for _, tc := range []struct {
+		name string
+		raw  string
+		ok   bool
+	}{
+		{"relative path", `"./plugins/agent-bus"`, true},
+		{"archive", `{"source":"archive","url":"` + url + `","sha256":"` + hex + `"}`, true},
+		{"other relative path", `"./plugins/other"`, false},
+		{"archive without sha256", `{"source":"archive","url":"` + url + `"}`, false},
+		{"archive with extra key", `{"source":"archive","url":"` + url + `","sha256":"` + hex + `","headers":"x"}`, false},
+		{"uppercase sha256", `{"source":"archive","url":"` + url + `","sha256":"` + strings.ToUpper(hex) + `"}`, false},
+		{"short sha256", `{"source":"archive","url":"` + url + `","sha256":"` + hex[:63] + `"}`, false},
+		{"http url", `{"source":"archive","url":"http://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip","sha256":"` + hex + `"}`, false},
+		{"other host", `{"source":"archive","url":"https://github.com.evil.example/dodgymike/agent-bus/releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip","sha256":"` + hex + `"}`, false},
+		{"userinfo host", `{"source":"archive","url":"https://github.com@evil.example/a/b/releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip","sha256":"` + hex + `"}`, false},
+		{"tar.gz asset", `{"source":"archive","url":"https://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.tar.gz","sha256":"` + hex + `"}`, false},
+		{"plus in tag", `{"source":"archive","url":"https://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.0+0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip","sha256":"` + hex + `"}`, false},
+		{"other repo", `{"source":"archive","url":"https://github.com/someone/agent-bus/releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip","sha256":"` + hex + `"}`, false},
+		{"dot repo", `{"source":"archive","url":"https://github.com/dodgymike/../releases/download/plugin-v0.1.0-0123456789ab/agent-bus-plugin-0.1.0-0123456789ab.zip","sha256":"` + hex + `"}`, false},
+		{"github source", `{"source":"github","repo":"dodgymike/agent-bus"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkMarketplaceSource(json.RawMessage(tc.raw))
+			if (err == nil) != tc.ok {
+				t.Errorf("checkMarketplaceSource(%s) = %v, want ok=%v", tc.raw, err, tc.ok)
+			}
+		})
+	}
+}
 
 // safetyLines are the rules SKILL.md must carry, each as one exact line.
 var safetyLines = []string{
@@ -348,8 +417,10 @@ func TestPluginSkillSafetyRules(t *testing.T) {
 			Plugins []map[string]json.RawMessage `json:"plugins"`
 		}
 		readJSON(t, filepath.Join(root, ".claude-plugin", "marketplace.json"), &market)
-		if len(market.Plugins) != 1 || string(market.Plugins[0]["name"]) != `"agent-bus"` || string(market.Plugins[0]["source"]) != `"./plugins/agent-bus"` {
-			t.Errorf("marketplace.json must list exactly the agent-bus plugin with source \"./plugins/agent-bus\"; got %+v", market.Plugins)
+		if len(market.Plugins) != 1 || string(market.Plugins[0]["name"]) != `"agent-bus"` {
+			t.Errorf("marketplace.json must list exactly the agent-bus plugin; got %+v", market.Plugins)
+		} else if err := checkMarketplaceSource(market.Plugins[0]["source"]); err != nil {
+			t.Errorf("marketplace.json agent-bus entry: %v", err)
 		}
 		// Allow-list the entry's keys: a hooks, mcpServers or any other key on
 		// the marketplace entry would add behaviour the plugin.json check never sees.

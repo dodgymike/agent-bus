@@ -14592,3 +14592,81 @@ install a plugin that has a top-level `bin/` (manifest reference, "Standard layo
   serves local-path dev installs, which load in place and do not use the version.
 
 Invariants: none touched (no server, wire, auth or crypto change).
+
+## 2026-12-13 — PLUGIN-138: plugin hosted as a GitHub Release zip on dodgymike/agent-bus (supersedes the 2026-12-12 PLUGIN-134 separate-repo decision)
+
+**Decision (from the user, 2026-12-13: "Option A - release archive").** The marketplace stays in
+`dodgymike/agent-bus` at `.claude-plugin/marketplace.json`. The `agent-bus` entry uses the `archive`
+plugin source: `{"source": "archive", "url": <GitHub Release asset on dodgymike/agent-bus>, "sha256": <digest>}`.
+No binaries are committed to git anywhere. `dodgymike/agent-bus-plugins` is not used. Users install
+with `claude plugin marketplace add dodgymike/agent-bus`, then `claude plugin install agent-bus@agent-bus`.
+This supersedes the 2026-12-12 PLUGIN-134 section ("separate public repo"). That section is not
+edited (append-only).
+
+**Findings from the Claude Code docs** (pages read 2026-12-13):
+
+a. Format. The archive source is "Zip archive over HTTPS"
+   (https://code.claude.com/docs/en/plugins/marketplace-reference.md#plugin-sources). The release
+   asset is a `.zip`, not the `.tar.gz` that `scripts/build-plugin-release.sh` writes.
+   `scripts/release-plugin.sh` repacks the built archive.
+
+b. Layout. "The plugin root may be at the top of the zip or one directory down."
+   (https://code.claude.com/docs/en/plugins/marketplace-reference.md#archive-plugin-source).
+   Chosen: root at the top (`.claude-plugin/plugin.json` is a top-level entry).
+
+c. sha256. "`sha256` is the archive's digest as 64 hex characters, uppercase or lowercase. When you
+   set it, Claude Code refuses a download that doesn't match." (same section). The script writes
+   lowercase hex with no prefix. This pin is what the security gate relies on.
+
+d. URL rules and limits. "`url` must use `https://` and can't point at a loopback, link-local, or
+   cloud-metadata host" (same section). Download limits, from
+   https://code.claude.com/docs/en/plugins/host-marketplace.md ("Stay within the download limits"): 256 MiB,
+   120 seconds, at most five redirects, each to an `https://` target. GitHub release downloads
+   redirect to another host, which is within that rule. The zip is about 20 MB and has 15 entries.
+
+e. Version and update detection (https://code.claude.com/docs/en/plugins/loading.md, "How Claude
+   Code computes the version"). The manifest version comes first, then the entry version, then for
+   `archive`: "The SHA-256 digest, shortened to 12 characters: the `sha256` pin in the marketplace
+   entry, or the digest of the downloaded file when there is no pin". host-marketplace.md, "Release
+   a new version": "Don't set `version` in both `plugin.json` and the marketplace entry. If you do,
+   Claude Code uses the `plugin.json` value without warning". Decision: the zipped `plugin.json` is
+   stamped `<base>+<sha12>` (base = source version, sha12 = 12-char commit), and the rewritten entry
+   has NO version; the script removes the existing `"version": "0.1.0"` key. Both possible version
+   sources (the stamped manifest and the sha256 pin) change with every release from a new commit.
+   The docs do not say whether `claude plugin update` downloads the zip before comparing versions.
+   Either path changes.
+
+f. Unix modes. The docs say nothing about whether exec bits survive extraction of an archive
+   source. The zip stores 0755 for `bin/agent-busctl` and `libexec/*` and 0644 for every other file
+   (Info-ZIP unix external attributes; `--check` verifies them with `zipinfo`). `hooks.json` runs
+   `${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl` directly, so the exec bit matters. Verifying it after a
+   real install is in PLUGIN-138-DEPLOY (4f9769fe-7268-4c81-a994-75b533f0d229). Not verified.
+
+g. Names. Tag `plugin-v<base>-<sha12>`, asset `agent-bus-plugin-<base>-<sha12>.zip`. The tag and
+   asset use `-`, not `+`, so no URL encoding is needed. The `plugin.json` version keeps `+`.
+
+h. Out of scope, unchanged from PLUGIN-134. host-marketplace.md says organisation sync on claude.ai
+   rejects a plugin with a top-level `bin/` ("Plugin contains a top-level bin/ directory").
+
+**Retired.** `scripts/publish-plugin-marketplace.sh` and `scripts/publish-plugin-marketplace_test.sh`
+are deleted. PLUGIN-134-DEPLOY, PLUGIN-135 and PLUGIN-136 are superseded by PLUGIN-138. The two
+fixes from those follow-ups (`git --no-optional-locks status`; `-c core.hooksPath=/dev/null` on the
+temporary clone) are applied in `scripts/release-plugin.sh`.
+
+**Consequences.**
+- Release order matters. The asset must be uploaded before the `marketplace.json` that points at it
+  is pushed; otherwise installs and updates from the marketplace fail.
+- `marketplace.json` on `main` between releases always points at the last uploaded release.
+- The `tests/plugin` allow-list now accepts the relative path `./plugins/agent-bus` OR a
+  sha256-pinned release zip URL on `https://github.com/dodgymike/agent-bus/releases/download/`
+  (`checkMarketplaceSource` in `tests/plugin/skill_test.go`). A release from another repo with
+  `--github-repo` needs that test changed on purpose (security gate LOW, 2026-12-13).
+- `release-plugin.sh` refuses a committed symlink or gitlink under `plugins/agent-bus`: the build's
+  `cp` follows symlinks, so one would ship the file it points at on the releasing machine
+  (security gate MEDIUM, 2026-12-13).
+- `.claude-plugin/marketplace.json` is not changed by PLUGIN-138; it changes at the first release.
+
+Invariants: none of 1-11 touched (no server, wire, auth or crypto change). Invariant 8: no new
+Go dependency. The script needs `python3` (already used by `scripts/spec-cloud.sh`,
+`scripts/gen-spec-mirror.sh`, `scripts/doc-check.sh`) and Info-ZIP `zip`/`unzip`, which no other
+repo script uses; it refuses with "zip or unzip is not installed" when either is missing.

@@ -12405,3 +12405,25 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   missing), PASS `verdict=PASS class=wrapper exit=0`. Follow-ups: `git --no-optional-locks status`
   (avoids an `index.lock` in a shared checkout); optional `-c core.hooksPath=/dev/null` on the
   clone checkout; the marketplace repo grows by about 38 MB of binaries per release.
+
+## 2026-12-13 — PLUGIN-138: plugin release as a GitHub Release zip (archive source)
+
+- Files: `scripts/release-plugin.sh` (new), `scripts/release-plugin_test.sh` (new),
+  `scripts/publish-plugin-marketplace.sh` and `scripts/publish-plugin-marketplace_test.sh`
+  (deleted), `tests/plugin/skill_test.go` (`checkMarketplaceSource`, `TestMarketplaceSourceShapes`),
+  `README.md` (plugin section rewritten in place, 8185 B of 8192), `DECISIONS.md`,
+  `CONTRACTS-AGENT.md`, `AGENT_LOG.md` (new sections appended).
+- `.claude-plugin/marketplace.json` is NOT changed by this task; it changes at the first release.
+- Supersedes PLUGIN-134's separate-repo hosting; PLUGIN-134-DEPLOY, PLUGIN-135 and PLUGIN-136 are
+  superseded by this task (`DECISIONS.md` 2026-12-13).
+- Proof: `bash scripts/release-plugin_test.sh`. RED in a HEAD overlay:
+  `proof-check: verdict=FAIL class=wrapper exit=127` (script missing). PASS in an overlay of HEAD
+  plus the task files: `proof-check: verdict=PASS class=wrapper exit=0 tests_run=2 top_level=1
+  skipped=0 failed=0 empty_pkgs=0`. Narrow Go check: `go test -race -count=1 -run
+  "^(TestMarketplaceSourceShapes|TestPluginSkillSafetyRules)$" ./tests/plugin` ok.
+- Gates: reviewer and security both run; no tier skipped. Round 1: reviewer PASS, security
+  CHANGES-REQUESTED (MEDIUM: a committed symlink under `plugins/agent-bus` would make the build's
+  `cp` ship the file it points at; LOWs: test URL regex not pinned to dodgymike/agent-bus, temp
+  marketplace file not removed on interrupt). All fixed, plus the reviewer's `git status` failure
+  advisory; a mutant with the symlink refusal disabled fails the new test case. Round 2: reviewer
+  PASS, security PASS (task notes on 7b841f20).

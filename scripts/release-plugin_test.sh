@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# scripts/release-plugin_test.sh — PLUGIN-138 (D6 revised: GitHub Release zip).
+#
+# 1. The refusal cases of release-plugin.sh, run against a small throwaway "agent-bus" git repo
+#    that holds only the scripts, a plugin.json and a marketplace.json. Every refusal happens
+#    before the build, so these need no Go toolchain.
+# 2. `release-plugin.sh --check`, which copies this working tree into a throwaway repo on main,
+#    releases into a throwaway out dir, and asserts the zip (file list, root at the top, exec
+#    bits, stamped version, committed content only), the .sha256, and the rewritten
+#    marketplace.json (archive source, pinned digest, per-release version, accepted by the
+#    tests/plugin allow-list), then releases a second commit and asserts a new version.
+#
+# Everything is under a mktemp dir in ${TMPDIR:-/tmp}; nothing touches the network and this
+# repository's git state is not touched.
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
+REL="${SCRIPT_DIR}/release-plugin.sh"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "ok: $*"; }
+
+[ -f "$REL" ] || fail "missing $REL"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/abrel-test.XXXXXX")" || fail "mktemp"
+trap 'rm -rf "$WORK"' EXIT
+
+g() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+
+AB="$WORK/ab"
+mkdir -p "$AB/scripts" "$AB/plugins/agent-bus/.claude-plugin" "$AB/.claude-plugin"
+g -C "$AB" init -q && g -C "$AB" symbolic-ref HEAD refs/heads/main
+cp -p "$REL" "$SCRIPT_DIR/build-plugin-release.sh" "$AB/scripts/"
+printf '{\n  "name": "agent-bus",\n  "version": "0.1.0"\n}\n' >"$AB/plugins/agent-bus/.claude-plugin/plugin.json"
+GOOD_MJ='{"name": "agent-bus", "plugins": [{"name": "agent-bus", "source": "./plugins/agent-bus"}]}'
+echo "$GOOD_MJ" >"$AB/.claude-plugin/marketplace.json"
+g -C "$AB" add -A && g -C "$AB" commit -q -m init || fail "fake agent-bus commit"
+mj_before=$(cat "$AB/.claude-plugin/marketplace.json")
+
+# expect_refusal NAME WANT-SUBSTRING ARGS... — non-zero exit, message matches, no build started,
+# marketplace.json unchanged, tree status unchanged.
+expect_refusal() {
+	local name=$1 want=$2 out rc st
+	shift 2
+	st=$(git -C "$AB" status --porcelain --untracked-files=all)
+	out=$(bash "$AB/scripts/release-plugin.sh" "$@" 2>&1)
+	rc=$?
+	[ "$rc" -ne 0 ] || fail "$name: exited 0: $out"
+	case $out in
+	*"$want"*) ;;
+	*) fail "$name: want message containing '$want', got: $out" ;;
+	esac
+	case $out in *"building "*) fail "$name: refused only after starting the build: $out" ;; esac
+	[ "$(cat "$AB/.claude-plugin/marketplace.json")" = "$mj_before" ] || fail "$name: marketplace.json changed"
+	[ "$(git -C "$AB" status --porcelain --untracked-files=all)" = "$st" ] || fail "$name: tree status changed"
+	pass "$name"
+}
+
+OUT="$WORK/out"
+expect_refusal "no arguments" "usage"
+expect_refusal "--out without a value" "usage" --out
+expect_refusal "unknown flag" "usage" --out "$OUT" --push
+
+# --github-repo must be OWNER/REPO in GitHub's character set: nothing that can change the host,
+# the path depth or the scheme of the URL.
+for bad in "evil.example/x" "a/b/c" "-x/y" "x/.." "x/." "x/y?z" "x/y#z" "https://evil.example/x" \
+	"x y/z" "x/y z" "" "x" "/y" "x/" "x@evil.example/y" "x/y%2F" "x/y
+z"; do
+	expect_refusal "--github-repo '$bad'" "--github-repo" --out "$OUT" --github-repo "$bad"
+done
+[ ! -e "$OUT" ] || fail "a refused --github-repo created --out"
+
+# --out inside the tree, including through a relative path and the tree root itself; nothing is
+# created there.
+expect_refusal "--out inside the tree" "inside the agent-bus tree" --out "$AB/dist"
+[ ! -e "$AB/dist" ] || fail "--out inside the tree was created"
+expect_refusal "--out is the tree root" "inside the agent-bus tree" --out "$AB"
+(cd "$AB/scripts" && expect_refusal "relative --out inside the tree" "inside the agent-bus tree" --out ../x) || exit 1
+ln -s "$AB/plugins" "$WORK/link-into-tree"
+expect_refusal "--out through a symlink into the tree" "inside the agent-bus tree" --out "$WORK/link-into-tree/x"
+expect_refusal "--out parent missing" "does not exist" --out "$WORK/no/such/dir"
+echo x >"$WORK/afile"
+expect_refusal "--out is a file" "not a directory" --out "$WORK/afile"
+
+# Tree dirty, then not on main.
+echo x >"$AB/untracked.txt"
+expect_refusal "tree dirty (untracked)" "dirty" --out "$OUT"
+rm -f "$AB/untracked.txt"
+echo '{}' >"$AB/plugins/agent-bus/.claude-plugin/plugin.json.bak"
+expect_refusal "tree dirty (untracked plugin file)" "dirty" --out "$OUT"
+rm -f "$AB/plugins/agent-bus/.claude-plugin/plugin.json.bak"
+g -C "$AB" checkout -q -b feature
+expect_refusal "not on main" "not on main" --out "$OUT"
+g -C "$AB" checkout -q main
+g -C "$AB" checkout -q --detach
+expect_refusal "detached HEAD" "not on main" --out "$OUT"
+g -C "$AB" checkout -q main
+
+# marketplace.json shape: a second plugin, a renamed marketplace, a symlink.
+mj_case() { # mj_case NAME CONTENT WANT
+	echo "$2" >"$AB/.claude-plugin/marketplace.json"
+	g -C "$AB" commit -q -m "mj: $1" -- .claude-plugin/marketplace.json
+	mj_before=$(cat "$AB/.claude-plugin/marketplace.json")
+	expect_refusal "marketplace.json $1" "$3" --out "$OUT"
+}
+mj_case "two plugins" '{"name": "agent-bus", "plugins": [{"name": "agent-bus"}, {"name": "x"}]}' "exactly one plugin"
+mj_case "other marketplace name" '{"name": "other", "plugins": [{"name": "agent-bus"}]}' "exactly one plugin"
+mj_case "other plugin name" '{"name": "agent-bus", "plugins": [{"name": "x"}]}' "exactly one plugin"
+mj_case "not JSON" 'not json' "exactly one plugin"
+VICTIM="$WORK/victim.json"
+echo "$GOOD_MJ" >"$VICTIM"
+rm -f "$AB/.claude-plugin/marketplace.json"
+ln -s "$VICTIM" "$AB/.claude-plugin/marketplace.json"
+g -C "$AB" add -A && g -C "$AB" commit -q -m "mj: symlink"
+mj_before=$(cat "$AB/.claude-plugin/marketplace.json")
+expect_refusal "marketplace.json is a symlink" "symlink" --out "$OUT"
+[ "$(cat "$VICTIM")" = "$GOOD_MJ" ] || fail "symlink target was changed"
+rm -f "$AB/.claude-plugin/marketplace.json"
+echo "$GOOD_MJ" >"$AB/.claude-plugin/marketplace.json"
+g -C "$AB" add -A && g -C "$AB" commit -q -m "mj: restore"
+mj_before=$(cat "$AB/.claude-plugin/marketplace.json")
+
+# A plugin.json version with characters outside [0-9A-Za-z.-] is refused (it reaches the tag,
+# the asset name and a sed replacement).
+printf '{\n  "name": "agent-bus",\n  "version": "0.1.0/../x"\n}\n' >"$AB/plugins/agent-bus/.claude-plugin/plugin.json"
+g -C "$AB" commit -q -m "bad version" -- plugins/agent-bus/.claude-plugin/plugin.json
+expect_refusal "plugin.json version with '/'" "plain version" --out "$OUT"
+printf '{\n  "name": "agent-bus",\n  "version": "0.1.0"\n}\n' >"$AB/plugins/agent-bus/.claude-plugin/plugin.json"
+g -C "$AB" commit -q -m "good version" -- plugins/agent-bus/.claude-plugin/plugin.json
+
+# A committed symlink under plugins/agent-bus is refused after the clone and before the build,
+# and the file it points at is not read into any output.
+SECRET="$WORK/outside-secret.txt"
+echo 'do-not-ship' >"$SECRET"
+ln -s "$SECRET" "$AB/plugins/agent-bus/linked.json"
+g -C "$AB" add -A && g -C "$AB" commit -q -m "symlink in plugin" || fail "symlink commit"
+SOUT="$WORK/out-symlink"
+expect_refusal "committed symlink under plugins/agent-bus" "not a regular file" --out "$SOUT"
+if [ -e "$SOUT" ] && grep -rq do-not-ship "$SOUT"; then fail "symlink target content reached --out"; fi
+g -C "$AB" rm -q plugins/agent-bus/linked.json && g -C "$AB" commit -q -m "drop symlink" || fail "symlink removal"
+
+# The asset (or its .sha256) already in --out is never overwritten. The out dir has spaces and a
+# leading dash, which proves the path reached the check intact.
+sha12=$(git -C "$AB" rev-parse --short=12 HEAD)
+ODASH="$WORK/-out dir"
+mkdir -p "$ODASH"
+echo keep >"$ODASH/agent-bus-plugin-0.1.0-$sha12.zip"
+(cd "$WORK" && expect_refusal "asset exists in --out (spaces, leading dash)" "already exists" --out "-out dir") || exit 1
+[ "$(cat "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip")" = keep ] || fail "existing asset was overwritten"
+rm -f "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip"
+echo keep >"$ODASH/agent-bus-plugin-0.1.0-$sha12.zip.sha256"
+expect_refusal "asset .sha256 exists in --out" "already exists" --out "$ODASH"
+rm -f "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip.sha256"
+
+# End to end against throwaway repos, with gh, curl and wget replaced by stubs that record any
+# call and fail, and git wrapped to record every argv. Afterwards: no network tool ran, and no git
+# call pushed, fetched, pulled, tagged or touched a remote. (The --check harness itself commits
+# marketplace.json in its throwaway copy to stand in for the human step; that is not a remote.)
+SHIM="$WORK/shim"
+mkdir -p "$SHIM"
+real_git=$(command -v git) || fail "git not found"
+export RELTEST_GITLOG="$WORK/git.log" RELTEST_NETLOG="$WORK/net.log"
+: >"$RELTEST_GITLOG"
+: >"$RELTEST_NETLOG"
+printf '#!/bin/sh
+printf "%%s\n" "$*" >>"$RELTEST_GITLOG"
+exec %s "$@"
+' "'$real_git'" >"$SHIM/git"
+for c in gh curl wget; do
+	printf '#!/bin/sh
+echo "%s $*" >>"$RELTEST_NETLOG"
+exit 99
+' "$c" >"$SHIM/$c"
+done
+chmod 755 "$SHIM"/*
+out=$(PATH="$SHIM:$PATH" bash "$REL" --check 2>&1)
+rc=$?
+[ "$rc" -eq 0 ] || fail "--check exited $rc: $out"
+case $out in *"release-plugin: CHECK OK"*) pass "--check end to end" ;; *) fail "--check: no CHECK OK line: $out" ;; esac
+[ -s "$RELTEST_GITLOG" ] || fail "the git wrapper recorded nothing; the no-remote check would be vacuous"
+grep -q 'clone -q --shared' "$RELTEST_GITLOG" || fail "the git wrapper did not see the release's clone"
+[ ! -s "$RELTEST_NETLOG" ] || fail "a network tool ran: $(cat "$RELTEST_NETLOG")"
+if grep -nE '(^| )(push|fetch|pull|ls-remote|remote|tag)( |$)' "$RELTEST_GITLOG"; then
+	fail "a git call pushed, fetched, pulled, tagged or used a remote"
+fi
+pass "no network tool and no remote or tag git call during --check"
+echo "PASS: release-plugin_test.sh"
