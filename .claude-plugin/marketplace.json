@@ -1,0 +1,19 @@
+{
+  "name": "agent-bus",
+  "description": "Claude Code plugins for the agent-bus inter-agent message bus.",
+  "owner": {
+    "name": "Mike Davis"
+  },
+  "plugins": [
+    {
+      "name": "agent-bus",
+      "description": "Read, send and acknowledge agent-bus messages through the agent-busctl CLI, with rules for handling content from other agents.",
+      "source": {
+        "source": "archive",
+        "url": "https://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.0-e93e537344a7/agent-bus-plugin-0.1.0-e93e537344a7.zip",
+        "sha256": "f7074bea27f6804e0654cbf8882f7de67683530835dced90b7437ef19a989fd0"
+      },
+      "category": "development"
+    }
+  ]
+}
