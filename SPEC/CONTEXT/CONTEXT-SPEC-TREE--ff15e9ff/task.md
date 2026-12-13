@@ -136,7 +136,7 @@ commit message where nobody would find it later.
 
 - [CONTEXT-KEY-IDENTITY](../CONTEXT-KEY-IDENTITY--73dec684/task.md) — CONTEXT-KEY-IDENTITY: Standardize task identity (public_id vs key) before SPEC/&lt;epic&gt;/&lt;ta… (todo)
 - [CONTEXT-SPEC-DEPS](../CONTEXT-SPEC-DEPS--8280358d/task.md) — CONTEXT-SPEC-DEPS: Adopt and document the blocks-relation convention for task dependencies (todo)
-- [aa2dfd79-9bc5-4e0a-925a-824168b710be](../../TOOLING/scripts-spec-cloud.sh-Cognito-bearer-token-is-on-curl-s--aa2dfd79/task.md) — scripts/spec-cloud.sh: Cognito bearer token is on curl's argv, readable via /proc/*/cmdli… (todo)
+- [aa2dfd79-9bc5-4e0a-925a-824168b710be](../../TOOLING/scripts-spec-cloud.sh-Cognito-bearer-token-is-on-curl-s--aa2dfd79/task.md) — scripts/spec-cloud.sh: Cognito bearer token is on curl's argv, readable via /proc/*/cmdli… (done)
 
 ---
 

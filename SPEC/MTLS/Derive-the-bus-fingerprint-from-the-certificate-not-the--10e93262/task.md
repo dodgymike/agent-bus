@@ -68,7 +68,7 @@ Files: scripts/bus-serve.sh, CONTRACTS-CLI.md (+ AGENT_LOG.md append).
 - [4a6e7001-ca2a-430a-a5e6-39e922d7325f](../../DOCS/CONTRACTS-AGENT.md-AGENT_PROTOCOL.md-document-the-remove--4a6e7001/task.md) — CONTRACTS-AGENT.md/AGENT_PROTOCOL.md document the removed log-scrape as bus-serve.sh star… (todo)
 - [7befde72-488e-4cf4-a05b-b16e2c2ffd15](../../PROCESS/Integrator-flips-the-task-to-done-atomically-after-a-suc--7befde72/task.md) — Integrator flips the task to done atomically after a successful commit -- close the commi… (todo)
 - [88781750-0005-4c2f-8375-2d93dc1560b8](../../DOCS/DECISIONS.md-1302-cites-a-superseded-bus-serve.sh-line-f--88781750/task.md) — DECISIONS.md:1302 cites a superseded bus-serve.sh line for the plaintext-probe follow-on (todo)
-- [ae594fa8-03bb-4d51-aa31-641f5ddcae66](../../AGENTIF/RUN_DIR-created-with-no-ownership-check-enables-binary-s--ae594fa8/task.md) — RUN_DIR created with no ownership check -- enables binary swap and pidfile symlink attack (todo)
+- [ae594fa8-03bb-4d51-aa31-641f5ddcae66](../../AGENTIF/RUN_DIR-created-with-no-ownership-check-enables-binary-s--ae594fa8/task.md) — RUN_DIR created with no ownership check -- enables binary swap and pidfile symlink attack (done)
 
 ---
 

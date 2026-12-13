@@ -32,6 +32,7 @@ User decision 2026-12-13 (Option A, release archive) supersedes the PLUGIN-134 s
 
 
 - **follow-up** [PLUGIN-138-DEPLOY](../PLUGIN-138-DEPLOY--4f9769fe/task.md)
+- **follow-up of** [PLUGIN-139](../PLUGIN-139--41c1f8b4/task.md)
 - **follow-up of** [PLUGIN-134](../PLUGIN-134--dcfc8e38/task.md)
 - **supersedes** [PLUGIN-136](../PLUGIN-136--2c44c073/task.md)
 - **supersedes** [PLUGIN-134-DEPLOY](../PLUGIN-134-DEPLOY--417b7e8c/task.md)
@@ -56,6 +57,7 @@ User decision 2026-12-13 (Option A, release archive) supersedes the PLUGIN-134 s
 - [PLUGIN-134-DEPLOY](../PLUGIN-134-DEPLOY--417b7e8c/task.md) — PLUGIN-134-DEPLOY: create dodgymike/agent-bus-plugins, publish, and verify install and up… (superseded)
 - [PLUGIN-135](../PLUGIN-135--786a3bc6/task.md) — PLUGIN-135: publish-plugin-marketplace.sh: use git --no-optional-locks status on the agen… (superseded)
 - [PLUGIN-136](../PLUGIN-136--2c44c073/task.md) — PLUGIN-136: publish-plugin-marketplace.sh: pass -c core.hooksPath=/dev/null when checking… (superseded)
+- [PLUGIN-139](../PLUGIN-139--41c1f8b4/task.md) — PLUGIN-139: GitHub Action builds and releases the plugin zip; marketplace.json lives on a… (in_progress)
 
 ---
 

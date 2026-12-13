@@ -11,12 +11,12 @@
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-13T12:30:32.732107+00:00 |
-| Updated | 2026-12-13T12:30:32.732107+00:00 |
+| Updated | 2026-12-13T13:05:56.037702+00:00 |
 | Completed | — |
 
 ## Description
 
-Run scripts/release-plugin.sh on a clean main, gh release create the tag with the zip on dodgymike/agent-bus, then commit and push marketplace.json; verify `claude plugin marketplace add dodgymike/agent-bus` + `claude plugin install agent-bus@agent-bus` install a working plugin (hooks run bin/agent-busctl, so confirm the exec bits survived zip extraction), and that a second release is picked up by `claude plugin update`. User actions: release upload and push.
+Updated 2026-12-13 per PLUGIN-139 (supersedes the manual gh release create flow). The deploy is now: the plugin-release workflow (.github/workflows/plugin-release.yml) lands on GitHub main; its first run succeeds (release created, asset sha256 verified, marketplace branch pushed); `claude plugin marketplace add dodgymike/agent-bus#marketplace` + `claude plugin install agent-bus@agent-bus` works on the Mac; and the exec bits of bin/agent-busctl and libexec/* survive the install. User actions: push to GitHub and run the install on the Mac.
 
 ## Relations (authoritative)
 
@@ -26,6 +26,15 @@ Run scripts/release-plugin.sh on a clean main, gh release create the tag with th
 
 
 - **follow-up of** [PLUGIN-138](../PLUGIN-138--7b841f20/task.md)
+
+## Referenced in description (derived, not authoritative)
+
+> Derived by matching task keys, title prefixes and public-id fragments in free text.
+> The export has NO dependency field, so this is best-effort and NOT authoritative;
+> a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
+
+
+- [PLUGIN-139](../PLUGIN-139--41c1f8b4/task.md) — PLUGIN-139: GitHub Action builds and releases the plugin zip; marketplace.json lives on a… (in_progress)
 
 ---
 

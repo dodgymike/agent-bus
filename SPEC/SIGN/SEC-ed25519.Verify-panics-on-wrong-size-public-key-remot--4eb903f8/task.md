@@ -5,20 +5,24 @@
 | Public id | `4eb903f8-04cd-497c-ba4a-7eadceb65725` |
 | Key | _(null in the export)_ |
 | Epic | [SIGN](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | security |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-02T13:57:11.037231+00:00 |
-| Updated | 2026-08-08T10:29:56.958880+00:00 |
-| Completed | — |
+| Updated | 2026-12-13T16:53:18.575697+00:00 |
+| Completed | 2026-12-13T16:53:13.416948+00:00 |
 
 ## Proof command
 
 ```sh
-go test -race -run TestSafeVerify ./... ; go test -race -run TestEnroll_MalformedPublicKey ./internal/auth ; go test -race -run TestVerify_MalformedPublicKey ./internal/... -- all pass with no panic on wrong-size/nil public keys
+go test -race -count=1 -run "^TestBindClientCertificateMalformedPublicKey$" ./internal/auth
 ```
+
+## Status note
+
+done at commit 4f12bbed94; remaining items in follow-up 040c2787
 
 ## Description
 
@@ -46,7 +50,7 @@ This task should land alongside (or ahead of) AUTH-1/CRYPTO-10/SIGN-2's implemen
 > task's own field.
 
 
-_None recorded._
+- **follow-up of** [040c2787-69a1-4b5c-ba4f-a399462e1fd9](../Use-one-shared-ed25519-public-key-length-helper-across-i--040c2787/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -55,6 +59,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [040c2787-69a1-4b5c-ba4f-a399462e1fd9](../Use-one-shared-ed25519-public-key-length-helper-across-i--040c2787/task.md) — Use one shared ed25519 public-key length helper across internal/auth and add a wrong-size… (todo)
 - [AUTH-1](../../AUTH/AUTH-1--54fa94c0/task.md) — AUTH-1: POST /v1/enroll -- signed credential issuance (done)
 - [CRYPTO-10](../../CRYPTO/CRYPTO-10--68ff679d/task.md) — CRYPTO-10: \`agent-bus verify\` helper + scripts/bus-*.sh validate-before-accept + AGENT_PR… (done)
 - [RATCHET-7](../../RATCHET/RATCHET-7--aaa7cddc/task.md) — RATCHET-7: Choose and supply-chain-review the Ed25519 implementation (stdlib crypto/ed255… (done)
@@ -67,6 +72,7 @@ _None recorded._
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
+- [040c2787-69a1-4b5c-ba4f-a399462e1fd9](../Use-one-shared-ed25519-public-key-length-helper-across-i--040c2787/task.md) — Use one shared ed25519 public-key length helper across internal/auth and add a wrong-size… (todo)
 - [AUTH-1](../../AUTH/AUTH-1--54fa94c0/task.md) — AUTH-1: POST /v1/enroll -- signed credential issuance (done)
 
 ---

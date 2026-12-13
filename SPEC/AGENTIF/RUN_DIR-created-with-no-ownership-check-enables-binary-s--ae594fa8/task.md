@@ -5,19 +5,19 @@
 | Public id | `ae594fa8-03bb-4d51-aa31-641f5ddcae66` |
 | Key | _(null in the export)_ |
 | Epic | [AGENTIF](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | security |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-08-07T21:21:18.460533+00:00 |
-| Updated | 2026-08-08T10:29:55.039346+00:00 |
-| Completed | — |
+| Updated | 2026-12-13T16:32:30.784982+00:00 |
+| Completed | 2026-12-13T16:32:30.784982+00:00 |
 
 ## Proof command
 
 ```sh
-bash scripts/proof-check.sh 'RUN_DIR ownership/symlink hazard test to be authored by implementer -- see task description'
+memcap -m 4G -t 8m -- bash scripts/bus-serve-rundir_test.sh
 ```
 
 ## Description
@@ -32,6 +32,7 @@ Pre-existing, found by the security gate on parent task 10e93262-8e34-4738-b435-
 
 
 - **follow-up of** [10e93262-8e34-4738-b435-bfe23d880057](../../MTLS/Derive-the-bus-fingerprint-from-the-certificate-not-the--10e93262/task.md)
+- **follow-up of** [a7135b24-fd50-4435-ae35-dacc946202af](../bus-serve.sh-stop-status-trust-an-unchecked-run-dir-a-pr--a7135b24/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -50,6 +51,7 @@ Pre-existing, found by the security gate on parent task 10e93262-8e34-4738-b435-
 
 
 - [3e43c52c-ae62-4b8c-aabb-1b9f7f62d82f](../../CORE/The-data-dir-permission-gate-checks-MODE-but-not-OWNERSH--3e43c52c/task.md) — The data-dir permission gate checks MODE but not OWNERSHIP, and follows symlinks -- and i… (deferred)
+- [a7135b24-fd50-4435-ae35-dacc946202af](../bus-serve.sh-stop-status-trust-an-unchecked-run-dir-a-pr--a7135b24/task.md) — bus-serve.sh stop/status trust an unchecked run dir: a pre-created dir with a forged pidf… (done)
 
 ---
 

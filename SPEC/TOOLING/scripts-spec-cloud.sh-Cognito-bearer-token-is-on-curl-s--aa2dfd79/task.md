@@ -5,19 +5,19 @@
 | Public id | `aa2dfd79-9bc5-4e0a-925a-824168b710be` |
 | Key | _(null in the export)_ |
 | Epic | [TOOLING](../epic.md) |
-| Status | todo |
+| Status | done |
 | Priority | P1 |
 | Component | tooling |
 | Section | backlog |
 | Tags | credential-leak, security, spec-cloud, tooling |
 | Created | 2026-08-14T11:57:04.289864+00:00 |
-| Updated | 2026-08-14T12:38:38.665476+00:00 |
-| Completed | — |
+| Updated | 2026-12-13T16:28:46.912177+00:00 |
+| Completed | 2026-12-13T16:28:46.912177+00:00 |
 
 ## Proof command
 
 ```sh
-grep -n '-H "Authorization: Bearer' scripts/spec-cloud.sh >/dev/null && echo STILL_ON_ARGV_FIX_NOT_DONE && exit 1 || echo FIXED_NOT_ON_ARGV
+memcap -m 2G -t 5m bash scripts/spec-cloud-token-argv_test.sh
 ```
 
 ## Description

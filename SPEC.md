@@ -9,13 +9,13 @@
 > - `SPEC/<EPIC>/epic.md` — every task in the epic, open first, then closed
 > - `SPEC/<EPIC>/<task>/task.md` — the full record for one task
 
-**1193 tasks in 33 epics — 538 open, 655 closed.**
+**1203 tasks in 33 epics — 542 open, 661 closed.**
 
 | Epic | Open | Total | Summary | Tasks |
 | --- | ---: | ---: | --- | --- |
 | ACK | 32 | 59 | Planning epic for end-to-end message acknowledgement. Assumption: the user’s “ack/ack” means ACK/NACK (positi… | [SPEC/ACK/epic.md](SPEC/ACK/epic.md) |
 | ADMIN | 11 | 25 | RE-SCOPED 2026-10-09: there is no agent-busadm. The console is the TUI (cmd/agent-bus-tui, imports client/... | [SPEC/ADMIN/epic.md](SPEC/ADMIN/epic.md) |
-| AGENTIF | 4 | 13 | scripts/bus-*.sh wrappers (serve, enrol, agents, send, broadcast, wait, leave, peer) plus AGENT_PROTOCOL.md,… | [SPEC/AGENTIF/epic.md](SPEC/AGENTIF/epic.md) |
+| AGENTIF | 4 | 15 | scripts/bus-*.sh wrappers (serve, enrol, agents, send, broadcast, wait, leave, peer) plus AGENT_PROTOCOL.md,… | [SPEC/AGENTIF/epic.md](SPEC/AGENTIF/epic.md) |
 | ART | 12 | 28 | Planning epic for secure small inline and resumable chunked artifact transfer, including federated buses. Git… | [SPEC/ART/epic.md](SPEC/ART/epic.md) |
 | AUTH | 28 | 57 | Agent submits a key, server signs it and returns a bearer token; token verification middleware; revocation/le… | [SPEC/AUTH/epic.md](SPEC/AUTH/epic.md) |
 | CLI | 15 | 38 | A first-class command-line client for PEOPLE, distinct from the scripts/bus-*.sh agent wrappers. The wrappers… | [SPEC/CLI/epic.md](SPEC/CLI/epic.md) |
@@ -36,13 +36,13 @@
 | MSG | 0 | 6 | Agent list, broadcast, DM, message history, cursor semantics. | [SPEC/MSG/epic.md](SPEC/MSG/epic.md) |
 | MTLS | 19 | 38 | Self-signed certificates, mutual TLS, no certificate authority anywhere; TLS is the required transport and th… | [SPEC/MTLS/epic.md](SPEC/MTLS/epic.md) |
 | ORCH | 6 | 6 | A container usable as a SIDECAR in docker-compose / Kubernetes, or STANDALONE. Operator request, verbatim, | [SPEC/ORCH/epic.md](SPEC/ORCH/epic.md) |
-| PLUGIN | 16 | 140 | Goal: a Claude Code plugin that lets a Claude session join a bus and send, receive and act on messages, as a… | [SPEC/PLUGIN/epic.md](SPEC/PLUGIN/epic.md) |
+| PLUGIN | 21 | 147 | Goal: a Claude Code plugin that lets a Claude session join a bus and send, receive and act on messages, as a… | [SPEC/PLUGIN/epic.md](SPEC/PLUGIN/epic.md) |
 | POLL | 0 | 5 | Park a waiter, wake on new message, timeout, cursor advance, no goroutine leak on client disconnect, thunderi… | [SPEC/POLL/epic.md](SPEC/POLL/epic.md) |
 | PROCESS | 53 | 75 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 1). Work about HOW THIS PROJECT IS BUILT… | [SPEC/PROCESS/epic.md](SPEC/PROCESS/epic.md) |
 | RATCHET | 2 | 8 | Research and de-risk the Signal-style double-ratchet requirement, with one governing constraint: WE DO NOT WR… | [SPEC/RATCHET/epic.md](SPEC/RATCHET/epic.md) |
 | RELAY | 70 | 160 | Peer enrolment between buses, message relay, agent-list exchange, loop prevention via a traversed-bus path, p… | [SPEC/RELAY/epic.md](SPEC/RELAY/epic.md) |
-| SIGN | 6 | 22 | RESCOPE, user instruction verbatim (2026-08-02): "ok, let's keep it simple and just use standard message auth… | [SPEC/SIGN/epic.md](SPEC/SIGN/epic.md) |
-| TOOLING | 13 | 18 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 2). The tooling an agent in THIS repo can… | [SPEC/TOOLING/epic.md](SPEC/TOOLING/epic.md) |
+| SIGN | 6 | 23 | RESCOPE, user instruction verbatim (2026-08-02): "ok, let's keep it simple and just use standard message auth… | [SPEC/SIGN/epic.md](SPEC/SIGN/epic.md) |
+| TOOLING | 12 | 18 | Epic key reserved 2026-08-08 (reservation namespace epic-key, value 2). The tooling an agent in THIS repo can… | [SPEC/TOOLING/epic.md](SPEC/TOOLING/epic.md) |
 | TUI | 8 | 53 | A user-facing TERMINAL interface to administrate, monitor, and instruct/communicate with agents AND OTHER | [SPEC/TUI/epic.md](SPEC/TUI/epic.md) |
 | UNASSIGNED | 13 | 26 | — | [SPEC/UNASSIGNED/epic.md](SPEC/UNASSIGNED/epic.md) |
 | ZZ-SCRATCH | 0 | 2 | — | [SPEC/ZZ-SCRATCH/epic.md](SPEC/ZZ-SCRATCH/epic.md) |
