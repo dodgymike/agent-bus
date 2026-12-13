@@ -30,6 +30,7 @@ USAGE
   agent-busctl watch [--json] [--replay] [--cursor <c>] [--limit N]
                [--poll-timeout <dur>] [--count N] [--for <dur>] [--no-cursor]
   agent-busctl watch --signal [--for <dur>] [--limit N] [--poll-timeout <dur>]
+  agent-busctl watch --signal --rewake --for <dur>
 
 WHAT IT DOES
   Long-polls the bus and prints every message addressed to you — direct
@@ -195,6 +196,36 @@ WAKE SIGNAL (--signal)
   Everything else, including retry notices and errors, goes to stderr.
   --signal refuses --json, --replay, --cursor and --count.
 
+  Each message is announced once per credential store, whichever wake path
+  sees it first: this monitor, the --rewake hook or the Stop hook record the
+  message ids they announced in the store (wake-announced.json, ids only),
+  and a message already recorded does not wake again.
+
+REWAKE (--signal --rewake --for <dur>)
+  For a Claude Code command hook with "asyncRewake": true, which runs in the
+  background and wakes the session when it exits 2. The plugin starts one at
+  session start and after each turn, so a session is woken in clients that
+  do not run plugin monitors. It does not long-poll (the bus allows one long
+  poll per agent, which the monitor or your own watch may hold): every 20s
+  it reads what is waiting without moving anything, as the Stop hook does.
+  When a wake-allowlisted sender has a message no wake path has announced,
+  it spends one wake from the same budget, writes the wake line to STDERR
+  and exits 2. Stdout is never written.
+    exit 2  a wake; stderr is exactly the one wake line.
+    exit 0  no wake: --for elapsed, no identity is enrolled (it exits at
+            once, it does not wait), or a newer --rewake waiter on the
+            same store took over. A spent wake budget does not end it; it
+            keeps checking and can wake once the budget window resets.
+    exit 1  any failure, a bad flag included. Never exit 2.
+  Only the newest waiter of a store keeps reading; an older one stops at its
+  next check, so two sessions in one project share one waiter: the session
+  that ended a turn last. --for is required (above 0, at most 24h) and
+  should be shorter than the hook's timeout. No other watch flag is
+  accepted. Global flags such as --project-scope and --identity apply;
+  --json is ignored in this mode. On a wake, earlier diagnostics and
+  warnings are dropped so stderr is only the wake line. A panic exits 1;
+  only a Go runtime fatal error can still exit 2.
+
 FLAGS
   --limit N            messages per batch, 1-256. Omit it and the bus chooses.
   --poll-timeout <dur> how long each poll parks, default ` + client.DefaultPollTimeout.String() + `, ceiling ` + client.MaxPollTimeout.String() + `.
@@ -224,6 +255,13 @@ EXIT CODES
 var watchIdentityPollInterval = 30 * time.Second
 
 func runWatch(ctx context.Context, env *cliEnv, args []string) error {
+	if rewakeRequested(args) {
+		return runWatchRewake(ctx, env, args)
+	}
+	return watchMain(ctx, env, args)
+}
+
+func watchMain(ctx context.Context, env *cliEnv, args []string) error {
 	fs, diagnostics := newCommandFlagSet("watch", env.g)
 	var (
 		replay      = fs.Bool("replay", false, "start at position 0 and re-read the retained window")
@@ -876,9 +914,7 @@ func (w *wakeSignal) onBatch(b client.Batch) {
 		fmt.Fprintf(w.stderr, "agent-busctl watch: not waking: %s\n", err)
 		return
 	}
-	count := 0
-	seen := map[string]bool{}
-	var senders []string
+	var waking []wakeMsg
 	for _, m := range b.Messages {
 		d := policy.Decide(m)
 		if !d.Wake {
@@ -887,39 +923,93 @@ func (w *wakeSignal) onBatch(b client.Batch) {
 			}
 			continue
 		}
-		count++
-		if !seen[d.Sender] {
-			seen[d.Sender] = true
-			senders = append(senders, d.Sender)
-		}
+		waking = append(waking, wakeMsg{id: m.MessageID, sender: d.Sender})
 	}
-	if count == 0 {
+	if len(waking) == 0 {
 		return
 	}
+	// Claim the ids first (PLUGIN-142): a message another wake path already
+	// announced (the monitor, the rewake hook, the Stop hook) does not wake
+	// again.
+	announceWakes(w.store.Dir(), waking, func(note string) {
+		fmt.Fprintf(w.stderr, "agent-busctl watch: %s\n", note)
+	}, w.announce)
+}
 
+// announce spends one wake and writes the wake line for count messages from
+// senders. It reports whether the wake was made.
+func (w *wakeSignal) announce(count int, senders []string) bool {
 	r, err := w.store.ConsumeWake(signalSessionKey, client.WakeLimits{}, w.now())
 	if err != nil {
 		fmt.Fprintf(w.stderr, "agent-busctl watch: not waking: %s\n", err)
-		return
+		return false
 	}
 	if !r.Allowed {
 		if r.Code != client.BudgetWakeExhausted {
 			// A state file that cannot be trusted fails closed: no wake, and
 			// the reason on stderr.
 			fmt.Fprintf(w.stderr, "agent-busctl watch: not waking: %s\n", r.Reason)
-			return
+			return false
 		}
 		if r.ResetsAt.Equal(w.exhaustedUntil) {
-			return
+			return false
 		}
 		w.exhaustedUntil = r.ResetsAt
 		w.writeLine(signalBudgetSpentLine(r.Used, r.Limit, r.ResetsAt))
-		return
+		return false
 	}
 
 	// One formatter for this line and the Stop hook's (inbox.go), so both
 	// name the same read (PLUGIN-75).
 	w.writeLine(signalWakeLine(count, senders))
+	return w.err == nil
+}
+
+// wakeMsg is one message a wake path may announce: its id and its
+// allowlisted sender.
+type wakeMsg struct{ id, sender string }
+
+// announceWakes claims msgs' ids in the store's wake claim record and calls
+// announce with the count and distinct senders of the ids no wake path has
+// claimed (claimWake). When the claim cannot be made, note reports why and
+// announce gets every message, as before PLUGIN-142.
+func announceWakes(storeDir string, msgs []wakeMsg, note func(string), announce func(count int, senders []string) bool) {
+	ids := make([]string, len(msgs))
+	for i, m := range msgs {
+		ids[i] = m.id
+	}
+	pick := func(keep map[string]bool) (int, []string) {
+		count := 0
+		seen := map[string]bool{}
+		var senders []string
+		for _, m := range msgs {
+			if keep != nil && !keep[m.id] {
+				continue
+			}
+			count++
+			if !seen[m.sender] {
+				seen[m.sender] = true
+				senders = append(senders, m.sender)
+			}
+		}
+		return count, senders
+	}
+	called, err := claimWake(storeDir, ids, func(fresh []string) bool {
+		keep := make(map[string]bool, len(fresh))
+		for _, id := range fresh {
+			keep[id] = true
+		}
+		return announce(pick(keep))
+	})
+	if err == nil {
+		return
+	}
+	if called {
+		note(err.Error())
+		return
+	}
+	note("could not check which messages were already announced (" + err.Error() + "); waking for all of them")
+	announce(pick(nil))
 }
 
 func (w *wakeSignal) writeLine(line string) {

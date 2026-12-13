@@ -15,7 +15,11 @@ import (
 // when --project-scope was given (the plugin's hooks always pass it), so the
 // model does not start a second `watch --signal`.
 func TestSessionStartWakeWatcherClause(t *testing.T) {
-	const clause = "The plugin starts a wake watcher for this session; do not start another."
+	// PLUGIN-142: the clause states what is configured. The old text said a
+	// watcher was running, which was false where plugin monitors do not run
+	// (the desktop app).
+	const clause = "The agent-bus plugin is configured to wake this session when a wake-allowlisted sender writes: through a plugin monitor where this client runs plugin monitors, and through a background hook started at session start and after each turn. Do not start a wake watcher of your own."
+	const falseClaim = "The plugin starts a wake watcher"
 
 	t.Run("plugin path names the watcher", func(t *testing.T) {
 		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -43,6 +47,9 @@ func TestSessionStartWakeWatcherClause(t *testing.T) {
 		}
 		if !strings.Contains(out.HookSpecificOutput.AdditionalContext, clause) {
 			t.Fatalf("context lacks the watcher clause:\n%s", out.HookSpecificOutput.AdditionalContext)
+		}
+		if strings.Contains(out.HookSpecificOutput.AdditionalContext, falseClaim) {
+			t.Fatalf("context asserts a running watcher, which is not known:\n%s", out.HookSpecificOutput.AdditionalContext)
 		}
 	})
 

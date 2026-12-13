@@ -1,5 +1,5 @@
 {
-  "description": "agent-bus delivery: show waiting bus messages at session start and before each prompt, name allowlisted senders with waiting messages at the end of a turn (metadata only), and export the project's agent-bus identity to the session's Bash commands, and refuse a skill's injected shell command unless it is the exact agent-busctl command of /agent-bus:pin, /agent-bus:pin-key, /agent-bus:wake-allow or /agent-bus:adopt typed by the user.",
+  "description": "agent-bus delivery: show waiting bus messages at session start and before each prompt, name allowlisted senders with waiting messages at the end of a turn (metadata only), wake the idle session in the background when an allowlisted sender writes (count and sender ids only; asyncRewake, started at session start and after each turn), and export the project's agent-bus identity to the session's Bash commands, and refuse a skill's injected shell command unless it is the exact agent-busctl command of /agent-bus:pin, /agent-bus:pin-key, /agent-bus:wake-allow or /agent-bus:adopt typed by the user.",
   "hooks": {
     "SessionStart": [
       {
@@ -15,6 +15,17 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
             "args": ["inbox", "--hook-context", "SessionStart", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
+            "args": ["watch", "--signal", "--rewake", "--for", "59m", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
+            "asyncRewake": true,
+            "timeout": 3600
           }
         ]
       }
@@ -39,6 +50,17 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
             "args": ["inbox", "--hook-context", "Stop", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl",
+            "args": ["watch", "--signal", "--rewake", "--for", "59m", "--project-scope", "${CLAUDE_PROJECT_DIR}"],
+            "asyncRewake": true,
+            "timeout": 3600
           }
         ]
       }

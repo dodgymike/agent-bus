@@ -13,6 +13,8 @@ package plugin
 //     line with the count and the sender id, no body, no decision:block. The
 //     cursor does not move.
 //   - each such output spends one wake; a spent wake budget: no output.
+//   - each message is announced once per store (PLUGIN-142): a second Stop
+//     with the same message waiting prints nothing.
 //
 // Every run exits 0. The hooks run through the PLUGIN-18 harness against a
 // real bus; the bus is reached only through the compiled binaries.
@@ -57,11 +59,20 @@ func runStopHook(t *testing.T, h *hookHarness, active bool) hookResult {
 	}
 
 	hf, src := h.loadHooks()
-	groups := hf.Hooks[event]
-	if len(groups) != 1 || len(groups[0].Hooks) != 1 {
-		t.Fatalf("%s: want exactly one Stop command hook, got %d group(s)", src, len(groups))
+	// The asyncRewake hook (PLUGIN-142) runs in the background; the one
+	// synchronous Stop hook is the inbox hook.
+	var sync []hookCommand
+	for _, g := range hf.Hooks[event] {
+		for _, hc := range g.Hooks {
+			if !hc.Async && !hc.AsyncRewake {
+				sync = append(sync, hc)
+			}
+		}
 	}
-	hc := groups[0].Hooks[0]
+	if len(sync) != 1 {
+		t.Fatalf("%s: want exactly one synchronous Stop command hook, got %d", src, len(sync))
+	}
+	hc := sync[0]
 	if hc.Args == nil {
 		t.Fatalf("%s: the Stop hook has no args; the exec form is required", src)
 	}
@@ -142,14 +153,34 @@ func TestStopHookNoLoop(t *testing.T) {
 		wantNoStopOutput(t, "stop_hook_active true", runStopHook(t, h, true))
 	}
 
-	// 3. Allowlisted sender waiting: metadata-only context, once per wake in
-	// the budget.
-	for i := 0; i < client.DefaultWakeBudgetPerHour; i++ {
-		wantStopContext(t, fmt.Sprintf("wake %d of %d", i+1, client.DefaultWakeBudgetPerHour),
-			runStopHook(t, h, false), sender.ID, 1, body)
+	// 3. Allowlisted sender waiting: metadata-only context. Since PLUGIN-142
+	// each message is announced once per store, so a second Stop for the
+	// same unread message prints nothing.
+	wantStopContext(t, fmt.Sprintf("wake 1 of %d", client.DefaultWakeBudgetPerHour),
+		runStopHook(t, h, false), sender.ID, 1, body)
+	wantNoStopOutput(t, "same message, second Stop", runStopHook(t, h, false))
+
+	// Spend the rest of the budget directly in the store (sending one
+	// message per wake trips the bus's session rate limit).
+	var who struct {
+		StoreDir string `json:"store_dir"`
+	}
+	if raw := h.ctl(recv, "--json", "whoami"); json.Unmarshal([]byte(strings.TrimSpace(raw)), &who) != nil || who.StoreDir == "" {
+		t.Fatalf("whoami --json gave no store_dir: %s", raw)
+	}
+	store, err := client.OpenStore(who.StoreDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < client.DefaultWakeBudgetPerHour; i++ {
+		if r, err := store.ConsumeWake("watch-signal", client.WakeLimits{}, time.Now()); err != nil || !r.Allowed {
+			t.Fatalf("spending wake %d: %+v %v", i+1, r, err)
+		}
 	}
 
-	// 4. Budget spent: no output.
+	// 4. Budget spent: no output, even for a message not yet announced.
+	h.send(sender, recv, body)
+	sent := 2
 	wantNoStopOutput(t, "wake budget spent", runStopHook(t, h, false))
 
 	// 5. The cursor never moved: inbox still returns the message.
@@ -160,11 +191,11 @@ func TestStopHookNoLoop(t *testing.T) {
 			Body string `json:"body"`
 		} `json:"messages"`
 	}
-	out := h.ctl(recv, "--json", "inbox", "--peek")
+	out := h.ctl(recv, "--json", "inbox", "--peek", "--limit", "100")
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &doc); err != nil {
 		t.Fatalf("inbox --peek --json: %v\n%s", err, out)
 	}
-	if doc.Count != 1 || doc.Messages[0].From != sender.ID {
-		t.Fatalf("after the Stop hooks, inbox --peek returned %+v; want the one message, still unread", doc)
+	if doc.Count != sent || doc.Messages[0].From != sender.ID {
+		t.Fatalf("after the Stop hooks, inbox --peek returned %d message(s); want all %d, still unread", doc.Count, sent)
 	}
 }

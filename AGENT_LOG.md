@@ -12545,3 +12545,39 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
 - Chain: spec-keeper (task), implement + tests (feature-runner), reviewer and security both run
   (product release scripts and the workflow changed), documentation (DECISIONS.md,
   CONTRACTS-AGENT.md). No tier skipped.
+
+## 2026-12-13 - PLUGIN-142: asyncRewake wake path for clients without plugin monitors (r-desktopwake)
+
+- Task: 374482db-45ae-4642-b041-1ae324f1a23b (PLUGIN-142). Deploy follow-up:
+  f9953654-80f4-4931-8d8c-1bf8c0681eb6 (PLUGIN-143).
+- User report 2026-12-13: the desktop app runs no `watch --signal` monitor, so allowlisted messages
+  never woke an idle session; the SessionStart text claimed a watcher was running.
+- Change: `agent-busctl watch --signal --rewake --for <dur>` (non-parking inbox peek every 20s; exit 2
+  with the metadata-only wake line on stderr); hooks.json runs it as an asyncRewake hook on
+  SessionStart and Stop with `--project-scope ${CLAUDE_PROJECT_DIR}`; all wake paths (monitor, rewake,
+  Stop) claim message ids in `<store>/wake-announced.json` under a flock, so each message wakes once
+  per store; newest waiter per store wins (`wake-rewake.owner`); SessionStart clause states what is
+  configured. Monitor unchanged (`--project-scope .`, PLUGIN-71).
+- Files: cmd/agent-busctl/{watch.go,watch_rewake.go,wakeclaim.go,wakeclaim_lock_unix.go,
+  wakeclaim_lock_other.go,inbox.go,wake_rewake_plugin142_test.go,wakewatcher_plugin87_test.go,
+  inbox_stop_test.go}, plugins/agent-bus/hooks/hooks.json, tests/plugin/{harness_test.go,
+  hooks_test.go,stophook_test.go,rewake_test.go}, DECISIONS.md, CONTRACTS-AGENT.md,
+  AGENT_PROTOCOL.md, AGENT_LOG.md.
+- Chain: spec-keeper (task + deploy follow-up), implement + tests (feature-runner), reviewer and
+  security both run (product code and hooks.json changed), documentation (DECISIONS.md,
+  CONTRACTS-AGENT.md, AGENT_PROTOCOL.md). No tier skipped.
+- Not updated (outside this runner's files): CONTRACTS-CLI.md line on the SessionStart clause
+  (PLUGIN-87 text) and the existing AGENT_PROTOCOL.md SessionStart bullet; both are superseded by the
+  new sections and named as a follow-up.
+- Gates: round 1 reviewer and security CHANGES-REQUESTED (an unrecovered panic exited 2; shape-test gap;
+  doc gaps). Fixed: recover to exit 1 with TestWatchRewakePanicExits1, shape-test asserts, docs. Round 2
+  reviewer PASS (18:53:20Z) and security PASS (18:53:22Z). Follow-ups: PLUGIN-142-FU-WINDOW
+  (73f80240-765e-4790-b477-209dee67fc6f), PLUGIN-142-FU-DOCSYNC (0c561065-ac7d-4ff2-8956-2239fefad9ef),
+  deploy check PLUGIN-143 (f9953654-80f4-4931-8d8c-1bf8c0681eb6).
+- Tests: proof PASS (tests_run=72) and RED before the fix. Full suite on the pre-fix tree: all packages
+  ok (-timeout 19m rerun for cmd/agent-busctl and cmd/agent-bus). Full suite on the post-fix tree: NOT
+  green. Bus-timeout failures under machine load (load average 25-40 on 8 cores):
+  TestInboxKeyCheckBudgetSharedAcrossPages (client), TestInboxHookPromptMetadataOnly and
+  TestConversationApplicationNotFoundIsRefusedNotVersionSkew (cmd/agent-busctl). Each passes alone with
+  -count=3. cmd/agent-bus and cmd/agent-busctl also hit the 19m package timeout. By user instruction no
+  further package-wide runs were made.

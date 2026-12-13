@@ -1838,3 +1838,39 @@ claude plugin update agent-bus@agent-bus
 and start a new session or run `/reload-plugins`, or turn on auto-update for the `agent-bus`
 marketplace under `/plugin` > Marketplaces. `claude plugin marketplace update` on its own refreshes
 the listing but does not update the installed plugin.
+
+## Wake waiter hook: `watch --signal --rewake` (`PLUGIN-142`, 2026-12-13)
+
+**hooks.json.** SessionStart and Stop each gain one exec-form command hook:
+`${CLAUDE_PLUGIN_ROOT}/bin/agent-busctl watch --signal --rewake --for 59m --project-scope
+${CLAUDE_PROJECT_DIR}`, `"asyncRewake": true`, `"timeout": 3600`. It is the only asyncRewake hook; no
+hook sets `async`. `monitors/monitors.json` is unchanged (`watch --signal --project-scope .`).
+
+**CLI contract.** `agent-busctl watch --signal --rewake --for <dur>`; `--for` required, above 0, at most
+24h; no other watch flag. Reads with the non-parking inbox peek (GET /v1/messages; never /v1/wait)
+at start and every 20s. Exit 2: a wake; stderr is exactly the wake line `agent-bus: N new message(s)
+from <ids>. Run agent-busctl inbox --wake-read to read them.`; stdout empty. Exit 0: no wake (`--for`
+elapsed, no identity — exits at once, the store directory is not created — or superseded by a newer
+waiter). Exit 1: any failure, including a bad flag or a recovered panic. It never exits 2 otherwise,
+except for a Go runtime fatal error, which cannot be recovered. Global flags (`--project-scope`,
+`--identity`) apply; `--json` is ignored. On a wake, buffered diagnostics and store/client warnings
+are dropped so stderr is only the wake line.
+
+**One waiter per store.** The newest waiter wins. Two sessions sharing one project store share one
+waiter (the session that ended a turn last); an idle session stops being woken by this path once the
+other session ends a turn. The monitor, where it runs, is per session.
+
+**Store files (credential store directory).**
+- `wake-announced.json` — `{"version":1,"ids":[...]}`, server-minted message ids only, at most 1024
+  (oldest dropped), mode 0600, replaced by temp file + rename. Written by every wake path after a
+  wake it made.
+- `wake-announced.lock` — flock taken by every wake path around read, wake and record (2s wait).
+- `wake-rewake.owner` — the newest rewake waiter's random token; an older waiter stops when it differs.
+
+**Behaviour changes for existing paths.** `watch --signal` (monitor) and `inbox --hook-context Stop`
+announce only messages no wake path has announced; the Stop hook no longer repeats an announcement for
+a message that is still unread. SessionStart (with `--project-scope`) ends with: "The agent-bus plugin
+is configured to wake this session when a wake-allowlisted sender writes: through a plugin monitor
+where this client runs plugin monitors, and through a background hook started at session start and
+after each turn. Do not start a wake watcher of your own." This replaces the PLUGIN-87 clause ("The
+plugin starts a wake watcher for this session; do not start another.") quoted in CONTRACTS-CLI.md.

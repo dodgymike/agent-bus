@@ -156,6 +156,14 @@ func TestInboxStopHook(t *testing.T) {
 		allowSender(t, b, "bus-x.alice-1")
 		for i := 0; i < 2; i++ {
 			res := stopRun(t, b, strings.NewReader(stopInactive), false)
+			if i == 1 {
+				// PLUGIN-142: the messages were announced by run 0, so a
+				// second Stop does not announce them again.
+				if res.Code != 0 || res.Stdout != "" || strings.Contains(res.Stderr, body) {
+					t.Fatalf("run 1: exit %d stdout %q stderr %q; want no second announcement", res.Code, res.Stdout, res.Stderr)
+				}
+				continue
+			}
 			out := decodeHook(t, res)
 			if res.Code != 0 || out == nil || out.HookSpecificOutput == nil {
 				t.Fatalf("run %d: exit %d out %+v\nstderr: %s", i, res.Code, out, res.Stderr)
@@ -223,9 +231,15 @@ func TestInboxStopHook(t *testing.T) {
 	t.Run("spent wake budget", func(t *testing.T) {
 		b := newStubBus(t, "bus-x.agent-1", newHookStub(t, body).handler)
 		allowSender(t, b, "bus-x.alice-1")
+		// Spend the budget directly: since PLUGIN-142 a Stop announces each
+		// message once, so repeated Stops no longer spend it.
+		s, err := client.OpenStore(b.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for i := 0; i < client.DefaultWakeBudgetPerHour; i++ {
-			if res := stopRun(t, b, strings.NewReader(stopInactive), false); res.Stdout == "" {
-				t.Fatalf("wake %d: no output\nstderr: %s", i+1, res.Stderr)
+			if r, err := s.ConsumeWake(signalSessionKey, client.WakeLimits{}, time.Now()); err != nil || !r.Allowed {
+				t.Fatalf("wake %d: %+v %v", i+1, r, err)
 			}
 		}
 		res := stopRun(t, b, strings.NewReader(stopInactive), false)

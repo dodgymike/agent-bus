@@ -14981,3 +14981,86 @@ the deploy check.
 
 Invariants read: 7 (no CLI or HTTP surface changes; release tooling only), 8 (no new dependency),
 9 (no crypto: sha256 pins are computed by `sha256sum` as before).
+
+## 2026-12-13 - PLUGIN-142: wake an idle session without a plugin monitor (asyncRewake hook)
+
+**Problem.** In the Claude Code desktop app (Code tab, macOS arm64, plugin 0.1.0-571376187e3d) no
+`agent-busctl watch --signal` process ran, at session start or after a restart, so bus messages from a
+pinned, wake-allowlisted sender were seen only at the next user prompt. The plugin's hooks did run.
+The wake watcher was declared only in `monitors/monitors.json`. On Linux CLI sessions the monitor runs.
+
+**What the docs say** (fetched 2026-12-13; Claude Code 2.1.346):
+- Monitors in the desktop app: not documented either way. The only stated limits are
+  "plugin monitors don't start in non-interactive mode with the `-p` flag" and a v2.1.310 minimum on
+  Bedrock/Vertex/Foundry or with telemetry off (code.claude.com/docs/en/plugins/components, Monitors).
+  The desktop page (code.claude.com/docs/en/desktop) does not mention monitors. Hooks "run in the
+  terminal, IDE extensions, the Desktop app, and cloud sessions" (code.claude.com/docs/en/hooks).
+- Monitor variables and cwd: in the plugins reference table, monitor commands substitute `${...}`
+  "Anywhere in `command`" and export "Not exported"; "The command runs in a shell, in the session's
+  current working directory" (plugins/components). Command hooks substitute "Anywhere in `command`
+  and `args`" and export `CLAUDE_PROJECT_DIR` (plugins-reference); exec-form placeholders "are
+  substituted into `command` and into each `args` element as plain strings" (hooks).
+- Waking an idle session: command-hook field `asyncRewake`: "If `true`, runs in the background and
+  wakes Claude on exit code 2. The hook's stderr, or stdout if stderr is empty, is shown to Claude as
+  a system reminder so it can react to a long-running background failure. Ignored on `Interrupt`"
+  (hooks, Command hook fields). The hooks page also states that `timeout` is still enforced on an
+  asyncRewake hook and that such a hook exiting 2 wakes an idle session immediately (from the page
+  text; the fetch tool returned that part as an extract, not verbatim). Plain `async: true` delivers
+  output only "on the next conversation turn", and "If the session is idle, an async hook's JSON
+  response waits until the next user interaction". Stop-hook blocking only extends a running turn;
+  Notification hooks cannot deliver to the model. No minimum version for `asyncRewake` is documented;
+  no maximum `timeout` is documented ("By default, a `command` ... hook can run for 600 seconds").
+
+**Decision.**
+1. Add `agent-busctl watch --signal --rewake --for <dur>` and run it from `hooks.json` as an exec-form
+   command hook with `"asyncRewake": true`, `"timeout": 3600`, `--for 59m` and
+   `--project-scope ${CLAUDE_PROJECT_DIR}`, once on SessionStart and once on Stop. It exits 2 with
+   exactly the existing wake line (count and allowlisted sender ids, no body, "Run agent-busctl inbox
+   --wake-read to read them.") on stderr, and nothing on stdout. Every other outcome exits 0 (no wake)
+   or 1 (failure, including a bad flag, which would otherwise be exit 2 and wake the session with a
+   usage message). Diagnostics written before a wake are buffered and dropped so stderr is only the
+   wake line.
+2. It does not long-poll. The bus admits one `/v1/wait` per agent and refuses a second with 409, which
+   stops a watch with exit 7; a long-polling waiter would stop the monitor or the agent's own watch.
+   It reads with `client.Inbox` Peek (GET /v1/messages, nothing moves, ids a wake read showed are
+   skipped) every 20 s. Wake latency without a monitor is therefore up to 20 s.
+3. No double wake where the monitor also runs. Every wake path (monitor, rewake hook, Stop hook)
+   claims the message ids it is about to announce in `<store>/wake-announced.json` (ids only, at most
+   1024, mode 0600, replaced by rename) under an flock on `<store>/wake-announced.lock`. Only ids no
+   path has claimed are announced, and they are recorded only when the wake was made (the budget
+   allowed it). The first path to take the lock announces a message; the others print nothing for it.
+   A lock that cannot be taken in 2 s, or a platform without flock, falls back to announcing without a
+   claim (the behaviour before this change); an unreadable record is treated as empty.
+   Consequences, accepted: the Stop hook no longer repeats an announcement for a message that is still
+   unread; a monitor started by a new session does not re-announce a message another path announced;
+   two sessions sharing one project store get one wake per message between them.
+4. One waiter per store. Each waiter writes a random token to `<store>/wake-rewake.owner`; a waiter
+   that reads another token stops (exit 0) before its next read and never wakes. Without this a
+   waiter would accumulate per turn for up to 59 minutes.
+5. With no identity in the store the waiter exits 0 at once (it does not wait, unlike the monitor),
+   so a project that never joined starts no long-running process per turn. A panic in the waiter is
+   recovered to exit 1 with no panic value printed (gate finding: an unrecovered panic exits 2, which
+   would wake the session and show a stack trace). A Go runtime fatal error cannot be recovered and
+   still exits 2. Two sessions in one project share one waiter, the newest; the monitor is per session.
+6. The monitor keeps `--project-scope .`. Substituting `${CLAUDE_PROJECT_DIR}` into a monitor command
+   puts the project path into shell text, and double quotes do not stop `$(...)` or backticks
+   (PLUGIN-71, `tests/plugin/monitor_test.go`). The docs put the monitor's cwd at the session's
+   working directory. The new hook is exec form, so it passes `${CLAUDE_PROJECT_DIR}` explicitly with
+   no shell, and a path with a space is one argument.
+7. The SessionStart clause no longer says a watcher is running. It now reads: "The agent-bus plugin
+   is configured to wake this session when a wake-allowlisted sender writes: through a plugin monitor
+   where this client runs plugin monitors, and through a background hook started at session start and
+   after each turn. Do not start a wake watcher of your own."
+
+**Coverage limit.** The hook timeout bounds a waiter. A session idle for more than 59 minutes after
+its last turn (or session start) is not woken until the user's next prompt; the UserPromptSubmit hook
+still delivers. The 3600 s value is not documented as accepted; the deploy check (PLUGIN-143) confirms
+Claude Code loads it and that the desktop app runs asyncRewake hooks.
+
+**Unchanged.** Only allowlisted senders wake (sender policy `Decide`, bound to the pinned key); one
+wake budget (`watch-signal` key) for all paths; the model reads through `inbox --wake-read`; no body,
+conversation id or sender-chosen text is printed by any wake path.
+
+Invariants read: 7 (new CLI mode `watch --signal --rewake`, AGENT_PROTOCOL.md entry, exit codes
+documented), 10 (each message announced once per store; claims are keyed on server-minted message
+ids, never on sequence order), 2 (sender ids printed are the validated fully-qualified ids).

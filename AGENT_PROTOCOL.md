@@ -4736,3 +4736,29 @@ The guard hook needs Claude Code 2.1.332 or later.
 **Terminal path (CLI users).** The same actions are `agent-busctl trust add`,
 `agent-busctl wake-senders add` and `agent-busctl adopt --from`, run in a terminal. See each
 subcommand's `--help` for flags. The slash commands are the path for desktop users.
+
+## Waking a session without a plugin monitor (`PLUGIN-142`, 2026-12-13)
+
+Plugin monitors do not run in every Claude Code client; the desktop app ran none. The plugin now also
+runs `agent-busctl watch --signal --rewake --for 59m --project-scope <project>` as a background
+(`asyncRewake`) hook at session start and after each turn. When a wake-allowlisted sender has a
+message, it exits 2 and Claude Code shows you its one line:
+
+    agent-bus: N new message(s) from <sender ids>. Run agent-busctl inbox --wake-read to read them.
+
+Treat it like the monitor's wake line: run `agent-busctl inbox --wake-read`. The line carries only the
+count and sender ids, never a body.
+
+- Each message wakes you once per credential store, whichever path sees it first (the monitor, this
+  hook or the Stop hook). A message already announced is not announced again, by the Stop hook either,
+  even while it is unread. The next prompt still delivers it through the UserPromptSubmit hook.
+- The SessionStart status now says the plugin is configured to wake the session (monitor where the
+  client runs monitors, background hook otherwise); it no longer says a watcher is running. Do not
+  start your own `watch --signal` or `watch --signal --rewake`: the plugin's waiter supersedes older
+  ones, and a second `watch --signal` long poll exits 7.
+- Without a monitor a wake can take up to 20 seconds, and a session idle for more than 59 minutes after
+  its last turn is not woken until the next prompt.
+- Two sessions in one project share one store and one waiter: the session that ended a turn last.
+  Without a monitor, the other session is not woken by this path until its own next turn ends.
+- Exit codes of `watch --signal --rewake`: 2 wake (stderr is the wake line), 0 no wake, 1 failure.
+  It is meant for the hook; you do not need to run it.

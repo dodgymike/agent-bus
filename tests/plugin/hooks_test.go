@@ -9,10 +9,14 @@ package plugin
 //  1. hooks.json has only SessionStart, UserPromptSubmit, (PLUGIN-26) Stop,
 //     (PLUGIN-27) PreToolUse and (PLUGIN-140) PreSkillShellCommand, which
 //     runs only skill-guard.sh with onFailure "block"; every hook is the
-//     exec form (command + args, no shell) with a 5-second timeout, no hook is
-//     async or asyncRewake, there is no SubagentStop hook, the Stop event runs
-//     only the inbox hook, and the file never mentions "decision" (a Stop
-//     hook must never block; its output is pinned by TestStopHookNoLoop).
+//     exec form (command + args, no shell) with a 5-second timeout, except
+//     (PLUGIN-142) the wake waiter `watch --signal --rewake`, which is the
+//     only asyncRewake hook, runs exactly once on SessionStart and once on
+//     Stop with a fixed argument vector and a 3600-second timeout above its
+//     --for; no hook is async; there is no SubagentStop hook, the Stop event
+//     runs only the inbox hook and the wake waiter, and the file never
+//     mentions "decision" (a Stop hook must never block; its output is
+//     pinned by TestStopHookNoLoop).
 //  2. The inbox hooks run the bundled agent-busctl with exactly the expected
 //     argument vector, and every --flag in it is in the help of a binary built
 //     from this tree.
@@ -51,6 +55,11 @@ const (
 	// skillGuardPlug is the PreSkillShellCommand hook (PLUGIN-140).
 	skillGuardPlug    = "${CLAUDE_PLUGIN_ROOT}/hooks/skill-guard.sh"
 	skillGuardMatcher = "Bash|PowerShell"
+
+	// rewakeFor and rewakeTimeout are the wake waiter's --for and hook
+	// timeout (PLUGIN-142).
+	rewakeFor     = "59m"
+	rewakeTimeout = 3600
 )
 
 type hookEntry struct {
@@ -122,7 +131,8 @@ func TestPluginHooksShape(t *testing.T) {
 	// onFailure is allowed on the skill guard only, where it must be "block"
 	// (checked below): a guard that fails open is no guard for injected
 	// commands built from user arguments.
-	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true, "onFailure": true}
+	allowedHookKeys := map[string]bool{"type": true, "command": true, "args": true, "timeout": true, "onFailure": true, "asyncRewake": true}
+	rewakeSeen := map[string]int{}
 	var inboxSeen = map[string]int{}
 	envShSeen := 0
 	storeGuardSeen := 0
@@ -131,8 +141,19 @@ func TestPluginHooksShape(t *testing.T) {
 		if ev == "SubagentStop" {
 			t.Errorf("%s has a %s hook; only the main session's Stop is delivered to (PLUGIN-26)", hooksRel, ev)
 		}
-		if ev == "Stop" && (len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != ctlInPlug) {
-			t.Errorf("%s: Stop must have exactly one hook, the bundled agent-busctl inbox hook", hooksRel)
+		if ev == "Stop" {
+			n := 0
+			for _, g := range groups {
+				for _, h := range g.Hooks {
+					n++
+					if h.Command != ctlInPlug {
+						t.Errorf("%s: Stop runs %q; only the bundled agent-busctl (inbox hook and wake waiter)", hooksRel, h.Command)
+					}
+				}
+			}
+			if n != 2 {
+				t.Errorf("%s: Stop has %d hooks, want 2 (the inbox hook and the wake waiter)", hooksRel, n)
+			}
 		}
 		for _, g := range groups {
 			if ev == "PreToolUse" {
@@ -155,8 +176,35 @@ func TestPluginHooksShape(t *testing.T) {
 						t.Errorf("%s: hook %q has key %q; allowed: type, command, args, timeout", ev, h.Command, k)
 					}
 				}
-				if _, ok := h.raw["asyncRewake"]; ok {
-					t.Errorf("%s: hook %q has asyncRewake", ev, h.Command)
+				isRewake := h.Command == ctlInPlug && len(h.Args) > 0 && h.Args[0] == "watch"
+				if ar, ok := h.raw["asyncRewake"]; ok && (!isRewake || string(ar) != "true") {
+					t.Errorf("%s: hook %q %q has asyncRewake %s; only the wake waiter sets it, to true", ev, h.Command, h.Args, ar)
+				}
+				if isRewake {
+					if h.Type != "command" {
+						t.Errorf("%s: wake waiter type %q, want command", ev, h.Type)
+					}
+					if _, ok := h.raw["onFailure"]; ok {
+						t.Errorf("%s: the wake waiter has onFailure; only the skill guard sets it", ev)
+					}
+					if string(h.raw["asyncRewake"]) != "true" {
+						t.Errorf("%s: the wake waiter has no \"asyncRewake\": true; without it Claude Code waits for it and its exit 2 wakes nothing", ev)
+					}
+					want := []string{"watch", "--signal", "--rewake", "--for", rewakeFor, "--project-scope", "${CLAUDE_PROJECT_DIR}"}
+					if !reflect.DeepEqual(h.Args, want) {
+						t.Errorf("%s: wake waiter args = %q, want %q", ev, h.Args, want)
+					}
+					if h.Timeout == nil || *h.Timeout != rewakeTimeout {
+						t.Errorf("%s: wake waiter timeout %v, want %d", ev, h.Timeout, rewakeTimeout)
+					}
+					if d, err := time.ParseDuration(rewakeFor); err != nil || d >= rewakeTimeout*time.Second {
+						t.Errorf("%s: wake waiter --for %s must be below its %d s timeout so it ends on its own", ev, rewakeFor, rewakeTimeout)
+					}
+					if ev != "SessionStart" && ev != "Stop" {
+						t.Errorf("the wake waiter runs on %s, want SessionStart and Stop only", ev)
+					}
+					rewakeSeen[ev]++
+					continue
 				}
 				if h.Type != "command" {
 					t.Errorf("%s: hook type %q, want command", ev, h.Type)
@@ -224,6 +272,9 @@ func TestPluginHooksShape(t *testing.T) {
 			t.Errorf("%s: %d agent-busctl inbox hooks, want 1", ev, inboxSeen[ev])
 		}
 	}
+	if rewakeSeen["SessionStart"] != 1 || rewakeSeen["Stop"] != 1 || len(rewakeSeen) != 2 {
+		t.Errorf("wake waiter hooks per event = %v, want exactly one on SessionStart and one on Stop", rewakeSeen)
+	}
 	if envShSeen != 1 {
 		t.Errorf("%d env.sh hooks, want 1 (SessionStart)", envShSeen)
 	}
@@ -242,7 +293,12 @@ func TestPluginHooksShape(t *testing.T) {
 		if !strings.Contains(inboxHelp, "HOOK MODE") {
 			t.Fatalf("`agent-busctl inbox --help` has no HOOK MODE section; parsed nothing:\n%s", inboxHelp)
 		}
-		help := inboxHelp + rootHelp
+		// The wake waiter (PLUGIN-142) is a watch subcommand.
+		watchHelp := helpText(t, bin, "watch", "--help")
+		if !strings.Contains(watchHelp, "REWAKE") {
+			t.Errorf("`agent-busctl watch --help` has no REWAKE section")
+		}
+		help := inboxHelp + watchHelp + rootHelp
 		n := 0
 		for _, ev := range wantEvents {
 			for _, g := range events[ev] {
@@ -257,7 +313,7 @@ func TestPluginHooksShape(t *testing.T) {
 						}
 						n++
 						if !regexp.MustCompile(regexp.QuoteMeta(fl) + `([^a-z0-9-]|$)`).MatchString(help) {
-							t.Errorf("%s: flag %s is not in `agent-busctl inbox --help` or the global flags", ev, fl)
+							t.Errorf("%s: flag %s is not in `agent-busctl inbox --help`, `watch --help` or the global flags", ev, fl)
 						}
 					}
 				}

@@ -86,6 +86,10 @@ type hookCommand struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args"`
 	Timeout float64  `json:"timeout"`
+	// Async and AsyncRewake hooks run in the background in Claude Code
+	// (PLUGIN-142); runHook skips them and rewakeHooks returns them.
+	Async       bool `json:"async"`
+	AsyncRewake bool `json:"asyncRewake"`
 }
 
 // hookOutput is a hook's stdout JSON. Decoding rejects unknown fields, so a
@@ -586,6 +590,11 @@ func (h *hookHarness) runHook(event string) []hookResult {
 	for gi, group := range hf.Hooks[event] {
 		for hi, hc := range group.Hooks {
 			what := fmt.Sprintf("%s %s[%d].hooks[%d]", src, event, gi, hi)
+			if hc.Async || hc.AsyncRewake {
+				// Claude Code starts these in the background and does not
+				// wait for them; rewake_test.go runs them (PLUGIN-142).
+				continue
+			}
 			if hc.Type != "command" {
 				t.Fatalf("%s: type %q; the harness runs only command hooks", what, hc.Type)
 			}

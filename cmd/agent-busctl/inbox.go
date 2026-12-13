@@ -188,7 +188,10 @@ HOOK MODE (--hook-context)
   budget ` + "`watch --signal`" + ` uses and writes
   hookSpecificOutput.additionalContext with the line ` + "`watch --signal`" + `
   prints: the count and the sender ids, no body, and the instruction to
-  run ` + "`" + `agent-busctl inbox --wake-read` + "`" + `. Never decision:block. An
+  run ` + "`" + `agent-busctl inbox --wake-read` + "`" + `. Only messages no wake
+  path has announced yet are named (see ` + "`watch --help`" + `, WAKE SIGNAL):
+  a message the monitor or the rewake hook already announced does not
+  continue the turn again. Never decision:block. An
   empty or unreadable allowlist, a spent or untrusted wake budget, or a
   failure: no output, a note on stderr. The cursor and the seen list are
   not written. Claude Code also caps Stop continuations per turn
@@ -1226,9 +1229,7 @@ func (h *inboxHook) stop(ctx context.Context) {
 		hookNote(h.env, "Stop: %v", err)
 		return
 	}
-	count := 0
-	seen := map[string]bool{}
-	var senders []string
+	var waking []wakeMsg
 	for _, m := range res.Messages {
 		d := policy.Decide(m)
 		if !d.Wake {
@@ -1237,29 +1238,34 @@ func (h *inboxHook) stop(ctx context.Context) {
 			}
 			continue
 		}
-		count++
-		if !seen[d.Sender] {
-			seen[d.Sender] = true
-			senders = append(senders, d.Sender)
+		waking = append(waking, wakeMsg{id: m.MessageID, sender: d.Sender})
+	}
+	if len(waking) == 0 {
+		return
+	}
+	// PLUGIN-142: only messages no wake path has announced yet (the monitor,
+	// the rewake hook, an earlier Stop) are named, so the rewake hook that
+	// starts at this same Stop does not wake the session for them again.
+	announceWakes(store.Dir(), waking, func(note string) {
+		hookNote(h.env, "Stop: %s", note)
+	}, func(count int, senders []string) bool {
+		// The same budget key as watch --signal: a monitor wake and a Stop
+		// continuation on one store spend from one budget.
+		r, err := store.ConsumeWake(signalSessionKey, client.WakeLimits{}, time.Now())
+		if err != nil {
+			hookNote(h.env, "Stop: not waking: %v", err)
+			return false
 		}
-	}
-	if count == 0 {
-		return
-	}
-	// The same budget key as watch --signal: a monitor wake and a Stop
-	// continuation on one store spend from one budget.
-	r, err := store.ConsumeWake(signalSessionKey, client.WakeLimits{}, time.Now())
-	if err != nil {
-		hookNote(h.env, "Stop: not waking: %v", err)
-		return
-	}
-	if !r.Allowed {
-		hookNote(h.env, "Stop: not waking: %s", r.Reason)
-		return
-	}
-	if err := h.emitStop(signalWakeLine(count, senders)); err != nil {
-		hookNote(h.env, "%v", err)
-	}
+		if !r.Allowed {
+			hookNote(h.env, "Stop: not waking: %s", r.Reason)
+			return false
+		}
+		if err := h.emitStop(signalWakeLine(count, senders)); err != nil {
+			hookNote(h.env, "%v", err)
+			return false
+		}
+		return true
+	})
 }
 
 // wakeReadCommand is the read every wake line tells the model to run
@@ -1533,6 +1539,12 @@ func sessionStartSkewNote(busVersion string, busCompat int, clientVersion string
 	}
 }
 
+// wakeConfiguredClause states what the plugin CONFIGURES for waking this
+// session, not that a watcher is running: plugin monitors do not start in
+// every client (PLUGIN-142, the desktop app), and the rewake hook starts
+// only after this SessionStart hook has run.
+const wakeConfiguredClause = "The agent-bus plugin is configured to wake this session when a wake-allowlisted sender writes: through a plugin monitor where this client runs plugin monitors, and through a background hook started at session start and after each turn. Do not start a wake watcher of your own."
+
 // wakeWatcherClause tells the model that the plugin already runs the wake
 // watcher (PLUGIN-87), so it does not start a second `watch --signal`, which
 // exits 7 (one long poll per identity). The plugin's monitor
@@ -1544,7 +1556,7 @@ func (h *inboxHook) wakeWatcherClause() string {
 	if !h.env.g.projectScope.set {
 		return ""
 	}
-	return " The plugin starts a wake watcher for this session; do not start another."
+	return " " + wakeConfiguredClause
 }
 
 func hookUnreadCount(n int, more bool) string {
