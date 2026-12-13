@@ -76,6 +76,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
 
 RUN_DIR="${AGENT_BUS_RUN_DIR:-/tmp/agent-bus}"
+# Strip trailing slashes: "dir/" would make the symlink test follow the link.
+while [[ "$RUN_DIR" == */ && "$RUN_DIR" != "/" ]]; do RUN_DIR="${RUN_DIR%/}"; done
 DATA_DIR="${AGENT_BUS_DATA_DIR:-${RUN_DIR}/data}"
 LISTEN="${AGENT_BUS_LISTEN:-127.0.0.1:8080}"
 LOG_LEVEL="${AGENT_BUS_LOG_LEVEL:-info}"
@@ -314,6 +316,7 @@ read_pid() {
 
 cmd_status() {
   local pid
+  check_run_dir_for_read || return 1
   pid="$(read_pid)"
   if [[ -z "$pid" ]]; then
     # "no USABLE pidfile": read_pid also returns empty for a pidfile that exists
@@ -339,6 +342,9 @@ cmd_status() {
 
 cmd_stop() {
   local pid
+  # Same run-dir checks as start, before the pidfile is read: a forged pidfile
+  # in a dir someone else controls must not reach kill.
+  check_run_dir_for_read || return 1
   pid="$(read_pid)"
   if [[ -z "$pid" ]] || ! pid_running "$pid"; then
     echo "agent-bus: not running, nothing to stop"
@@ -384,6 +390,12 @@ ensure_private_dir() {
     # A race that creates it first falls through to the checks below.
     ( umask 077; mkdir -m 700 -- "$dir" 2>/dev/null ) || true
   fi
+  check_private_dir "$dir"
+}
+
+# check_private_dir DIR — the check half of ensure_private_dir (never creates).
+check_private_dir() {
+  local dir="$1"
   if [[ -L "$dir" ]]; then
     echo "agent-bus: refusing to use ${dir}: it is a symlink" >&2
     return 1
@@ -411,6 +423,20 @@ refuse_symlink() {
     echo "agent-bus: refusing to write ${1}: it is a symlink" >&2
     return 1
   fi
+}
+
+# check_run_dir_for_read — what stop/status run before reading the pidfile. A
+# run dir or bin/ dir that does not exist yet means nothing is running there
+# (return 0, read_pid then finds no pidfile). Anything that exists must pass
+# the same checks as start, and a symlinked pidfile is refused.
+check_run_dir_for_read() {
+  local d
+  for d in "$RUN_DIR" "$(dirname "$BIN_FILE")"; do
+    if [[ -e "$d" || -L "$d" ]]; then
+      check_private_dir "$d" || return 1
+    fi
+  done
+  refuse_symlink "$PID_FILE" || return 1
 }
 
 # write_new_file PATH CONTENT — create PATH with O_EXCL (noclobber), mode 0600,

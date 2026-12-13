@@ -12473,3 +12473,9 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   relay/attest/signing; auth keeps three inline checks) and item 3's per-call-site tests from the
   original description are not all added by this diff; spec-keeper must record that or file a
   follow-up before completing.
+
+## 2026-12-13 — r-rundir2: bus-serve.sh stop/status run-dir checks (task a7135b24)
+
+- Changed `scripts/bus-serve.sh`: `check_private_dir` split out of `ensure_private_dir`; `cmd_stop` and `cmd_status` call `check_run_dir_for_read` (run dir, bin/ dir, pidfile symlink) before `read_pid`; trailing slashes stripped from RUN_DIR. Added `scripts/bus-serve-stopstatus_test.sh` (RED at dd3d86f: stop signalled a forged pid; PASS after).
+- Deferred to a follow-up task (see spec note on a7135b24): parent-component check, DATA_DIR symlink following, absent-run-dir race, `dirname --`.
+- No Go code changed. Security gate ran (scripts only, no guard/control-plane file; not skipped).

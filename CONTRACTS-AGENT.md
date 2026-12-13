@@ -1683,3 +1683,7 @@ with no group/other write bit; otherwise `start` exits 1 before building, and do
 take over the directory. A symlink at the pidfile, log or binary path is also refused. The pidfile and
 log are created with `set -C` (O_EXCL) at mode 0600. Test: `scripts/bus-serve-rundir_test.sh`.
 `status` and `stop` are unchanged. A custom `AGENT_BUS_DATA_DIR` outside the run dir is not covered.
+
+### `scripts/bus-serve.sh stop|status` — run-dir checks (task a7135b24, 2026-12-13)
+
+`stop` and `status` apply the same checks as `start` to `AGENT_BUS_RUN_DIR` and its `bin/` subdirectory (not a symlink, a directory, owned by this uid, no group/other write bit) and refuse a symlinked pidfile, before reading the pidfile. A refusal prints the reason on stderr and exits 1; no signal is sent and the pidfile is not removed. A run dir that does not exist counts as "not running" (`stop` exits 0, `status` exits 3). Trailing slashes in `AGENT_BUS_RUN_DIR` are stripped before the checks. Test: `scripts/bus-serve-stopstatus_test.sh`.
