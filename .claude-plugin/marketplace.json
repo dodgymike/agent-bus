@@ -8,10 +8,11 @@
     {
       "name": "agent-bus",
       "description": "Read, send and acknowledge agent-bus messages through the agent-busctl CLI, with rules for handling content from other agents.",
+      "version": "0.1.649",
       "source": {
         "source": "archive",
-        "url": "https://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.0-571376187e3d/agent-bus-plugin-0.1.0-571376187e3d.zip",
-        "sha256": "407ad416476f8be5990950ebd029454fc07ff3c1c2c5c930fd0e656f924aa739"
+        "url": "https://github.com/dodgymike/agent-bus/releases/download/plugin-v0.1.649/agent-bus-plugin-0.1.649.zip",
+        "sha256": "7e5262824422f58e013c852e8002f04c187aee3e4720e8edb8259a457ea6596b"
       },
       "category": "development"
     }
