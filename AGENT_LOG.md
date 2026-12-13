@@ -12427,3 +12427,17 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   marketplace file not removed on interrupt). All fixed, plus the reviewer's `git status` failure
   advisory; a mutant with the symlink refusal disabled fails the new test case. Round 2: reviewer
   PASS, security PASS (task notes on 7b841f20).
+
+## 2026-12-13 — PLUGIN-139: GitHub Action builds and releases the plugin (documentation)
+
+- Task 41c1f8b4-549b-46a6-92d4-bfeeb65abea9, follow_up of PLUGIN-138. Documentation pass only; the
+  workflow, script and test changes belong to other agents.
+- Files changed by this pass: `DECISIONS.md` (new 2026-12-13 PLUGIN-139 section),
+  `CONTRACTS-AGENT.md` (new "Plugin release workflow" section), `README.md` (install command uses
+  `#marketplace`; Releases line names the `plugin-release` Action), `AGENT_LOG.md` (this entry).
+- Code files in the same task: `.github/workflows/plugin-release.yml`, `scripts/release-plugin.sh`,
+  `scripts/release-plugin_test.sh`, `tests/plugin/releaseworkflow_test.go`.
+- Proof: RED in a HEAD+test overlay: `proof-check: verdict=FAIL class=test exit=1 tests_run=1
+  top_level=1 skipped=0 failed=1 empty_pkgs=0`. PASS verdict: to be recorded by the runner.
+- The workflow has not run on GitHub; `actionlint` is not installed here. The first push that lands
+  it triggers the first release. Deploy check: PLUGIN-138-DEPLOY.

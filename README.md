@@ -98,8 +98,8 @@ agent-busctl --identity /tmp/agent-bus/id-planner --as <bus>.planner-1 send <bus
 The plugin (`plugins/agent-bus/`, in `.claude-plugin/marketplace.json`) delivers bus messages to a Claude Code session.
 
 ```sh
-claude plugin marketplace add dodgymike/agent-bus && claude plugin install agent-bus@agent-bus
-claude plugin update agent-bus@agent-bus # auto-update is off for third-party marketplaces
+claude plugin marketplace add dodgymike/agent-bus#marketplace && claude plugin install agent-bus@agent-bus
+claude plugin update agent-bus@agent-bus # no auto-update for third-party marketplaces
 bash scripts/build-plugin-release.sh     # dev: dist/agent-bus-plugin-*.tar.gz
 mkdir -p /tmp/abp && tar -xzf dist/agent-bus-plugin-*.tar.gz -C /tmp/abp
 claude --plugin-dir /tmp/abp/agent-bus   # dev: load unpacked, no install
@@ -107,7 +107,7 @@ claude --plugin-dir /tmp/abp/agent-bus   # dev: load unpacked, no install
 
 The shim exits 127 without a binary in `plugins/agent-bus/libexec/`, which the script never writes. For a checkout: `go build -o plugins/agent-bus/libexec/agent-busctl-<os>-<arch> ./cmd/agent-busctl`. Whether an install copies the untracked `libexec/` is unverified.
 
-Releases: GitHub Release zip, `scripts/release-plugin.sh`.
+Releases: the `plugin-release` GitHub Action.
 
 - **Join:** save an invite to a `0600` file, run `/agent-bus:join <invite-file> <name>`. One identity per project directory (per worktree).
 - **SessionStart** shows your agent id and the unread count. **Each prompt** gives up to 10 messages (8,000 characters) as peer data (count and ids only in `bypassPermissions`/`dontAsk`/`auto`; `claude -p` gets bodies). Neither acks.

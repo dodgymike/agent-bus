@@ -1613,3 +1613,64 @@ loading until an update succeeds; after one succeeds, the release-update script'
 `claude --plugin-dir <unpacked dir>` (see README).
 
 This is derived from the docs and the records, not observed. Nothing under `~/.claude` was changed.
+
+## Plugin release workflow — `.github/workflows/plugin-release.yml` (PLUGIN-139, 2026-12-13)
+
+Builds the plugin zip, publishes it as a GitHub Release, and commits the rewritten
+`.claude-plugin/marketplace.json` to the `marketplace` branch. It never commits to `main`
+(`DECISIONS.md` 2026-12-13 PLUGIN-139). It has not run on GitHub yet; the deploy check is
+PLUGIN-138-DEPLOY.
+
+**Triggers.** `push` to `main` when one of these paths changes: `plugins/agent-bus/**`,
+`cmd/agent-busctl/**`, `client/**`, `go.mod`, `go.sum`, `scripts/build-plugin-release.sh`,
+`scripts/release-plugin.sh`, `.claude-plugin/marketplace.json`,
+`.github/workflows/plugin-release.yml`; and `workflow_dispatch`. The job runs only on
+`refs/heads/main`. Permissions: `contents: write`. One run at a time (`concurrency` group
+`plugin-release`, no cancel).
+
+**Steps.**
+1. Check out the pushed commit (`persist-credentials: false`).
+2. Set up Go from `go.mod`.
+3. `bash scripts/release-plugin.sh --ci --out $RUNNER_TEMP/plugin-out --marketplace-out
+   $RUNNER_TEMP/marketplace.json --github-repo $GITHUB_REPOSITORY`.
+4. Create the release if the tag does not exist, otherwise keep it. Check that the tag points at
+   the pushed commit, download the release asset, and require its sha256 to equal the rebuilt one.
+   A mismatch fails the job before step 5.
+5. Commit `.claude-plugin/marketplace.json` and `README.md` to the `marketplace` branch and push
+   `HEAD:refs/heads/marketplace` without force. If the branch already has identical content, no
+   commit is made.
+
+**`release-plugin.sh` flags added.**
+- `--marketplace-out FILE`: write the rewritten marketplace.json to FILE and leave the tree's copy
+  unchanged. Refuses when FILE is inside the tree, already exists, or its parent directory does not
+  exist. Valid only with `--out`.
+- `--ci`: for the workflow only. Refuses unless `GITHUB_ACTIONS=true`, `GITHUB_REF=refs/heads/main`,
+  `GITHUB_SHA` is 40 lowercase hex and equals `HEAD`, and `--marketplace-out` is given. Allows a
+  detached `HEAD`. Does not print the manual release steps. Valid only with `--out`.
+
+`--ci` appends these keys to `$GITHUB_OUTPUT`, one per line: `tag`, `asset`, `sha256`, `url`,
+`version`, `commit`.
+
+**Names.** Tag `plugin-v<base>-<sha12>`, asset `agent-bus-plugin-<base>-<sha12>.zip` and
+`<asset>.sha256` (same as PLUGIN-138). The zip is reproducible per commit and Go toolchain.
+
+**Install and update.**
+```sh
+claude plugin marketplace add dodgymike/agent-bus#marketplace
+claude plugin install agent-bus@agent-bus
+claude plugin marketplace update agent-bus
+claude plugin update agent-bus@agent-bus
+```
+
+**Re-run.** Actions UI "Re-run jobs"; or `workflow_dispatch` on `main`; or
+`gh workflow run plugin-release.yml --ref main`. A re-run of a released commit rebuilds the zip,
+finds the release, and requires the digests to match.
+
+**Recover a bad release.**
+1. `gh release delete <tag> --cleanup-tag --yes` (deletes the release and its tag).
+2. Revert the bad commit on the `marketplace` branch with a normal revert commit, pushed without
+   force.
+3. Re-run the workflow.
+
+**`marketplace` branch content.** `.claude-plugin/marketplace.json` and `README.md` only. The
+workflow creates it as an orphan branch (no history from `main`) on the first run.

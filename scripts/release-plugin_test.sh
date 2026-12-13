@@ -13,6 +13,8 @@
 # Everything is under a mktemp dir in ${TMPDIR:-/tmp}; nothing touches the network and this
 # repository's git state is not touched.
 set -uo pipefail
+# --ci reads these; a value inherited from a CI runner must not satisfy a refusal case.
+unset GITHUB_ACTIONS GITHUB_REF GITHUB_SHA GITHUB_OUTPUT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
 REL="${SCRIPT_DIR}/release-plugin.sh"
@@ -151,6 +153,53 @@ rm -f "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip"
 echo keep >"$ODASH/agent-bus-plugin-0.1.0-$sha12.zip.sha256"
 expect_refusal "asset .sha256 exists in --out" "already exists" --out "$ODASH"
 rm -f "$ODASH/agent-bus-plugin-0.1.0-$sha12.zip.sha256"
+
+# --marketplace-out (PLUGIN-139): outside the tree, parent exists, not already there; with --check
+# it is a usage error.
+expect_refusal "--marketplace-out inside the tree" "inside the agent-bus tree" --out "$OUT" --marketplace-out "$AB/mp.json"
+[ ! -e "$AB/mp.json" ] || fail "--marketplace-out inside the tree was created"
+expect_refusal "--marketplace-out parent missing" "does not exist" --out "$OUT" --marketplace-out "$WORK/no/such/mp.json"
+echo keep >"$WORK/existing-mp.json"
+expect_refusal "--marketplace-out exists" "already exists" --out "$OUT" --marketplace-out "$WORK/existing-mp.json"
+[ "$(cat "$WORK/existing-mp.json")" = keep ] || fail "existing --marketplace-out was overwritten"
+ln -s "$WORK/existing-mp.json" "$WORK/link-mp.json"
+expect_refusal "--marketplace-out is a symlink" "already exists" --out "$OUT" --marketplace-out "$WORK/link-mp.json"
+expect_refusal "--marketplace-out without a value" "usage" --out "$OUT" --marketplace-out
+expect_refusal "--check with --marketplace-out" "usage" --check --marketplace-out "$WORK/mp.json"
+expect_refusal "--check with --ci" "usage" --check --ci
+
+# --ci is refused outside GitHub Actions on main at GITHUB_SHA, and without --marketplace-out.
+head=$(git -C "$AB" rev-parse HEAD)
+MPO="$WORK/ci-mp.json"
+expect_refusal "--ci with no GitHub env" "outside GitHub Actions" --ci --out "$OUT" --marketplace-out "$MPO"
+(export GITHUB_ACTIONS=false GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
+	expect_refusal "--ci with GITHUB_ACTIONS=false" "outside GitHub Actions" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
+for ref in refs/heads/feature refs/heads/main2 refs/tags/main refs/pull/1/merge ""; do
+	(export GITHUB_ACTIONS=true GITHUB_REF="$ref" GITHUB_SHA="$head"
+		expect_refusal "--ci with GITHUB_REF='$ref'" "GITHUB_REF" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
+done
+for sha in "" "${head:0:12}" "${head^^}" "$head
+x" "../$head"; do
+	(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$sha"
+		expect_refusal "--ci with GITHUB_SHA='$sha'" "GITHUB_SHA" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
+done
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
+	expect_refusal "--ci without --marketplace-out" "needs --marketplace-out" --ci --out "$OUT") || exit 1
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA=0000000000000000000000000000000000000000
+	expect_refusal "--ci with HEAD not GITHUB_SHA" "is not GITHUB_SHA" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
+# The CI env without --ci changes nothing: a detached HEAD is still refused.
+g -C "$AB" checkout -q --detach
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
+	expect_refusal "CI env without --ci, detached" "not on main" --out "$OUT" --marketplace-out "$MPO") || exit 1
+# With --ci and the right env, a detached HEAD passes the branch check and reaches the next
+# refusal (the asset already in --out), so no build starts.
+CIO="$WORK/ci-out"
+mkdir -p "$CIO"
+echo keep >"$CIO/agent-bus-plugin-0.1.0-$sha12.zip"
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
+	expect_refusal "--ci detached passes the branch check" "already exists" --ci --out "$CIO" --marketplace-out "$MPO") || exit 1
+g -C "$AB" checkout -q main
+[ ! -e "$MPO" ] || fail "a refused --ci run wrote --marketplace-out"
 
 # End to end against throwaway repos, with gh, curl and wget replaced by stubs that record any
 # call and fail, and git wrapped to record every argv. Afterwards: no network tool ran, and no git

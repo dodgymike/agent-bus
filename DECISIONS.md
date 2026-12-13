@@ -14670,3 +14670,56 @@ Invariants: none of 1-11 touched (no server, wire, auth or crypto change). Invar
 Go dependency. The script needs `python3` (already used by `scripts/spec-cloud.sh`,
 `scripts/gen-spec-mirror.sh`, `scripts/doc-check.sh`) and Info-ZIP `zip`/`unzip`, which no other
 repo script uses; it refuses with "zip or unzip is not installed" when either is missing.
+
+## 2026-12-13 — PLUGIN-139: a GitHub Action builds and releases the plugin; marketplace.json lives on a `marketplace` branch
+
+Follow-up of PLUGIN-138. Spec Server task 41c1f8b4-549b-46a6-92d4-bfeeb65abea9.
+
+**User decisions.**
+- A GitHub Action replaces the manual `gh release create` step that PLUGIN-138 left to the
+  maintainer. This supersedes the manual-upload part of PLUGIN-138; the build script and the
+  archive-source marketplace entry from PLUGIN-138 stay.
+- Trigger: `push` to `main` with a `paths` filter, plus `workflow_dispatch`. The paths list also
+  contains `.claude-plugin/marketplace.json`, which was not in the user's list. It is the input the
+  rewritten marketplace is built from, so a change to it must produce a new `marketplace` commit.
+
+**Why a separate branch.** The maintainer's loop pushes local `main` to GitHub every 60 seconds. A
+bot commit on GitHub `main` would make GitHub `main` diverge from local `main`. The workflow
+therefore never commits to `main`; it commits the rewritten `marketplace.json` (plus a README.md) to
+a `marketplace` branch, never force-pushed. `main`'s `marketplace.json` keeps the relative source
+`./plugins/agent-bus`, so local dev installs are unchanged.
+
+**`release-plugin.sh` changes.**
+- The in-tree rewrite stays the default for local use. New `--marketplace-out FILE` writes the
+  rewritten copy elsewhere and leaves the tree's copy alone. CI always uses it; `--ci` refuses
+  without it.
+- `--ci` is accepted only when `GITHUB_ACTIONS=true`, `GITHUB_REF=refs/heads/main` and `GITHUB_SHA`
+  is 40 lowercase hex equal to `HEAD`. This guards against accidental use. It is not a security
+  boundary: anyone can set those environment variables locally.
+- The zip is reproducible for a given commit and Go toolchain: file mtimes are set to the commit
+  time, `zip` runs with `TZ=UTC` and `-X`. On a re-run the workflow rebuilds the zip and compares
+  its digest with the asset already attached to the release. If the digest differs, the job fails
+  before the marketplace commit (fail closed). Recovery: delete the release and its tag, then
+  re-run (steps in `CONTRACTS-AGENT.md`).
+
+**Workflow hardening.**
+- `permissions: contents: write` only.
+- Pushes made with `GITHUB_TOKEN` do not start further workflow runs, and `marketplace` is not in
+  `on.push.branches`.
+- `actions/checkout` runs with `persist-credentials: false`. The token is given to git only in the
+  marketplace step, through `GIT_CONFIG_*` environment variables (not argv), and its base64 form is
+  masked with `::add-mask::`.
+- Actions are pinned to commit SHAs: `actions/checkout` `3d3c42e5aac5ba805825da76410c181273ba90b1`
+  (v7.0.1) and `actions/setup-go` `d8cbb8045d7f43706b9177cceb36c1f91a6644d5` (v7.1.0). Both tags are
+  lightweight tags; each SHA was resolved through unauthenticated `api.github.com` `git/ref/tags`
+  and cross-checked through `/commits/<tag>`. `setup-go` runs with `cache: false`.
+
+**Verification limits.** `actionlint` is not installed on this machine. The workflow was checked
+only by `tests/plugin/releaseworkflow_test.go` and a PyYAML parse. It has not run on GitHub.
+
+**The first push that lands this workflow triggers the first release**, because the workflow file is
+in its own paths filter. The deploy check is PLUGIN-138-DEPLOY
+(4f9769fe-7268-4c81-a994-75b533f0d229).
+
+Invariants: none of 1-11 touched (no server, wire, auth or crypto change). Invariant 8: no new Go
+dependency; the two GitHub Actions are pinned by commit SHA.

@@ -1,0 +1,141 @@
+# Build the agent-bus Claude Code plugin zip, publish it as a GitHub Release, and commit the
+# rewritten .claude-plugin/marketplace.json to the `marketplace` branch (PLUGIN-139).
+#
+# Install: claude plugin marketplace add dodgymike/agent-bus#marketplace
+#          claude plugin install agent-bus@agent-bus
+#
+# main is pushed to GitHub by the maintainer's own loop, so this workflow never commits to main:
+# the only push is HEAD:refs/heads/marketplace in a separate repository directory, never forced.
+# Pushes made with GITHUB_TOKEN do not start further workflow runs, and `marketplace` is not in
+# on.push.branches either. A re-run of the same commit rebuilds the zip (reproducible for a commit
+# and Go toolchain), finds the existing release, and requires its asset's sha256 to match.
+# tests/plugin/releaseworkflow_test.go pins the triggers, permissions, pins and push target.
+name: plugin-release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'plugins/agent-bus/**'
+      - 'cmd/agent-busctl/**'
+      - 'client/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/build-plugin-release.sh'
+      - 'scripts/release-plugin.sh'
+      - '.claude-plugin/marketplace.json'
+      - '.github/workflows/plugin-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Go from go.mod
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the plugin zip and the marketplace.json for it
+        id: build
+        run: |
+          set -euo pipefail
+          bash scripts/release-plugin.sh --ci --out "$RUNNER_TEMP/plugin-out" --marketplace-out "$RUNNER_TEMP/marketplace.json" --github-repo "$GITHUB_REPOSITORY"
+
+      - name: Create the GitHub Release, or confirm the existing one, and verify the uploaded asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+          ASSET: ${{ steps.build.outputs.asset }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/plugin-out"
+          repo="$GITHUB_REPOSITORY"
+          if gh release view "$TAG" --repo "$repo" --json tagName >/dev/null 2>&1; then
+            echo "release $TAG already exists; its asset must match this build"
+          else
+            gh release create "$TAG" "$out/$ASSET" "$out/$ASSET.sha256" --repo "$repo" --target "$GITHUB_SHA" --title "agent-bus plugin $VERSION" --notes "agent-bus Claude Code plugin $VERSION, built from commit $GITHUB_SHA by the plugin-release workflow. sha256 $SHA256."
+          fi
+          tagsha=$(gh api "repos/$repo/commits/$TAG" --jq .sha)
+          if [ "$tagsha" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $TAG points at $tagsha, not $GITHUB_SHA"
+            exit 1
+          fi
+          dl="$RUNNER_TEMP/plugin-download"
+          rm -rf "$dl"
+          mkdir -p "$dl"
+          gh release download "$TAG" --repo "$repo" --pattern "$ASSET" --dir "$dl"
+          got=$(sha256sum "$dl/$ASSET" | cut -d' ' -f1)
+          if ! [ "$got" = "$SHA256" ]; then
+            echo "::error::release asset $ASSET has sha256 $got; this build has $SHA256. The marketplace branch is not updated."
+            exit 1
+          fi
+          echo "release $TAG asset sha256 $got verified"
+
+      - name: Commit marketplace.json to the marketplace branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          mp="$RUNNER_TEMP/marketplace-branch"
+          rm -rf "$mp"
+          git init -q --initial-branch=marketplace "$mp"
+          cd "$mp"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          rc=0
+          git ls-remote --exit-code --heads origin refs/heads/marketplace >/dev/null || rc=$?
+          case $rc in
+          0)
+            git fetch -q --no-tags --depth=1 origin refs/heads/marketplace
+            git checkout -q -B marketplace FETCH_HEAD
+            ;;
+          2) echo "branch marketplace does not exist yet; creating it with no history" ;;
+          *)
+            echo "::error::git ls-remote failed with exit $rc"
+            exit 1
+            ;;
+          esac
+          mkdir -p .claude-plugin
+          cp "$RUNNER_TEMP/marketplace.json" .claude-plugin/marketplace.json
+          printf '%s\n' \
+            '# agent-bus plugin marketplace' \
+            '' \
+            'Written by .github/workflows/plugin-release.yml on main. Do not edit by hand.' \
+            '' \
+            '    claude plugin marketplace add dodgymike/agent-bus#marketplace' \
+            '    claude plugin install agent-bus@agent-bus' \
+            >README.md
+          git add -- .claude-plugin/marketplace.json README.md
+          if git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet; then
+            echo "marketplace branch already points at $TAG; nothing to commit"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c commit.gpgsign=false commit -q -m "marketplace: agent-bus plugin $VERSION ($TAG)"
+          git push origin HEAD:refs/heads/marketplace

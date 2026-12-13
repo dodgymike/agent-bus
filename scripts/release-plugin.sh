@@ -2,9 +2,14 @@
 # scripts/release-plugin.sh — build the agent-bus Claude Code plugin as a GitHub Release zip and
 # point .claude-plugin/marketplace.json at it (PLUGIN-138, decision D6 revised 2026-12-13).
 #
-#   release-plugin.sh --out DIR [--github-repo OWNER/REPO]
+#   release-plugin.sh --out DIR [--github-repo OWNER/REPO] [--marketplace-out FILE] [--ci]
 #       build, verify, write DIR/<asset>.zip and DIR/<asset>.zip.sha256, rewrite
-#       .claude-plugin/marketplace.json in this working tree, print the release steps
+#       .claude-plugin/marketplace.json in this working tree (or write the rewritten copy to FILE
+#       and leave the tree's copy alone), print the release steps
+#       --ci: for .github/workflows/plugin-release.yml only. Accepted only when GITHUB_ACTIONS=true,
+#       GITHUB_REF=refs/heads/main and HEAD is GITHUB_SHA; then a detached HEAD is allowed instead
+#       of branch main, --marketplace-out is required, and tag, asset, sha256, url, version and
+#       commit are appended to $GITHUB_OUTPUT (PLUGIN-139).
 #   release-plugin.sh --check
 #       run the same end to end against a throwaway copy of this tree under ${TMPDIR:-/tmp}
 #
@@ -31,7 +36,13 @@
 # Refuses (exit 1, before building) when: --github-repo is not OWNER/REPO in GitHub's character
 # set; --out is inside this tree; this tree is dirty or not on branch main; marketplace.json is a
 # symlink or does not list exactly one plugin named agent-bus; the asset already exists in --out;
-# `zip`, `unzip` or `python3` is missing.
+# `zip`, `unzip` or `python3` is missing; --marketplace-out is inside this tree, already exists or
+# its parent does not exist; --ci is given outside the GitHub Actions environment stated above, or
+# without --marketplace-out.
+#
+# The zip is reproducible for a given commit and Go toolchain: every file's mtime is set to the
+# commit time and zip runs with TZ=UTC and -X, so the CI workflow can rebuild a commit and compare
+# the digest with an asset it already uploaded.
 #
 # The build runs in a `git clone --shared` of this repository checked out at HEAD's commit, with
 # git hooks disabled, so ignored, skip-worktree or assume-unchanged files in this working tree
@@ -45,7 +56,7 @@ targets="linux/amd64 linux/arm64 darwin/arm64 darwin/amd64"
 me=release-plugin
 
 die() { echo "$me: REFUSED: $*" >&2; exit 1; }
-usage() { echo "usage: $0 --out DIR [--github-repo OWNER/REPO] | --check" >&2; exit 2; }
+usage() { echo "usage: $0 --out DIR [--github-repo OWNER/REPO] [--marketplace-out FILE] [--ci] | --check" >&2; exit 2; }
 sum() {
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
@@ -53,11 +64,21 @@ sum() {
 mode=
 out=
 ghrepo=dodgymike/agent-bus
+ci=
+mpout=
 while [ $# -gt 0 ]; do
 	case $1 in
-	--check) mode=check ;;
+	--check) [ -z "$mode" ] || usage; mode=check ;;
+	--ci) ci=1 ;;
+	--marketplace-out)
+		[ $# -ge 2 ] || usage
+		mpout=$2
+		[ -n "$mpout" ] || usage
+		shift
+		;;
 	--out)
 		[ $# -ge 2 ] || usage
+		[ "$mode" != check ] || usage
 		mode=release
 		out=$2
 		shift
@@ -72,6 +93,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ -n "$mode" ] || usage
+[ "$mode" = release ] || [ -z "$ci$mpout" ] || usage
 
 # ---------------------------------------------------------------------------------------------
 # --check: copy this tree (tracked plus untracked-not-ignored files, working-tree content) into a
@@ -199,6 +221,44 @@ assert e["source"]["sha256"] != hex1, "digest unchanged"
 assert ver2.replace("+", "-") in e["source"]["url"], e["source"]["url"]
 PY
 
+	# CI mode (PLUGIN-139) on the same commit, detached as actions/checkout leaves it, with the
+	# rewritten marketplace.json written outside the tree: the zip is byte-identical to the one
+	# built above (reproducible, so a workflow re-run can compare digests), the tree is not
+	# touched, and $GITHUB_OUTPUT gets exactly the six values.
+	g -C "$ab" checkout -q -- .claude-plugin/marketplace.json
+	head2=$(git -C "$ab" rev-parse HEAD)
+	g -C "$ab" checkout -q --detach "$head2"
+	ghout="$work/github_output"
+	: >"$ghout"
+	cimj="$work/ci-marketplace.json"
+	GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head2" GITHUB_OUTPUT="$ghout" \
+		bash "$ab/scripts/release-plugin.sh" --ci --out "$work/out4" --marketplace-out "$cimj" >"$work/ci.log" 2>&1 ||
+		fail "--ci release failed: $(cat "$work/ci.log")"
+	asset2="agent-bus-plugin-${ver2/+/-}.zip"
+	cmp -s "$work/out3/$asset2" "$work/out4/$asset2" || fail "the zip is not reproducible: two builds of $head2 differ"
+	[ -z "$(git -C "$ab" status --porcelain --untracked-files=all)" ] || fail "--ci changed the tree: $(git -C "$ab" status --porcelain)"
+	hex2=$(sum "$work/out4/$asset2" | cut -d' ' -f1)
+	tag2="plugin-v${ver2/+/-}"
+	url2="https://github.com/dodgymike/agent-bus/releases/download/$tag2/$asset2"
+	wantout="tag=$tag2
+asset=$asset2
+sha256=$hex2
+url=$url2
+version=$ver2
+commit=$head2"
+	[ "$(cat "$ghout")" = "$wantout" ] || fail "GITHUB_OUTPUT is not the six expected lines:
+$(cat "$ghout")"
+	python3 -I - "$cimj" "$url2" "$hex2" <<'PY2' || fail "--marketplace-out content"
+import json, sys
+path, url, hex_ = sys.argv[1:4]
+m = json.load(open(path))
+assert m["name"] == "agent-bus", m["name"]
+e = m["plugins"][0]
+assert e["source"] == {"source": "archive", "url": url, "sha256": hex_}, e["source"]
+assert "version" not in e, e.get("version")
+PY2
+	case $(cat "$work/ci.log") in *"gh release create"* | *"Next steps"*) fail "--ci printed the manual release steps" ;; esac
+
 	echo "$me: CHECK OK ($ver, $ver2)"
 	exit 0
 fi
@@ -231,12 +291,37 @@ else
 fi
 case "$out/" in "$root/"*) die "--out $out is inside the agent-bus tree $root" ;; esac
 
+# --marketplace-out: a new file outside this tree whose parent exists (resolved physically).
+if [ -n "$mpout" ]; then
+	mparent=$(dirname -- "$mpout")
+	mbase=$(basename -- "$mpout")
+	[ -d "$mparent" ] || die "--marketplace-out parent $mparent does not exist"
+	case $mbase in . | .. | /) die "--marketplace-out $mpout is not a usable file name" ;; esac
+	mpout="$(cd -- "$mparent" && pwd -P)/$mbase"
+	[ ! -e "$mpout" ] && [ ! -L "$mpout" ] || die "--marketplace-out $mpout already exists"
+	case "$mpout" in "$root/"*) die "--marketplace-out $mpout is inside the agent-bus tree $root" ;; esac
+fi
+
+# --ci: only inside GitHub Actions, for a push to (or a dispatch on) main, at the commit the
+# workflow was started for.
+if [ -n "$ci" ]; then
+	[ "${GITHUB_ACTIONS:-}" = true ] || die "--ci outside GitHub Actions (GITHUB_ACTIONS is not true)"
+	[ "${GITHUB_REF:-}" = refs/heads/main ] || die "--ci needs GITHUB_REF=refs/heads/main (got '${GITHUB_REF:-}')"
+	[[ ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ ]] || die "--ci needs GITHUB_SHA as 40 lowercase hex (got '${GITHUB_SHA:-}')"
+	[ -n "$mpout" ] || die "--ci needs --marketplace-out; CI never rewrites the tree's marketplace.json"
+fi
+
 # This tree: clean (untracked files count; ignored ones do not) and on main.
 st=$(git -C "$root" --no-optional-locks status --porcelain --untracked-files=all) ||
 	die "git status failed in $root"
 [ -z "$st" ] || die "the agent-bus tree is dirty; commit or remove the changes first"
-branch=$(git -C "$root" symbolic-ref -q --short HEAD || true)
-[ "$branch" = main ] || die "the agent-bus tree is not on main (HEAD: ${branch:-detached})"
+if [ -n "$ci" ]; then
+	head=$(git -C "$root" rev-parse HEAD) || die "git rev-parse HEAD failed in $root"
+	[ "$head" = "$GITHUB_SHA" ] || die "--ci: HEAD $head is not GITHUB_SHA $GITHUB_SHA"
+else
+	branch=$(git -C "$root" symbolic-ref -q --short HEAD || true)
+	[ "$branch" = main ] || die "the agent-bus tree is not on main (HEAD: ${branch:-detached})"
+fi
 
 mj="$root/.claude-plugin/marketplace.json"
 [ ! -L "$root/.claude-plugin" ] && [ ! -L "$mj" ] || die "marketplace.json or its directory is a symlink"
@@ -250,6 +335,8 @@ sys.exit(0 if m.get("name") == "agent-bus" and isinstance(ps, list) and len(ps) 
 PY
 
 commit=$(git -C "$root" rev-parse HEAD)
+ctime=$(git -C "$root" show -s --format=%ct "$commit")
+[[ $ctime =~ ^[0-9]+$ ]] || die "cannot read the commit time of $commit"
 sha12=$(git -C "$root" rev-parse --short=12 "$commit")
 src_json="plugins/agent-bus/.claude-plugin/plugin.json"
 base=$(git -C "$root" show "$commit:$src_json" | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p')
@@ -322,10 +409,19 @@ cat "$work/plugin.json" >"$pdir/.claude-plugin/plugin.json"
 (cd "$pdir" && printf '%s\n' "$want" | while IFS= read -r f; do chmod 644 -- "$f"; done)
 chmod 755 -- "$pdir/bin/agent-busctl" "$pdir"/libexec/agent-busctl-*
 
-# Zip with the plugin root at the top. -X drops uid/gid extra fields; the unix mode bits stay in
-# the central directory's external attributes. -D: no directory entries. Files are added from the
-# verified list, so nothing else can enter the zip.
-(cd "$pdir" && printf '%s\n' "$want" | zip -q -X -D "$work/$asset" -@) || die "zip failed"
+# Fixed mtimes (the commit time), so the same commit zips to the same bytes.
+(cd "$pdir" && printf '%s\n' "$want" | python3 -I -c '
+import os, sys
+t = int(sys.argv[1])
+for line in sys.stdin:
+    os.utime(line.rstrip("\n"), (t, t))
+' "$ctime") || die "setting file times failed"
+
+# Zip with the plugin root at the top. -X drops uid/gid and extended-time extra fields; the unix
+# mode bits stay in the central directory's external attributes. -D: no directory entries. TZ=UTC
+# fixes the DOS timestamp. Files are added from the verified list, so nothing else can enter the
+# zip.
+(cd "$pdir" && printf '%s\n' "$want" | TZ=UTC zip -q -X -D "$work/$asset" -@) || die "zip failed"
 zlist=$(unzip -Z1 "$work/$asset" | LC_ALL=C sort)
 [ "$zlist" = "$want" ] || die "zip entry list differs from the verified file list"
 hex=$(sum "$work/$asset" | cut -d' ' -f1)
@@ -337,7 +433,13 @@ cp -- "$work/$asset" "$out/$asset"
 printf '%s  %s\n' "$hex" "$asset" >"$out/$asset.sha256"
 (cd "$out" && sum -c "$asset.sha256" >/dev/null) || die "sha256 of the written zip does not verify"
 
-tmpmj=$(mktemp "$root/.claude-plugin/.marketplace.json.XXXXXX")
+if [ -n "$mpout" ]; then
+	mjdst=$mpout
+	tmpmj=$(mktemp "$(dirname -- "$mpout")/.marketplace.json.XXXXXX")
+else
+	mjdst=$mj
+	tmpmj=$(mktemp "$root/.claude-plugin/.marketplace.json.XXXXXX")
+fi
 python3 -I - "$mj" "$tmpmj" "$url" "$hex" <<'PY' || { rm -f -- "$tmpmj"; die "marketplace.json rewrite failed"; }
 import json, sys
 src, dst, url, hex_ = sys.argv[1:5]
@@ -350,14 +452,29 @@ with open(dst, "w") as f:
     f.write("\n")
 PY
 chmod 644 -- "$tmpmj"
-mv -f -- "$tmpmj" "$mj"
+if [ -n "$mpout" ]; then
+	# Refuse to replace anything that appeared since the check above.
+	[ ! -e "$mpout" ] && [ ! -L "$mpout" ] || die "--marketplace-out $mpout appeared during the build"
+fi
+mv -f -- "$tmpmj" "$mjdst"
 tmpmj=
 
 notes="agent-bus Claude Code plugin $version, built from agent-bus commit $commit. sha256 $hex."
 echo "$me: wrote $out/$asset"
 echo "$me: wrote $out/$asset.sha256 ($hex)"
-echo "$me: rewrote .claude-plugin/marketplace.json: url $url (the entry sets no version; the zipped plugin.json has $version)"
+if [ -n "$mpout" ]; then
+	echo "$me: wrote the rewritten marketplace.json to $mpout: url $url (the entry sets no version; the zipped plugin.json has $version); this tree's copy is unchanged"
+else
+	echo "$me: rewrote .claude-plugin/marketplace.json: url $url (the entry sets no version; the zipped plugin.json has $version)"
+fi
 echo "$me: nothing was committed, tagged, pushed or uploaded."
+if [ -n "$ci" ]; then
+	# Every value is from a fixed character set ([0-9A-Za-z.+/:_-]), so no line can be injected.
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then
+		printf '%s\n' "tag=$tag" "asset=$asset" "sha256=$hex" "url=$url" "version=$version" "commit=$commit" >>"$GITHUB_OUTPUT"
+	fi
+	exit 0
+fi
 echo
 echo "Next steps, in this order. Upload the asset BEFORE pushing marketplace.json: until the asset"
 echo "exists, installs and updates from the marketplace fail."
