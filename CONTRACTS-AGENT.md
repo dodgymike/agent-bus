@@ -1674,3 +1674,12 @@ finds the release, and requires the digests to match.
 
 **`marketplace` branch content.** `.claude-plugin/marketplace.json` and `README.md` only. The
 workflow creates it as an orphan branch (no history from `main`) on the first run.
+
+### `scripts/bus-serve.sh start` — RUN_DIR ownership checks (task ae594fa8, 2026-12-13)
+
+`start` creates `AGENT_BUS_RUN_DIR` (default `/tmp/agent-bus`) and its `bin/` subdirectory mode 0700.
+An existing run dir is used only if it is a real directory (not a symlink), owned by the current uid,
+with no group/other write bit; otherwise `start` exits 1 before building, and does not chmod or
+take over the directory. A symlink at the pidfile, log or binary path is also refused. The pidfile and
+log are created with `set -C` (O_EXCL) at mode 0600. Test: `scripts/bus-serve-rundir_test.sh`.
+`status` and `stop` are unchanged. A custom `AGENT_BUS_DATA_DIR` outside the run dir is not covered.

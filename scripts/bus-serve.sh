@@ -361,11 +361,79 @@ cmd_stop() {
   return 0
 }
 
+# stat_field FORMAT_GNU FORMAT_BSD PATH — one stat field, GNU stat first, BSD
+# stat as the fallback. Prints nothing on failure.
+stat_field() {
+  stat -c "$1" -- "$3" 2>/dev/null || stat -f "$2" -- "$3" 2>/dev/null || true
+}
+
+# ensure_private_dir DIR — make DIR usable for the binary, pidfile and log.
+#
+# RUN_DIR defaults to /tmp/agent-bus, a path any local user can create first. The
+# built binary is executed from it, and the pidfile and log are written in it, so
+# a directory someone else controls allows (a) swapping the binary between
+# `go build` and the exec, and (b) a symlink at the pidfile or log path used for
+# an arbitrary write. A new directory is created mode 0700. An existing one is
+# used only if it is a real directory (not a symlink), owned by this uid, with no
+# group/other write bit. Anything else is REFUSED, never repaired: chmod-ing a
+# directory someone else owns would not remove their access to what they put in it.
+ensure_private_dir() {
+  local dir="$1"
+  if [[ ! -e "$dir" && ! -L "$dir" ]]; then
+    mkdir -p -- "$(dirname -- "$dir")"
+    # A race that creates it first falls through to the checks below.
+    ( umask 077; mkdir -m 700 -- "$dir" 2>/dev/null ) || true
+  fi
+  if [[ -L "$dir" ]]; then
+    echo "agent-bus: refusing to use ${dir}: it is a symlink" >&2
+    return 1
+  fi
+  if [[ ! -d "$dir" ]]; then
+    echo "agent-bus: refusing to use ${dir}: it is not a directory" >&2
+    return 1
+  fi
+  local owner mode
+  owner="$(stat_field %u %u "$dir")"
+  mode="$(stat_field %a %Lp "$dir")"
+  if [[ "$owner" != "$(id -u)" ]]; then
+    echo "agent-bus: refusing to use ${dir}: it is owned by uid ${owner:-unknown}, not uid $(id -u). Set AGENT_BUS_RUN_DIR to a directory you own" >&2
+    return 1
+  fi
+  if [[ ! "$mode" =~ ^[0-7]{3,4}$ ]] || (( (8#$mode & 8#022) != 0 )); then
+    echo "agent-bus: refusing to use ${dir}: mode ${mode:-unknown} is group/other writable (or unreadable). Run chmod go-w on it if you own it and trust its contents" >&2
+    return 1
+  fi
+}
+
+# refuse_symlink PATH — a symlink at a path this script writes is refused.
+refuse_symlink() {
+  if [[ -L "$1" ]]; then
+    echo "agent-bus: refusing to write ${1}: it is a symlink" >&2
+    return 1
+  fi
+}
+
+# write_new_file PATH CONTENT — create PATH with O_EXCL (noclobber), mode 0600,
+# so a symlink or file planted at PATH is never followed or truncated. Any
+# existing regular file is removed first (the caller already checked it is not a
+# symlink); if something reappears in between, creation fails and the start aborts.
+write_new_file() {
+  local path="$1" content="$2"
+  rm -f -- "$path"
+  ( umask 077; set -C; printf '%s' "$content" > "$path" )
+}
+
 cmd_start() {
   local foreground=0
   if [[ "${1:-}" == "--foreground" || "${1:-}" == "-f" ]]; then
     foreground=1
   fi
+
+  ensure_private_dir "$RUN_DIR" || return 1
+  ensure_private_dir "$(dirname "$BIN_FILE")" || return 1
+  refuse_symlink "$PID_FILE" || return 1
+  refuse_symlink "$LOG_FILE" || return 1
+  refuse_symlink "$BIN_FILE" || return 1
 
   local pid
   pid="$(read_pid)"
@@ -377,8 +445,6 @@ cmd_start() {
     echo "agent-bus: clearing stale pidfile (pid ${pid} gone)" >&2
     rm -f "$PID_FILE"
   fi
-
-  mkdir -p "$RUN_DIR" "$(dirname "$BIN_FILE")"
 
   # DATA_DIR holds agent credentials once ENROL ships (main.go: "0o700: the
   # store holds agent credentials"). Go's os.MkdirAll is a no-op — it does
@@ -399,12 +465,13 @@ cmd_start() {
     exec "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT" -liveness-threshold "$LIVENESS_THRESHOLD"
   fi
 
-  : > "$LOG_FILE"
+  write_new_file "$LOG_FILE" "" || { echo "agent-bus: could not create ${LOG_FILE}" >&2; return 1; }
   nohup "$BIN_FILE" -listen "$LISTEN" -data-dir "$DATA_DIR" -log-level "$LOG_LEVEL" -poll-timeout "$POLL_TIMEOUT" -liveness-threshold "$LIVENESS_THRESHOLD" \
     >> "$LOG_FILE" 2>&1 &
   local new_pid=$!
   disown "$new_pid" 2>/dev/null || true
-  echo "$new_pid" > "$PID_FILE"
+  write_new_file "$PID_FILE" "${new_pid}
+" || { echo "agent-bus: could not create ${PID_FILE}; stopping pid ${new_pid}" >&2; kill -TERM "$new_pid" 2>/dev/null || true; return 1; }
 
   local waited=0
   while (( waited < 50 )); do

@@ -12441,3 +12441,9 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
   top_level=1 skipped=0 failed=1 empty_pkgs=0`. PASS verdict: to be recorded by the runner.
 - The workflow has not run on GitHub; `actionlint` is not installed here. The first push that lands
   it triggers the first release. Deploy check: PLUGIN-138-DEPLOY.
+
+## 2026-12-13 — r-rundir: bus-serve.sh RUN_DIR ownership check (task ae594fa8)
+
+- Confirmed real at e93e537: `mkdir -p "$RUN_DIR"` with no check; `: > "$LOG_FILE"` and `echo > "$PID_FILE"` followed symlinks.
+- Changed `scripts/bus-serve.sh` (ensure_private_dir, refuse_symlink, write_new_file in cmd_start) and added `scripts/bus-serve-rundir_test.sh` (symlinked dir, group/other-writable dir, root-owned /usr as foreign owner, pidfile symlink, fresh dir mode 700 with real start/stop).
+- Foreign-owned case uses `/usr` because chown needs root; skipped when run as root.
