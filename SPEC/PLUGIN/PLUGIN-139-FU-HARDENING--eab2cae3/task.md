@@ -44,6 +44,7 @@ Items found by the reviewer and security gates on PLUGIN-139. None are blocking.
 
 
 - **follow-up** [PLUGIN-139](../PLUGIN-139--41c1f8b4/task.md)
+- **follow-up of** [PLUGIN-141](../PLUGIN-141--14934cdc/task.md)
 - **follow-up of** [959d25b7-3e5b-472e-b07b-66ec58e3d667](../Split-from-PLUGIN-139-FU-HARDENING-item-7-bump-go.mod-fr--959d25b7/task.md)
 - **follow-up of** [a3feefbd-c41a-4a1b-8842-c7f6b089b132](../plugin-release-docs-and-tests-pre-6ab47f7-re-runs-can-ro--a3feefbd/task.md)
 - **follow-up of** [c44a053d-40a7-470d-8ea5-4537490c44a9](../Operator-apply-GitHub-rulesets-for-main-marketplace-and--c44a053d/task.md)

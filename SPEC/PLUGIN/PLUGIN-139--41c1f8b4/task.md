@@ -32,6 +32,7 @@ User decision 2026-12-13. New .github/workflows/plugin-release.yml: on push to m
 
 
 - **follow-up** [PLUGIN-138](../PLUGIN-138--7b841f20/task.md)
+- **follow-up of** [PLUGIN-141](../PLUGIN-141--14934cdc/task.md)
 - **follow-up of** [PLUGIN-139-FU-HARDENING](../PLUGIN-139-FU-HARDENING--eab2cae3/task.md)
 
 ## Referenced in description (derived, not authoritative)
