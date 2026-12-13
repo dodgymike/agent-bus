@@ -5,14 +5,18 @@
 | Public id | `786a3bc6-eb25-4745-a1eb-88c279c9e90a` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P3 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-12T21:42:10.761887+00:00 |
-| Updated | 2026-12-12T21:42:10.761887+00:00 |
+| Updated | 2026-12-13T12:30:50.231583+00:00 |
 | Completed | — |
+
+## Status note
+
+publish-plugin-marketplace.sh is retired by PLUGIN-138; its replacement scripts/release-plugin.sh applies this fix (git --no-optional-locks status / -c core.hooksPath=/dev/null on the temporary clone)
 
 ## Description
 
@@ -26,6 +30,7 @@ publish-plugin-marketplace.sh runs plain `git status` on the agent-bus tree, whi
 
 
 - **follow-up** [PLUGIN-134](../PLUGIN-134--dcfc8e38/task.md)
+- **superseded by** [PLUGIN-138](../PLUGIN-138--7b841f20/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -35,6 +40,7 @@ publish-plugin-marketplace.sh runs plain `git status` on the agent-bus tree, whi
 
 
 - [PLUGIN-134](../PLUGIN-134--dcfc8e38/task.md) — PLUGIN-134: publish the plugin marketplace to a separate public repo (closes D6) (done)
+- [PLUGIN-138](../PLUGIN-138--7b841f20/task.md) — PLUGIN-138: host the plugin as a GitHub Release zip archive on dodgymike/agent-bus (archi… (in_progress)
 
 ---
 

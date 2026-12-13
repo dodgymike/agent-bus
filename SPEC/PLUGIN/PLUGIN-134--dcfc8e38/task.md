@@ -31,6 +31,7 @@ User decision 2026-12-12: the Claude Code plugin marketplace is hosted in a SEPA
 > task's own field.
 
 
+- **follow-up** [PLUGIN-138](../PLUGIN-138--7b841f20/task.md)
 - **follow-up of** [PLUGIN-136](../PLUGIN-136--2c44c073/task.md)
 - **follow-up of** [PLUGIN-134-DEPLOY](../PLUGIN-134-DEPLOY--417b7e8c/task.md)
 - **follow-up of** [PLUGIN-135](../PLUGIN-135--786a3bc6/task.md)
@@ -51,9 +52,10 @@ User decision 2026-12-12: the Claude Code plugin marketplace is hosted in a SEPA
 > a real `depends_on` field is tracked by CONTEXT-SPEC-DEPS.
 
 
-- [PLUGIN-134-DEPLOY](../PLUGIN-134-DEPLOY--417b7e8c/task.md) — PLUGIN-134-DEPLOY: create dodgymike/agent-bus-plugins, publish, and verify install and up… (todo)
-- [PLUGIN-135](../PLUGIN-135--786a3bc6/task.md) — PLUGIN-135: publish-plugin-marketplace.sh: use git --no-optional-locks status on the agen… (todo)
-- [PLUGIN-136](../PLUGIN-136--2c44c073/task.md) — PLUGIN-136: publish-plugin-marketplace.sh: pass -c core.hooksPath=/dev/null when checking… (todo)
+- [PLUGIN-134-DEPLOY](../PLUGIN-134-DEPLOY--417b7e8c/task.md) — PLUGIN-134-DEPLOY: create dodgymike/agent-bus-plugins, publish, and verify install and up… (superseded)
+- [PLUGIN-135](../PLUGIN-135--786a3bc6/task.md) — PLUGIN-135: publish-plugin-marketplace.sh: use git --no-optional-locks status on the agen… (superseded)
+- [PLUGIN-136](../PLUGIN-136--2c44c073/task.md) — PLUGIN-136: publish-plugin-marketplace.sh: pass -c core.hooksPath=/dev/null when checking… (superseded)
+- [PLUGIN-138](../PLUGIN-138--7b841f20/task.md) — PLUGIN-138: host the plugin as a GitHub Release zip archive on dodgymike/agent-bus (archi… (in_progress)
 
 ---
 

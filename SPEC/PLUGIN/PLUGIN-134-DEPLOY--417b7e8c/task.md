@@ -5,14 +5,18 @@
 | Public id | `417b7e8c-b21f-41a9-bcfc-cb8a58aeec79` |
 | Key | _(null in the export)_ |
 | Epic | [PLUGIN](../epic.md) |
-| Status | todo |
+| Status | superseded |
 | Priority | P2 |
 | Component | plugin |
 | Section | backlog |
 | Tags | — |
 | Created | 2026-12-12T21:42:11.382682+00:00 |
-| Updated | 2026-12-12T21:42:11.382682+00:00 |
+| Updated | 2026-12-13T12:30:49.412120+00:00 |
 | Completed | — |
+
+## Status note
+
+superseded by PLUGIN-138: user chose the GitHub Release archive (2026-12-13); the separate repo dodgymike/agent-bus-plugins is not used
 
 ## Description
 
@@ -26,6 +30,7 @@ Code for PLUGIN-134 is committed (96c8dcf) but nothing is published. Steps: crea
 
 
 - **follow-up** [PLUGIN-134](../PLUGIN-134--dcfc8e38/task.md)
+- **superseded by** [PLUGIN-138](../PLUGIN-138--7b841f20/task.md)
 
 ## Referenced in description (derived, not authoritative)
 
@@ -35,6 +40,7 @@ Code for PLUGIN-134 is committed (96c8dcf) but nothing is published. Steps: crea
 
 
 - [PLUGIN-134](../PLUGIN-134--dcfc8e38/task.md) — PLUGIN-134: publish the plugin marketplace to a separate public repo (closes D6) (done)
+- [PLUGIN-138](../PLUGIN-138--7b841f20/task.md) — PLUGIN-138: host the plugin as a GitHub Release zip archive on dodgymike/agent-bus (archi… (in_progress)
 
 ---
 
