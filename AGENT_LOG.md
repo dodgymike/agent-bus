@@ -12447,3 +12447,29 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
 - Confirmed real at e93e537: `mkdir -p "$RUN_DIR"` with no check; `: > "$LOG_FILE"` and `echo > "$PID_FILE"` followed symlinks.
 - Changed `scripts/bus-serve.sh` (ensure_private_dir, refuse_symlink, write_new_file in cmd_start) and added `scripts/bus-serve-rundir_test.sh` (symlinked dir, group/other-writable dir, root-owned /usr as foreign owner, pidfile symlink, fresh dir mode 700 with real start/stop).
 - Foreign-owned case uses `/usr` because chown needs root; skipped when run as root.
+
+## 2026-12-13 — SEC 4eb903f8: length check before ed25519.Verify in BindClientCertificate
+
+- Files: `internal/auth/certbind.go` (length check on `entry.AuthPublicKey` before
+  `ed25519.Verify`, returns `ErrInvalidPublicKey`), `internal/auth/certbind_keylen_test.go` (new,
+  `TestBindClientCertificateMalformedPublicKey`: nil/0/31/33-byte keys via `stubRoster`),
+  `AGENT_LOG.md`.
+- Audit at e93e537: 9 `ed25519.Verify` call sites in `internal/`, `client/`, `cmd/`. 8 already
+  checked the key length first (`auth/session.go`, `auth/operatorsession.go`, `attest/attest.go`
+  step 0, `relay/signed.go`, `signing/sign.go`, `signing/ack.go`, `client/canonical.go`,
+  `client/keybundle.go`). `certbind.go` was the only one without a check. Shipped rosters refuse a
+  wrong-size key on Put and on reload (`roster.go` `validateRosterEntryKeys`, `record.go`
+  `decodeKey`), so this was not remotely reachable; the fix is defence in depth for a Roster that
+  does not validate.
+- Proof: `go test -race -count=1 -run "^TestBindClientCertificateMalformedPublicKey$" ./internal/auth`.
+  RED in a HEAD+test overlay: `proof-check: verdict=FAIL class=test exit=1 tests_run=5
+  top_level=1 skipped=0 failed=5` (each case panicked "ed25519: bad public key length"). PASS in an
+  overlay of HEAD plus both files: `proof-check: verdict=PASS class=test exit=0 tests_run=5
+  top_level=1 skipped=0 failed=0 empty_pkgs=0`. Also ok: `go test -race -count=1 ./internal/auth`,
+  `-run "Bootstrap|ClientCert" ./internal/httpapi`.
+- Gates: reviewer PASS, security PASS; no tier skipped. Security informational: a corrupt roster
+  key on this path is logged at Debug with ordinary bad input. Reviewer condition: acceptance item 2
+  (one shared helper) is only partly met (`signing.ValidatePublicKey` exists, used by
+  relay/attest/signing; auth keeps three inline checks) and item 3's per-call-site tests from the
+  original description are not all added by this diff; spec-keeper must record that or file a
+  follow-up before completing.

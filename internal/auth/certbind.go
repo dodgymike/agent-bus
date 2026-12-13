@@ -132,6 +132,13 @@ func (s *Service) BindClientCertificate(agentID, sessionToken, idempotencyKey st
 	if !ok {
 		return ClientCertificateBootstrapResult{}, fmt.Errorf("%w: %q", ErrUnknownAgent, agentID)
 	}
+	// The length check that must precede EVERY ed25519.Verify: Verify PANICS on
+	// a public key that is not exactly ed25519.PublicKeySize. The shipped
+	// rosters refuse such a key on Put and on reload, so this is defence in
+	// depth against a Roster that does not, matching CompleteSession.
+	if len(entry.AuthPublicKey) != ed25519.PublicKeySize {
+		return ClientCertificateBootstrapResult{}, fmt.Errorf("%w: the roster holds a %d-byte public key for %q, want exactly %d", ErrInvalidPublicKey, len(entry.AuthPublicKey), agentID, ed25519.PublicKeySize)
+	}
 	if !ed25519.Verify(entry.AuthPublicKey, ClientCertificateBootstrapSigningBytes(sessionToken, idempotencyKey, fp), signature) {
 		return ClientCertificateBootstrapResult{}, ErrBadSignature
 	}
