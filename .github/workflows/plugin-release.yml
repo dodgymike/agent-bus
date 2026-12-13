@@ -9,6 +9,9 @@
 # Pushes made with GITHUB_TOKEN do not start further workflow runs, and `marketplace` is not in
 # on.push.branches either. A re-run of the same commit rebuilds the zip (reproducible for a commit
 # and Go toolchain), finds the existing release, and requires its asset's sha256 to match.
+# A run whose commit is not the commit of the release the marketplace branch already names, or a
+# descendant of it, ends without pushing, so re-running an old run cannot roll the marketplace back
+# (PLUGIN-139-FU-HARDENING, DECISIONS.md 2026-12-13).
 # tests/plugin/releaseworkflow_test.go pins the triggers, permissions, pins and push target.
 name: plugin-release
 
@@ -69,6 +72,8 @@ jobs:
           VERSION: ${{ steps.build.outputs.version }}
         run: |
           set -euo pipefail
+          : "${TAG:?the build step set no tag output}" "${ASSET:?the build step set no asset output}"
+          : "${SHA256:?the build step set no sha256 output}" "${VERSION:?the build step set no version output}"
           out="$RUNNER_TEMP/plugin-out"
           repo="$GITHUB_REPOSITORY"
           if gh release view "$TAG" --repo "$repo" --json tagName >/dev/null 2>&1; then
@@ -76,9 +81,10 @@ jobs:
           else
             gh release create "$TAG" "$out/$ASSET" "$out/$ASSET.sha256" --repo "$repo" --target "$GITHUB_SHA" --title "agent-bus plugin $VERSION" --notes "agent-bus Claude Code plugin $VERSION, built from commit $GITHUB_SHA by the plugin-release workflow. sha256 $SHA256."
           fi
-          tagsha=$(gh api "repos/$repo/commits/$TAG" --jq .sha)
-          if [ "$tagsha" != "$GITHUB_SHA" ]; then
-            echo "::error::tag $TAG points at $tagsha, not $GITHUB_SHA"
+          # refs/tags/ only: a branch with the tag's name must not stand in for the tag.
+          tagref=$(gh api "repos/$repo/git/ref/tags/$TAG" --jq '.ref + " " + .object.type + " " + .object.sha')
+          if [ "$tagref" != "refs/tags/$TAG commit $GITHUB_SHA" ]; then
+            echo "::error::refs/tags/$TAG is '$tagref', not a lightweight tag on $GITHUB_SHA"
             exit 1
           fi
           dl="$RUNNER_TEMP/plugin-download"
@@ -99,6 +105,8 @@ jobs:
           VERSION: ${{ steps.build.outputs.version }}
         run: |
           set -euo pipefail
+          : "${TAG:?the build step set no tag output}" "${VERSION:?the build step set no version output}"
+          repo="$GITHUB_REPOSITORY"
           mp="$RUNNER_TEMP/marketplace-branch"
           rm -rf "$mp"
           git init -q --initial-branch=marketplace "$mp"
@@ -108,13 +116,51 @@ jobs:
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
-          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git remote add origin "https://github.com/$repo.git"
           rc=0
           git ls-remote --exit-code --heads origin refs/heads/marketplace >/dev/null || rc=$?
           case $rc in
           0)
             git fetch -q --no-tags --depth=1 origin refs/heads/marketplace
             git checkout -q -B marketplace FETCH_HEAD
+            # No roll-back: this run's commit must be the commit of the release the branch names
+            # now, or a descendant of it. Otherwise (an old run re-run) end without pushing.
+            prevurl=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["plugins"][0]["source"]["url"])' .claude-plugin/marketplace.json) || {
+              echo "::error::cannot read the release URL from the marketplace branch's marketplace.json"
+              exit 1
+            }
+            prefix="https://github.com/$repo/releases/download/"
+            prevtag=${prevurl#"$prefix"}
+            prevtag=${prevtag%%/*}
+            if [ "$prevurl" = "${prevurl#"$prefix"}" ] || ! [[ $prevtag =~ ^plugin-v[0-9A-Za-z.-]+$ ]]; then
+              # The URL is not echoed: a newline in it could start a workflow command line.
+              echo "::error::the marketplace branch's marketplace.json does not name a plugin release of $repo"
+              exit 1
+            fi
+            prevref=$(gh api "repos/$repo/git/ref/tags/$prevtag" --jq '.ref + " " + .object.type + " " + .object.sha') || {
+              echo "::error::cannot resolve refs/tags/$prevtag, the release the marketplace branch names"
+              exit 1
+            }
+            prev=${prevref#"refs/tags/$prevtag commit "}
+            if ! [[ $prev =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::refs/tags/$prevtag is '$prevref', not a lightweight tag on a commit"
+              exit 1
+            fi
+            rel=$(gh api "repos/$repo/compare/$prev...$GITHUB_SHA" --jq .status) || {
+              echo "::error::gh api compare $prev...$GITHUB_SHA failed"
+              exit 1
+            }
+            case $rel in
+            identical | ahead) echo "commit $GITHUB_SHA is $prev ($prevtag) or a descendant of it" ;;
+            behind | diverged)
+              echo "::notice::commit $GITHUB_SHA is not a descendant of $prev ($prevtag, the release the marketplace branch names); the marketplace branch is not updated"
+              exit 0
+              ;;
+            *)
+              echo "::error::compare $prev...$GITHUB_SHA returned status '$rel'"
+              exit 1
+              ;;
+            esac
             ;;
           2) echo "branch marketplace does not exist yet; creating it with no history" ;;
           *)

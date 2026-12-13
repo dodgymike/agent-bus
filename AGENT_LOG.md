@@ -12479,3 +12479,27 @@ Task `0ff985c0-c9f5-4828-a51d-e9ec1c396c40`. Change in `.claude/agents/integrato
 - Changed `scripts/bus-serve.sh`: `check_private_dir` split out of `ensure_private_dir`; `cmd_stop` and `cmd_status` call `check_run_dir_for_read` (run dir, bin/ dir, pidfile symlink) before `read_pid`; trailing slashes stripped from RUN_DIR. Added `scripts/bus-serve-stopstatus_test.sh` (RED at dd3d86f: stop signalled a forged pid; PASS after).
 - Deferred to a follow-up task (see spec note on a7135b24): parent-component check, DATA_DIR symlink following, absent-run-dir race, `dirname --`.
 - No Go code changed. Security gate ran (scripts only, no guard/control-plane file; not skipped).
+
+## 2026-12-13 — documentation: PLUGIN-139-FU-HARDENING
+
+- Appended section "Plugin release hardening (PLUGIN-139-FU-HARDENING, 2026-12-13)" to
+  `CONTRACTS-AGENT.md`: the four behaviours, recovery for a deleted or annotated recorded tag, and
+  the ruleset command marked "Operator action (not applied)". Item 7 (go 1.19) noted as open.
+- Files changed: `CONTRACTS-AGENT.md`, `AGENT_LOG.md`. No `AGENT_PROTOCOL.md` change (no
+  agent-facing CLI change).
+- Checked against `.github/workflows/plugin-release.yml` and `scripts/release-plugin.sh`: compare
+  statuses, tag regex, `GITHUB_OUTPUT` checks, `--no-tags` clone. The ruleset was not run and its
+  behaviour is not verified.
+
+## 2026-12-13 — feature-runner (r-hardening): PLUGIN-139-FU-HARDENING
+
+- Task eab2cae3-2498-47d0-b419-d3dc72a3d444. Items 1-6 done; item 7 (go.mod go 1.19 EOL) out of
+  scope by instruction and still open.
+- Files: `.github/workflows/plugin-release.yml`, `scripts/release-plugin.sh`,
+  `scripts/release-plugin_test.sh`, `tests/plugin/releaseworkflow_test.go`, `DECISIONS.md`,
+  `CONTRACTS-AGENT.md` (documentation), `AGENT_LOG.md`.
+- Chain: spec-keeper, implementer (runner), test, reviewer PASS, security PASS (RAN; not skipped:
+  the workflow and release script are product code), documentation. No tier skipped.
+- Proof: RED in a HEAD+tests overlay `verdict=FAIL ... failed=11`; PASS in a HEAD+all overlay
+  `verdict=PASS class=test,wrapper exit=0 tests_run=24 top_level=2 skipped=0 failed=0`.
+- Full `go test -race ./...` not run (batch rule: narrow tests only). No Go product code changed.

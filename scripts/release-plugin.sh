@@ -8,8 +8,9 @@
 #       and leave the tree's copy alone), print the release steps
 #       --ci: for .github/workflows/plugin-release.yml only. Accepted only when GITHUB_ACTIONS=true,
 #       GITHUB_REF=refs/heads/main and HEAD is GITHUB_SHA; then a detached HEAD is allowed instead
-#       of branch main, --marketplace-out is required, and tag, asset, sha256, url, version and
-#       commit are appended to $GITHUB_OUTPUT (PLUGIN-139).
+#       of branch main, --marketplace-out is required, GITHUB_OUTPUT must name an existing
+#       regular file, and tag, asset, sha256, url, version and commit are appended to it
+#       (PLUGIN-139; the GITHUB_OUTPUT check is PLUGIN-139-FU-HARDENING).
 #   release-plugin.sh --check
 #       run the same end to end against a throwaway copy of this tree under ${TMPDIR:-/tmp}
 #
@@ -37,15 +38,19 @@
 # set; --out is inside this tree; this tree is dirty or not on branch main; marketplace.json is a
 # symlink or does not list exactly one plugin named agent-bus; the asset already exists in --out;
 # `zip`, `unzip` or `python3` is missing; --marketplace-out is inside this tree, already exists or
-# its parent does not exist; --ci is given outside the GitHub Actions environment stated above, or
-# without --marketplace-out.
+# its parent does not exist; --ci is given outside the GitHub Actions environment stated above,
+# without --marketplace-out, or with GITHUB_OUTPUT unset or not an existing regular file.
 #
 # The zip is reproducible for a given commit and Go toolchain: every file's mtime is set to the
 # commit time and zip runs with TZ=UTC and -X, so the CI workflow can rebuild a commit and compare
 # the digest with an asset it already uploaded.
 #
-# The build runs in a `git clone --shared` of this repository checked out at HEAD's commit, with
-# git hooks disabled, so ignored, skip-worktree or assume-unchanged files in this working tree
+# The build runs in a `git clone --shared --no-tags` of this repository checked out at HEAD's
+# commit, with core.abbrev=12 and git hooks disabled. build-plugin-release.sh stamps the binaries
+# with `git describe --tags --always`; with no tags in the clone that is always the commit's
+# 12-character sha, so a tag fetched into this tree (actions/checkout with fetch-depth 0, or the
+# release tag itself on a re-run) cannot change the zip's bytes (PLUGIN-139-FU-HARDENING). Because
+# the build reads the clone and not this working tree, ignored, skip-worktree or assume-unchanged files in this working tree
 # cannot reach the archive, and a `go.work` above this tree is not used (GOWORK=off). No binary is
 # written into this tree (DECISIONS.md 2026-11-15 PLUGIN-17).
 set -euo pipefail
@@ -227,6 +232,10 @@ PY
 	# touched, and $GITHUB_OUTPUT gets exactly the six values.
 	g -C "$ab" checkout -q -- .claude-plugin/marketplace.json
 	head2=$(git -C "$ab" rev-parse HEAD)
+	# Tags in the tree, on HEAD and on its parent, must not reach the build (PLUGIN-139-FU-HARDENING):
+	# the zip below must still be byte-identical to the one built before they existed.
+	git -C "$ab" update-ref refs/tags/unrelated-v9.9.9 "$head2"
+	git -C "$ab" update-ref refs/tags/plugin-v0-older "$head2~1"
 	g -C "$ab" checkout -q --detach "$head2"
 	ghout="$work/github_output"
 	: >"$ghout"
@@ -309,6 +318,11 @@ if [ -n "$ci" ]; then
 	[ "${GITHUB_REF:-}" = refs/heads/main ] || die "--ci needs GITHUB_REF=refs/heads/main (got '${GITHUB_REF:-}')"
 	[[ ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ ]] || die "--ci needs GITHUB_SHA as 40 lowercase hex (got '${GITHUB_SHA:-}')"
 	[ -n "$mpout" ] || die "--ci needs --marketplace-out; CI never rewrites the tree's marketplace.json"
+	# The outputs are the only way the release step learns the tag; without them it would run
+	# with an empty tag. GitHub Actions creates this file before the step starts.
+	[ -n "${GITHUB_OUTPUT:-}" ] || die "--ci needs GITHUB_OUTPUT (unset or empty)"
+	[ -f "$GITHUB_OUTPUT" ] && [ ! -L "$GITHUB_OUTPUT" ] ||
+		die "--ci: GITHUB_OUTPUT '$GITHUB_OUTPUT' is not an existing regular file"
 fi
 
 # This tree: clean (untracked files count; ignored ones do not) and on main.
@@ -359,7 +373,9 @@ trap 'rm -rf "$work"; [ -z "$tmpmj" ] || rm -f -- "$tmpmj"' EXIT
 # Build from a clean checkout of $commit (a --shared clone reads this repository's objects and
 # writes nothing to it), using that commit's build script.
 src="$work/src"
-git -c core.hooksPath=/dev/null clone -q --shared --no-checkout -- "$root" "$src"
+git -c core.hooksPath=/dev/null clone -q --shared --no-tags --no-checkout -- "$root" "$src"
+git -C "$src" config core.abbrev 12
+[ -z "$(git -C "$src" for-each-ref --format="%(refname)" refs/tags)" ] || die "the build clone has tags; the stamped version would not be the commit's"
 git -C "$src" -c core.hooksPath=/dev/null -c advice.detachedHead=false checkout -q --detach "$commit"
 [ "$(git -C "$src" rev-parse HEAD)" = "$commit" ] || die "clone is not at $commit"
 # Every committed plugin path must be a regular file (mode 100644 or 100755). The build stages
@@ -470,9 +486,9 @@ fi
 echo "$me: nothing was committed, tagged, pushed or uploaded."
 if [ -n "$ci" ]; then
 	# Every value is from a fixed character set ([0-9A-Za-z.+/:_-]), so no line can be injected.
-	if [ -n "${GITHUB_OUTPUT:-}" ]; then
-		printf '%s\n' "tag=$tag" "asset=$asset" "sha256=$hex" "url=$url" "version=$version" "commit=$commit" >>"$GITHUB_OUTPUT"
-	fi
+	# GITHUB_OUTPUT was checked before the build.
+	printf '%s\n' "tag=$tag" "asset=$asset" "sha256=$hex" "url=$url" "version=$version" "commit=$commit" >>"$GITHUB_OUTPUT" ||
+		die "writing the outputs to GITHUB_OUTPUT failed"
 	exit 0
 fi
 echo

@@ -7,10 +7,13 @@ package plugin
 // file line by line and the workflow is written in a plain block style that keeps that exact).
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -117,33 +120,34 @@ func TestPluginReleaseWorkflow(t *testing.T) {
 	})
 
 	t.Run("paths filter covers every in-module package agent-busctl imports", func(t *testing.T) {
-		// `go list -deps ./cmd/agent-busctl` at the time of writing: client, client/artifact,
-		// client/artifact/gitadapter, cmd/agent-busctl. A new import under internal/ or another
-		// top-level dir must be added to the paths filter and to this list.
-		root := repoRoot(t)
-		var imports []string
-		err := filepath.Walk(filepath.Join(root, "cmd", "agent-busctl"), func(p string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-				return err
-			}
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			for _, m := range regexp.MustCompile(`"github\.com/dodgymike/agent-bus/([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
-				imports = append(imports, m[1])
-			}
-			return nil
-		})
+		// The transitive closure (PLUGIN-139-FU-HARDENING), from `go list -deps`: at the time of
+		// writing client, client/artifact, client/artifact/gitadapter, cmd/agent-busctl. A package
+		// under internal/ or another top-level dir reached through any import chain must be added
+		// to the paths filter and to this check. Third-party modules are covered by go.mod/go.sum.
+		const mod = "github.com/dodgymike/agent-bus/"
+		goBin, err := exec.LookPath("go")
 		if err != nil {
-			t.Fatal(err)
+			goBin = filepath.Join(runtime.GOROOT(), "bin", "go")
 		}
-		if len(imports) == 0 {
-			t.Fatal("found no in-module import in cmd/agent-busctl; the check would be vacuous")
+		cmd := exec.Command(goBin, "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./cmd/agent-busctl")
+		cmd.Dir = repoRoot(t)
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go list -deps ./cmd/agent-busctl: %v\n%s", err, out)
 		}
-		for _, imp := range imports {
-			if imp != "client" && !strings.HasPrefix(imp, "client/") {
-				t.Errorf("cmd/agent-busctl imports %s, which the paths filter (client/**) does not cover", imp)
+		var pkgs []string
+		for _, p := range strings.Fields(string(out)) {
+			if strings.HasPrefix(p, mod) {
+				pkgs = append(pkgs, strings.TrimPrefix(p, mod))
+			}
+		}
+		if len(pkgs) < 2 {
+			t.Fatalf("go list found %d in-module packages (%q); the check would be vacuous", len(pkgs), pkgs)
+		}
+		for _, p := range pkgs {
+			if p != "client" && !strings.HasPrefix(p, "client/") && p != "cmd/agent-busctl" && !strings.HasPrefix(p, "cmd/agent-busctl/") {
+				t.Errorf("cmd/agent-busctl depends on %s, which the paths filter (client/**, cmd/agent-busctl/**) does not cover", p)
 			}
 		}
 	})
@@ -264,4 +268,215 @@ func TestPluginReleaseWorkflow(t *testing.T) {
 			t.Error("a step can run after a failed sha256 check")
 		}
 	})
+
+	// PLUGIN-139-FU-HARDENING rows below.
+
+	t.Run("tags are resolved under refs/tags only", func(t *testing.T) {
+		// commits/<name> resolves any ref, so a branch named like the tag could stand in for it.
+		ghAPI := regexp.MustCompile(`gh api "([^"]*)"`)
+		n := 0
+		for _, r := range runs {
+			for _, m := range ghAPI.FindAllStringSubmatch(r, -1) {
+				n++
+				if !strings.HasPrefix(m[1], "repos/$repo/git/ref/tags/") && !strings.HasPrefix(m[1], "repos/$repo/compare/") {
+					t.Errorf("gh api path %q is neither repos/$repo/git/ref/tags/<tag> nor repos/$repo/compare/", m[1])
+				}
+			}
+		}
+		if n == 0 {
+			t.Fatal("no gh api call found; the check would be vacuous")
+		}
+		for _, want := range []string{`gh api "repos/$repo/git/ref/tags/$TAG"`, `"refs/tags/$TAG commit $GITHUB_SHA"`} {
+			if !strings.Contains(text, want) {
+				t.Errorf("release step does not contain %s", want)
+			}
+		}
+		if strings.Contains(text, "/commits/") {
+			t.Error("workflow resolves a ref through the commits endpoint")
+		}
+	})
+
+	t.Run("steps that read the build outputs refuse empty ones", func(t *testing.T) {
+		n := 0
+		for _, r := range runs {
+			if !strings.Contains(r, "$TAG") {
+				continue
+			}
+			n++
+			if !strings.Contains(r, `: "${TAG:?`) || !strings.Contains(r, `"${VERSION:?`) {
+				t.Errorf("a run: block uses $TAG without failing on an empty TAG and VERSION:\n%s", r)
+			}
+		}
+		if n < 2 {
+			t.Errorf("found %d run: blocks that use $TAG; want the release and marketplace steps", n)
+		}
+	})
+
+	t.Run("marketplace step never rolls the branch back", func(t *testing.T) {
+		var step string
+		for _, r := range runs {
+			if strings.Contains(r, "git push origin HEAD:refs/heads/marketplace") {
+				step = r
+			}
+		}
+		if step == "" {
+			t.Fatal("no run: block pushes the marketplace branch")
+		}
+		runMarketplaceStep(t, step)
+	})
+}
+
+// runMarketplaceStep runs the marketplace run: block with bash against a local bare repository
+// standing in for github.com/o/r (a git wrapper adds url.<bare>.insteadOf) and a gh stub that
+// answers the tag lookup and the compare call from the case. It asserts that the branch moves only
+// for a commit that is the named release's commit or a descendant of it.
+func runMarketplaceStep(t *testing.T, step string) {
+	for _, tool := range []string{"bash", "git", "base64", "python3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatalf("%s not found: %v", tool, err)
+		}
+	}
+	realGit, _ := exec.LookPath("git")
+	const (
+		repo    = "o/r"
+		prevTag = "plugin-v0.1.0-aaaaaaaaaaaa"
+		newTag  = "plugin-v0.1.0-bbbbbbbbbbbb"
+		prevSHA = "aaaaaaaaaaaa0000000000000000000000000000"
+		newSHA  = "bbbbbbbbbbbb0000000000000000000000000000"
+	)
+	mpJSON := func(r, tag string) string {
+		return `{"name": "agent-bus", "plugins": [{"name": "agent-bus", "source": {"source": "archive", "url": "https://github.com/` +
+			r + `/releases/download/` + tag + `/agent-bus-plugin.zip", "sha256": "00"}}]}` + "\n"
+	}
+	gitRun := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		c := exec.Command(realGit, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		c.Dir = dir
+		c.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	cases := []struct {
+		name       string
+		seedRepo   string // "" = no marketplace branch yet
+		tagRef     string // gh stub answer for git/ref/tags/<prevTag>
+		compare    string // gh stub answer for compare
+		wantOK     bool
+		wantPushed bool
+		wantOut    string
+	}{
+		{name: "no marketplace branch yet", wantOK: true, wantPushed: true},
+		{name: "descendant", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "ahead", wantOK: true, wantPushed: true},
+		{name: "same commit", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "identical", wantOK: true, wantPushed: true},
+		{name: "older commit (re-run of an old run)", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "behind", wantOK: true, wantOut: "not a descendant"},
+		{name: "diverged commit", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "diverged", wantOK: true, wantOut: "not a descendant"},
+		{name: "unknown compare status", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "", wantOut: "returned status"},
+		{name: "named tag is annotated", seedRepo: repo, tagRef: "refs/tags/" + prevTag + " tag " + prevSHA, compare: "ahead", wantOut: "not a lightweight tag"},
+		{name: "branch names another repository's release", seedRepo: "evil/r", tagRef: "refs/tags/" + prevTag + " commit " + prevSHA, compare: "ahead", wantOut: "does not name a plugin release of o/r"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			bare := filepath.Join(tmp, "origin.git")
+			gitRun(t, tmp, "init", "-q", "--bare", bare)
+			before := ""
+			if tc.seedRepo != "" {
+				seed := filepath.Join(tmp, "seed")
+				gitRun(t, tmp, "init", "-q", "--initial-branch=marketplace", seed)
+				if err := os.MkdirAll(filepath.Join(seed, ".claude-plugin"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(seed, ".claude-plugin", "marketplace.json"), []byte(mpJSON(tc.seedRepo, prevTag)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				gitRun(t, seed, "add", "-A")
+				gitRun(t, seed, "commit", "-q", "-m", "seed")
+				gitRun(t, seed, "push", "-q", bare, "HEAD:refs/heads/marketplace")
+				before = gitRun(t, bare, "rev-parse", "refs/heads/marketplace")
+			}
+
+			stubs := filepath.Join(tmp, "stubs")
+			rt := filepath.Join(tmp, "runner")
+			for _, d := range []string{stubs, rt} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gitWrap := "#!/bin/sh\nexec '" + realGit + "' -c 'url." + bare + ".insteadOf=https://github.com/" + repo + ".git' \"$@\"\n"
+			ghStub := `#!/bin/sh
+printf '%s\n' "$*" >>"$GHSTUB_LOG"
+case "$2" in
+repos/o/r/git/ref/tags/` + prevTag + `) printf '%s\n' "$GHSTUB_TAGREF" ;;
+repos/o/r/compare/*) printf '%s\n' "$GHSTUB_COMPARE" ;;
+*) echo "gh stub: unexpected call: $*" >&2; exit 9 ;;
+esac
+`
+			for name, body := range map[string]string{"git": gitWrap, "gh": ghStub} {
+				if err := os.WriteFile(filepath.Join(stubs, name), []byte(body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(rt, "marketplace.json"), []byte(mpJSON(repo, newTag)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			script := filepath.Join(tmp, "step.sh")
+			if err := os.WriteFile(script, []byte(step+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ghLog := filepath.Join(tmp, "gh.log")
+			cmd := exec.Command("bash", script)
+			cmd.Dir = tmp
+			cmd.Env = append(os.Environ(),
+				"PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"HOME="+tmp, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+				"RUNNER_TEMP="+rt, "GH_TOKEN=stub-token", "GITHUB_REPOSITORY="+repo, "GITHUB_SHA="+newSHA,
+				"TAG="+newTag, "VERSION=0.1.0+bbbbbbbbbbbb",
+				"GHSTUB_LOG="+ghLog, "GHSTUB_TAGREF="+tc.tagRef, "GHSTUB_COMPARE="+tc.compare)
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+			if tc.wantOK && err != nil {
+				t.Fatalf("step failed: %v\n%s", err, out.String())
+			}
+			if !tc.wantOK && err == nil {
+				t.Fatalf("step succeeded; want a failure\n%s", out.String())
+			}
+			if tc.wantOut != "" && !strings.Contains(out.String(), tc.wantOut) {
+				t.Errorf("output does not contain %q:\n%s", tc.wantOut, out.String())
+			}
+			// Exit 1 with no output when the branch does not exist; after is then "".
+			afterb, _ := exec.Command(realGit, "--git-dir", bare, "rev-parse", "-q", "--verify", "refs/heads/marketplace").Output()
+			after := strings.TrimSpace(string(afterb))
+			if tc.wantPushed {
+				if after == "" || after == before {
+					t.Fatalf("marketplace branch was not updated (before %q, after %q)\n%s", before, after, out.String())
+				}
+				got := gitRun(t, bare, "show", "refs/heads/marketplace:.claude-plugin/marketplace.json")
+				if got+"\n" != mpJSON(repo, newTag) {
+					t.Errorf("pushed marketplace.json is %q", got)
+				}
+			} else if after != before {
+				t.Fatalf("marketplace branch moved from %q to %q\n%s", before, after, out.String())
+			}
+			logb, _ := os.ReadFile(ghLog)
+			ghCalls := string(logb)
+			if tc.seedRepo == repo {
+				for _, want := range []string{"api repos/o/r/git/ref/tags/" + prevTag + " ", "api repos/o/r/compare/" + prevSHA + "..." + newSHA + " "} {
+					if tc.name == "named tag is annotated" && strings.Contains(want, "compare") {
+						continue
+					}
+					if !strings.Contains(ghCalls, want) {
+						t.Errorf("gh was not called with %q; calls:\n%s", want, ghCalls)
+					}
+				}
+			} else if tc.seedRepo == "" && ghCalls != "" {
+				t.Errorf("gh was called with no marketplace branch: %s", ghCalls)
+			}
+		})
+	}
 }

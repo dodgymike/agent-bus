@@ -14723,3 +14723,42 @@ in its own paths filter. The deploy check is PLUGIN-138-DEPLOY
 
 Invariants: none of 1-11 touched (no server, wire, auth or crypto change). Invariant 8: no new Go
 dependency; the two GitHub Actions are pinned by commit SHA.
+
+## 2026-12-13 — PLUGIN-139-FU-HARDENING: the marketplace branch only moves forward along main
+
+**Decision.** The marketplace step of `.github/workflows/plugin-release.yml` updates the
+`marketplace` branch only when the run's commit (`GITHUB_SHA`) is the commit of the release that the
+branch's current `marketplace.json` names, or a descendant of it. Otherwise it prints a
+`::notice::` and ends with exit 0 without pushing.
+
+**How the recorded commit is found.** The branch's `.claude-plugin/marketplace.json` has the
+release URL `https://github.com/<repo>/releases/download/<tag>/<asset>`. The step takes `<tag>`
+(must match `plugin-v[0-9A-Za-z.-]+` and the URL must be for this repository), resolves it with
+`gh api repos/<repo>/git/ref/tags/<tag>` (must be a lightweight tag on a commit), then calls
+`gh api repos/<repo>/compare/<recorded>...<GITHUB_SHA>`. Status `identical` or `ahead` proceeds;
+`behind` or `diverged` skips the push; any other answer, a URL that cannot be parsed, or a tag that
+cannot be resolved fails the step (exit 1), so a state it cannot judge is never overwritten.
+
+**Rejected alternatives.**
+- "`GITHUB_SHA` must be the tip of `origin/main`": main often moves on commits outside the paths
+  filter (docs, spec mirror), which start no run, so the newest release would stop publishing.
+- A trailer in the marketplace commit message: also works, but the branch that already exists has
+  no trailer, and the tag in `marketplace.json` already identifies the commit. One source is simpler.
+
+**Related changes in the same task.**
+- The release step's tag check uses `git/ref/tags/<tag>` (exact `refs/tags/` match) instead of
+  `commits/<tag>`, which also resolves a branch of the same name.
+- `release-plugin.sh --ci` refuses before the build when `GITHUB_OUTPUT` is unset, empty, missing,
+  a symlink or not a regular file; both later steps fail on empty `TAG`/`VERSION` with `${VAR:?}`.
+- `release-plugin.sh` builds in a `git clone --shared --no-tags` with `core.abbrev=12` and refuses
+  if the clone has any tag. `build-plugin-release.sh` stamps `main.version` from
+  `git describe --tags --always`, which is then always the commit's 12-character sha, so a fetched
+  tag (`fetch-depth: 0`, or the release's own tag on a re-run) cannot change the zip's digest.
+  `build-plugin-release.sh` itself is unchanged.
+
+**Out of scope, left on the task.** `go.mod` still pins go 1.19 (EOL), and the release binaries
+are built with it (item 7). The GitHub ruleset that blocks force-push and deletion on `main` and
+`marketplace` is documented in `CONTRACTS-AGENT.md` for the user to apply; it was not applied.
+
+Invariants: none of 1-11 touched (no server, wire, auth or crypto change). Invariant 8: no new
+dependency.

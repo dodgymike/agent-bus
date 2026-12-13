@@ -1687,3 +1687,61 @@ log are created with `set -C` (O_EXCL) at mode 0600. Test: `scripts/bus-serve-ru
 ### `scripts/bus-serve.sh stop|status` — run-dir checks (task a7135b24, 2026-12-13)
 
 `stop` and `status` apply the same checks as `start` to `AGENT_BUS_RUN_DIR` and its `bin/` subdirectory (not a symlink, a directory, owned by this uid, no group/other write bit) and refuse a symlinked pidfile, before reading the pidfile. A refusal prints the reason on stderr and exits 1; no signal is sent and the pidfile is not removed. A run dir that does not exist counts as "not running" (`stop` exits 0, `status` exits 3). Trailing slashes in `AGENT_BUS_RUN_DIR` are stripped before the checks. Test: `scripts/bus-serve-stopstatus_test.sh`.
+
+## Plugin release hardening (PLUGIN-139-FU-HARDENING, 2026-12-13)
+
+Changes to `.github/workflows/plugin-release.yml` and `scripts/release-plugin.sh`. The reasoning is
+in the last section of `DECISIONS.md`. No server, wire, auth or crypto change.
+
+**1. The marketplace branch does not roll back.** The marketplace step pushes to the `marketplace`
+branch only when `GITHUB_SHA` equals, or descends from, the commit of the release named by the
+branch's current `.claude-plugin/marketplace.json`. The step reads the tag from the release URL,
+resolves it with `gh api repos/<repo>/git/ref/tags/<tag>`, and calls
+`gh api repos/<repo>/compare/<recorded>...<GITHUB_SHA>`.
+- `identical` or `ahead`: push.
+- `behind` or `diverged`: print a `::notice::` and exit 0 without pushing.
+- Anything else fails the step with exit 1: a URL that cannot be parsed (it must be for this
+  repository, with a tag matching `plugin-v[0-9A-Za-z.-]+`), a tag that cannot be resolved or is an
+  annotated tag, or an unknown compare status.
+
+**2. `release-plugin.sh --ci` refuses before the build** when `GITHUB_OUTPUT` is unset, empty, does
+not exist, is a symlink, or is not a regular file. The error message contains `GITHUB_OUTPUT`. The
+release and marketplace steps of the workflow fail when `TAG` or `VERSION` is empty.
+
+**3. Tag check.** The release step reads `gh api repos/<repo>/git/ref/tags/$TAG` (an exact
+`refs/tags/` match). The tag must be a lightweight tag whose object is `GITHUB_SHA`. The previous
+`commits/$TAG` lookup could also resolve a branch of the same name.
+
+**4. No-tags build clone.** `release-plugin.sh` builds in `git clone --shared --no-tags` with
+`core.abbrev=12` and refuses if the clone has any tag. The version stamped into the binaries is
+therefore always the 12-character commit sha, whatever tags the workflow fetched.
+`build-plugin-release.sh` is unchanged.
+
+**Recovery when the marketplace step fails because the tag the branch names was deleted or is
+annotated.** Either re-create the tag as a lightweight tag on the commit that release was built from,
+or push a correct `.claude-plugin/marketplace.json` to the `marketplace` branch by hand (normal
+push, no force). Then re-run the workflow.
+
+**Open on the task.** Item 7: `go.mod` pins go 1.19, which is end of life. Not changed.
+
+### Operator action (not applied)
+
+This ruleset has NOT been applied. It needs a token with repository administration permission, so
+it is for the repository owner to run. It blocks branch deletion and force-push
+(non-fast-forward) on `main` and `marketplace` for everyone; it has no bypass actors. The workflow's
+push and the maintainer's `main` push loop are fast-forward pushes and are not affected.
+
+```
+gh api --method POST repos/dodgymike/agent-bus/rulesets --input - <<'EOF'
+{
+  "name": "protect main and marketplace",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["refs/heads/main", "refs/heads/marketplace"], "exclude": []}},
+  "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}]
+}
+EOF
+gh api repos/dodgymike/agent-bus/rulesets --jq '.[] | [.id, .name, .enforcement] | @tsv'
+```
+
+The second command lists the rulesets; the new one should appear with enforcement `active`.

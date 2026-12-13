@@ -185,7 +185,19 @@ x" "../$head"; do
 done
 (export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
 	expect_refusal "--ci without --marketplace-out" "needs --marketplace-out" --ci --out "$OUT") || exit 1
-(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA=0000000000000000000000000000000000000000
+# PLUGIN-139-FU-HARDENING: --ci with GITHUB_OUTPUT unset, empty, missing or not a regular file is
+# refused before the build; before the fix it built and then exited 0 with no outputs.
+GHO="$WORK/github_output"
+: >"$GHO"
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
+	unset GITHUB_OUTPUT
+	expect_refusal "--ci with GITHUB_OUTPUT unset" "GITHUB_OUTPUT" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
+for gho in "" "$WORK/no-such-output" "$WORK"; do
+	(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head" GITHUB_OUTPUT="$gho"
+		expect_refusal "--ci with GITHUB_OUTPUT='$gho'" "GITHUB_OUTPUT" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
+done
+[ ! -e "$WORK/no-such-output" ] || fail "a refused --ci run created GITHUB_OUTPUT"
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA=0000000000000000000000000000000000000000 GITHUB_OUTPUT="$GHO"
 	expect_refusal "--ci with HEAD not GITHUB_SHA" "is not GITHUB_SHA" --ci --out "$OUT" --marketplace-out "$MPO") || exit 1
 # The CI env without --ci changes nothing: a detached HEAD is still refused.
 g -C "$AB" checkout -q --detach
@@ -196,10 +208,11 @@ g -C "$AB" checkout -q --detach
 CIO="$WORK/ci-out"
 mkdir -p "$CIO"
 echo keep >"$CIO/agent-bus-plugin-0.1.0-$sha12.zip"
-(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head"
+(export GITHUB_ACTIONS=true GITHUB_REF=refs/heads/main GITHUB_SHA="$head" GITHUB_OUTPUT="$GHO"
 	expect_refusal "--ci detached passes the branch check" "already exists" --ci --out "$CIO" --marketplace-out "$MPO") || exit 1
 g -C "$AB" checkout -q main
 [ ! -e "$MPO" ] || fail "a refused --ci run wrote --marketplace-out"
+[ ! -s "$GHO" ] || fail "a refused --ci run wrote GITHUB_OUTPUT: $(cat "$GHO")"
 
 # End to end against throwaway repos, with gh, curl and wget replaced by stubs that record any
 # call and fail, and git wrapped to record every argv. Afterwards: no network tool ran, and no git
@@ -228,6 +241,9 @@ rc=$?
 case $out in *"release-plugin: CHECK OK"*) pass "--check end to end" ;; *) fail "--check: no CHECK OK line: $out" ;; esac
 [ -s "$RELTEST_GITLOG" ] || fail "the git wrapper recorded nothing; the no-remote check would be vacuous"
 grep -q 'clone -q --shared' "$RELTEST_GITLOG" || fail "the git wrapper did not see the release's clone"
+# PLUGIN-139-FU-HARDENING: the build clone takes no tags, so the version build-plugin-release.sh
+# stamps (git describe --tags --always) is the commit's abbreviated sha whatever tags exist.
+grep -q 'clone -q --shared --no-tags' "$RELTEST_GITLOG" || fail "the release's clone fetches tags"
 [ ! -s "$RELTEST_NETLOG" ] || fail "a network tool ran: $(cat "$RELTEST_NETLOG")"
 if grep -nE '(^| )(push|fetch|pull|ls-remote|remote|tag)( |$)' "$RELTEST_GITLOG"; then
 	fail "a git call pushed, fetched, pulled, tagged or used a remote"
